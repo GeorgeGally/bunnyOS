@@ -6,6 +6,13 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <!-- Package visibility: see whether YouTube Music is installed and open it. -->
+    <queries>
+        <package android:name="com.google.android.apps.youtube.music" />
+        <intent>
+            <action android:name="com.android.settings.panel.action.MEDIA_OUTPUT" />
+        </intent>
+    </queries>
     <application
         android:allowBackup="false"
         android:label="bunnyOS"
@@ -39,6 +46,16 @@
             android:name=".weather.WeatherActivity"
             android:exported="true"
             android:label="Weather" />
+        <!-- Only lets bunnyOS read the YouTube Music media session; notifications are ignored. -->
+        <service
+            android:name=".music.MusicListenerService"
+            android:exported="true"
+            android:label="bunnyOS music"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".StemKeyAccessibilityService"
             android:exported="true"
