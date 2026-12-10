@@ -144,6 +144,8 @@ class MainActivity : ComponentActivity() {
             val px = -ev.getAxisValue(MotionEvent.AXIS_SCROLL) * ViewConfiguration.get(this).scaledVerticalScrollFactor
             if (BuildConfig.DEBUG) Log.d(TAG, "crown $px")
             crown.tryEmit(px)
+            // pages that own a rotary handler (weather's day pager) get the event too
+            super.dispatchGenericMotionEvent(ev)
             return true
         }
         return super.dispatchGenericMotionEvent(ev)

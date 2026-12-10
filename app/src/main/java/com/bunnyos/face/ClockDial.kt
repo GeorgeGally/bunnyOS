@@ -131,9 +131,11 @@ class ClockDial {
 
     /**
      * Housing and plate (always), then the analog card (ticks, numerals) faded by `analog`.
-     * `secondDot` moves the orange marker round the dot ring (digital mode), -1 keeps it at 12.
+     * `marks` fades the bezel ribs, minute dots, orange marker and LED: the pages whose edge is a
+     * solid ring (digital seconds, stopwatch, timer) draw a plain dark rim and a clean plate.
      */
-    fun drawDial(canvas: Canvas, size: Float, analog: Float, night: Float, led: Float, secondDot: Float = -1f) {
+    fun drawDial(canvas: Canvas, size: Float, analog: Float, night: Float, led: Float, marks: Float = 1f) {
+        val m = marks.coerceIn(0f, 1f)
         ensure(size)
         val r = size / 2f
         val c = size / 2f
@@ -146,9 +148,11 @@ class ClockDial {
         fill.shader = null
         stroke.strokeWidth = r * 0.02f
         for (i in 1 until 60) {
+            if (m < 0.01f) break
             val deg = i * 6f
             val light = ((cos(Math.toRadians((deg + 40f).toDouble())) + 1.0) / 2.0).toFloat()
             stroke.color = lerpColor(ClockPalette.RIB, ClockPalette.RIB_LIT, light)
+            stroke.alpha = (255 * m).toInt()
             canvas.drawLine(polarX(c, r * 0.905f, deg), polarY(c, r * 0.905f, deg), polarX(c, r * 0.955f, deg), polarY(c, r * 0.955f, deg), stroke)
         }
 
@@ -158,6 +162,7 @@ class ClockDial {
         canvas.drawCircle(c, c, plate, fill)
         fill.shader = rimShader
         canvas.drawCircle(c, c, plate, fill)
+        stroke.alpha = 255
         fill.shader = null
         stroke.color = Color.WHITE; stroke.alpha = 178; stroke.strokeWidth = r * 0.012f
         val gi = plate - r * 0.02f
@@ -169,13 +174,13 @@ class ClockDial {
         fill.color = ClockPalette.INK
         for (i in 0 until 60) {
             if (i % 5 == 0) continue
-            fill.alpha = 128
+            fill.alpha = (128 * m).toInt()
             canvas.drawCircle(polarX(c, r * 0.79f, i * 6f), polarY(c, r * 0.79f, i * 6f), r * 0.0105f, fill)
         }
-        fill.alpha = 255
         fill.color = ClockPalette.ORANGE
-        val dotDeg = if (secondDot >= 0f) secondDot else 0f
-        canvas.drawCircle(polarX(c, r * 0.79f, dotDeg), polarY(c, r * 0.79f, dotDeg), r * 0.026f, fill)
+        fill.alpha = (255 * m).toInt()
+        canvas.drawCircle(c, polarY(c, r * 0.79f, 0f), r * 0.026f, fill)
+        fill.alpha = 255
 
         val a = (analog.coerceIn(0f, 1f) * 255).toInt()
         if (a > 2) {
@@ -203,8 +208,10 @@ class ClockDial {
             fill.shader = null
         }
         fill.color = lerpColor(ClockPalette.LED_OFF, ClockPalette.LIME, led)
+        fill.alpha = (255 * m).toInt()
         oval.set(c - ledW / 2f, ledTop, c + ledW / 2f, ledTop + ledH)
         canvas.drawRoundRect(oval, ledW / 2f, ledW / 2f, fill)
+        fill.alpha = 255
 
         if (night > 0.01f) {
             // bedtime: the plate cools and dims a little, like a lamp turned down

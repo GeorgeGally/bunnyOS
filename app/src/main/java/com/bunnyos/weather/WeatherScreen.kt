@@ -1,0 +1,206 @@
+package com.bunnyos.weather
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+
+/**
+ * The weather module: today as one big clay character on the compass-family plate; swipe up
+ * (or turn the crown) for the next days. Fetches from Open-Meteo for the parent-set
+ * [WeatherConfig] location and keeps the last good forecast for offline use.
+ */
+@Composable
+fun WeatherModule(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val repository = remember { WeatherRepository(context) }
+    var state by remember { mutableStateOf(repository.cached()) }
+    LaunchedEffect(repository) {
+        while (true) {
+            if (state.offline || repository.needsRefresh(state)) state = repository.refresh()
+            delay(if (state.offline) 5 * 60_000L else WeatherConfig.REFRESH_AFTER_MS)
+        }
+    }
+    WeatherScreen(state, modifier)
+}
+
+/** Seconds since the screen appeared, advanced every frame while it is visible. */
+@Composable
+private fun rememberClock(): State<Float> = produceState(0f) {
+    val start = withFrameNanos { it }
+    while (true) withFrameNanos { value = (it - start) / 1e9f }
+}
+
+/** Stateless weather screen; [state] comes from [WeatherRepository] or a test fixture. */
+@Composable
+fun WeatherScreen(
+    state: WeatherUiState,
+    modifier: Modifier = Modifier,
+    nowMillis: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    initialPage: Int = 0,
+) {
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val forecast = state.forecast
+    val fresh = forecast != null && state.updatedAt != null && nowMillis - state.updatedAt < WeatherConfig.STALE_AFTER_MS
+    val days = forecast?.upcoming(today).orEmpty()
+    val pager = rememberPagerState(initialPage) { 1 + days.size }
+    val time by rememberClock()
+    val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var crown by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .drawWithContent {
+                val ring = ringFor(forecast, today, pager.currentPage, days, fresh)
+                drawHousing(pager.pageCount, pager.currentPage + pager.currentPageOffsetFraction, ring)
+                drawContent()
+                drawPlateRim()
+                drawGaugeMarks(ring)
+            }
+            .onRotaryScrollEvent {
+                crown += it.verticalScrollPixels
+                if (abs(crown) > 48f) {
+                    val target = (pager.currentPage + if (crown > 0) 1 else -1).coerceIn(0, pager.pageCount - 1)
+                    crown = 0f
+                    scope.launch { pager.animateScrollToPage(target) }
+                }
+                true
+            }
+            .focusRequester(focus)
+            .focusable(),
+        contentAlignment = Alignment.Center,
+    ) {
+        val r = minOf(maxWidth, maxHeight) / 2
+        VerticalPager(
+            state = pager,
+            modifier = Modifier.fillMaxSize(PLATE).clip(CircleShape),
+        ) { page ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when {
+                    page > 0 -> DayCard(days[page - 1], today, time, r)
+                    fresh -> TodayPage(forecast!!, time, stale(state, nowMillis, zone), r)
+                    else -> AsleepPage(state, time, zone, loading = !state.offline && forecast == null, r)
+                }
+            }
+        }
+    }
+}
+
+/** The gauge for [page]: now (today) or the day's high on the week's scale, plus the low/high chips. */
+private fun ringFor(forecast: Forecast?, today: LocalDate, page: Int, days: List<DayForecast>, fresh: Boolean): Ring? {
+    if (forecast == null) return null
+    val day = if (page == 0) (if (fresh) forecast.day(today) else null) else days.getOrNull(page - 1)
+    day ?: return null
+    val week = forecast.days.filter { !it.date.isBefore(today) }
+    val min = (week.minOfOrNull { it.low } ?: day.low) - 1
+    val max = (week.maxOfOrNull { it.high } ?: day.high) + 1
+    fun f(v: Int) = ((v - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0f, 1f)
+    val now = if (page == 0) f(forecast.temperature) else null
+    return Ring(f(day.high), now, day.low, day.high)
+}
+
+private fun stale(state: WeatherUiState, nowMillis: Long, zone: ZoneId): String? {
+    val at = state.updatedAt ?: return null
+    if (!state.offline && nowMillis - at < 2 * 60 * 60 * 1000L) return null
+    return "At " + Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+}
+
+/** Text centred at [y] times the screen radius below the screen centre. */
+@Composable
+private fun Label(text: String, y: Float, r: Dp, size: TextUnit, color: Color = Toy.ink, weight: FontWeight = FontWeight.Bold) {
+    BasicText(
+        text,
+        style = TextStyle(color = color, fontSize = size, fontWeight = weight, textAlign = TextAlign.Center),
+        modifier = Modifier.offset(y = r * y),
+    )
+}
+
+/** Canvas covering the plate; [draw] gets the screen centre and radius in pixels. */
+@Composable
+private fun PlateCanvas(draw: DrawScope.(c: Offset, r: Float) -> Unit) {
+    Canvas(Modifier.fillMaxSize()) {
+        val r = size.minDimension / 2f / PLATE
+        draw(center, r)
+    }
+}
+
+/** One page: a word on top, the clay character dead centre, one fat number below. */
+@Composable
+private fun Page(word: String, sky: Sky, number: Int?, time: Float, r: Dp, note: String? = null) {
+    PlateCanvas { c, rr ->
+        drawSky(sky, Offset(c.x, c.y - rr * 0.08f), rr * 0.88f, time)
+        if (number != null) fatTemperature(number, Offset(c.x, c.y + rr * 0.58f), rr * 0.23f)
+    }
+    Label(word, -0.62f, r, 16.sp)
+    if (note != null) Label(note, 0.55f, r, 11.sp, Toy.ink.copy(alpha = 0.55f), FontWeight.Medium)
+}
+
+/** Today; when the forecast is old the word slot shows when it was fetched instead. */
+@Composable
+private fun TodayPage(forecast: Forecast, time: Float, stale: String?, r: Dp) =
+    Page(stale ?: wordFor(forecast.sky, forecast.temperature), forecast.sky, forecast.temperature, time, r)
+
+@Composable
+private fun DayCard(day: DayForecast, today: LocalDate, time: Float, r: Dp) =
+    Page(dayName(day.date, today), day.sky, day.high, time, r)
+
+@Composable
+private fun AsleepPage(state: WeatherUiState, time: Float, zone: ZoneId, loading: Boolean, r: Dp) {
+    val at = state.updatedAt
+    val note = when {
+        loading -> null
+        at == null -> "Needs Wi-Fi"
+        else -> "Updated " + Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("EEE HH:mm"))
+    }
+    Page(if (loading) "Looking" else wordFor(Sky.ASLEEP, null), if (loading) Sky.CLOUD else Sky.ASLEEP, null, time, r, note)
+}

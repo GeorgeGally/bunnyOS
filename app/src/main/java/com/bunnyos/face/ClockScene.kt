@@ -103,13 +103,9 @@ class ClockScene {
         canvas.rotate(jiggle.x * weight(TIMER), c, c)
         val wA = weight(ANALOG); val wD = weight(DIGITAL); val wS = weight(STOPWATCH); val wT = weight(TIMER)
         val swMs = Chrono.stopwatchMs(now)
-        val dotDeg = when {
-            wS > 0.5f -> (swMs % 60_000L) / 1000f * 6f
-            else -> -1f
-        }
         val ringing = Chrono.finishedAt != 0L
         val led = maxOf(hands.minuteFlash * wA, if (ringing && wT > 0.5f) (0.5f + 0.5f * sin(now / 120f)) else 0f, if (Chrono.swRunning) wS * 0.6f else 0f)
-        dial.drawDial(canvas, size, wA, night, led, dotDeg)
+        dial.drawDial(canvas, size, wA, night, led, marks = wA)
         if (wA > 0.01f) dial.drawHands(canvas, size, hands, wA, seconds = true)
 
         fun slide(i: Int, block: () -> Unit) {
@@ -158,6 +154,7 @@ class ClockScene {
                 val sec = (lap - prev) / 1000L
                 dial.drawPuffyText(canvas, size, "${sec / 60}:" + (sec % 60).toString().padStart(2, '0'), c, c - r * 0.43f, 0.3f, wS * 0.8f, orange = true)
             }
+            dial.drawRing(canvas, size, (swMs % 60_000L) / 60_000f, wS, 0f)
             button(canvas, size, 10, c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL, false,
                 if (Chrono.swRunning) ClockDial.ICON_LAP else ClockDial.ICON_RESET, wS)
             button(canvas, size, 11, c + r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_BIG, true,
