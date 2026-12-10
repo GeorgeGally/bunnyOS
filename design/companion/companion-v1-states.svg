@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="620" viewBox="0 0 1440 620">
+<title>bunnyOS companion — character states concept sheet</title>
+<desc>Three visual states of the approved soft pear-shaped companion: neutral, listening, dressed. Provisional vector reference for 3D modelling; not the full photorealistic concept artwork.</desc>
+<defs>
+<linearGradient id="bg" x2=".8" y2="1"><stop stop-color="#f7edf7"/><stop offset="1" stop-color="#fce6e8"/></linearGradient>
+<radialGradient id="body" cx=".28" cy=".15" r="1"><stop stop-color="#ddfff3"/><stop offset=".34" stop-color="#81dced"/><stop offset=".63" stop-color="#baa5f3"/><stop offset=".9" stop-color="#f3a4d7"/><stop offset="1" stop-color="#f7b3b8"/></radialGradient>
+<radialGradient id="eye" cx=".28" cy=".15" r=".9"><stop stop-color="#7f769a"/><stop offset=".42" stop-color="#3a294e"/><stop offset="1" stop-color="#171529"/></radialGradient>
+<linearGradient id="bud" x1="0" x2="1" y2="1"><stop stop-color="#fff4dd"/><stop offset="1" stop-color="#eac0ee"/></linearGradient>
+<filter id="shadow"><feGaussianBlur stdDeviation="13"/></filter>
+<g id="creature">
+ <ellipse cx="0" cy="152" rx="121" ry="17" fill="#ab7296" opacity=".23" filter="url(#shadow)"/>
+ <path d="M-9 -182 C-65 -182 -115 -130 -129 -65 C-145 10 -168 94 -101 142 Q-82 163 -58 152 Q-40 139 -28 137 L30 137 Q41 158 61 157 Q83 160 103 142 C167 95 142 9 128 -66 C115 -137 66 -182 5 -182 Z" fill="url(#body)" stroke="#f9e9f4" stroke-width="3"/>
+ <ellipse cx="-47" cy="-62" rx="12" ry="14" fill="url(#eye)"/>
+ <ellipse cx="47" cy="-62" rx="12" ry="14" fill="url(#eye)"/>
+ <ellipse cx="-51" cy="-68" rx="4.6" ry="5.5" fill="#fff" opacity=".92"/>
+ <ellipse cx="43" cy="-68" rx="4.6" ry="5.5" fill="#fff" opacity=".92"/>
+ <ellipse cx="-86" cy="-41" rx="16" ry="10" fill="#f7a6c7" opacity=".55"/>
+ <ellipse cx="85" cy="-41" rx="16" ry="10" fill="#f7a6c7" opacity=".55"/>
+ <path d="M-12 -49 Q0 -33 12 -49" stroke="#5c284f" stroke-width="3.3" fill="none" stroke-linecap="round"/>
+</g>
+</defs>
+<rect width="1440" height="620" fill="url(#bg)"/>
+<text x="54" y="58" fill="#423347" font-family="Arial,sans-serif" font-size="26" font-weight="700">bunnyOS / companion v1</text>
+<text x="54" y="84" fill="#847383" font-family="Arial,sans-serif" font-size="14">A LITTLE FRIEND THAT LISTENS  ·  APPROVED SILHOUETTE STUDY</text>
+<g transform="translate(246 323)"><use href="#creature"/></g>
+<g transform="translate(717 323) rotate(4)">
+ <use href="#creature"/>
+ <path d="M-24 -183 Q-61 -248 -27 -238 Q-4 -225 -12 -184" fill="url(#bud)" opacity=".85"/>
+ <path d="M17 -184 Q30 -257 54 -240 Q69 -227 34 -178" fill="url(#bud)" opacity=".85"/>
+</g>
+<g transform="translate(1194 323)">
+ <use href="#creature"/>
+ <g fill="none" stroke="#d7a3b5" stroke-width="5"><circle cx="-48" cy="-60" r="30"/><circle cx="48" cy="-60" r="30"/><path d="M-18 -60 Q0 -73 18 -60"/><path d="M-78 -60 L-110 -48 M78 -60 L110 -48"/></g>
+ <path d="M52 -141 l9 16 18 3 -13 13 3 18 -17 -9 -16 9 3 -18 -13 -13 18 -3z" fill="#f6d57b" stroke="#fff3d7" stroke-width="3"/>
+</g>
+<g fill="#59465a" font-family="Arial,sans-serif" text-anchor="middle">
+ <text x="246" y="535" font-size="20" font-weight="700">01 / Core</text>
+ <text x="246" y="558" font-size="14">Canonical silhouette · tiny feet · high face</text>
+ <text x="717" y="535" font-size="20" font-weight="700">02 / Listening</text>
+ <text x="717" y="558" font-size="14">Temporary signal sprouts · attentive tilt</text>
+ <text x="1194" y="535" font-size="20" font-weight="700">03 / Dress-up</text>
+ <text x="1194" y="558" font-size="14">Same identity · modular glasses + star clip</text>
+</g>
+<text x="54" y="602" fill="#897c89" font-family="Arial,sans-serif" font-size="12">VECTOR STUDY ONLY — see docs/character/companion-v1.md; compare with approved generated concept renders before modelling.</text>
+</svg>
