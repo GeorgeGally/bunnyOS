@@ -1,0 +1,76 @@
+package com.bunnyos.music
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.SystemClock
+
+/** One song as the music page sees it. */
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    /** Cover art when the source publishes it; the page draws a fallback record when null. */
+    val art: Bitmap? = null,
+)
+
+/** Whether the source can be used at all. */
+enum class SourceStatus {
+    /** Source works; [MusicState.track] may still be null when nothing is playing. */
+    READY,
+    /** Notification-listener access has not been granted, so sessions cannot be read. */
+    NO_PERMISSION,
+    /** The music app is not installed (or disabled) on this watch. */
+    NOT_INSTALLED,
+}
+
+/** A snapshot of what the source is doing. Position is extrapolated by [positionNow]. */
+data class MusicState(
+    val status: SourceStatus = SourceStatus.READY,
+    val track: Track? = null,
+    val playing: Boolean = false,
+    val positionMs: Long = 0L,
+    /** `SystemClock.elapsedRealtime()` when [positionMs] was true. */
+    val positionAt: Long = 0L,
+    val speed: Float = 1f,
+    val queue: List<Track> = emptyList(),
+    /** Index of [track] in [queue], or -1 when unknown. */
+    val queueIndex: Int = -1,
+    val canPrevious: Boolean = false,
+    val canNext: Boolean = false,
+) {
+    fun positionNow(now: Long = SystemClock.elapsedRealtime()): Long {
+        val p = if (playing) positionMs + ((now - positionAt) * speed).toLong() else positionMs
+        val d = track?.durationMs ?: 0L
+        return if (d > 0) p.coerceIn(0L, d) else p.coerceAtLeast(0L)
+    }
+
+    fun progress(now: Long = SystemClock.elapsedRealtime()): Float {
+        val d = track?.durationMs ?: 0L
+        return if (d > 0) positionNow(now).toFloat() / d else 0f
+    }
+}
+
+/**
+ * Where the music comes from. The page only talks to this interface, so the YouTube Music
+ * remote and the bundled demo tunes are interchangeable.
+ */
+interface MusicSource {
+    val id: String
+    /** Begin observing (and, for the demo, preparing audio). Called when the page becomes active. */
+    fun start(context: Context)
+    /** Stop observing. Playback started elsewhere keeps going. */
+    fun stop()
+    /** Latest snapshot; cheap, safe to call every frame. */
+    val state: MusicState
+    fun playPause()
+    fun next()
+    fun previous()
+    /** Jump to an entry of [MusicState.queue]. */
+    fun playQueueItem(index: Int)
+    /**
+     * The big friendly button when nothing is playing: opens the official app, or starts the demo.
+     * Also used by the no-permission state to open the access settings.
+     */
+    fun openMusic(context: Context)
+}
