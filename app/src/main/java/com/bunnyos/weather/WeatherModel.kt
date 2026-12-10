@@ -22,6 +22,8 @@ data class Forecast(
     val code: Int,
     val isDay: Boolean,
     val days: List<DayForecast>,
+    /** Today's date where the forecast is for, which can differ from the watch's own clock. */
+    val localDate: LocalDate? = null,
 ) {
     val sky: Sky get() = skyFor(code, isDay)
 

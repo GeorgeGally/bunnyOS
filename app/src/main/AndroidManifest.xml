@@ -35,6 +35,10 @@
         <receiver
             android:name=".face.TimerDoneReceiver"
             android:exported="false" />
+        <activity
+            android:name=".weather.WeatherActivity"
+            android:exported="true"
+            android:label="Weather" />
         <service
             android:name=".StemKeyAccessibilityService"
             android:exported="true"
