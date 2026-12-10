@@ -49,7 +49,7 @@ Nothing flashes.
 
 ## Compass stack
 
-The approved compass is unchanged. Below it, reached by crown or swipe:
+The compass keeps its approved look (orange spring needle, N lights up, lime LED at the top edge, calibration figure-eight) but the dark tick bezel is gone: the cream plate runs to the screen edge like every other page, and the card inside is scaled up 1.15×. Below it, reached by crown or swipe:
 
 1. **Where am I**: latitude and longitude in the fat numerals with orange N/S/E/W, and a small orange ring that tightens as the fix improves. While searching, soft pills hold the place and an orange arc chases round the edge.
 2. **Drawing**: the walk is drawn live as a thick, slightly inflated orange line, auto-scaled to fit, with a moulded bead for "you are here" and the distance in metres, then kilometres. There are two buttons: reset (start again) and save (keep it; the drawing jiggles happily). Up to 10 drawings are kept privately on the watch.
