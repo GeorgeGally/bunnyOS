@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ADB="${ADB:-adb}"
+accessibility_service=com.bunnyos/com.bunnyos.StemKeyAccessibilityService
 packages=(
   com.google.android.apps.wearable.settings
   com.android.vending
@@ -20,3 +21,10 @@ for package in "${packages[@]}"; do
     "$ADB" shell pm disable-user --user 0 "$package"
   fi
 done
+services="$("$ADB" shell settings get secure enabled_accessibility_services | tr -d '\r')"
+[[ "$services" == "null" ]] && services=""
+if ! printf '%s' "$services" | tr ':' '\n' | grep -Fxq "$accessibility_service"; then
+  services="${services:+$services:}$accessibility_service"
+fi
+"$ADB" shell settings put secure enabled_accessibility_services "$services"
+"$ADB" shell settings put secure accessibility_enabled 1
