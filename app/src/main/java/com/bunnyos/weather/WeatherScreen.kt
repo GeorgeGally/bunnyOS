@@ -136,7 +136,7 @@ fun WeatherScreen(
     }
 }
 
-/** The gauge for [page]: that day's low-to-high on the week's scale, plus now on page 0. */
+/** The gauge for [page]: now (today) or the day's high on the week's scale, plus the low/high chips. */
 private fun ringFor(forecast: Forecast?, today: LocalDate, page: Int, days: List<DayForecast>, fresh: Boolean): Ring? {
     if (forecast == null) return null
     val day = if (page == 0) (if (fresh) forecast.day(today) else null) else days.getOrNull(page - 1)
@@ -146,7 +146,7 @@ private fun ringFor(forecast: Forecast?, today: LocalDate, page: Int, days: List
     val max = (week.maxOfOrNull { it.high } ?: day.high) + 1
     fun f(v: Int) = ((v - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0f, 1f)
     val now = if (page == 0) f(forecast.temperature) else null
-    return Ring(f(day.low), f(day.high), now, day.low, day.high)
+    return Ring(f(day.high), now, day.low, day.high)
 }
 
 private fun stale(state: WeatherUiState, nowMillis: Long, zone: ZoneId): String? {

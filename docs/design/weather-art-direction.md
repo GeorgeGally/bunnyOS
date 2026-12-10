@@ -41,7 +41,7 @@ Every weather piece is a soft clay object drawn in code:
 | Drops | `#B7DBFA` → `#78B6EE` → `#4A86C7` |
 | Bolt | `#FFE89A` → `#FFCD3C` |
 | Blush | `#FF8FA3` |
-| Gauge and chips | cool `#4F9BE8` → mild `#FFD04A` → warm `#FF6A26` |
+| Gauge and chips | cool `#4F9BE8` → pink `#F58BC4` → warm `#FF6A26` |
 
 ## Screens
 
@@ -50,8 +50,8 @@ Captain's words after the first clay round: "simplify weather even more", "the w
 - **Every page:** one word on top, one big clay character dead centre, one fat inflated temperature below it. Nothing else on the plate.
 - **Today:** the word is the weather ("Sunny", "Rainy", "Peekaboo"); the number is the temperature now. When the data is old, the word slot shows when it was fetched ("At 14:10").
 - **Day cards (swipe up or turn the crown):** the word is the day ("Tomorrow", "Saturday"); the number is the day's high.
-- **The bezel is a gauge.** Its grip ribs run from the lower left (cold) over the top to the lower right (warm) on a scale shared by the whole week. Ribs between the day's low and high light up blue through sunshine yellow to orange; on today a white clay marker sits at the current temperature. Two small inflated chips at the ends of the gauge hold the low (blue, down arrow) and the high (orange, up arrow).
-- **Page LEDs** sit at six o'clock in the housing; the current day is lit.
+- **The bezel is a gauge.** Captain: "if it was solid ring/line and started from the bottom, then maybe more interesting". A sunken track runs round the bezel from six o'clock, clockwise, on a scale shared by the whole week. A soft inflated line fills it from the start up to the current temperature (on later days, up to the day's high), turning from blue through pink to orange as it goes; a faint tail continues to today's high. A round white clay marker sits at now. Two small inflated chips at the bottom hold the low (blue, down arrow) and the high (orange, up arrow).
+- **Page LEDs** sit in the gap at six o'clock where the gauge starts; the current day is lit.
 - **Offline, nothing cached:** a grey sleeping cloud with floating z's, "Napping", "Needs Wi-Fi". **First load:** a plain cloud, "Looking".
 
 ## Numerals
