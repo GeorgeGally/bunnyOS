@@ -32,7 +32,9 @@ Not a conventional watch launcher: an original character, living graphical world
 3. Create a minimal Kotlin Wear OS app with an original full-screen character scene, tap input, crown support and a diagnostics overlay.
 4. Demonstrate wake/sleep/relaunch reliably on the physical watch before adding AI.
 
-This repository currently holds the plan. **Implementation is not yet started.**
+## Apps
+
+The standalone compass and weather modules are documented in [docs/apps-compass-weather.md](docs/apps-compass-weather.md). Their emulator screenshots are in [docs/screens](docs/screens/).
 
 ## References
 
