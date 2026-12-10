@@ -7,6 +7,8 @@ import com.bunnyos.face.FacePage
 import com.bunnyos.face.FaceWorld
 import com.bunnyos.location.CompassStack
 import com.bunnyos.location.CompassWorld
+import com.bunnyos.music.MusicPage
+import com.bunnyos.music.MusicWorld
 import com.bunnyos.weather.WeatherModule
 
 /** What the pager tells a page about its situation. */
@@ -40,6 +42,7 @@ object PageRegistry {
         BunnyPage("clock", scroll = { ClockWorld.scroll(it) }) { ctx -> ClockPage(ctx) },
         BunnyPage("weather") { WeatherModule() },
         BunnyPage("compass", scroll = { CompassWorld.scroll(it) }) { ctx -> CompassStack(ctx) },
+        BunnyPage("music", scroll = { MusicWorld.scroll(it) }) { ctx -> MusicPage(ctx) },
     )
 
     const val HOME = 0

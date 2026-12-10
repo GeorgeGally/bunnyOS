@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         lifecycle.addObserver(ambientObserver)
         ClockWorld.context = applicationContext
+        com.bunnyos.music.MusicWorld.init(applicationContext)
         setImmersive()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { homeRequest++ }
@@ -209,6 +210,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("reel", false)) Thread { ReelRecorder.renderReel(applicationContext) }.start()
         if (intent.getBooleanExtra("poses", false)) Thread { ReelRecorder.renderPoses(applicationContext) }.start()
         if (intent.getBooleanExtra("loops", false)) Thread { ReelRecorder.renderLoops(applicationContext) }.start()
+        com.bunnyos.music.MusicWorld.applyDemoExtras(intent)
         if (intent.getBooleanExtra("wffassets", false)) Thread { com.bunnyos.face.WatchFaceAssets.export(applicationContext) }.start()
     }
 
