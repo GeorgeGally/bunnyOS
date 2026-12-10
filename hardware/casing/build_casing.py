@@ -18,8 +18,6 @@ WALL = 2.0
 WATCH_D = 41.0
 WATCH_CLEARANCE = 0.2
 WATCH_CAVITY_D = WATCH_D + 2 * WATCH_CLEARANCE
-CHARGER_D = 29.0
-CHARGER_CLEARANCE = 0.5
 DISPLAY_OPENING_D = 34.0
 SCREW_D = 2.2
 SCREW_SPAN = 43.0
@@ -125,17 +123,12 @@ def cylinder(name, radius, depth, loc, axis="Z", vertices=96, mat=None, edge_bre
     return obj
 
 
-def cross_cutter(name, loc, length=1.2, width=0.24, depth=0.32):
-    half_length = length / 2
-    half_width = width / 2
-    outline = (
-        (-half_width, -half_length), (half_width, -half_length),
-        (half_width, -half_width), (half_length, -half_width),
-        (half_length, half_width), (half_width, half_width),
-        (half_width, half_length), (-half_width, half_length),
-        (-half_width, half_width), (-half_length, half_width),
-        (-half_length, -half_width), (-half_width, -half_width),
-    )
+def star_cutter(name, loc, outer=0.78, inner=0.55, depth=0.32, lobes=6):
+    outline = []
+    for i in range(lobes * 4):
+        angle = math.tau * i / (lobes * 4)
+        radius = outer if i % 4 in (0, 3) else inner
+        outline.append((radius * math.cos(angle), radius * math.sin(angle)))
     count = len(outline)
     vertices = [(x * MM, y * MM, z * MM) for z in (loc[2] - depth / 2, loc[2] + depth / 2) for x, y in outline]
     faces = [tuple(reversed(range(count))), tuple(range(count, 2 * count))]
@@ -216,17 +209,14 @@ def export_stl(filename, objects):
 def build():
     os.makedirs(OUT, exist_ok=True)
     clear_scene()
-    cream = material("Warm porcelain polymer", (0.74, 0.71, 0.64), 0.86)
-    orange = material("Signal orange", (0.70, 0.075, 0.004), 0.52)
+    cream = material("Warm porcelain polymer", (0.65, 0.60, 0.52), 0.88)
+    orange = material("Signal orange", (0.42, 0.08, 0.005), 0.52)
     dark = material("Charcoal hardware", (0.10, 0.105, 0.10), 0.42, 0.55)
-    glass = material("Display glass placeholder", (0.0001, 0.0001, 0.0001), 0.9, 0.0)
 
     base = rounded_prism("BASE shell", (CASE_X, CASE_Y, BASE_H), (0, 0, BASE_H / 2), CASE_CORNER, cream)
     watch_well_floor = WALL + 0.3
     watch_well = cylinder("temporary watch well", WATCH_CAVITY_D / 2, BASE_H - watch_well_floor + 0.3, (0, 0, (BASE_H + watch_well_floor + 0.3) / 2), edge_break=0)
     boolean(base, watch_well)
-    charger_port = cylinder("temporary charger aperture", (CHARGER_D + 2 * CHARGER_CLEARANCE) / 2, watch_well_floor + 0.8, (0, 0, watch_well_floor / 2), edge_break=0)
-    boolean(base, charger_port)
     for x in (-SCREW_SPAN / 2, SCREW_SPAN / 2):
         for y in (-SCREW_SPAN / 2, SCREW_SPAN / 2):
             bore = cylinder("temporary screw bore", SCREW_D / 2, BASE_H + 2, (x, y, BASE_H / 2), edge_break=0)
@@ -236,16 +226,18 @@ def build():
     top_z = BASE_H + PARTING_GAP + TOP_H / 2
     top = rounded_prism("TOP shell", (CASE_X, CASE_Y, TOP_H), (0, 0, top_z), CASE_CORNER, cream)
     cut_rounded_prism(top, (CASE_X - 2 * WALL, CASE_Y - 2 * WALL, TOP_H - WALL), (0, 0, top_z - WALL / 2), CASE_CORNER - WALL)
+    cut_rounded_prism(top, (CASE_X - 4.0, CASE_Y - 4.0, 0.36), (0, 0, BASE_H + PARTING_GAP + TOP_H - 0.18), CASE_CORNER - 2.0)
     display_cut = cylinder("temporary display opening", DISPLAY_OPENING_D / 2, TOP_H + 2, (0, 0, top_z))
     boolean(top, display_cut)
     for x in (-SCREW_SPAN / 2, SCREW_SPAN / 2):
         for y in (-SCREW_SPAN / 2, SCREW_SPAN / 2):
+            recess = cylinder("temporary screw seat", 1.55, 0.5, (x, y, BASE_H + PARTING_GAP + TOP_H - 0.25), edge_break=0)
+            boolean(top, recess)
             bore = cylinder("temporary screw bore", SCREW_D / 2, TOP_H + 2, (x, y, top_z))
             boolean(top, bore)
-    for i in range(5):
-        y = 18.5 + i * 2.0
-        slot = rounded_box("temporary grille slot", (14.0, 0.9, TOP_H + 2), (-3.0, y, top_z), 0.42)
-        boolean(top, slot)
+    for i in range(7):
+        rib = rounded_box("temporary raised top-edge grille rib", (0.9, 0.8, 12.0), (-11.0 + i * 1.7, CASE_Y / 2 + 0.1, top_z), 0.16, cream)
+        boolean(top, rib, "UNION")
     for x in (7.5, 9.5, 11.5):
         for y in (18.5, 20.5, 22.5):
             hole = cylinder("temporary speaker hole", 0.48, TOP_H + 2, (x, y, top_z), vertices=32)
@@ -255,18 +247,32 @@ def build():
         boolean(top, dot)
     apply_modifiers(top)
 
-    ring = cylinder("Crown extension", 4.5, 2.8, (CASE_X / 2, 6.5, top_z), "X", mat=orange)
-    cap = cylinder("Crown cap", 3.0, 4.0, (CASE_X / 2 + 3.2, 6.5, top_z), "X", vertices=48, mat=orange)
-    knurls = []
-    for tooth in range(32):
-        theta = math.tau * tooth / 32
-        ridge = rounded_box("Crown knurl", (3.2, 0.32, 0.32), (CASE_X / 2 + 3.2, 6.5 + math.cos(theta) * 2.95, top_z + math.sin(theta) * 2.95), 0.12, orange)
-        knurls.append(ridge)
-    button = rounded_box("Side button", (3.8, 9.0, 2.6), (CASE_X / 2 + 1.0, 1.5, BASE_H + PARTING_GAP + 2.7), 0.8, orange)
+    crown_y = 6.5
+    crown_recess = cylinder("temporary crown seat", 3.95, 2.4, (CASE_X / 2 - 1.0, crown_y, top_z), "X", edge_break=0)
+    boolean(top, crown_recess)
+    bpy.ops.mesh.primitive_torus_add(major_segments=96, minor_segments=20, major_radius=6.25 * MM, minor_radius=0.62 * MM, location=((CASE_X / 2 + 0.55) * MM, crown_y * MM, top_z * MM), rotation=(0, math.pi / 2, 0))
+    ring = bpy.context.object
+    ring.name = "Orange dial gasket"
+    ring.data.materials.append(orange)
+    bpy.ops.wm.obj_import(filepath=os.path.join(ROOT, "watchpod", "WatchPod_Crown-Extension.obj"), global_scale=MM)
+    cap = next(obj for obj in bpy.context.scene.objects if obj.type == "MESH" and obj.name.startswith("Crown_Extention"))
+    bounds = [tuple(vertex.co[axis] for vertex in cap.data.vertices) for axis in range(3)]
+    center = Vector(tuple((min(axis) + max(axis)) / 2 for axis in bounds))
+    for vertex in cap.data.vertices:
+        vertex.co -= center
+    cap.data.materials.clear()
+    cap.data.materials.append(cream)
+    cap.name = "WatchPod crown dial"
+    cap.location = ((CASE_X / 2 + 2.7) * MM, crown_y * MM, top_z * MM)
+    button_y = 1.5
+    button_z = BASE_H + PARTING_GAP + 2.7
+    button_recess = rounded_box("temporary side-button seat", (4.0, 9.0, 3.0), (CASE_X / 2, button_y, button_z), 1.2)
+    boolean(top, button_recess)
+    button = rounded_box("Side button", (2.2, 8.0, 2.2), (CASE_X / 2 - 0.85, button_y, button_z), 1.0, orange)
     screws = []
     for i, (x, y) in enumerate(((-1, -1), (-1, 1), (1, -1), (1, 1)), 1):
         screw = cylinder("Screw %d" % i, 1.0, 0.9, (x * SCREW_SPAN / 2, y * SCREW_SPAN / 2, BASE_H + PARTING_GAP + TOP_H - 0.45), mat=dark, edge_break=0)
-        cutter = cross_cutter("temporary screw drive", (x * SCREW_SPAN / 2, y * SCREW_SPAN / 2, BASE_H + PARTING_GAP + TOP_H - 0.08))
+        cutter = star_cutter("temporary screw drive", (x * SCREW_SPAN / 2, y * SCREW_SPAN / 2, BASE_H + PARTING_GAP + TOP_H - 0.08))
         boolean(screw, cutter)
         screws.append(screw)
 
@@ -275,27 +281,18 @@ def build():
         dot = cylinder("Status dot %d" % (i + 1), 0.34, 0.45, (-16.0 + i * 2.4, -19.3, BASE_H + PARTING_GAP + TOP_H - 0.18), vertices=32, mat=color)
         dots.append(dot)
 
-    watch_placeholder = cylinder("Watch face reference - not printable", DISPLAY_OPENING_D / 2, 12.3, (0, 0, BASE_H + PARTING_GAP + TOP_H - 6.15), mat=glass, edge_break=0)
     tag_lid = rounded_box("Tag pocket lid - illustrative only", (TAG_POCKET_X, TAG_POCKET_Y, 1.6), (0, -1, 1.1), 4, cream)
     tag_lid.hide_render = True
     tag_lid.hide_viewport = True
 
-    for obj in (base, top, ring, cap, *knurls, button, *screws, *dots, watch_placeholder):
+    for obj in (base, top, ring, cap, button, *screws, *dots):
         apply_modifiers(obj)
 
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in [cap, *knurls]:
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = cap
-    bpy.ops.object.join()
-
-    for obj in (base, top, ring, cap, button, *screws, *dots, watch_placeholder, tag_lid):
+    for obj in (base, top, ring, cap, button, *screws, *dots, tag_lid):
         obj["units"] = "millimetres"
-    watch_placeholder.hide_render = False
-    watch_placeholder.hide_viewport = False
 
-    floor_mat = material("Backdrop", (0.58, 0.55, 0.50), 0.9)
-    floor = rounded_box("Render ground", (20000, 20000, 1), (0, 0, -1.4), 0.2, floor_mat)
+    floor_mat = material("Backdrop", (0.60, 0.56, 0.50), 0.9)
+    floor = rounded_box("Render ground", (200000, 200000, 1), (0, 0, -1.4), 0.2, floor_mat)
     floor.hide_viewport = True
     floor.hide_render = False
 
@@ -304,20 +301,22 @@ def build():
     scene.unit_settings.scale_length = 1.0
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 24
-    scene.render.resolution_x = 1000
-    scene.render.resolution_y = 1000
+    scene.render.resolution_x = 1600
+    scene.render.resolution_y = 1600
     scene.render.resolution_percentage = 100
     scene.world.use_nodes = True
     world_shader = scene.world.node_tree.nodes.get("Background")
-    world_shader.inputs["Color"].default_value = (0.48, 0.46, 0.42, 1)
-    world_shader.inputs["Strength"].default_value = 0.35
+    world_shader.inputs["Color"].default_value = (0.76, 0.72, 0.66, 1)
+    world_shader.inputs["Strength"].default_value = 0.85
     scene.view_settings.view_transform = "AgX"
+    scene.view_settings.look = "AgX - Medium High Contrast"
+    scene.view_settings.exposure = -0.85
     add_area("Key softbox", (65, -65, 105), 0.55, 90, (0, 0, 8))
     add_area("Fill softbox", (-70, -20, 60), 0.32, 80, (0, 0, 8))
     add_area("Rim softbox", (10, 80, 75), 0.42, 70, (0, 0, 8))
 
     assembled = [base, top, ring, cap, button, *screws, *dots]
-    display_objects = [*assembled, watch_placeholder]
+    display_objects = list(assembled)
     original_matrices = {obj: obj.matrix_world.copy() for obj in display_objects}
     stage = bpy.data.objects.new("Render-only upright presentation", None)
     bpy.context.collection.objects.link(stage)
@@ -329,7 +328,7 @@ def build():
     views = {
         "assembled-isometric.png": add_camera("Camera isometric", (105, -155, 105), (0, 0, CASE_Y / 2)),
         "front.png": add_camera("Camera front", (0, -155, CASE_Y / 2 + 55), (0, 0, CASE_Y / 2)),
-        "back.png": add_camera("Camera back", (0, 155, CASE_Y / 2 + 55), (0, 0, CASE_Y / 2)),
+        "side.png": add_camera("Camera side", (155, 0, CASE_Y / 2 + 18), (0, 0, CASE_Y / 2)),
     }
     for filename, camera in views.items():
         scene.camera = camera
