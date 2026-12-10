@@ -15,10 +15,13 @@ data class FaceLayout(
     val mouthGap: Float, val gazeX: Float, val gazeY: Float, val stroke: Float
 ) {
     companion object {
-        /** Two round, inflated eyes (ovals and pills, never corners) sitting low and close on the dial. */
+        /** Two big round eyeballs (ovals and pills, never corners), centred on the black page. */
         val SOFT = FaceLayout(sep = 9.2f, eyeY = 1.0f, w = 7.4f, h = 8.4f, round = 1.0f, mouthGap = 3.0f, gazeX = 4.4f, gazeY = 3.0f, stroke = 0.95f)
     }
 }
+
+/** Pupil radius as a fraction of the eye's smaller half-size. */
+private const val PUPIL_R = 0.56f
 
 /**
  * Turns the brain's state into vector primitives and stamps them into a raster.
@@ -172,6 +175,38 @@ class FaceScene {
                     d = Sdf.mix(d, ds, spiral)
                 }
                 d
+            }
+
+            // pupils: a dark disc and two catchlights inside each round eye. They look a little
+            // further than the eye moves, so the gaze reads; they fade out when the eye turns into
+            // an arch, a heart or a spiral, and get small when the eyes open wide.
+            // ...and when the eye narrows to a slit (bored, mid-blink) they slip away
+            val pupilA = (1f - max(arch, max(heart, spiral))) * ((hl - 1.6f) / 1.6f).coerceIn(0f, 1f)
+            if (pupilA > 0.02f) {
+                val openWide = max(0f, hMul - 1f)
+                val pr = min(w, h0) * PUPIL_R / (1f + 1.4f * openWide)
+                val pcx = ex + gx * w * 0.3f - side * w * 0.05f
+                val pcy = ey + lidDrop + gy * hl * 0.3f + hl * 0.12f
+                fun eyeD(fx: Float, fy: Float): Float {
+                    val lx = fx - ex
+                    val ly = fy - ey
+                    val py = ly - lidDrop
+                    var d = Sdf.roundBox(tc * lx + ts * py, -ts * lx + tc * py, w, hl, rad)
+                    if (bot > 0.002f) {
+                        val ccy = h - 2f * h * bot + rc
+                        d = Sdf.smax(d, rc - kotlin.math.sqrt(lx * lx + (ly - ccy) * (ly - ccy)), 2.6f)
+                    }
+                    return d
+                }
+                stampFace(r, pcx - pr - 1f, pcy - pr - 1f, pcx + pr + 1f, pcy + pr + 1f, pupilA, r.pupil) { fx, fy ->
+                    max(Sdf.circle(fx, fy, pcx, pcy, pr), eyeD(fx, fy) + 0.35f)
+                }
+                val big = pr * 0.32f
+                val small = pr * 0.13f
+                stampFace(r, pcx - pr, pcy - pr, pcx + pr, pcy + pr, pupilA, r.spark) { fx, fy ->
+                    val inEye = eyeD(fx, fy) + 0.35f
+                    max(min(Sdf.circle(fx, fy, pcx - pr * 0.36f, pcy - pr * 0.38f, big), Sdf.circle(fx, fy, pcx + pr * 0.38f, pcy + pr * 0.36f, small)), inEye)
+                }
             }
 
             // blush

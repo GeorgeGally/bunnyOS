@@ -50,6 +50,8 @@ class FaceRenderer {
         val light = fine.light
         val blush = fine.blush
         val night = fine.night
+        val pupil = fine.pupil
+        val spark = fine.spark
         val depth = fine.depth
         val cell = fine.cell
         // bevel profile: a quarter circle over BEVEL units from the edge
@@ -76,15 +78,26 @@ class FaceRenderer {
                 val spec = max(0f, nx * HX + ny * HY + nz * HZ).pow(28f)
                 val lift = (diffuse - LZ) * 1.35f
                 val br: Float; val bg: Float; val bb: Float
-                // warm cream moulded light; orange for cheeks and hearts
+                // warm cream moulded eyeballs; orange for cheeks and hearts; a glossy charcoal pupil
+                // printed on the dome, with white catchlights
                 when {
                     cov == b -> { br = 255f; bg = 96f; bb = 38f }
                     else -> { br = 238f; bg = 230f; bb = 216f }
                 }
+                val p = pupil[i]; val sp = spark[i]
                 val gain = if (cov == b) 120f else 70f
-                val r = ((br + lift * gain + spec * 60f) * dim).coerceIn(0f, 255f)
-                val g = ((bg + lift * gain + spec * 60f) * dim).coerceIn(0f, 255f)
-                val bl = ((bb + lift * gain * 0.95f + spec * 60f) * dim).coerceIn(0f, 255f)
+                var r = br + lift * gain
+                var g = bg + lift * gain
+                var bl = bb + lift * gain * 0.95f
+                if (p > 0f) {
+                    r += (PUPIL_RGB[0] + lift * 40f - r) * p
+                    g += (PUPIL_RGB[1] + lift * 40f - g) * p
+                    bl += (PUPIL_RGB[2] + lift * 40f - bl) * p
+                }
+                r += (255f - r) * sp; g += (255f - g) * sp; bl += (255f - bl) * sp
+                r = ((r + spec * 60f) * dim).coerceIn(0f, 255f)
+                g = ((g + spec * 60f) * dim).coerceIn(0f, 255f)
+                bl = ((bl + spec * 60f) * dim).coerceIn(0f, 255f)
                 pixels[i] = Color.argb((cov * 255f).roundToInt(), r.roundToInt(), g.roundToInt(), bl.roundToInt())
             }
         }
@@ -104,6 +117,8 @@ class FaceRenderer {
             val m = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); floatArrayOf(v[0] / m, v[1] / m, v[2] / m)
         }
         private val HX = H[0]; private val HY = H[1]; private val HZ = H[2]
+
+        private val PUPIL_RGB = floatArrayOf(34f, 30f, 28f)
 
         /** Eyes glow a little softer after bedtime. */
         private const val NIGHT_DIM = 0.72f
