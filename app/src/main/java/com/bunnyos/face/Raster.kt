@@ -17,13 +17,16 @@ class Raster(val n: Int) {
     val light = FloatArray(n * n)
     val blush = FloatArray(n * n)
     val night = FloatArray(n * n)
+    /** Pupils (dark) and catchlights (white), drawn inside the eyes. */
+    val pupil = FloatArray(n * n)
+    val spark = FloatArray(n * n)
     /** Deepest inside distance of any shape at each cell, for the moulded (inflated) shading. */
     val depth = FloatArray(n * n)
     /** Anti-alias width in layout units. */
     var aa = cell
 
     fun clear() {
-        light.fill(0f); blush.fill(0f); night.fill(0f); depth.fill(0f)
+        light.fill(0f); blush.fill(0f); night.fill(0f); pupil.fill(0f); spark.fill(0f); depth.fill(0f)
     }
 
     fun cx(i: Int) = (i + 0.5f) * cell - half
