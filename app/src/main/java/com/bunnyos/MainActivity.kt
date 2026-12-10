@@ -1,49 +1,91 @@
 package com.bunnyos
 
-import android.os.Bundle
 import android.content.Intent
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.unit.sp
+import androidx.wear.ambient.AmbientLifecycleObserver
+import com.bunnyos.face.AmbientFace
+import com.bunnyos.face.Expression
+import com.bunnyos.face.FaceWorld
+import com.bunnyos.face.ReelRecorder
+import com.bunnyos.pages.PageContext
+import com.bunnyos.pages.PageRegistry
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
+    private var ambient by mutableStateOf(false)
+    private var ambientTick by mutableLongStateOf(0L)
+    private var burnIn by mutableStateOf(true)
+    private var showDiagnostics by mutableStateOf(false)
+    private var homeRequest by mutableLongStateOf(0L)
+
+    private val ambientObserver = AmbientLifecycleObserver(
+        this,
+        object : AmbientLifecycleObserver.AmbientLifecycleCallback {
+            override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
+                burnIn = true
+                ambient = true
+                ambientTick++
+            }
+
+            override fun onUpdateAmbient() { ambientTick++ }
+
+            override fun onExitAmbient() {
+                ambient = false
+                homeRequest++
+                FaceWorld.brain.setClock(false)
+                FaceWorld.brain.blinkNow()
+            }
+        }
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycle.addObserver(ambientObserver)
         setImmersive()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = Unit
+            override fun handleOnBackPressed() { homeRequest++ }
         })
-        setContent { BunnyWorld() }
+        applyDemoExtras(intent)
+        setContent {
+            if (ambient) AmbientFace(ambientTick, burnIn) else Home(homeRequest, showDiagnostics)
+        }
     }
 
     override fun onResume() {
@@ -55,8 +97,39 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         setImmersive()
+        applyDemoExtras(intent)
     }
 
+    /**
+     * Debug-only staging for screenshots and review renders, e.g.
+     * `adb shell am start -n com.bunnyos/.MainActivity --es pose love --ef hour 22.5 --ez clock true`.
+     */
+    private fun applyDemoExtras(intent: Intent) {
+        if (!BuildConfig.DEBUG) return
+        val brain = FaceWorld.brain
+        intent.getStringExtra("pose")?.let { name ->
+            Expression.byName(name)?.let { e ->
+                FaceWorld.frozen = true
+                brain.autonomous = false
+                brain.puppet = true
+                brain.show(e)
+            }
+        }
+        if (intent.getBooleanExtra("live", false)) {
+            FaceWorld.frozen = false
+            brain.autonomous = true
+            brain.puppet = false
+        }
+        if (intent.hasExtra("hour")) FaceWorld.hourOverride = intent.getFloatExtra("hour", 12f).takeIf { it >= 0f }
+        if (intent.hasExtra("clock")) brain.setClock(intent.getBooleanExtra("clock", false))
+        if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
+        if (intent.hasExtra("page")) homeRequest = -1L - intent.getIntExtra("page", 0)
+        showDiagnostics = intent.getBooleanExtra("diagnostics", showDiagnostics)
+        if (intent.getBooleanExtra("reel", false)) Thread { ReelRecorder.renderReel(applicationContext) }.start()
+        if (intent.getBooleanExtra("poses", false)) Thread { ReelRecorder.renderPoses(applicationContext) }.start()
+    }
+
+    @Suppress("DEPRECATION")
     private fun setImmersive() {
         window.decorView.systemUiVisibility = (
             android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
@@ -69,88 +142,87 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun BunnyWorld() {
-    var mood by remember { mutableIntStateOf(0) }
-    var turn by remember { mutableIntStateOf(0) }
-    var showDiagnostics by remember { mutableStateOf(false) }
-    val focusRequester = remember { FocusRequester() }
+/**
+ * The home world: a horizontal pager over [PageRegistry]. Horizontal swipes always move
+ * between pages in both directions; vertical gestures, taps and the crown belong to the page.
+ * `homeRequest` > 0 springs back to the face; a negative value -1-n jumps to page n.
+ */
+@Composable
+private fun Home(homeRequest: Long, showDiagnostics: Boolean) {
+    val pages = PageRegistry.pages
+    val pager = rememberPagerState(initialPage = PageRegistry.HOME) { pages.size }
+
+    LaunchedEffect(homeRequest) {
+        when {
+            homeRequest > 0 -> pager.animateScrollToPage(PageRegistry.HOME, animationSpec = spring(dampingRatio = 0.82f, stiffness = 260f))
+            homeRequest < 0 -> pager.scrollToPage((-1 - homeRequest).toInt().coerceIn(0, pages.size - 1))
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 0,
+            flingBehavior = PagerDefaults.flingBehavior(
+                state = pager,
+                snapAnimationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+            ),
+            key = { pages[it].id },
+        ) { index ->
+            val active = !pager.isScrollInProgress && pager.currentPage == index
+            pages[index].content(PageContext(active = active || pager.settledPage == index, ambient = false))
+        }
+        PageIndicator(pager, Modifier.align(Alignment.BottomCenter))
+        if (BuildConfig.DEBUG && showDiagnostics) Diagnostics(pager)
+    }
+}
+
+/** Three small marks near the bottom edge; visible while swiping and briefly after. */
+@Composable
+private fun PageIndicator(pager: PagerState, modifier: Modifier) {
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.isScrollInProgress to pager.settledPage }.collect { (scrolling, _) ->
+            if (scrolling) alpha.animateTo(1f, tween(120)) else {
+                delay(1100)
+                alpha.animateTo(0f, tween(420))
+            }
+        }
+    }
+    Canvas(modifier.padding(bottom = 22.dp).fillMaxSize()) {
+        val a = alpha.value
+        if (a <= 0.01f) return@Canvas
+        val n = pager.pageCount
+        val u = size.minDimension / 60f
+        val pos = pager.currentPage + pager.currentPageOffsetFraction
+        val gap = 3.2f * u
+        val y = size.height - 1.2f * u
+        val x0 = size.width / 2f - (n - 1) * gap / 2f
+        for (i in 0 until n) {
+            val near = (1f - abs(pos - i)).coerceIn(0f, 1f)
+            val w = (1.3f + 1.6f * near) * u
+            val h = 1.3f * u
+            val cx = x0 + i * gap
+            drawRoundRect(
+                Color(0xFFFFF6EA).copy(alpha = a * (0.32f + 0.68f * near)),
+                Offset(cx - w / 2f, y - h / 2f), Size(w, h), CornerRadius(h / 2f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun Diagnostics(pager: PagerState) {
     val context = LocalContext.current
     val battery = context.getSystemService(android.os.BatteryManager::class.java)
         .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
     val freeMemory = Runtime.getRuntime().freeMemory() / (1024 * 1024)
-
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .focusRequester(focusRequester)
-            .focusable()
-            .onRotaryScrollEvent {
-                turn = (turn + if (it.verticalScrollPixels > 0) 1 else -1).coerceIn(-3, 3)
-                true
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { mood = (mood + 1) % 3 },
-                    onLongPress = { if (BuildConfig.DEBUG) showDiagnostics = !showDiagnostics }
-                )
-            }
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val unit = size.minDimension
-            drawRect(Color(0xFF101C30))
-            drawCircle(Color(0xFF1B3150), radius = unit * 0.42f, center = Offset(cx, cy))
-            drawCircle(Color(0xFF233C5A), radius = unit * 0.34f, center = Offset(cx, cy + unit * 0.035f))
-
-            val earTilt = turn * unit * 0.008f
-            val leftEar = Path().apply {
-                moveTo(cx - unit * 0.16f, cy - unit * 0.13f)
-                quadraticTo(cx - unit * 0.28f - earTilt, cy - unit * 0.43f, cx - unit * 0.08f, cy - unit * 0.25f)
-                close()
-            }
-            val rightEar = Path().apply {
-                moveTo(cx + unit * 0.02f, cy - unit * 0.25f)
-                quadraticTo(cx + unit * 0.23f + earTilt, cy - unit * 0.48f, cx + unit * 0.15f, cy - unit * 0.12f)
-                close()
-            }
-            drawPath(leftEar, Color(0xFFE9DCCB))
-            drawPath(rightEar, Color(0xFFE9DCCB))
-            drawPath(leftEar, Color(0xFF9F8E84), style = Stroke(width = unit * 0.012f))
-            drawPath(rightEar, Color(0xFF9F8E84), style = Stroke(width = unit * 0.012f))
-            drawOval(Color(0xFFF5EBDD), topLeft = Offset(cx - unit * 0.22f, cy - unit * 0.26f), size = Size(unit * 0.44f, unit * 0.49f))
-            if (mood == 2) {
-                drawLine(Color(0xFF263449), Offset(cx - unit * 0.095f, cy - unit * 0.045f), Offset(cx - unit * 0.055f, cy - unit * 0.045f), unit * 0.009f)
-                drawLine(Color(0xFF263449), Offset(cx + unit * 0.055f, cy - unit * 0.045f), Offset(cx + unit * 0.095f, cy - unit * 0.045f), unit * 0.009f)
-            } else {
-                drawCircle(Color(0xFF263449), unit * 0.018f, Offset(cx - unit * 0.075f, cy - unit * 0.045f))
-                drawCircle(Color(0xFF263449), unit * 0.018f, Offset(cx + unit * 0.075f, cy - unit * 0.045f))
-            }
-            drawCircle(Color(0xFFE79591), unit * 0.026f, Offset(cx, cy + unit * 0.015f))
-            if (mood == 1) {
-                drawArc(Color(0xFF765E5A), 20f, 140f, false, Offset(cx - unit * 0.045f, cy + unit * 0.015f), Size(unit * 0.09f, unit * 0.07f), style = Stroke(unit * 0.009f))
-            } else {
-                drawLine(Color(0xFF765E5A), Offset(cx - unit * 0.035f, cy + unit * 0.065f), Offset(cx + unit * 0.035f, cy + unit * 0.065f), unit * 0.008f)
-            }
-            drawCircle(Color(0xFFFFD88A), unit * 0.014f, Offset(cx - unit * 0.28f, cy + unit * 0.25f))
-            drawCircle(Color(0xFFFFD88A), unit * 0.01f, Offset(cx + unit * 0.29f, cy + unit * 0.17f))
-            if (BuildConfig.DEBUG && showDiagnostics) {
-                drawRect(Color(0xCC08111F), Offset(unit * 0.12f, unit * 0.12f), Size(unit * 0.76f, unit * 0.15f))
-                drawCircle(Color(0xFF75D6C2), unit * 0.018f, Offset(unit * 0.17f, unit * 0.19f))
-                drawLine(Color.White, Offset(unit * 0.23f, unit * 0.19f), Offset(unit * 0.69f, unit * 0.19f), unit * 0.008f)
-            }
-        }
-        if (BuildConfig.DEBUG && showDiagnostics) {
-            BasicText(
-                text = "HOME · MOOD $mood · CROWN $turn\nRAM ${freeMemory} MB · BATTERY $battery%\nMIC OFF · AUDIO OFF · AI OFF · ERR 0",
-                modifier = Modifier.fillMaxWidth(0.7f).align(Alignment.TopCenter).padding(top = 24.dp),
-                style = TextStyle(color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
-            )
-        }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BasicText(
+            text = "page ${PageRegistry.pages[pager.currentPage].id} · ${FaceWorld.brain.expression.label}\nRAM $freeMemory MB · battery $battery%",
+            modifier = Modifier.padding(top = 40.dp),
+            style = TextStyle(color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
+        )
     }
 }
