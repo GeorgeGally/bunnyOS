@@ -61,8 +61,8 @@ object P {
 enum class Expression(val label: String, private val build: FloatArray.() -> Unit) {
     NEUTRAL("neutral", {}),
     HAPPY("happy", {
-        this[P.H_L] = 0.96f; this[P.H_R] = 0.96f
-        this[P.LID_BOT] = 0.34f
+        this[P.H_L] = 0.94f; this[P.H_R] = 0.94f; this[P.ROUND] = 0.25f
+        this[P.LID_BOT] = 0.3f
         this[P.MOUTH_A] = 1f; this[P.MOUTH_W] = 0.5f; this[P.MOUTH_CURVE] = 1f
         this[P.BLUSH] = 0.7f; this[P.LOOK_Y] = -0.15f
     }),
@@ -92,7 +92,7 @@ enum class Expression(val label: String, private val build: FloatArray.() -> Uni
     }),
     LISTENING("listening", {
         this[P.W_L] = 1.06f; this[P.W_R] = 1.0f; this[P.H_L] = 1.12f; this[P.H_R] = 1.04f
-        this[P.BROW_A] = 0.9f; this[P.BROW_Y_L] = 0.75f; this[P.BROW_Y_R] = 0.62f; this[P.BROW_ANG] = -0.14f
+        this[P.BROW_A] = 1f; this[P.BROW_Y_L] = 0.75f; this[P.BROW_Y_R] = 0.62f; this[P.BROW_ANG] = -0.14f
         this[P.LISTEN] = 1f; this[P.TILT] = -0.09f; this[P.LOOK_Y] = -0.2f
     }),
     THINKING("thinking", {
@@ -118,7 +118,6 @@ enum class Expression(val label: String, private val build: FloatArray.() -> Uni
         this[P.LID_L] = 0.66f; this[P.LID_R] = 0.7f; this[P.LID_ANG] = -0.08f
         this[P.H_L] = 0.94f; this[P.H_R] = 0.94f
         this[P.ZZZ] = 1f; this[P.LOOK_Y] = 0.55f; this[P.TILT] = 0.05f
-        this[P.MOUTH_A] = 0.7f; this[P.MOUTH_W] = 0.22f; this[P.MOUTH_CURVE] = 0.2f
     }),
     COFFEE("coffee break", {
         this[P.LID_L] = 0.42f; this[P.LID_R] = 0.42f; this[P.LID_BOT] = 0.12f
@@ -130,7 +129,7 @@ enum class Expression(val label: String, private val build: FloatArray.() -> Uni
     SAD("sad", {
         this[P.LID_L] = 0.3f; this[P.LID_R] = 0.3f; this[P.LID_ANG] = -0.42f
         this[P.H_L] = 0.92f; this[P.H_R] = 0.92f
-        this[P.BROW_A] = 0.9f; this[P.BROW_Y_L] = 0.35f; this[P.BROW_Y_R] = 0.35f; this[P.BROW_ANG] = -0.42f
+        this[P.BROW_A] = 1f; this[P.BROW_Y_L] = 0.35f; this[P.BROW_Y_R] = 0.35f; this[P.BROW_ANG] = -0.42f
         this[P.MOUTH_A] = 1f; this[P.MOUTH_W] = 0.42f; this[P.MOUTH_CURVE] = -0.9f
         this[P.LOOK_Y] = 0.6f; this[P.TEAR] = 1f; this[P.EYES_Y] = 0.06f
     }),
@@ -154,7 +153,7 @@ enum class Expression(val label: String, private val build: FloatArray.() -> Uni
     }),
     EXCITED("excited", {
         this[P.W_L] = 1.08f; this[P.W_R] = 1.08f; this[P.H_L] = 1.1f; this[P.H_R] = 1.1f
-        this[P.LID_BOT] = 0.26f
+        this[P.ROUND] = 0.55f
         this[P.MOUTH_A] = 1f; this[P.MOUTH_OPEN] = 0.7f; this[P.MOUTH_W] = 0.5f; this[P.MOUTH_CURVE] = 1f
         this[P.SPARK] = 1f; this[P.BLUSH] = 0.5f
     });

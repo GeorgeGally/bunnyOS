@@ -35,6 +35,5 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.wear:wear:1.3.0")
-    implementation("androidx.wear.watchface:watchface:1.2.1")
     testImplementation("junit:junit:4.13")
 }

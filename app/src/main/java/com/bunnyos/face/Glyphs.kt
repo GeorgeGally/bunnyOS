@@ -1,11 +1,12 @@
 package com.bunnyos.face
 
-import kotlin.math.max
-import kotlin.math.min
+import android.graphics.Path
+import android.graphics.RectF
 
 /**
- * Rounded-stroke numerals drawn from the same primitives as the face. Each glyph lives in a
- * 6 × 10 box (y down) and is a handful of segments, arcs, rings and one rounded rectangle.
+ * Monoline numerals in the compass letter family: segments, arcs and rings stroked with round
+ * caps and joins. Each glyph lives in a 6 × 10 box (y down). The same paths are drawn on the
+ * dial and fat and inflated on the digital clock.
  */
 object Glyphs {
     private const val SEG = 0
@@ -16,13 +17,14 @@ object Glyphs {
     private class G(val advance: Float, val shift: Float, val prims: Array<FloatArray>)
 
     private fun seg(ax: Float, ay: Float, bx: Float, by: Float) = floatArrayOf(SEG.toFloat(), ax, ay, bx, by)
+    /** Arc from a0 to a1, radians, y-down screen angles (clockwise). */
     private fun arc(cx: Float, cy: Float, r: Float, a0: Float, a1: Float) = floatArrayOf(ARC.toFloat(), cx, cy, r, a0, a1)
     private fun ring(cx: Float, cy: Float, r: Float) = floatArrayOf(RING.toFloat(), cx, cy, r)
     private fun rbox(cx: Float, cy: Float, hw: Float, hh: Float, r: Float) = floatArrayOf(RBOX.toFloat(), cx, cy, hw, hh, r)
 
     private val digits = arrayOf(
         G(6f, 0f, arrayOf(rbox(3f, 5f, 3f, 5f, 3f))),
-        G(4.0f, -1.1f, arrayOf(seg(1.2f, 2.3f, 3.7f, 0f), seg(3.7f, 0f, 3.7f, 10f))),
+        G(3.4f, -1.2f, arrayOf(seg(1.2f, 2.2f, 3.6f, 0f), seg(3.6f, 0f, 3.6f, 10f))),
         G(6f, 0f, arrayOf(arc(3f, 3f, 3f, -3.1f, 0.62f), seg(5.45f, 4.75f, 0f, 10f), seg(0f, 10f, 6f, 10f))),
         G(6f, 0f, arrayOf(arc(3f, 2.6f, 2.6f, -2.8f, 1.5708f), arc(3f, 7.35f, 2.65f, -1.5708f, 2.8f))),
         G(6f, 0f, arrayOf(seg(4.5f, 10f, 4.5f, 0f), seg(4.5f, 0f, 0f, 6.9f), seg(0f, 6.9f, 6f, 6.9f))),
@@ -33,64 +35,63 @@ object Glyphs {
         G(6f, 0f, arrayOf(ring(3f, 3f, 3f), seg(5.55f, 4.4f, 1.0f, 10f))),
     )
 
-    private fun glyphDistance(g: G, x: Float, y: Float): Float {
-        var d = Float.MAX_VALUE
-        for (p in g.prims) {
-            val dd = when (p[0].toInt()) {
-                SEG -> Sdf.segment(x, y, p[1], p[2], p[3], p[4])
-                ARC -> Sdf.arc(x, y, p[1], p[2], p[3], p[4], p[5])
-                RING -> kotlin.math.abs(Sdf.circle(x, y, p[1], p[2], p[3]))
-                else -> kotlin.math.abs(Sdf.roundBox(x - p[1], y - p[2], p[3], p[4], p[5]))
-            }
-            if (dd < d) d = dd
-        }
-        return d
-    }
-
-    const val GAP = 2.3f
     const val COLON_W = 1.2f
 
-    /** Total width in glyph units of a string of digits and ':' */
-    fun width(text: String): Float {
+    /** Advance width of a digit in glyph units. */
+    fun advance(ch: Char): Float = digits[ch - '0'].advance
+    private val oval = RectF()
+
+    /** Space between characters; a colon gets more air so its dots never touch the digits. */
+    private fun gapAfter(text: String, i: Int, gap: Float) =
+        if (text[i] == ':' || text.getOrNull(i + 1) == ':') gap * COLON_GAP else gap
+
+    /** Extra air either side of a colon, as a multiple of the normal gap. */
+    const val COLON_GAP = 1.7f
+
+    /** Width in glyph units of a string of digits and ':' with `gap` between characters. */
+    fun width(text: String, gap: Float): Float {
         var w = 0f
         text.forEachIndexed { i, ch ->
             w += if (ch == ':') COLON_W else digits[ch - '0'].advance
-            if (i < text.length - 1) w += GAP
+            if (i < text.length - 1) w += gapAfter(text, i, gap)
         }
         return w
     }
 
     /**
-     * Stamp `text` centred at (cx, cy) in screen layout units with glyph height `h` and
-     * stroke half-width `t` (layout units). `colonAlpha` lets the colon breathe.
+     * Build the stroke path of `text` centred at (cx, cy) with glyph height `h` (pixels).
+     * Colons are left out; their centre is written to `colonOut` (x, yTop, yBottom) when given.
      */
-    fun stamp(raster: Raster, channel: FloatArray, text: String, cx: Float, cy: Float, h: Float, t: Float, alpha: Float, colonAlpha: Float) {
+    fun path(out: Path, text: String, cx: Float, cy: Float, h: Float, gap: Float, colonOut: FloatArray? = null) {
+        out.reset()
         val k = h / 10f
-        var x = cx - width(text) * k / 2f
+        var x = cx - width(text, gap) * k / 2f
         val top = cy - h / 2f
         text.forEachIndexed { i, ch ->
             if (ch == ':') {
-                val dx = x + COLON_W * k / 2f
-                val r = max(t * 1.05f, 0.55f)
-                raster.stamp(dx - r, top + 3.1f * k - r, dx + r, top + 3.1f * k + r, alpha * colonAlpha, channel) { px, py ->
-                    Sdf.circle(px, py, dx, top + 3.1f * k, r)
-                }
-                raster.stamp(dx - r, top + 7.3f * k - r, dx + r, top + 7.3f * k + r, alpha * colonAlpha, channel) { px, py ->
-                    Sdf.circle(px, py, dx, top + 7.3f * k, r)
-                }
+                colonOut?.let { it[0] = x + COLON_W * k / 2f; it[1] = top + 3.0f * k; it[2] = top + 7.4f * k }
                 x += COLON_W * k
             } else {
                 val g = digits[ch - '0']
                 val gx = x + g.shift * k
-                raster.stamp(gx - t, top - t, gx + 6f * k + t, top + h + t, alpha, channel) { px, py ->
-                    glyphDistance(g, (px - gx) / k, (py - top) / k) * k - t
+                for (p in g.prims) {
+                    when (p[0].toInt()) {
+                        SEG -> { out.moveTo(gx + p[1] * k, top + p[2] * k); out.lineTo(gx + p[3] * k, top + p[4] * k) }
+                        ARC -> {
+                            val cxp = gx + p[1] * k; val cyp = top + p[2] * k; val r = p[3] * k
+                            oval.set(cxp - r, cyp - r, cxp + r, cyp + r)
+                            out.arcTo(oval, Math.toDegrees(p[4].toDouble()).toFloat(), Math.toDegrees((p[5] - p[4]).toDouble()).toFloat(), true)
+                        }
+                        RING -> out.addCircle(gx + p[1] * k, top + p[2] * k, p[3] * k, Path.Direction.CW)
+                        else -> {
+                            oval.set(gx + (p[1] - p[3]) * k, top + (p[2] - p[4]) * k, gx + (p[1] + p[3]) * k, top + (p[2] + p[4]) * k)
+                            out.addRoundRect(oval, p[5] * k, p[5] * k, Path.Direction.CW)
+                        }
+                    }
                 }
                 x += g.advance * k
             }
-            if (i < text.length - 1) x += GAP * k
+            if (i < text.length - 1) x += gapAfter(text, i, gap) * k
         }
     }
-
-    @Suppress("unused")
-    private fun clamp(v: Float, lo: Float, hi: Float) = min(hi, max(lo, v))
 }

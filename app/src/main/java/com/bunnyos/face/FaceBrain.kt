@@ -72,8 +72,6 @@ class FaceBrain(seed: Long = System.nanoTime()) {
     val scaleY get() = body.x[3]
     val offsetY get() = body.x[4]
     val offsetX get() = body.x[7]
-    /** 0 = full face, 1 = clock composition (eyes above the time). */
-    val clock get() = body.x[6].coerceIn(0f, 1f)
 
     var time = 0f; private set
     var blink = 0f; private set
@@ -109,7 +107,6 @@ class FaceBrain(seed: Long = System.nanoTime()) {
     private var touchReleasedAt = -10f
     private var listening = false
     private val tapTimes = ArrayDeque<Float>()
-    private var crownAccum = 0f
     private val crownSteps = ArrayDeque<Float>()
     private var wheelIndex = 0
     private var pendingRight: FloatArray? = null
@@ -120,13 +117,16 @@ class FaceBrain(seed: Long = System.nanoTime()) {
     private var dizzyUntil = 0f
     private var lastMinute = -1
 
-    fun setClock(on: Boolean, instant: Boolean = false) {
-        if (instant) body.set(6, if (on) 1f else 0f) else body.target[6] = if (on) 1f else 0f
+    // something on screen worth watching (the second hand), refreshed by the host every frame
+    private var attnX = 0f
+    private var attnY = 0f
+    private var attnUntil = -1f
+
+    /** Look at a screen-normalised point for the next moment (call every frame to keep looking). */
+    fun attend(nx: Float, ny: Float) {
+        attnX = nx; attnY = ny; attnUntil = time + 0.15f
     }
 
-    fun toggleClock() { setClock(body.target[6] < 0.5f); blinkNow(); anticipate(0.5f) }
-
-    val clockTarget get() = body.target[6] > 0.5f
 
     // ------------------------------------------------------------------ expressions
 
@@ -243,26 +243,24 @@ class FaceBrain(seed: Long = System.nanoTime()) {
         then(1.5f) { show(Expression.HAPPY, 1.8f); nod() }
     }
 
-    /** Crown rotation in pixels; walks through the expression wheel. */
-    fun crown(delta: Float) {
+    /**
+     * Crown or vertical swipe on the face: one step through the expression wheel.
+     * Spinning the crown fast makes the creature dizzy.
+     */
+    fun stepExpression(dir: Int) {
         lastInteraction = time
-        crownAccum += delta
-        val step = 48f
-        while (abs(crownAccum) >= step) {
-            val dir = if (crownAccum > 0) 1 else -1
-            crownAccum -= dir * step
-            crownSteps.addLast(time)
-            while (crownSteps.isNotEmpty() && time - crownSteps.first() > 1.2f) crownSteps.removeFirst()
-            if (crownSteps.size >= 9) {
-                crownSteps.clear()
-                makeDizzy()
-                return
-            }
-            val wheel = Expression.wheel
-            wheelIndex = ((wheelIndex + dir) % wheel.size + wheel.size) % wheel.size
-            show(wheel[wheelIndex], 5f)
-            body.v[0] += 6f * dir
+        crownSteps.addLast(time)
+        while (crownSteps.isNotEmpty() && time - crownSteps.first() > 1.2f) crownSteps.removeFirst()
+        if (crownSteps.size >= 8) {
+            crownSteps.clear()
+            makeDizzy()
+            return
         }
+        // walk from the last mood she picked, not from whatever the creature drifted into
+        val wheel = Expression.wheel
+        wheelIndex = ((wheelIndex + dir) % wheel.size + wheel.size) % wheel.size
+        show(wheel[wheelIndex], 5f)
+        body.v[0] += 5f * dir
     }
 
     private fun makeDizzy() {
@@ -397,6 +395,9 @@ class FaceBrain(seed: Long = System.nanoTime()) {
         } else if (touchActive || time - touchReleasedAt < 0.5f) {
             tx = (touchX * 1.25f).coerceIn(-1f, 1f)
             ty = (touchY * 1.25f).coerceIn(-1f, 1f)
+        } else if (time < attnUntil) {
+            tx = attnX.coerceIn(-1f, 1f)
+            ty = attnY.coerceIn(-1f, 1f)
         } else if (fireflyAlpha > 0.05f) {
             tx = (fireflyX / 22f).coerceIn(-1f, 1f)
             ty = (fireflyY / 22f).coerceIn(-1f, 1f)

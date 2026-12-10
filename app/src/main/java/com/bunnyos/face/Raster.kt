@@ -17,11 +17,13 @@ class Raster(val n: Int) {
     val light = FloatArray(n * n)
     val blush = FloatArray(n * n)
     val night = FloatArray(n * n)
+    /** Deepest inside distance of any shape at each cell, for the moulded (inflated) shading. */
+    val depth = FloatArray(n * n)
     /** Anti-alias width in layout units. */
     var aa = cell
 
     fun clear() {
-        light.fill(0f); blush.fill(0f); night.fill(0f)
+        light.fill(0f); blush.fill(0f); night.fill(0f); depth.fill(0f)
     }
 
     fun cx(i: Int) = (i + 0.5f) * cell - half
@@ -50,6 +52,7 @@ class Raster(val n: Int) {
                 val x = (i + 0.5f) * cell - half
                 val d = sdf(x, y)
                 if (d >= aa * 0.5f) continue
+                if (-d > depth[row + i]) depth[row + i] = -d
                 var c = 0.5f - d * inv
                 if (c > 1f) c = 1f
                 c *= alpha
