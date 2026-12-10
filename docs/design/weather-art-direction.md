@@ -4,7 +4,7 @@
 
 ## The idea
 
-The weather is a little clay friend sitting on the same cream dial as the bunnyOS compass. One glance, one character, one number. Today fills the screen; swipe up (or turn the crown) and the next days slide through the dial window one at a time.
+The weather is a little clay friend sitting on the same cream dial as the bunnyOS compass. One glance: one word, one character, one number, and a bezel that glows from cold to warm. Swipe up (or turn the crown) and the next days slide through the dial window one at a time.
 
 Captain's words: "it should just be today, and cute, then swipe up for tomorrow, next day etc." and "weather should be same style as compass. not pixel." His reference is a sheet of soft plasticine weather icons.
 
@@ -15,8 +15,8 @@ A pocket toy weather station: the compass's Teenage Engineering faceplate, with 
 ## Family rules, shared with the compass
 
 - Warm black rubber housing with moulded grip ribs; a convex cream plate lit from the top left, a rim shadow and a thin gleam on its upper edge.
-- Charcoal ink and one orange. Numerals are monoline with round ends, the same stroke family as the compass letters. The degree ring is the orange accent.
-- LEDs live in the housing: one small LED per day on the right of the bezel; the current day is lit orange.
+- Charcoal ink and one orange. Numerals come from the compass letter strokes. The degree ring is the orange accent.
+- LEDs and gauge marks live in the housing, never on the plate.
 - No labels above headings, no wide letter-spacing, no coloured stripes, no credits on the face.
 
 ## Clay
@@ -41,20 +41,28 @@ Every weather piece is a soft clay object drawn in code:
 | Drops | `#B7DBFA` → `#78B6EE` → `#4A86C7` |
 | Bolt | `#FFE89A` → `#FFCD3C` |
 | Blush | `#FF8FA3` |
-| Low temperature arrow | `#3E8BD6` |
+| Gauge and chips | cool `#4F9BE8` → mild `#FFD04A` → warm `#FF6A26` |
 
 ## Screens
 
-- **Today:** the clay character in the upper half; the temperature in big monoline numerals with an orange degree ring; the high and low stacked beside it with an orange up arrow and a blue down arrow; one friendly line ("Bring an umbrella"); a faint chevron at the bottom says there is more below. When the data is old, an "Updated 14:10" line replaces the chevron.
-- **Day cards:** the day name ("Tomorrow", "Saturday"), the same character a little smaller, then the high and low.
-- **Offline, nothing cached:** a grey sleeping cloud with floating z's, "Sky is napping", "Needs Wi-Fi".
-- **First load:** a plain cloud, "Peeking at the sky".
+Captain's words after the first clay round: "simplify weather even more", "the weather icon should be in the middle of the screen", "what about bars around the edges".
+
+- **Every page:** one word on top, one big clay character dead centre, one fat inflated temperature below it. Nothing else on the plate.
+- **Today:** the word is the weather ("Sunny", "Rainy", "Peekaboo"); the number is the temperature now. When the data is old, the word slot shows when it was fetched ("At 14:10").
+- **Day cards (swipe up or turn the crown):** the word is the day ("Tomorrow", "Saturday"); the number is the day's high.
+- **The bezel is a gauge.** Its grip ribs run from the lower left (cold) over the top to the lower right (warm) on a scale shared by the whole week. Ribs between the day's low and high light up blue through sunshine yellow to orange; on today a white clay marker sits at the current temperature. Two small inflated chips at the ends of the gauge hold the low (blue, down arrow) and the high (orange, up arrow).
+- **Page LEDs** sit at six o'clock in the housing; the current day is lit.
+- **Offline, nothing cached:** a grey sleeping cloud with floating z's, "Napping", "Needs Wi-Fi". **First load:** a plain cloud, "Looking".
+
+## Numerals
+
+The temperature uses the compass letter strokes (monoline, round ends), thickened and shaded as charcoal clay so it reads as a fat, inflated toy number. The degree sign is a small orange clay ring.
 
 ## Motion
 
-1. **Alive, not busy.** Each character has one gentle loop: the sun's rays wobble and breathe, clouds drift, drops and snowballs fall and fade, stars twinkle, the moon rocks, the sun peeks from behind its cloud, the storm cloud shivers when the bolt flashes.
+1. **Gentle idle only.** Each character has one gentle loop: the sun's rays wobble and breathe, clouds drift, drops and snowballs fall and fade, stars twinkle, the moon rocks, the sun peeks from behind its cloud, the storm cloud shivers when the bolt flashes.
 2. **Blinks.** Bead eyes blink every few seconds, with an occasional double blink.
-3. **Physical paging.** The pager follows the finger and the crown inside the dial window; the bezel LED slides with it.
+3. **Physical paging.** The pager follows the finger and the crown inside the dial window; the gauge and chips switch to the day you land on.
 4. **Cheap.** Each shaded clay piece is rendered once into a bitmap and reused, so a frame is only bitmap draws plus the face.
 
 ## Data and privacy
