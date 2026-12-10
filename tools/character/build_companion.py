@@ -1,6 +1,4 @@
 import math
-import os
-import sys
 from pathlib import Path
 
 import bpy
@@ -29,26 +27,45 @@ def pearl_material():
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
     shader = nodes.get("Principled BSDF")
-    shader.inputs["Roughness"].default_value = 0.31
-    shader.inputs["Metallic"].default_value = 0.08
-    shader.inputs["Thin Film Thickness"].default_value = 320.0
+    shader.inputs["Roughness"].default_value = 0.58
+    shader.inputs["Metallic"].default_value = 0.0
+    shader.inputs["Specular IOR Level"].default_value = 0.18
+    shader.inputs["Thin Film Thickness"].default_value = 0.0
     shader.inputs["Thin Film IOR"].default_value = 1.32
     tex = nodes.new("ShaderNodeTexCoord")
     sep = nodes.new("ShaderNodeSeparateXYZ")
     links.new(tex.outputs["Generated"], sep.inputs[0])
+    diagonal = nodes.new("ShaderNodeMath")
+    diagonal.operation = "SUBTRACT"
+    links.new(sep.outputs["Z"], diagonal.inputs[0])
+    links.new(sep.outputs["X"], diagonal.inputs[1])
+    half = nodes.new("ShaderNodeMath")
+    half.operation = "MULTIPLY"
+    half.inputs[1].default_value = 0.5
+    links.new(diagonal.outputs[0], half.inputs[0])
+    offset = nodes.new("ShaderNodeMath")
+    offset.operation = "ADD"
+    offset.inputs[1].default_value = 0.5
+    links.new(half.outputs[0], offset.inputs[0])
     ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.05
-    ramp.color_ramp.elements[0].color = (0.97, 0.56, 0.73, 1)
-    ramp.color_ramp.elements[1].position = 0.96
-    ramp.color_ramp.elements[1].color = (0.78, 1.0, 0.92, 1)
-    mid = ramp.color_ramp.elements.new(0.48)
-    mid.color = (0.61, 0.57, 0.91, 1)
-    links.new(sep.outputs["Z"], ramp.inputs[0])
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.98, 0.32, 0.64, 1)
+    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].color = (0.73, 0.98, 0.87, 1)
+    pink = ramp.color_ramp.elements.new(0.2)
+    pink.color = (0.98, 0.42, 0.74, 1)
+    mid = ramp.color_ramp.elements.new(0.47)
+    mid.color = (0.59, 0.39, 0.86, 1)
+    cyan = ramp.color_ramp.elements.new(0.62)
+    cyan.color = (0.18, 0.65, 0.84, 1)
+    mint = ramp.color_ramp.elements.new(0.91)
+    mint.color = (0.82, 1.0, 0.91, 1)
+    links.new(offset.outputs[0], ramp.inputs[0])
     links.new(ramp.outputs["Color"], shader.inputs["Base Color"])
-    mat["gradient_cyan"] = "#C7FFE8"
-    mat["gradient_lavender"] = "#9C92E8"
-    mat["gradient_rose"] = "#F78FBA"
-    mat["roughness_control"] = 0.31
+    mat["gradient_cyan"] = "#57C7E5"
+    mat["gradient_lavender"] = "#BAA5F3"
+    mat["gradient_rose"] = "#F3A4D7"
+    mat["roughness_control"] = 0.58
     return mat
 
 
@@ -74,19 +91,21 @@ def uv_sphere(name, location, scale, material, segments=24, rings=16):
 
 
 def create_body(material):
-    rings = 28
+    rings = 48
     segments = 48
-    verts = [(0, 0, 1.72)]
+    body_center = 0.05
+    body_half_height = 0.95
+    verts = [(0, 0, body_center + body_half_height)]
     faces = []
     for row in range(1, rings):
         theta = math.pi * row / rings
-        z = 1.72 * math.cos(theta)
-        radius = 1.02 * math.sin(theta) * (0.88 - 0.14 * math.cos(theta))
+        z = body_center + body_half_height * math.cos(theta)
+        radius = 0.98 * math.sin(theta) * (0.88 - 0.14 * math.cos(theta))
         for col in range(segments):
             angle = math.tau * col / segments
             verts.append((radius * math.cos(angle), radius * math.sin(angle), z))
     bottom = len(verts)
-    verts.append((0, 0, -1.72))
+    verts.append((0, 0, body_center - body_half_height))
     for col in range(segments):
         faces.append((0, 1 + col, 1 + (col + 1) % segments))
     for row in range(rings - 2):
@@ -115,7 +134,7 @@ def create_body(material):
     for poly in mesh.polygons:
         for loop_index in poly.loop_indices:
             vertex = mesh.vertices[mesh.loops[loop_index].vertex_index].co
-            uv.data[loop_index].uv = (math.atan2(vertex.y, vertex.x) / math.tau + 0.5, vertex.z / 3.44 + 0.5)
+            uv.data[loop_index].uv = (math.atan2(vertex.y, vertex.x) / math.tau + 0.5, (vertex.z - body_center) / (2 * body_half_height) + 0.5)
     body.shape_key_add(name="Basis")
     keys = {}
     for name in ("idle_puff", "squash", "stretch", "tilt_l", "tilt_r", "blink_l", "blink_r", "happy", "sleepy", "surprised", "listening"):
@@ -125,7 +144,7 @@ def create_body(material):
         for name, key in keys.items():
             co = p.copy()
             if name in ("idle_puff", "happy", "surprised"):
-                factor = {"idle_puff": 1.035, "happy": 1.018, "surprised": 1.025}[name]
+                factor = {"idle_puff": 1.035, "happy": 1.05, "surprised": 1.025}[name]
                 co.x *= factor
                 co.y *= factor
                 co.z *= factor
@@ -138,12 +157,12 @@ def create_body(material):
                 co.x *= 0.94
                 co.y *= 0.94
             elif name == "tilt_l":
-                co.x += 0.10 * (p.z / 1.72)
+                co.x += 0.10 * (p.z / body_half_height)
             elif name == "tilt_r":
-                co.x -= 0.10 * (p.z / 1.72)
+                co.x -= 0.10 * (p.z / body_half_height)
             elif name == "listening":
-                co.x += 0.07 * (p.z / 1.72)
-                co.z += 0.04 * (p.z / 1.72)
+                co.x += 0.22 * (p.z / body_half_height)
+                co.z += 0.07 * (p.z / body_half_height)
             elif name in ("blink_l", "blink_r", "sleepy"):
                 co.z *= 0.98
             key.data[index].co = co
@@ -153,12 +172,12 @@ def create_body(material):
 def create_face(body):
     eye = simple_material("Eyes | glossy plum", (0.055, 0.035, 0.09), 0.16)
     glint = simple_material("Eye glints", (1.0, 0.96, 0.9), 0.12)
-    blush = simple_material("Blush | translucent rose", (0.96, 0.42, 0.61), 0.42)
+    blush = simple_material("Blush | lilac rose", (0.58, 0.36, 0.8), 0.55)
     mouth = simple_material("Mouth | warm plum", (0.25, 0.10, 0.21), 0.34)
     parts = []
     for side in (-1, 1):
         x = side * 0.285
-        eye_obj = uv_sphere("Eye.L" if side < 0 else "Eye.R", (x, -0.76, 0.63), (0.078, 0.045, 0.105), eye)
+        eye_obj = uv_sphere("Eye.L" if side < 0 else "Eye.R", (x, -0.76, 0.33), (0.105, 0.055, 0.14), eye)
         eye_obj.shape_key_add(name="Basis")
         for name in ("blink_l", "blink_r", "sleepy"):
             key = eye_obj.shape_key_add(name=name)
@@ -174,9 +193,9 @@ def create_face(body):
             if name == "sleepy":
                 driver.expression = "min(blink, 0.7)"
         parts.append(eye_obj)
-        parts.append(uv_sphere("Eye glint", (x - 0.023, -0.802, 0.675), (0.022, 0.013, 0.027), glint, 16, 12))
-        parts.append(uv_sphere("Cheek", (side * 0.49, -0.72, 0.43), (0.105, 0.027, 0.055), blush))
-    smile = uv_sphere("Mouth | tiny smile", (0, -0.86, 0.40), (0.065, 0.018, 0.024), mouth, 20, 12)
+        parts.append(uv_sphere("Eye glint", (x - 0.03, -0.814, 0.39), (0.03, 0.016, 0.038), glint, 16, 12))
+        parts.append(uv_sphere("Cheek", (side * 0.49, -0.68, 0.20), (0.11, 0.025, 0.065), blush))
+    smile = uv_sphere("Mouth | tiny smile", (0, -0.86, 0.13), (0.075, 0.02, 0.026), mouth, 20, 12)
     parts.append(smile)
     for obj in parts:
         obj.parent = body
@@ -187,7 +206,7 @@ def create_face(body):
 def create_feet(material, parent):
     feet = []
     for side in (-1, 1):
-        foot = uv_sphere("Foot.L" if side < 0 else "Foot.R", (side * 0.35, -0.06, -1.49), (0.23, 0.28, 0.15), material)
+        foot = uv_sphere("Foot.L" if side < 0 else "Foot.R", (side * 0.37, -0.04, -0.81), (0.25, 0.27, 0.19), material)
         foot.parent = parent
         feet.append(foot)
     return feet
@@ -201,14 +220,14 @@ def make_rig(body, feet):
     rig.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
     root = arm.edit_bones.new("root")
-    root.head, root.tail = (0, 0, -1.55), (0, 0, -1.0)
+    root.head, root.tail = (0, 0, -0.94), (0, 0, -0.58)
     torso = arm.edit_bones.new("body_squash")
-    torso.head, torso.tail, torso.parent = (0, 0, -1.0), (0, 0, 1.3), root
+    torso.head, torso.tail, torso.parent = (0, 0, -0.58), (0, 0, 0.78), root
     anchors = arm.edit_bones.new("crown_anchor")
-    anchors.head, anchors.tail, anchors.parent = (0, 0, 1.35), (0, 0, 1.7), torso
+    anchors.head, anchors.tail, anchors.parent = (0, 0, 0.78), (0, 0, 0.98), torso
     for side, label in ((-1, "foot.L"), (1, "foot.R")):
         footbone = arm.edit_bones.new(label)
-        footbone.head, footbone.tail, footbone.parent = (side * 0.35, 0, -1.45), (side * 0.35, 0, -1.15), root
+        footbone.head, footbone.tail, footbone.parent = (side * 0.37, 0, -0.84), (side * 0.37, 0, -0.61), root
     bpy.ops.object.mode_set(mode="OBJECT")
     body.parent = rig
     body.parent_type = "ARMATURE"
@@ -224,20 +243,20 @@ def make_rig(body, feet):
         group.add(list(range(len(foot.data.vertices))), 1.0, "REPLACE")
         modifier = foot.modifiers.new("Companion rig", "ARMATURE")
         modifier.object = rig
-    rig["anchor_glasses"] = (0.0, -0.76, 0.63)
-    rig["anchor_headwear"] = (0.0, 0.0, 1.62)
-    rig["anchor_outfit"] = (0.0, 0.0, -0.42)
-    rig["anchor_back"] = (0.0, 0.75, -0.2)
-    rig["anchor_foot_left"] = (-0.35, 0.0, -1.48)
-    rig["anchor_foot_right"] = (0.35, 0.0, -1.48)
+    rig["anchor_glasses"] = (0.0, -0.76, 0.33)
+    rig["anchor_headwear"] = (0.0, 0.0, 0.92)
+    rig["anchor_outfit"] = (0.0, 0.0, -0.28)
+    rig["anchor_back"] = (0.0, 0.75, -0.1)
+    rig["anchor_foot_left"] = (-0.37, 0.0, -0.81)
+    rig["anchor_foot_right"] = (0.37, 0.0, -0.81)
     for name, location in (
-        ("Anchor | crown", (0, 0, 1.62)),
-        ("Anchor | glasses", (0, -0.76, 0.63)),
-        ("Anchor | headwear", (0, 0, 1.62)),
-        ("Anchor | outfit", (0, 0, -0.42)),
-        ("Anchor | back", (0, 0.75, -0.2)),
-        ("Anchor | foot left", (-0.35, 0, -1.48)),
-        ("Anchor | foot right", (0.35, 0, -1.48)),
+        ("Anchor | crown", (0, 0, 0.92)),
+        ("Anchor | glasses", (0, -0.76, 0.33)),
+        ("Anchor | headwear", (0, 0, 0.92)),
+        ("Anchor | outfit", (0, 0, -0.28)),
+        ("Anchor | back", (0, 0.75, -0.1)),
+        ("Anchor | foot left", (-0.37, 0, -0.81)),
+        ("Anchor | foot right", (0.37, 0, -0.81)),
     ):
         anchor = bpy.data.objects.new(name, None)
         anchor.empty_display_type = "PLAIN_AXES"
@@ -256,22 +275,19 @@ def accessory_parent(obj, rig, bone="body_squash"):
 def add_wardrobe(rig, pearl):
     gold = simple_material("Warm champagne metal", (0.88, 0.62, 0.37), 0.24, 0.48)
     rain = simple_material("Raincoat | soft butter", (0.94, 0.70, 0.42), 0.42)
-    lenses = simple_material("Rose glass", (0.72, 0.51, 0.73), 0.25, 0.14)
     for side in (-1, 1):
-        bpy.ops.mesh.primitive_torus_add(major_radius=0.19, minor_radius=0.018, major_segments=32, minor_segments=8, location=(side * 0.285, -0.91, 0.63), rotation=(math.pi / 2, 0, 0))
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.23, minor_radius=0.018, major_segments=32, minor_segments=8, location=(side * 0.30, -0.91, 0.33), rotation=(math.pi / 2, 0, 0))
         ring = bpy.context.object
         ring.name = "Round glasses | left" if side < 0 else "Round glasses | right"
         ring.data.materials.append(gold)
         accessory_parent(ring, rig, "body_squash")
-        lens = uv_sphere("Glasses lens", (side * 0.285, -0.88, 0.63), (0.17, 0.01, 0.17), lenses)
-        accessory_parent(lens, rig)
-    bridge = uv_sphere("Glasses bridge", (0, -0.91, 0.63), (0.09, 0.018, 0.018), gold)
+    bridge = uv_sphere("Glasses bridge", (0, -0.91, 0.33), (0.09, 0.018, 0.018), gold)
     accessory_parent(bridge, rig)
     star_verts = []
     for index in range(10):
         angle = math.pi / 2 + index * math.pi / 5
         radius = 0.13 if index % 2 == 0 else 0.06
-        star_verts.append((0.50 + radius * math.cos(angle), -0.56, 1.16 + radius * math.sin(angle)))
+        star_verts.append((0.52 + radius * math.cos(angle), -0.28, 0.70 + radius * math.sin(angle)))
     star_mesh = bpy.data.meshes.new("Five-point star clip")
     star_mesh.from_pydata(star_verts, [], [tuple(range(10))])
     star_mesh.materials.append(gold)
@@ -283,7 +299,7 @@ def add_wardrobe(rig, pearl):
     bevel.width = 0.012
     bevel.segments = 2
     accessory_parent(star, rig)
-    coat = uv_sphere("Raincoat | fitted shell", (0, 0, -0.30), (1.08, 1.08, 1.42), rain, 32, 20)
+    coat = uv_sphere("Raincoat | fitted shell", (0, 0, -0.40), (0.98, 0.98, 0.60), rain, 32, 20)
     coat.name = "Raincoat | fitted lower-body shell"
     accessory_parent(coat, rig)
     coat["wardrobe_slot"] = "outfit"
@@ -298,7 +314,7 @@ def add_camera(name, location, target=(0, 0, 0)):
     camera.location = location
     camera.rotation_euler = (Vector(target) - camera.location).to_track_quat("-Z", "Y").to_euler()
     data.type = "ORTHO"
-    data.ortho_scale = 4.5
+    data.ortho_scale = 3.1
     bpy.context.scene.camera = camera
     return camera
 
@@ -319,25 +335,25 @@ def setup_scene():
     scene.render.resolution_percentage = 100
     scene.render.filepath = str(PREVIEWS / "neutral.png")
     scene.world.use_nodes = True
-    scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.36, 0.31, 0.39, 1)
+    scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.88, 0.76, 0.84, 1)
     scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.48
-    for loc, power, size in (((-3.8, -4.0, 5.2), 260, 4.0), ((3.5, -2.2, 2.0), 150, 3.0), ((0.0, 3.0, 4.5), 210, 3.0)):
+    for loc, power, size in (((-4.2, -5.0, 2.5), 150, 7.0), ((3.5, -2.2, 2.0), 80, 5.0), ((0.0, 3.0, 4.5), 120, 5.0)):
         bpy.ops.object.light_add(type="AREA", location=loc)
         light = bpy.context.object
         light.data.energy = power
         light.data.shape = "DISK"
         light.data.size = size
         light.rotation_euler = (Vector((0, 0, 0)) - light.location).to_track_quat("-Z", "Y").to_euler()
-    bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -1.72))
+    bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -1.02))
     floor = bpy.context.object
     floor.name = "Studio floor"
-    floor.data.materials.append(simple_material("Backdrop | mauve mist", (0.34, 0.27, 0.36), 0.8))
+    floor.data.materials.append(simple_material("Backdrop | blush mist", (0.86, 0.74, 0.82), 0.8))
 
 
 def render_state(body, name, key=None, wardrobe=False, view=(0, -7.5, 2.1), target=(0, 0, 0)):
     scene = bpy.context.scene
     for item in bpy.data.objects:
-        if item.name.startswith(("Round glasses", "Glasses lens", "Glasses bridge", "Star clip", "Raincoat")):
+        if item.name.startswith(("Round glasses", "Glasses bridge", "Star clip", "Raincoat")):
             item.hide_render = not wardrobe
     for block in body.data.shape_keys.key_blocks:
         block.value = 0
@@ -395,7 +411,7 @@ def main():
     images = "".join(f'<figure><img src="../../tools/character/previews/{name}.png"><figcaption>{label}</figcaption></figure>' for name, label in (
         ("front", "Front"), ("side", "Side"), ("three-quarter", "Three-quarter"), ("back", "Back")
     ))
-    sheet.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400"><foreignObject width="1200" height="400"><html xmlns="http://www.w3.org/1999/xhtml"><head><style>body{{margin:0;background:#f7edf7;color:#423347;font:16px Arial}}main{{display:flex;gap:12px;padding:18px}}figure{{margin:0;width:280px;text-align:center}}img{{width:280px;height:280px;object-fit:contain}}figcaption{{font-weight:bold}}small{{display:block;font-weight:normal;margin-top:5px}}</style></head><body><main>{images}</main></body></html></foreignObject><text x="40" y="382" fill="#59465a" font-size="13">Face position: eyes z=0.63 · mouth z=0.40 · integrated feet z=−1.49. Eyes and smile sit high on the face; feet are shallow lobes.</text></svg>''')
+    sheet.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400"><foreignObject width="1200" height="400"><html xmlns="http://www.w3.org/1999/xhtml"><head><style>body{{margin:0;background:#f7edf7;color:#423347;font:16px Arial}}main{{display:flex;gap:12px;padding:18px}}figure{{margin:0;width:280px;text-align:center}}img{{width:280px;height:280px;object-fit:contain}}figcaption{{font-weight:bold}}small{{display:block;font-weight:normal;margin-top:5px}}</style></head><body><main>{images}</main></body></html></foreignObject><text x="40" y="382" fill="#59465a" font-size="13">Face: eyes z=0.33 · smile z=0.13 · integrated foot lobes z=−0.81. Compact dumpling silhouette, with the face above the lower third.</text></svg>''')
 
 
 if __name__ == "__main__":
