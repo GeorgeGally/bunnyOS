@@ -39,7 +39,7 @@ Other third-party applications remain installed. The work does not remove packag
 
 ## Physical input mapping
 
-`dumpsys input` identified the crown as a `ROTARY_ENCODER` with a `SCROLL` range, matching Compose's rotary-scroll input. Its Linux key layout maps `petc` events 103/108 to D-pad up/down for swipe gestures. The physical key layout maps event 114 to `STEM_PRIMARY` and event 116 to `POWER`. An ADB-injected `KEYCODE_STEM_PRIMARY` reproduced the Google app list and launched `RecentsActivity` as uid 1000 before the event reached bunnyOS; the app cannot intercept this system-level action. ADB component launch showed the same list containing bunnyOS and other installed apps. The captain confirmed the physical side button opens this list and swipes change the bunny's expression. The exact physical key trace was not collected.
+`dumpsys input` identified the crown as a `ROTARY_ENCODER` with a `SCROLL` range, matching Compose's rotary-scroll input. Its Linux key layout maps `petc` events 103/108 to D-pad up/down for swipe gestures. The physical key layout maps event 114 to `STEM_PRIMARY` and event 116 to `POWER`. Before the accessibility watcher was installed, an ADB-injected `KEYCODE_STEM_PRIMARY` reproduced the Google app list and launched `RecentsActivity` as uid 1000. The accessibility key-filter callback alone did not prevent that result. After adding a window-state watcher, the same injected event returned to bunnyOS; the service recognizes only the exact Wear OS Recents activity and invokes HOME. The captain confirmed the physical side button opens the list and swipes change the bunny's expression, but the physical side button has not been retested with the watcher enabled.
 
 The diagnostic overlay exists only in debug builds and is toggled by long-press. It displays the crown value alongside app diagnostics, so crown-related text seen in a debug session can come from bunnyOS; release builds omit the overlay. The exact display reported by the captain was not captured, so a second Wear OS crown hint cannot be ruled out. Release-build crown behavior has not been physically tested.
 
@@ -48,7 +48,7 @@ The diagnostic overlay exists only in debug builds and is toggled by long-press.
 | Surface | Result |
 |---|---|
 | HOME | Resolves to bunnyOS while lockdown is active |
-| Side button / app list | Still reaches Google's Recents/app-list activity; component disable was rejected |
+| Side button / app list | Component disable was rejected. Accessibility watcher returned an ADB-injected stem press to bunnyOS; physical retest is pending |
 | Settings app | `com.google.android.apps.wearable.settings` disabled; Settings intent no longer resolves |
 | Play Store | `com.android.vending` disabled |
 | Assistant app | `com.google.android.wearable.assistant` disabled; alternate Assistant routes not verified |
@@ -56,6 +56,7 @@ The diagnostic overlay exists only in debug builds and is toggled by long-press.
 | Permission prompts | bunnyOS requests no runtime permissions; Android's permission controller remains enabled, so prompts from other apps remain possible |
 | Power menu | System UI and power input remain enabled; physical reachability was not tested |
 | Lock task / screen pinning | No device owner; `LockTaskController` reports `NONE` and no allowed packages |
+| Accessibility service | bunnyOS key filter and exact-Recents window watcher enabled for the experiment; watcher does not retrieve window contents |
 
 ## Not measured
 

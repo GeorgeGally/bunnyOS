@@ -1,0 +1,3 @@
+<resources>
+    <string name="accessibility_service_description">Keeps the watch on bunnyOS when its stem button is pressed.</string>
+</resources>
