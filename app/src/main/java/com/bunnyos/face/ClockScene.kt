@@ -104,8 +104,7 @@ class ClockScene {
         val wA = weight(ANALOG); val wD = weight(DIGITAL); val wS = weight(STOPWATCH); val wT = weight(TIMER)
         val swMs = Chrono.stopwatchMs(now)
         val ringing = Chrono.finishedAt != 0L
-        val led = maxOf(hands.minuteFlash * wA, if (ringing && wT > 0.5f) (0.5f + 0.5f * sin(now / 120f)) else 0f, if (Chrono.swRunning) wS * 0.6f else 0f)
-        dial.drawDial(canvas, size, wA, night, led, marks = wA)
+        dial.drawDial(canvas, size, wA, night)
         if (wA > 0.01f) dial.drawHands(canvas, size, hands, wA, seconds = true)
 
         fun slide(i: Int, block: () -> Unit) {
@@ -294,28 +293,5 @@ class ClockScene {
         /** Burn-in drift for a given minute, in layout units. */
         fun drift(minuteOfEpoch: Long): Pair<Float, Float> =
             (sin(minuteOfEpoch * 0.7) * 1.6).toFloat() to (cos(minuteOfEpoch * 1.3) * 1.6).toFloat()
-    }
-}
-
-/**
- * A one-dimensional spring that rests at [target]. [kick] pushes it off target; low damping makes
- * it overshoot and wobble before settling, which is where the toy bounce comes from.
- */
-private class Bouncy(private val k: Float, private val z: Float, start: Float = 0f) {
-    var x = start; private set
-    private var v = 0f
-    var target = start
-
-    /** Jump `amount` away from the target and let the spring bring it back. */
-    fun kick(amount: Float) { x = target + amount; v = 0f }
-
-    fun step(dt: Float) {
-        var rem = dt.coerceAtMost(0.1f)
-        while (rem > 0f) {
-            val st = minOf(rem, 1f / 240f)
-            v += (k * (target - x) - 2f * z * sqrt(k) * v) * st
-            x += v * st
-            rem -= st
-        }
     }
 }

@@ -19,21 +19,16 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The compass family palette: warm black rubber, cream moulded plate, charcoal ink, one orange. */
+/** The compass family palette: cream moulded plate and charcoal ink. */
 internal object Toy {
-    val housing = Color(0xFF0E0D0C)
-    val seat = Color(0xFF0B0A09)
-    val bezel = Color(0xFF1F1C1A)
-    val rib = Color(0xFF2A2724)
     val plate = Color(0xFFF2ECE1)
     val plateLit = Color(0xFFFBF8F2)
     val plateShade = Color(0xFFDCD3C4)
     val ink = Color(0xFF1E1B19)
-    val ledOff = Color(0xFF3A3632)
 }
 
-/** Fraction of the screen radius covered by the cream plate. */
-internal const val PLATE = 0.86f
+/** Fraction of the screen radius covered by the cream plate: all of it. */
+internal const val PLATE = 1f
 
 private fun polar(c: Offset, radius: Float, degrees: Float): Offset {
     val a = Math.toRadians(degrees.toDouble())
@@ -50,7 +45,7 @@ internal data class Ring(val high: Float, val now: Float?, val lowLabel: Int, va
 private const val GAP = 40f
 private const val SWEEP = 360f - GAP
 private const val START = 180f + GAP / 2f
-private const val RING = 0.94f
+private const val RING = 0.915f
 
 /** Compass-style angle (0 at twelve, clockwise) for a gauge fraction. */
 private fun gaugeAngle(fraction: Float) = START + SWEEP * fraction.coerceIn(0f, 1f)
@@ -102,24 +97,34 @@ private fun DrawScope.trackArc(radius: Float, width: Float, color: Color) {
 }
 
 /**
- * The compass housing: rubber bezel and moulded cream plate. The bezel carries a sunken track
- * with a soft inflated line in it: from six o'clock up to the current temperature (or the
- * day's high on later days), blue turning yellow then orange. Page LEDs sit in the gap at six.
+ * The moulded cream plate, full-bleed, with a soft inflated line just inside its edge: from six
+ * o'clock up to the current temperature (or the day's high on later days), blue turning yellow
+ * then orange. Page dots sit in the gap at six.
  */
 internal fun DrawScope.drawHousing(pages: Int, page: Float, ring: Ring?) {
     val r = size.minDimension / 2f
     val c = center
-    drawRect(Toy.housing)
-    drawCircle(Brush.radialGradient(0.8f to Toy.bezel, 1f to Toy.housing, center = c, radius = r), r, c)
+    drawRect(Color.Black)
+    // the cream plate runs full-bleed to the edge of the round screen; no bezel band
+    drawCircle(
+        Brush.radialGradient(
+            0f to Toy.plateLit,
+            0.5f to Toy.plate,
+            1f to Toy.plateShade,
+            center = Offset(c.x - r * 0.32f, c.y - r * 0.42f),
+            radius = r * 1.45f,
+        ),
+        r * PLATE,
+        c,
+    )
 
     val radius = r * RING
     val width = r * 0.055f
-    trackArc(radius, width * 1.35f, Toy.seat)
-    trackArc(radius, width, Toy.rib)
+    trackArc(radius, width, Toy.ink.copy(alpha = 0.07f))
     if (ring != null) {
         val fill = ring.now ?: ring.high
         // Soft shadow under the line, then the line, then the rest of today's range, then a gloss.
-        translate(r * 0.006f, r * 0.012f) { gaugeArc(fill, radius, width, alpha = 0.45f) }
+        translate(r * 0.006f, r * 0.012f) { gaugeArc(fill, radius, width, alpha = 0.3f) }
         if (ring.now != null && ring.high > ring.now) gaugeArc(ring.high, radius, width * 0.55f, alpha = 0.35f, from = ring.now)
         gaugeArc(fill, radius, width)
         translate(-r * 0.004f, -r * 0.006f) {
@@ -137,26 +142,13 @@ internal fun DrawScope.drawHousing(pages: Int, page: Float, ring: Ring?) {
         }
     }
 
-    drawCircle(Toy.seat, r * PLATE + r * 0.022f, c)
-    drawCircle(
-        Brush.radialGradient(
-            0f to Toy.plateLit,
-            0.5f to Toy.plate,
-            1f to Toy.plateShade,
-            center = Offset(c.x - r * 0.32f, c.y - r * 0.42f),
-            radius = r * 1.45f,
-        ),
-        r * PLATE,
-        c,
-    )
-
     if (pages > 1) {
         val step = minOf(5f, (GAP - 12f) / (pages - 1))
         val span = (pages - 1) * step
         for (i in 0 until pages) {
             val angle = 180f + span / 2f - i * step
             val on = (1f - abs(page - i)).coerceIn(0f, 1f)
-            drawCircle(lerp(Toy.ledOff, Toy.plateLit, on), r * (0.012f + 0.006f * on), polar(c, radius, angle))
+            drawCircle(Toy.ink.copy(alpha = 0.22f + 0.6f * on), r * (0.012f + 0.006f * on), polar(c, radius, angle))
         }
     }
 }
