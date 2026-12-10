@@ -6,6 +6,8 @@ import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.FacePage
 import com.bunnyos.face.FaceWorld
+import com.bunnyos.music.MusicPage
+import com.bunnyos.music.MusicWorld
 
 /** What the pager tells a page about its situation. */
 data class PageContext(
@@ -39,6 +41,7 @@ object PageRegistry {
         BunnyPage("clock", scroll = { ClockWorld.scroll(it) }) { ctx -> ClockPage(ctx) },
         BunnyPage("weather") { ctx -> WeatherPlaceholder(ctx) },
         BunnyPage("compass") { CompassScreen() },
+        BunnyPage("music", scroll = { MusicWorld.scroll(it) }) { ctx -> MusicPage(ctx) },
     )
 
     const val HOME = 0
