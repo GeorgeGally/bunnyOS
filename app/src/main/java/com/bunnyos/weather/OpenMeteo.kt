@@ -7,9 +7,9 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Open-Meteo forecast API: no key, no account, location from [WeatherConfig]. */
+/** Open-Meteo forecast API: no key, no account. */
 object OpenMeteo {
-    fun url(latitude: Double = WeatherConfig.LATITUDE, longitude: Double = WeatherConfig.LONGITUDE): String =
+    fun url(latitude: Double, longitude: Double): String =
         String.format(
             Locale.US,
             "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
@@ -51,6 +51,8 @@ object OpenMeteo {
             temperature = current.number("temperature_2m").roundToInt(),
             code = current.number("weather_code").toInt(),
             isDay = current.number("is_day").toInt() == 1,
+            localDate = current.get("time")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.let { runCatching { LocalDate.parse(it.substringBefore('T')) }.getOrNull() },
             days = dates.indices.map { i ->
                 DayForecast(dates[i], codes[i], highs[i], lows[i], rain?.getOrNull(i))
             },
