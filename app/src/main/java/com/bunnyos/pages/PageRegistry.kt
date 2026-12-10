@@ -1,11 +1,12 @@
 package com.bunnyos.pages
 
 import androidx.compose.runtime.Composable
-import com.bunnyos.compass.CompassScreen
 import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.FacePage
 import com.bunnyos.face.FaceWorld
+import com.bunnyos.location.CompassStack
+import com.bunnyos.location.CompassWorld
 import com.bunnyos.weather.WeatherModule
 
 /** What the pager tells a page about its situation. */
@@ -38,7 +39,7 @@ object PageRegistry {
         BunnyPage("face", scroll = { FaceWorld.brain.stepExpression(it) }) { ctx -> FacePage(ctx) },
         BunnyPage("clock", scroll = { ClockWorld.scroll(it) }) { ctx -> ClockPage(ctx) },
         BunnyPage("weather") { WeatherModule() },
-        BunnyPage("compass") { CompassScreen() },
+        BunnyPage("compass", scroll = { CompassWorld.scroll(it) }) { ctx -> CompassStack(ctx) },
     )
 
     const val HOME = 0
