@@ -1,0 +1,298 @@
+package com.bunnyos.location
+
+import android.Manifest
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Path
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import com.bunnyos.face.Bouncy
+import com.bunnyos.face.ClockDial
+import com.bunnyos.face.Glyphs
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+
+/**
+ * The walk being drawn. Lives outside the page so the drawing survives switching apps; it is
+ * kept in memory only (never stored or sent). Fixes are cleaned before they reach the line:
+ * poor-accuracy fixes are dropped, each axis is smoothed by a tiny Kalman filter, and a new point
+ * is only added once you have moved a few metres, so standing still does not scribble.
+ */
+object DrawWorld {
+    /** Path points in metres east / north of the first fix. */
+    val points = mutableListOf<FloatArray>()
+    var metres by mutableFloatStateOf(0f)
+    /** Bumped on every change so the canvas redraws. */
+    var version by mutableIntStateOf(0)
+
+    private var originLat = Double.NaN
+    private var originLon = 0.0
+    private val est = FloatArray(2)
+    private var variance = -1f
+
+    /** Reset: wipe the line and start a fresh drawing from the next fix. */
+    fun clear() {
+        points.clear(); metres = 0f; originLat = Double.NaN; variance = -1f; version++
+    }
+
+    fun onFix(fix: Location) {
+        val acc = if (fix.hasAccuracy()) fix.accuracy else 50f
+        if (acc > MAX_ACCURACY_M) return
+        if (originLat.isNaN()) { originLat = fix.latitude; originLon = fix.longitude }
+        val x = ((fix.longitude - originLon) * METRES_PER_DEGREE * cos(Math.toRadians(originLat))).toFloat()
+        val y = ((fix.latitude - originLat) * METRES_PER_DEGREE).toFloat()
+        // Kalman: the estimate drifts (walking pace) between fixes; each fix pulls it in by how sure it is
+        if (variance < 0f) { est[0] = x; est[1] = y; variance = acc * acc }
+        else {
+            variance += PROCESS_NOISE
+            val k = variance / (variance + acc * acc)
+            est[0] += k * (x - est[0]); est[1] += k * (y - est[1])
+            variance *= (1f - k)
+        }
+        val last = points.lastOrNull()
+        if (last == null) { points.add(floatArrayOf(est[0], est[1])); version++; return }
+        val step = hypot(est[0] - last[0], est[1] - last[1])
+        if (step >= MIN_STEP_M) { points.add(floatArrayOf(est[0], est[1])); metres += step; version++ }
+    }
+
+    /**
+     * Save: keep this drawing on the watch (app-private files, never sent anywhere). Up to
+     * [MAX_SAVED] are kept; the oldest is replaced. Returns false when there is nothing to keep.
+     */
+    fun save(context: android.content.Context): Boolean {
+        if (points.size < 2) return false
+        val dir = java.io.File(context.filesDir, "drawings").apply { mkdirs() }
+        val text = buildString {
+            append(String.format(Locale.US, "%.1f\n", metres))
+            for (p in points) append(String.format(Locale.US, "%.1f %.1f\n", p[0], p[1]))
+        }
+        java.io.File(dir, "${System.currentTimeMillis()}.txt").writeText(text)
+        dir.listFiles()?.sortedBy { it.name }?.dropLast(MAX_SAVED)?.forEach { it.delete() }
+        return true
+    }
+
+    /** A heart traced round a park, for the board and for trying the page without walking. */
+    fun demoHeart() {
+        clear()
+        val lat0 = 51.5074; val lon0 = -0.1278
+        for (i in 0..90) {
+            val t = i / 90.0 * 2 * PI
+            val hx = 16 * sin(t) * sin(t) * sin(t)
+            val hy = 13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)
+            val fix = Location(LocationManager.GPS_PROVIDER).apply {
+                latitude = lat0 + hy * 6.0 / METRES_PER_DEGREE
+                longitude = lon0 + hx * 6.0 / (METRES_PER_DEGREE * cos(Math.toRadians(lat0)))
+                accuracy = 5f
+            }
+            onFix(fix)
+        }
+    }
+
+    private const val METRES_PER_DEGREE = 111_320.0
+    private const val MAX_ACCURACY_M = 25f
+    private const val MIN_STEP_M = 3f
+    private const val PROCESS_NOISE = 4f
+    private const val MAX_SAVED = 10
+}
+
+/**
+ * Draws where you walk. Drawing starts by itself when the page is open and a fix arrives, and
+ * pauses when the page is left. Two buttons: reset (start a fresh drawing) and save (keep it).
+ */
+@Composable
+fun DrawScreen(active: Boolean) {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(hasPermission(context)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    var t by remember { mutableFloatStateOf(0f) }
+    val scene = remember { DrawScene() }
+    val resumed = rememberResumed()
+    val on = locationOn(context)
+
+    // location (every second) only while this page is on screen and the app is in front
+    DisposableEffect(active, resumed, granted, on) {
+        val manager = context.getSystemService(LocationManager::class.java)
+        val listener = LocationListener { DrawWorld.onFix(it) }
+        val listening = active && resumed && granted && on && manager != null
+        if (listening) startUpdates(manager, listener)
+        onDispose { if (listening) manager.removeUpdates(listener) }
+    }
+    LaunchedEffect(active) {
+        var last = withFrameNanos { it }
+        while (active) withFrameNanos { now ->
+            scene.step((now - last) / 1e9f); t += (now - last) / 1e9f; last = now
+        }
+    }
+
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(granted, on) {
+                detectTapGestures { pos ->
+                    val ready = granted && on
+                    when (scene.hit(pos.x, pos.y, size.width.toFloat(), ready)) {
+                        DrawScene.ASK -> {
+                            scene.press(DrawScene.ASK)
+                            when {
+                                !granted -> if (scene.asked) openAppSettings(context) else { scene.asked = true; ask.launch(Manifest.permission.ACCESS_FINE_LOCATION) }
+                                else -> context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }
+                        DrawScene.RESET -> { scene.press(DrawScene.RESET); DrawWorld.clear(); scene.kick(0.1f) }
+                        DrawScene.SAVE -> { scene.press(DrawScene.SAVE); if (DrawWorld.save(context)) scene.saved() }
+                    }
+                }
+            }
+    ) {
+        @Suppress("UNUSED_EXPRESSION") DrawWorld.version
+        drawIntoCanvas { scene.draw(it.nativeCanvas, size.minDimension, t, granted && on) }
+    }
+}
+
+/** The drawing page's pixels: the line fitted to the dial, the bead, distance and buttons. */
+class DrawScene {
+    private val dial = ClockDial()
+    private val path = Path()
+    private val squash = Bouncy(420f, 0.28f)
+    private val pop = Bouncy(260f, 0.32f)
+    private val jiggle = Bouncy(300f, 0.16f)    // the drawing wobbles happily when saved
+    private val joy = Bouncy(240f, 0.22f)       // ...and swells a little
+    private var pressed = -1
+    private var lastMetres = -1
+    var asked = false
+
+    fun step(dt: Float) {
+        val m = DrawWorld.metres.toInt()
+        if (m != lastMetres) { if (lastMetres >= 0) pop.kick(0.04f); lastMetres = m }
+        squash.step(dt); pop.step(dt); jiggle.step(dt); joy.step(dt)
+    }
+
+    fun press(id: Int) { pressed = id; squash.kick(1f) }
+    fun kick(amount: Float) = pop.kick(amount)
+    fun saved() { jiggle.kick(7f); joy.kick(0.14f); pop.kick(0.08f) }
+
+    fun hit(x: Float, y: Float, size: Float, ready: Boolean): Int {
+        val r = size / 2f
+        fun on(cx: Float) = hypot(x - cx, y - (r + r * BTN_Y)) <= r * BTN_R * 1.35f
+        if (!ready) return if (on(r)) ASK else -1
+        if (on(r - r * BTN_X)) return RESET
+        if (on(r + r * BTN_X)) return SAVE
+        return -1
+    }
+
+    fun draw(canvas: Canvas, size: Float, t: Float, ready: Boolean) {
+        val r = size / 2f
+        val c = size / 2f
+        dial.drawDial(canvas, size, analog = 0f, night = 0f)
+        val pts = DrawWorld.points
+
+        // the distance, in fat numerals: metres, then kilometres
+        val m = DrawWorld.metres
+        val (num, unit) = if (m < 1000f) m.toInt().toString() to "m" else String.format(Locale.US, "%.2f", m / 1000f) to "km"
+        val h = r * ClockDial.DIGIT_H * DIST_S
+        val wNum = Glyphs.width(num, ClockDial.DIGIT_GAP, tabular = true) * h / 10f
+        val wUnit = Glyphs.width(unit, ClockDial.DIGIT_GAP) * h / 10f
+        val gap = r * 0.1f
+        val x0 = c - (wNum + gap + wUnit) / 2f
+        val cy = c - r * DIST_Y
+        canvas.save(); canvas.scale(1f + pop.x, 1f - pop.x * 0.6f, c, cy)
+        dial.drawPuffyText(canvas, size, num, x0 + wNum / 2f, cy, DIST_S, 1f)
+        dial.drawPuffyText(canvas, size, unit, x0 + wNum + gap + wUnit / 2f, cy, DIST_S, 1f, orange = true, tabular = false)
+        canvas.restore()
+
+        // the line, auto-scaled and centred so the whole walk always fits the drawing area
+        val area = r * AREA_R
+        val acx = c; val acy = c + r * AREA_Y
+        canvas.save()
+        canvas.rotate(jiggle.x, acx, acy)
+        canvas.scale(1f + joy.x, 1f + joy.x, acx, acy)
+        if (pts.isNotEmpty()) {
+            var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+            for (p in pts) { minX = minOf(minX, p[0]); maxX = maxOf(maxX, p[0]); minY = minOf(minY, p[1]); maxY = maxOf(maxY, p[1]) }
+            val span = max(max(maxX - minX, maxY - minY), MIN_SPAN_M)
+            val k = area * 2f / span
+            val mx = (minX + maxX) / 2f; val my = (minY + maxY) / 2f
+            fun sx(p: FloatArray) = acx + (p[0] - mx) * k
+            fun sy(p: FloatArray) = acy - (p[1] - my) * k
+            path.reset()
+            path.moveTo(sx(pts[0]), sy(pts[0]))
+            // a quadratic through midpoints keeps the line soft at the corners
+            for (i in 1 until pts.size) {
+                val a = pts[i - 1]; val b = pts[i]
+                path.quadTo(sx(a), sy(a), (sx(a) + sx(b)) / 2f, (sy(a) + sy(b)) / 2f)
+            }
+            path.lineTo(sx(pts.last()), sy(pts.last()))
+            dial.drawTrail(canvas, size, path, r * LINE_W)
+            val bead = r * BEAD_R * (1f + 0.08f * sin(t * 4f))
+            dial.drawBead(canvas, size, sx(pts.last()), sy(pts.last()), bead)
+        } else if (ready) {
+            // waiting for the first good fix: a bead breathing in the middle
+            dial.drawBead(canvas, size, acx, acy, r * BEAD_R * (1f + 0.15f * sin(t * 3f)))
+        }
+        canvas.restore()
+        if (ready && pts.isEmpty()) {
+            // ...and an arc chasing round the edge
+            canvas.save(); canvas.rotate(t * 140f, c, c)
+            dial.drawRing(canvas, size, 0.18f, 1f, 0f, track = true)
+            canvas.restore()
+        }
+
+        if (!ready) {
+            // no permission or location off: one friendly button that asks (or opens settings)
+            button(canvas, size, ASK, c, c + r * BTN_Y, r * BTN_R, true, ClockDial.ICON_PLAY)
+            return
+        }
+        button(canvas, size, RESET, c - r * BTN_X, c + r * BTN_Y, r * BTN_R, false, ClockDial.ICON_RESET)
+        button(canvas, size, SAVE, c + r * BTN_X, c + r * BTN_Y, r * BTN_R, true, ClockDial.ICON_CHECK)
+    }
+
+    private fun button(canvas: Canvas, size: Float, id: Int, cx: Float, cy: Float, radius: Float, primary: Boolean, icon: Int) {
+        val q = if (pressed == id) squash.x * 0.16f else 0f
+        canvas.save()
+        canvas.scale(1f + q, 1f - q, cx, cy + radius)
+        dial.drawButton(canvas, size, cx, cy, radius, primary, icon, 1f, if (pressed == id) squash.x.coerceIn(0f, 1f) else 0f)
+        canvas.restore()
+    }
+
+    companion object {
+        const val ASK = 1
+        const val RESET = 2
+        const val SAVE = 3
+        private const val DIST_S = 0.5f
+        private const val DIST_Y = 0.58f
+        private const val AREA_R = 0.36f
+        private const val AREA_Y = -0.04f
+        private const val MIN_SPAN_M = 40f
+        private const val LINE_W = 0.055f
+        private const val BEAD_R = 0.06f
+        private const val BTN_Y = 0.6f
+        private const val BTN_R = 0.13f
+        private const val BTN_X = 0.2f
+    }
+}

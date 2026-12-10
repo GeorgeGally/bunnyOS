@@ -99,7 +99,7 @@ object MusicReel {
         val src = Scripted(base(tunes, 0, 0.3f, true))
         reel(context, "crown", 7.2f, src) { scene, t, _ ->
             for (at in floatArrayOf(0.8f, 1.6f, 2.4f, 3.2f)) if (once(t, at)) scene.scroll(1, src.s)
-            for (at in floatArrayOf(4.4f, 5.0f, 5.6f, 6.2f, 6.8f)) if (once(t, at)) scene.scroll(-1, src.s)
+            for (at in floatArrayOf(4.4f, 5.0f, 5.6f, 6.2f)) if (once(t, at)) scene.scroll(-1, src.s)
         }
     }
 

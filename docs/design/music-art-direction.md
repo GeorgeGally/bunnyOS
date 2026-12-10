@@ -9,7 +9,7 @@ A cream plastic turntable lid, one fat orange button, a tiny record that turns w
 
 ## Family rules (shared with compass and clock)
 
-- Dark rubber housing with grip ribs, warm cream convex plate `#F2ECE1` (lit `#FBF8F2`, shade `#DCD3C4`), charcoal ink `#1E1B19`, one orange `#FF5A1F`, the lime LED only as a wink.
+- A warm cream convex plate `#F2ECE1` (lit `#FBF8F2`, shade `#DCD3C4`) running full-bleed to the edge like the clock, charcoal ink `#1E1B19`, one orange `#FF5A1F`.
 - Depth from three moves only: top-left light on the plate, a soft inner rim shadow, soft drop shadows under raised parts.
 - Fat, slightly inflated type: Fredoka (OFL) at heavy weight, filled with a top-left lit gradient, a gloss line on the shoulders and a cast shadow, the same treatment as the clock's numerals.
 - No eyebrow labels, no wide letter-spacing, no side-stripe accents, no decorative symbols. Black outside the dial.
@@ -18,7 +18,7 @@ A cream plastic turntable lid, one fat orange button, a tiny record that turns w
 
 | Part | Where | Notes |
 |---|---|---|
-| Progress ring | outer bezel, radius 0.93 | a solid orange moulded band riding over the ribs, starting at the bottom and growing clockwise; a small cream bead at its head. No ticks, no numbers. |
+| Progress ring | just inside the edge, radius 0.915, width 0.052 (the clock's ring) | a solid orange moulded band on a faint track, starting just left of the bottom and growing clockwise, leaving a gap for the page dots. No ticks, no numbers. It steps aside while volume is open. |
 | Record | centre (0, -0.37), radius 0.3 | artwork printed on a picture disc inside a thin charcoal vinyl edge, with a cream centre label and an orange spindle. No artwork: a charcoal record with grooves and an orange label with a little face. |
 | Tonearm | pivot at the record's top right | charcoal arm with a counterweight, orange head, cream pivot. It rests on the record while playing and swings off when paused. |
 | Title | (0, 0.1) | heavy rounded type, charcoal, one line; long titles glide sideways slowly with their ends fading into the plate. |
@@ -27,7 +27,7 @@ A cream plastic turntable lid, one fat orange button, a tiny record that turns w
 
 ## Up next (crown)
 
-The crown is the only way through the queue. One detent down slides the now-playing view up and off the plate; the queue rises as a stack of rows, the centred row big and dark, the rows above and below smaller and faded, like a wheel. Each row is a small record plus the title. Tap the centred row to play it. Crown back to the top returns to now-playing. Vertical swipes do the same as the crown. The side button is never used inside music.
+The crown is the only way through the queue. One detent down slides the now-playing view up and off the plate; the queue rises as a stack of rows, the centred row big and dark, the rows above and below smaller and faded, like a wheel. Each row is a small record plus the title. Tap the centred row to play it. Crown back up to the playing song returns to now-playing. Vertical swipes do the same as the crown. The side button is never used inside music.
 
 ## Volume
 

@@ -32,8 +32,8 @@ object WatchFaceAssets {
             bmp.recycle()
         }
 
-        layer("dial_analog") { dial.drawDial(it, s, analog = 1f, night = 0f, led = 0f) }
-        layer("dial_plain") { dial.drawDial(it, s, analog = 0f, night = 0f, led = 0f) }
+        layer("dial_analog") { dial.drawDial(it, s, analog = 1f, night = 0f) }
+        layer("dial_plain") { dial.drawDial(it, s, analog = 0f, night = 0f) }
         layer("night") {
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             p.color = 0xFF2A2440.toInt(); p.alpha = (255 * 0.16f).toInt()
