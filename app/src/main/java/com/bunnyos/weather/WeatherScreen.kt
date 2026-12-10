@@ -1,6 +1,10 @@
 package com.bunnyos.weather
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -52,22 +57,33 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 /**
- * The weather module: today as one big clay character on the compass-family plate; swipe up
- * (or turn the crown) for the next days. Fetches from Open-Meteo for the parent-set
- * [WeatherConfig] location and keeps the last good forecast for offline use.
+ * The weather module: today as one big clay character on the compass-family dial; swipe up
+ * (or turn the crown) for the next days. Fetches live Open-Meteo data for where the watch is,
+ * refreshing at most every 30 minutes, and keeps the last good forecast for offline use.
+ * Asks for coarse location once; if it is refused, the "Where am I?" page asks again on tap.
  */
 @Composable
 fun WeatherModule(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val repository = remember { WeatherRepository(context) }
+    val location = remember { DeviceLocation(context) }
+    val prefs = remember { context.getSharedPreferences("bunnyos_weather", android.content.Context.MODE_PRIVATE) }
     var state by remember { mutableStateOf(repository.cached()) }
-    LaunchedEffect(repository) {
-        while (true) {
-            if (state.offline || repository.needsRefresh(state)) state = repository.refresh()
-            delay(if (state.offline) 5 * 60_000L else WeatherConfig.REFRESH_AFTER_MS)
+    var attempt by remember { mutableIntStateOf(0) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { attempt++ }
+    LaunchedEffect(Unit) {
+        if (!location.allowed() && !prefs.getBoolean("asked_location", false)) {
+            prefs.edit().putBoolean("asked_location", true).apply()
+            ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
     }
-    WeatherScreen(state, modifier)
+    LaunchedEffect(repository, attempt) {
+        while (true) {
+            if (attempt > 0 || state.offline || state.needsLocation || repository.needsRefresh(state)) state = repository.refresh()
+            delay(WeatherConfig.REFRESH_AFTER_MS)
+        }
+    }
+    WeatherScreen(state, modifier, onAskLocation = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) })
 }
 
 /** Seconds since the screen appeared, advanced every frame while it is visible. */
@@ -85,9 +101,11 @@ fun WeatherScreen(
     nowMillis: Long = System.currentTimeMillis(),
     zone: ZoneId = ZoneId.systemDefault(),
     initialPage: Int = 0,
+    onAskLocation: () -> Unit = {},
 ) {
-    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val forecast = state.forecast
+    // Use the date where the forecast is for; the watch's clock may be in another time zone.
+    val today = forecast?.localDate ?: Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val fresh = forecast != null && state.updatedAt != null && nowMillis - state.updatedAt < WeatherConfig.STALE_AFTER_MS
     val days = forecast?.upcoming(today).orEmpty()
     val pager = rememberPagerState(initialPage) { 1 + days.size }
@@ -102,9 +120,8 @@ fun WeatherScreen(
             .fillMaxSize()
             .drawWithContent {
                 val ring = ringFor(forecast, today, pager.currentPage, days, fresh)
-                drawHousing(pager.pageCount, pager.currentPage + pager.currentPageOffsetFraction, ring)
+                drawDial(pager.pageCount, pager.currentPage + pager.currentPageOffsetFraction, ring)
                 drawContent()
-                drawPlateRim()
                 drawGaugeMarks(ring)
             }
             .onRotaryScrollEvent {
@@ -128,7 +145,8 @@ fun WeatherScreen(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when {
                     page > 0 -> DayCard(days[page - 1], today, time, r)
-                    fresh -> TodayPage(forecast!!, time, stale(state, nowMillis, zone), r)
+                    forecast == null && state.needsLocation -> WhereAmIPage(time, r, onAskLocation)
+                    fresh -> TodayPage(forecast!!, today, time, stale(state, nowMillis, zone), r)
                     else -> AsleepPage(state, time, zone, loading = !state.offline && forecast == null, r)
                 }
             }
@@ -136,17 +154,16 @@ fun WeatherScreen(
     }
 }
 
-/** The gauge for [page]: now (today) or the day's high on the week's scale, plus the low/high chips. */
+/** The gauge for [page], on a scale spanning the whole week: now (today) or the day's high. */
 private fun ringFor(forecast: Forecast?, today: LocalDate, page: Int, days: List<DayForecast>, fresh: Boolean): Ring? {
     if (forecast == null) return null
     val day = if (page == 0) (if (fresh) forecast.day(today) else null) else days.getOrNull(page - 1)
     day ?: return null
     val week = forecast.days.filter { !it.date.isBefore(today) }
-    val min = (week.minOfOrNull { it.low } ?: day.low) - 1
-    val max = (week.maxOfOrNull { it.high } ?: day.high) + 1
-    fun f(v: Int) = ((v - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0f, 1f)
-    val now = if (page == 0) f(forecast.temperature) else null
-    return Ring(f(day.high), now, day.low, day.high)
+    val now = if (page == 0) forecast.temperature else null
+    val min = minOf(week.minOfOrNull { it.low } ?: day.low, now ?: day.low) - 1
+    val max = maxOf(week.maxOfOrNull { it.high } ?: day.high, now ?: day.high) + 1
+    return Ring(min, max, now ?: day.high, now, day.low, day.high)
 }
 
 private fun stale(state: WeatherUiState, nowMillis: Long, zone: ZoneId): String? {
@@ -174,25 +191,47 @@ private fun PlateCanvas(draw: DrawScope.(c: Offset, r: Float) -> Unit) {
     }
 }
 
-/** One page: a word on top, the clay character dead centre, one fat number below. */
+/**
+ * One page: a word on top, the clay character in the middle, and one fat number flanked by
+ * the low and high chips. The number shrinks if a long reading (like -12) would push the
+ * chips within ten pixels of the ring.
+ */
 @Composable
-private fun Page(word: String, sky: Sky, number: Int?, time: Float, r: Dp, note: String? = null) {
+private fun Page(word: String, sky: Sky, number: Int?, time: Float, r: Dp, note: String? = null, low: Int? = null, high: Int? = null) {
     PlateCanvas { c, rr ->
-        drawSky(sky, Offset(c.x, c.y - rr * 0.08f), rr * 0.88f, time)
-        if (number != null) fatTemperature(number, Offset(c.x, c.y + rr * 0.58f), rr * 0.23f)
+        drawSky(sky, Offset(c.x, c.y - rr * 0.12f), rr * 0.88f, time)
+        if (number == null) return@PlateCanvas
+        val y = c.y + rr * 0.52f
+        val clearance = maxOf(10f, rr * 0.045f)
+        var h = rr * 0.23f
+        var half = 0f
+        while (true) {
+            val digits = Numerals.width(number.toString(), h)
+            half = digits / 2f + Numerals.degreeWidth(h)
+            val widest = maxOf(low?.let { chipWidth(it, rr) } ?: 0f, high?.let { chipWidth(it, rr) } ?: 0f)
+            val chipFar = half + rr * 0.04f + widest - rr * CHIP_H / 2f
+            val reach = kotlin.math.hypot(chipFar, rr * 0.52f) + rr * CHIP_H / 2f
+            if (low == null || reach <= rr * RING_INNER - clearance || h < rr * 0.14f) break
+            h *= 0.94f
+        }
+        fatTemperature(number, Offset(c.x, y), h)
+        if (low != null) chip(Offset(c.x - half - rr * 0.04f - chipWidth(low, rr) / 2f, y), rr, low, up = false)
+        if (high != null) chip(Offset(c.x + half + rr * 0.04f + chipWidth(high, rr) / 2f, y), rr, high, up = true)
     }
-    Label(word, -0.62f, r, 16.sp)
-    if (note != null) Label(note, 0.55f, r, 11.sp, Toy.ink.copy(alpha = 0.55f), FontWeight.Medium)
+    Label(word, -0.64f, r, 16.sp)
+    if (note != null) Label(note, 0.52f, r, 11.sp, Toy.ink.copy(alpha = 0.55f), FontWeight.Medium)
 }
 
 /** Today; when the forecast is old the word slot shows when it was fetched instead. */
 @Composable
-private fun TodayPage(forecast: Forecast, time: Float, stale: String?, r: Dp) =
-    Page(stale ?: wordFor(forecast.sky, forecast.temperature), forecast.sky, forecast.temperature, time, r)
+private fun TodayPage(forecast: Forecast, today: LocalDate, time: Float, stale: String?, r: Dp) {
+    val day = forecast.day(today)
+    Page(stale ?: wordFor(forecast.sky, forecast.temperature), forecast.sky, forecast.temperature, time, r, low = day?.low, high = day?.high)
+}
 
 @Composable
 private fun DayCard(day: DayForecast, today: LocalDate, time: Float, r: Dp) =
-    Page(dayName(day.date, today), day.sky, day.high, time, r)
+    Page(dayName(day.date, today), day.sky, day.high, time, r, low = day.low, high = day.high)
 
 @Composable
 private fun AsleepPage(state: WeatherUiState, time: Float, zone: ZoneId, loading: Boolean, r: Dp) {
@@ -204,3 +243,12 @@ private fun AsleepPage(state: WeatherUiState, time: Float, zone: ZoneId, loading
     }
     Page(if (loading) "Looking" else wordFor(Sky.ASLEEP, null), if (loading) Sky.CLOUD else Sky.ASLEEP, null, time, r, note)
 }
+
+/** No location known yet: a curious cloud asks a grown-up to turn location on. Tap to ask. */
+@Composable
+private fun WhereAmIPage(time: Float, r: Dp, onAsk: () -> Unit) {
+    Box(Modifier.fillMaxSize().clickable(onClick = onAsk), contentAlignment = Alignment.Center) {
+        Page("Where am I?", Sky.CLOUD, null, time, r, "Ask a grown-up for location")
+    }
+}
+

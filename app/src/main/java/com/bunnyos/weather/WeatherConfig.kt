@@ -1,16 +1,17 @@
 package com.bunnyos.weather
 
-/**
- * Parent-set weather location. The watch GPS is never read; change these
- * constants to move the forecast. Defaults to Singapore.
- */
+/** Weather settings. */
 object WeatherConfig {
-    const val PLACE_NAME = "Singapore"
-    const val LATITUDE = 1.2897
-    const val LONGITUDE = 103.8501
+    /**
+     * Parent-set fallback location, used only when the watch has never been able to read where
+     * it is. Null means unknown: the screen then asks a grown-up to turn on location.
+     * Example: `Coordinates(51.51, -0.13)` for London.
+     */
+    val PARENT_LOCATION: Coordinates? = null
+
     const val FORECAST_DAYS = 7
 
-    /** Refresh when the cached forecast is older than this. */
+    /** Never refresh more often than this, including retries after a failed request. */
     const val REFRESH_AFTER_MS = 30L * 60 * 1000
 
     /** Past this age the current conditions are no longer trusted. */

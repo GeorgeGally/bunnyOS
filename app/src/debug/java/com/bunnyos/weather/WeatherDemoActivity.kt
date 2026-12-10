@@ -12,7 +12,7 @@ import java.time.ZoneId
  *   adb shell am start -n com.bunnyos/.weather.WeatherDemoActivity --es sky live
  *   adb shell am start -n com.bunnyos/.weather.WeatherDemoActivity --es sky offline
  *   adb shell am start -n com.bunnyos/.weather.WeatherDemoActivity --es sky sun --ei page 1
- * Sky names: sun, moon, peek, peeknight, cloud, fog, drizzle, rain, snow, storm, offline, stale, loading, live.
+ * Shows faked data only; the shipped screen is [WeatherModule] (live). Sky names: sun, moon, peek, peeknight, cloud, fog, drizzle, rain, snow, storm, offline, stale, loading, live.
  */
 class WeatherDemoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
