@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.type.watch" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <application
         android:allowBackup="false"
         android:label="bunnyOS"
@@ -42,6 +43,11 @@
                 android:name="android.service.wallpaper"
                 android:resource="@xml/watch_face" />
         </service>
+        <activity
+            android:name=".compass.CompassActivity"
+            android:exported="true"
+            android:label="Compass"
+            android:screenOrientation="portrait" />
         <service
             android:name=".StemKeyAccessibilityService"
             android:exported="true"
