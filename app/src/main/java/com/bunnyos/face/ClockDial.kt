@@ -399,12 +399,12 @@ class ClockDial {
     }
 
     /** Fat inflated numerals at any size (`s` scales the digital clock's numerals). */
-    fun drawPuffyText(canvas: Canvas, size: Float, text: String, cx: Float, cy: Float, s: Float, alpha: Float, colonGlow: Float = 1f, orange: Boolean = false) {
+    fun drawPuffyText(canvas: Canvas, size: Float, text: String, cx: Float, cy: Float, s: Float, alpha: Float, colonGlow: Float = 1f, orange: Boolean = false, tabular: Boolean = true) {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (a < 3 || text.isEmpty()) return
         ensure(size)
         val r = size / 2f
-        Glyphs.path(path, text, cx, cy, r * DIGIT_H * s, DIGIT_GAP, colon)
+        Glyphs.path(path, text, cx, cy, r * DIGIT_H * s, DIGIT_GAP, colon, tabular)
         if (!text.contains(':')) colon[0] = Float.NaN
         puffy(canvas, cx, cy, r, a, colonGlow, s, orange)
     }
@@ -478,34 +478,32 @@ class ClockDial {
     }
 
     /** The timer's draining ring: an orange moulded band round the dial, `left` 0..1 remaining. */
-    fun drawRing(canvas: Canvas, size: Float, left: Float, alpha: Float, pulse: Float) {
+    fun drawRing(canvas: Canvas, size: Float, left: Float, alpha: Float, pulse: Float, from: Float = 0f, track: Boolean = true) {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (a < 3) return
         ensure(size)
         val r = size / 2f
         val c = size / 2f
-        val rr = r * 0.7f
-        val w = r * 0.055f * (1f + 0.35f * pulse)
+        // the countdown runs round the ribbed bezel, leaving the dial clear for numerals and buttons
+        val rr = r * RING_R
+        val w = r * 0.052f * (1f + 0.25f * pulse)
         oval.set(c - rr, c - rr, c + rr, c + rr)
         stroke.shader = null; stroke.maskFilter = null
-        stroke.color = ClockPalette.INK; stroke.alpha = (a * 0.07f).toInt(); stroke.strokeWidth = w
-        canvas.drawArc(oval, 0f, 360f, false, stroke)
-        val sweep = 360f * left.coerceIn(0f, 1f)
+        if (track) {
+            stroke.color = Color.WHITE; stroke.alpha = (a * 0.06f).toInt(); stroke.strokeWidth = w
+            canvas.drawArc(oval, 0f, 360f, false, stroke)
+        }
+        val start = -90f + 360f * from.coerceIn(0f, 1f)
+        val sweep = 360f * (left.coerceIn(0f, 1f) - from.coerceIn(0f, 1f))
         if (sweep > 0.5f) {
-            shadowStroke.maskFilter = softBlur; shadowStroke.color = Color.BLACK; shadowStroke.alpha = (a * 0.25f).toInt(); shadowStroke.strokeWidth = w
-            canvas.save(); canvas.translate(r * 0.012f, r * 0.024f); canvas.drawArc(oval, -90f, sweep, false, shadowStroke); canvas.restore()
+            shadowStroke.maskFilter = softBlur; shadowStroke.color = Color.BLACK; shadowStroke.alpha = (a * 0.45f).toInt(); shadowStroke.strokeWidth = w
+            canvas.save(); canvas.translate(r * 0.008f, r * 0.016f); canvas.drawArc(oval, start, sweep, false, shadowStroke); canvas.restore()
             stroke.color = lerpColor(ClockPalette.ORANGE, ClockPalette.ORANGE_LIT, pulse); stroke.alpha = a; stroke.strokeWidth = w
-            canvas.drawArc(oval, -90f, sweep, false, stroke)
+            canvas.drawArc(oval, start, sweep, false, stroke)
             stroke.color = ClockPalette.ORANGE_LIT; stroke.alpha = (a * 0.8f).toInt(); stroke.strokeWidth = w * 0.3f
             val ri = rr - w * 0.18f
             oval.set(c - ri, c - ri, c + ri, c + ri)
-            canvas.drawArc(oval, -90f, sweep, false, stroke)
-        }
-        if (pulse > 0.01f) {
-            stroke.color = ClockPalette.ORANGE; stroke.alpha = (a * 0.5f * pulse).toInt(); stroke.strokeWidth = r * 0.01f
-            val ro = rr + w * (1.5f + 3f * (1f - pulse))
-            oval.set(c - ro, c - ro, c + ro, c + ro)
-            canvas.drawArc(oval, 0f, 360f, false, stroke)
+            canvas.drawArc(oval, start, sweep, false, stroke)
         }
         stroke.alpha = 255
     }
@@ -576,6 +574,8 @@ class ClockDial {
         /** Digital numeral height and letter gap, as a fraction of the radius and in glyph units. */
         const val DIGIT_H = 0.33f
         const val DIGIT_GAP = 3.6f
+        /** Radius of the timer ring: the middle of the ribbed bezel. */
+        const val RING_R = 0.925f
 
         fun lerpColor(a: Int, b: Int, t: Float): Int {
             val tt = t.coerceIn(0f, 1f)

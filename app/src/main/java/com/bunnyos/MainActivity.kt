@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
@@ -226,21 +227,31 @@ private const val CROWN_STEP_PX = 56f
 private const val CROWN_COOLDOWN_MS = 110L
 
 /**
- * The apps in a horizontal pager over [PageRegistry].
- * Side button: next app (wraps). Crown: one scroll step inside the app per detent.
+ * The apps in an endless horizontal pager over [PageRegistry]: a long run of virtual pages mapped
+ * onto the registry by modulo, starting in the middle, so swiping or pressing on past the last app
+ * slides straight into the first (and back), for any number of apps.
+ * Side button: next app. Crown: one scroll step inside the app per detent.
  * Swipes: horizontal moves between apps both ways; vertical does what the crown does.
  */
 @Composable
 private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Float>, showDiagnostics: Boolean) {
     val pages = PageRegistry.pages
-    val pager = rememberPagerState(initialPage = PageRegistry.HOME) { pages.size }
+    val n = pages.size
+    val middle = VIRTUAL_PAGES / 2 - (VIRTUAL_PAGES / 2) % n
+    val pager = rememberPagerState(initialPage = middle + PageRegistry.HOME) { VIRTUAL_PAGES }
+    /** The nearest virtual page showing app `app`. */
+    fun nearest(app: Int): Int {
+        val here = pager.currentPage
+        val base = here - here.mod(n) + app
+        return listOf(base - n, base, base + n).minBy { abs(it - here) }
+    }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val pulse = remember { Animatable(0f) }
     val snappy = spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
 
     fun scrollPage(dir: Int) {
-        val page = pages[pager.currentPage]
+        val page = pages[pager.currentPage.mod(n)]
         if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "scroll ${page.id} $dir")
         page.scroll?.let {
             it(dir)
@@ -250,19 +261,19 @@ private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Floa
 
     LaunchedEffect(nextAppRequest) {
         if (nextAppRequest == 0L) return@LaunchedEffect
-        val next = (pager.currentPage + 1) % pages.size
+        val next = pager.currentPage + 1
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         launch { pulse.snapTo(1f); pulse.animateTo(0f, tween(900)) }
         pager.animateScrollToPage(next, animationSpec = snappy)
     }
     LaunchedEffect(homeRequest) {
         when {
-            homeRequest > 0 -> pager.animateScrollToPage(PageRegistry.HOME, animationSpec = snappy)
-            homeRequest < 0 -> pager.scrollToPage((-1 - homeRequest).toInt().coerceIn(0, pages.size - 1))
+            homeRequest > 0 -> pager.animateScrollToPage(nearest(PageRegistry.HOME), animationSpec = snappy)
+            homeRequest < 0 -> pager.scrollToPage(nearest((-1 - homeRequest).toInt().coerceIn(0, n - 1)))
         }
     }
     LaunchedEffect(pager.settledPage) {
-        if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "page ${pages[pager.settledPage].id}")
+        if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "page ${pages[pager.settledPage.mod(n)].id}")
     }
     LaunchedEffect(crown) {
         var accum = 0f
@@ -289,9 +300,8 @@ private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Floa
             modifier = Modifier.fillMaxSize(),
             beyondViewportPageCount = 0,
             flingBehavior = PagerDefaults.flingBehavior(state = pager, snapAnimationSpec = snappy),
-            key = { pages[it].id },
         ) { index ->
-            val page = pages[index]
+            val page = pages[index.mod(n)]
             val vertical = if (page.scroll == null) Modifier else Modifier.pointerInput(page.id) {
                 var total = 0f
                 detectVerticalDragGestures(
@@ -306,7 +316,7 @@ private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Floa
                 page.content(PageContext(active = pager.settledPage == index))
             }
         }
-        PageIndicator(pager, pulse.value)
+        PageIndicator(pager, n, pulse.value)
         if (BuildConfig.DEBUG && showDiagnostics) Diagnostics(pager)
     }
 }
@@ -316,17 +326,18 @@ private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Floa
  * Always faintly there; brightens and swells when the side button switches app.
  */
 @Composable
-private fun PageIndicator(pager: PagerState, pulse: Float) {
+private fun PageIndicator(pager: PagerState, n: Int, pulse: Float) {
     Canvas(Modifier.fillMaxSize()) {
-        val n = pager.pageCount
         val r = size.minDimension / 2f
         val c = Offset(size.width / 2f, size.height / 2f)
-        val pos = pager.currentPage + pager.currentPageOffsetFraction
+        // position among the real apps; it wraps, so the last pill hands over to the first
+        val pos = (pager.currentPage.mod(n) + pager.currentPageOffsetFraction).mod(n.toFloat())
         val ring = r * 0.955f
         val step = 4.4f
         val start = 180f + (n - 1) * step / 2f
         for (i in 0 until n) {
-            val near = (1f - abs(pos - i)).coerceIn(0f, 1f)
+            val d = abs(pos - i)
+            val near = (1f - min(d, n - d)).coerceIn(0f, 1f)
             val rad = Math.toRadians((start - i * step).toDouble())
             val x = c.x + ring * sin(rad).toFloat()
             val y = c.y - ring * cos(rad).toFloat()
@@ -349,9 +360,12 @@ private fun Diagnostics(pager: PagerState) {
     val freeMemory = Runtime.getRuntime().freeMemory() / (1024 * 1024)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         BasicText(
-            text = "app ${PageRegistry.pages[pager.currentPage].id} · ${FaceWorld.brain.expression.label}\nRAM $freeMemory MB · battery $battery%",
+            text = "app ${PageRegistry.pages[pager.currentPage.mod(PageRegistry.pages.size)].id} · ${FaceWorld.brain.expression.label}\nRAM $freeMemory MB · battery $battery%",
             modifier = Modifier.padding(top = 40.dp),
             style = TextStyle(color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
         )
     }
 }
+
+/** Virtual pages behind the endless pager; far more than anyone will ever swipe through. */
+private const val VIRTUAL_PAGES = 100_000
