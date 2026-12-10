@@ -34,5 +34,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
+    implementation("com.google.code.gson:gson:2.13.2")
     testImplementation("junit:junit:4.13")
 }
