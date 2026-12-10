@@ -28,6 +28,11 @@ class OpenMeteoTest {
     }
 
     @Test
+    fun todayIsTheForecastPlacesDate() {
+        assertEquals(LocalDate.of(2026, 12, 10), OpenMeteo.parse(sample).localDate)
+    }
+
+    @Test
     fun parsesDailyHighsLowsAndRainChance() {
         val days = OpenMeteo.parse(sample).days
         assertEquals(3, days.size)
@@ -116,5 +121,37 @@ class WeatherModelTest {
         assertEquals("Today", dayName(today, today))
         assertEquals("Tomorrow", dayName(today.plusDays(1), today))
         assertEquals("Saturday", dayName(today.plusDays(2), today, Locale.UK))
+    }
+}
+
+class TemperatureColourTest {
+    @Test
+    fun twentyFiveIsWarmNotBlue() {
+        val c = tempColor(25f)
+        assertTrue("25 °C should be warm: $c", c.red > 0.9f && c.blue < 0.4f)
+    }
+
+    @Test
+    fun freezingIsBlueAndHeatIsRed() {
+        val cold = tempColor(-5f)
+        assertTrue(cold.blue > cold.red)
+        val hot = tempColor(38f)
+        assertTrue(hot.red > 0.9f && hot.green < 0.4f)
+    }
+
+    @Test
+    fun followsANormalTemperatureGradient() {
+        val green = tempColor(15f)
+        assertTrue("15 °C greenish: $green", green.green > green.red && green.green > green.blue)
+        val orange = tempColor(29f)
+        assertTrue("29 °C orange: $orange", orange.red > 0.95f && orange.green in 0.4f..0.65f && orange.blue < 0.2f)
+        val cool = tempColor(5f)
+        assertTrue("5 °C blue-cyan: $cool", cool.blue > 0.8f && cool.red < 0.25f)
+    }
+
+    @Test
+    fun colourDependsOnlyOnTemperature() {
+        assertEquals(tempColor(27f), tempColor(27f))
+        assertTrue(tempColor(10f).blue > tempColor(30f).blue)
     }
 }
