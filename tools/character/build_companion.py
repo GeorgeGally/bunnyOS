@@ -272,9 +272,50 @@ def accessory_parent(obj, rig, bone="body_squash"):
     obj.parent_type = "OBJECT"
 
 
+def make_raincoat(material):
+    rows = 20
+    segments = 48
+    verts = []
+    faces = []
+    for row in range(rows):
+        z = -0.78 + 0.62 * row / (rows - 1)
+        normalized = (z - 0.05) / 0.95
+        theta = math.acos(max(-1.0, min(1.0, normalized)))
+        radius = 0.98 * math.sin(theta) * (0.88 - 0.14 * math.cos(theta)) + 0.035
+        for col in range(segments):
+            angle = math.tau * col / segments
+            verts.append((radius * math.cos(angle), radius * math.sin(angle), z))
+    for row in range(rows - 1):
+        for col in range(segments):
+            angle = math.tau * (col + 0.5) / segments
+            if math.sin(angle) < 0 and abs(math.cos(angle)) < 0.55:
+                continue
+            a = row * segments + col
+            b = row * segments + (col + 1) % segments
+            faces.append((a, b, b + segments, a + segments))
+    mesh = bpy.data.meshes.new("Body-following raincoat")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    coat = bpy.data.objects.new("Raincoat | fitted lower-body shell", mesh)
+    bpy.context.collection.objects.link(coat)
+    mesh.materials.append(material)
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    solidify = coat.modifiers.new("Soft coat edge", "SOLIDIFY")
+    solidify.thickness = 0.045
+    solidify.use_rim = True
+    bevel = coat.modifiers.new("Soft hem", "BEVEL")
+    bevel.width = 0.012
+    bevel.segments = 2
+    coat["wardrobe_slot"] = "outfit"
+    coat["shape_compatibility"] = "fitted to the canonical pear-drop body"
+    return coat
+
+
 def add_wardrobe(rig, pearl):
-    gold = simple_material("Warm champagne metal", (0.88, 0.62, 0.37), 0.24, 0.48)
-    rain = simple_material("Raincoat | soft butter", (0.94, 0.70, 0.42), 0.42)
+    gold = simple_material("Glasses | rose metal", (0.78, 0.34, 0.54), 0.3, 0.24)
+    rain = simple_material("Raincoat | soft butter", (0.88, 0.67, 0.3), 0.58)
+    placket_material = simple_material("Raincoat | placket", (0.72, 0.48, 0.21), 0.58)
     for side in (-1, 1):
         bpy.ops.mesh.primitive_torus_add(major_radius=0.23, minor_radius=0.018, major_segments=32, minor_segments=8, location=(side * 0.30, -0.91, 0.33), rotation=(math.pi / 2, 0, 0))
         ring = bpy.context.object
@@ -287,7 +328,7 @@ def add_wardrobe(rig, pearl):
     for index in range(10):
         angle = math.pi / 2 + index * math.pi / 5
         radius = 0.13 if index % 2 == 0 else 0.06
-        star_verts.append((0.52 + radius * math.cos(angle), -0.28, 0.70 + radius * math.sin(angle)))
+        star_verts.append((0.64 + radius * math.cos(angle), -0.35, 0.50 + radius * math.sin(angle)))
     star_mesh = bpy.data.meshes.new("Five-point star clip")
     star_mesh.from_pydata(star_verts, [], [tuple(range(10))])
     star_mesh.materials.append(gold)
@@ -299,12 +340,53 @@ def add_wardrobe(rig, pearl):
     bevel.width = 0.012
     bevel.segments = 2
     accessory_parent(star, rig)
-    coat = uv_sphere("Raincoat | fitted shell", (0, 0, -0.40), (0.98, 0.98, 0.60), rain, 32, 20)
-    coat.name = "Raincoat | fitted lower-body shell"
+    coat = make_raincoat(rain)
     accessory_parent(coat, rig)
-    coat["wardrobe_slot"] = "outfit"
-    coat["shape_compatibility"] = "idle_puff, squash, stretch, tilt_l, tilt_r, listening"
-    return [coat, star, bridge]
+    collar = []
+    for side in (-1, 1):
+        point = uv_sphere("Raincoat | collar point", (side * 0.43, -0.84, -0.16), (0.12, 0.035, 0.06), rain)
+        point.rotation_euler[1] = side * 0.2
+        accessory_parent(point, rig)
+        collar.append(point)
+    sleeves = []
+    for side in (-1, 1):
+        sleeve = uv_sphere("Raincoat | sleeve hint", (side * 0.76, -0.35, -0.18), (0.1, 0.15, 0.1), rain)
+        accessory_parent(sleeve, rig)
+        sleeves.append(sleeve)
+    def radius_at(z):
+        normalized = (z - 0.05) / 0.95
+        return 0.98 * math.sqrt(max(0, 1 - normalized * normalized)) * (0.88 - 0.14 * normalized)
+    placket_verts = []
+    placket_faces = []
+    rows = 14
+    for row in range(rows):
+        z = -0.75 + 0.56 * row / (rows - 1)
+        radius = radius_at(z)
+        placket_verts.extend(
+            (
+                (-0.62, -(math.sqrt(max(0, radius * radius - 0.62 * 0.62)) + 0.065), z),
+                (-0.54, -(math.sqrt(max(0, radius * radius - 0.54 * 0.54)) + 0.065), z),
+            )
+        )
+        if row:
+            a = row * 2
+            placket_faces.append((a - 2, a - 1, a + 1, a))
+    placket_mesh = bpy.data.meshes.new("Coat front closure")
+    placket_mesh.from_pydata(placket_verts, [], placket_faces)
+    placket_mesh.materials.append(placket_material)
+    placket = bpy.data.objects.new("Raincoat | front closure", placket_mesh)
+    bpy.context.collection.objects.link(placket)
+    solidify = placket.modifiers.new("Closure thickness", "SOLIDIFY")
+    solidify.thickness = 0.015
+    accessory_parent(placket, rig)
+    buttons = []
+    for z in (-0.28, -0.43, -0.58, -0.70):
+        radius = radius_at(z)
+        y = -(math.sqrt(max(0, radius * radius - 0.58 * 0.58)) + 0.09)
+        button = uv_sphere("Raincoat | button", (-0.58, y, z), (0.022, 0.012, 0.022), gold, 12, 8)
+        accessory_parent(button, rig)
+        buttons.append(button)
+    return [coat, *collar, star, bridge, placket, *sleeves, *buttons]
 
 
 def add_camera(name, location, target=(0, 0, 0)):
