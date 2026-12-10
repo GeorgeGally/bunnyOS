@@ -1,48 +1,71 @@
-# Robot face, clock and watch face — art direction
+# Robot face, clock, compass stack and watch face — art direction
 
-**Date:** 2026-12-10 · **Surface:** Pixel Watch 2, 450 × 450 round OLED · **Family:** the approved compass screen (cream dial, dark ribbed bezel, tick rim, orange accent, fat moulded forms)
+**Date:** 2026-12-10 · **Surface:** Pixel Watch 2, 450 × 450 round OLED · **Family:** the approved compass screen (cream moulded dial, charcoal ink, orange accent, fat inflated forms)
 
 ## Mood
 
 A tiny creature living inside a toy instrument. It is awake, curious and a little cheeky: it notices you, it notices the time, it gets bored, it makes itself a coffee, it falls asleep when the house does. Every screen should feel like the same moulded plastic object as the compass: one precise dial, warm light, nothing decorative that does not move or mean something.
 
-## Moulded eyes on the dial
+## The face
 
-- The face sits on the same plate as the compass and clock: cream dial, dark ribbed bezel, dot ring, orange LED at twelve.
-- Eyes are fat, inflated charcoal forms with a bevel, a soft top-left highlight, a dark inner edge and a small cast shadow, as if pressed out of the dial. Everything the creature draws (brows, mouth, props) uses the same moulding.
-- Eyes are always round: circles, ovals and pills. A heavy lid never cuts a flat edge; it shortens the eye into a pill that keeps its bottom and tilts with the lid. Happy squints are moons cut by a large circle.
-- Expressions change the shape, never the style: lids shorten and tilt the pills, a laugh closes them into arches, love turns them into orange hearts, dizzy turns them into spirals.
+- The face page is pure black: no dial, bezel, ticks or marker. The eyes are the whole screen, big and centred, and black costs nothing on OLED.
+- Eyes are fat, inflated warm-cream forms with a bevel and a soft top-left highlight. A tiny mouth and orange cheeks are the only other features.
+- Eyes are always round: circles, ovals and pills. A heavy lid never cuts a flat edge; it shortens the eye into a pill that keeps its bottom and tilts with the lid.
+- No props or symbols: no Zzz, !, ?, floating hearts, sparkles, tears, steam or swirls. The eyes (shape, size, lids, tilt, squash and stretch, blink, gaze) carry every feeling. Love turns the eyes themselves into orange hearts; dizzy turns them into spirals.
 - 17 expressions: neutral, happy, laugh, love, wink, surprised, listening, thinking, curious, bored, sleepy, coffee, sad, angry, dizzy, shy, excited.
+- Four bolder directions are on the board for the captain to choose from: glossy toy eyes, soft glow, line eyes with cheeks, big pupils.
 
 ## Palette
 
 | Role | Colour | Use |
 |---|---|---|
-| Dial | cream `#F2ECE1`, lit `#FBF8F2`, shade `#DCD3C4` | the plate under every screen |
-| Ink | charcoal `#1E1B19` | eyes, brows, mouth, numerals, hands |
-| Accent | orange `#FF5A1F` | cheeks, hearts, second hand, colon, primary buttons, timer ring |
-| Bezel | near-black `#1F1C1A` with `#2A2724` ribs | the ribbed rim |
-| Night | dial dimmed with a violet wash | after 21:30 and before 06:30 |
+| Dial | cream `#F2ECE1`, lit `#FBF8F2`, shade `#DCD3C4` | the full-bleed plate under the clock, compass stack and weather |
+| Face | pure black `#000000` with warm-cream eyes `#EEE6D8` | the face page |
+| Ink | charcoal `#1E1B19` | numerals, hands, icons |
+| Accent | orange `#FF5A1F` | cheeks, hearts, second hand, colon, primary buttons, rings, the walk line |
+| Night | dial dimmed with a violet wash; face eyes a little softer | after 21:30 and before 06:30 |
 | Ambient | grey outline `#8E877E` on black | always-on mode only |
 
 Orange is a reward, not a theme: it appears where something is alive (a cheek, a heartbeat, a running timer).
 
 ## Clock
 
-The clock page is a vertical stack, moved by the crown or a vertical swipe:
+The clock plate is cream and runs full-bleed to the edge of the round screen: no dark bezel band, ticks, minute dots or marker. Rings sit on the cream just inside the edge as solid rounded-cap arcs. The page is a vertical stack, moved by the crown or a vertical swipe:
 
-1. **Analog** — the main clock. Compass numerals 12/3/6/9, bar markers, faceted lozenge hands, orange second hand that ticks on a spring, cream rivet.
-2. **Digital** — fat inflated numerals in the compass letter style, orange colon that breathes with the seconds.
-3. **Stopwatch** — big m:ss with a small orange tenths digit on the baseline, last lap above, large touch buttons: lap/reset (cream) and start/stop (orange).
-4. **Timer** — preset chips 1, 3, 5, 10 minutes; tap the numerals to set custom minutes with the crown; a soft orange ring drains as time runs out. On finish the numerals bounce, the ring pulses and the watch buzzes and chimes on an exact alarm, even with the screen dimmed or another page in front.
+1. **Analog**: numerals 12/3/6/9, bar markers, faceted lozenge hands, an orange second hand that ticks on a spring, a cream rivet.
+2. **Digital**: hours:minutes in fat inflated numerals. Seconds are a solid orange ring that fills clockwise from the top over the minute and runs off at the top of the next one. It is driven by the frame clock, so it sweeps rather than jumps.
+3. **Stopwatch**: big m:ss with a small orange tenths digit on the baseline, the last lap above, a seconds ring on the edge, and big touch buttons (lap/reset and start/stop).
+4. **Timer**: preset chips 1, 3, 5, 10 minutes; tap the numerals to set minutes with the crown; an orange ring on the edge drains as time runs out. On finish the whole dial jiggles, the ring pulses, the numerals bounce, and the watch buzzes and chimes on an exact alarm, even dimmed or behind another page.
 
-Numerals keep a clear gap between digits (wider than their stroke) so "12" and "10" never touch. No seconds readout, labels or date chrome.
+Ticking readouts use tabular figures: every digit sits in the same slot, so nothing shifts when a 1 comes or goes. This is what made the stopwatch jerk. Everything playful is a spring kicked by an event and left to settle:
+
+- buttons squash and spring back;
+- numerals pop when they change or are set;
+- starting crouches first, then goes;
+- chips wobble when tapped;
+- the ring eases as it fills and drains.
+
+Nothing flashes.
+
+## Compass stack
+
+The approved compass is unchanged. Below it, reached by crown or swipe:
+
+1. **Where am I**: latitude and longitude in the fat numerals with orange N/S/E/W, and a small orange ring that tightens as the fix improves. While searching, soft pills hold the place and an orange arc chases round the edge.
+2. **Drawing**: the walk is drawn live as a thick, slightly inflated orange line, auto-scaled to fit, with a moulded bead for "you are here" and the distance in metres, then kilometres. There are two buttons: reset (start again) and save (keep it; the drawing jiggles happily). Up to 10 drawings are kept privately on the watch.
+
+Location comes from the watch only, is read only while one of these pages is on screen and the app is in front, and is never sent or shared. The drawing filters GPS noise: fixes worse than 25 m are dropped, a small Kalman filter smooths each axis, and a point is only added after moving 3 m.
+
+## Weather
+
+The clay weather screen from its own branch, with the same full-bleed cream plate; the temperature gauge sits just inside the edge.
 
 ## Navigation
 
-- **Side button**, short press: next page, wrapping (face → clock → weather → compass → face). The page indicator pulses. Long press is never touched; it always reaches the system power menu.
-- **Crown**: scrolls within the page (face: next expression; clock: analog → digital → stopwatch → timer; weather later: days).
-- **Swipes** are secondary: horizontal moves between pages, vertical does what the crown does.
+- **Pager:** endless. Past the last app comes the first, in both directions, with the same slide, for any number of registered apps. The indicator dots wrap too.
+- **Side button:** see `docs/design/hardware-keys.md`. On the watch it reaches bunnyOS as HOME, which means next app. A key filter cannot safely own the short press, so bunnyOS never filters keys, and long presses always belong to the system.
+- **Crown:** scrolls within the page (face: next expression; clock: analog → digital → stopwatch → timer; compass: compass → coordinates → drawing; weather: days).
+- **Swipes:** secondary. Horizontal moves between pages; vertical does what the crown does.
 
 ## Watch face
 
@@ -65,4 +88,4 @@ The system watch face is a Watch Face Format package (`watchface/`), because Wea
 
 ## What it must never be
 
-Generic emoji, a clone of an existing robot toy, a stock watch face, square eyes, wide-tracked labels, coloured side stripes, a cluttered dial, or motion that never rests.
+Generic emoji, a clone of an existing robot toy, a stock watch face, square eyes, props or symbols around the face, wide-tracked labels, coloured side stripes, a cluttered dial, or motion that never rests.
