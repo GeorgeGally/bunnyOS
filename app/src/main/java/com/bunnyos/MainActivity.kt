@@ -2,6 +2,13 @@ package com.bunnyos
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.HapticFeedbackConstants
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -11,55 +18,68 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.ambient.AmbientLifecycleObserver
-import com.bunnyos.face.AmbientFace
+import com.bunnyos.face.AmbientClock
+import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.Expression
 import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.ReelRecorder
 import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.PageRegistry
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     private var ambient by mutableStateOf(false)
     private var ambientTick by mutableLongStateOf(0L)
-    private var burnIn by mutableStateOf(true)
     private var showDiagnostics by mutableStateOf(false)
+    /** Incremented to ask the pager for the next app (side button). */
+    private var nextAppRequest by mutableLongStateOf(0L)
+    /** Incremented to ask the pager to spring home (back). Negative -1-n jumps to page n. */
     private var homeRequest by mutableLongStateOf(0L)
+    private var foreground = false
+    private var lastHomeAt = 0L
+    /** Crown rotation in pixels, positive = forward (scroll down). */
+    private val crown = MutableSharedFlow<Float>(extraBufferCapacity = 64)
 
     private val ambientObserver = AmbientLifecycleObserver(
         this,
         object : AmbientLifecycleObserver.AmbientLifecycleCallback {
             override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
-                burnIn = true
                 ambient = true
                 ambientTick++
             }
@@ -68,8 +88,6 @@ class MainActivity : ComponentActivity() {
 
             override fun onExitAmbient() {
                 ambient = false
-                homeRequest++
-                FaceWorld.brain.setClock(false)
                 FaceWorld.brain.blinkNow()
             }
         }
@@ -78,55 +96,112 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycle.addObserver(ambientObserver)
+        ClockWorld.context = applicationContext
         setImmersive()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { homeRequest++ }
         })
         applyDemoExtras(intent)
         setContent {
-            if (ambient) AmbientFace(ambientTick, burnIn) else Home(homeRequest, showDiagnostics)
+            if (ambient) AmbientClock(ambientTick) else Home(nextAppRequest, homeRequest, crown, showDiagnostics)
         }
     }
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         setImmersive()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        foreground = false
+    }
+
+    /**
+     * Side button, short press only: next app. Key-down is never consumed and long presses are
+     * never tracked, so a long press always reaches the system (power menu / Assistant).
+     */
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (isSideButton(keyCode)) {
+            val held = event.eventTime - event.downTime
+            Log.i(TAG, "side button up: $keyCode held ${held}ms canceled=${event.isCanceled}")
+            if (!event.isCanceled && held < LONG_PRESS_MS) {
+                nextAppRequest++
+                return true
+            }
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    /**
+     * The crown arrives as a rotary-encoder scroll. Reading it here, before focus dispatch, means
+     * it works whichever page is showing and whatever that page has focused.
+     */
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_SCROLL && ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+            val px = -ev.getAxisValue(MotionEvent.AXIS_SCROLL) * ViewConfiguration.get(this).scaledVerticalScrollFactor
+            if (BuildConfig.DEBUG) Log.d(TAG, "crown $px")
+            crown.tryEmit(px)
+            return true
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (isSideButton(keyCode)) Log.i(TAG, "side button down: $keyCode repeat=${event.repeatCount}")
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         setImmersive()
+        // On the watch the side button reaches bunnyOS as a HOME intent (sent by the system, or by
+        // the button-protection service). If bunnyOS is already in front, that means "next app".
+        val isHome = intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
+        if (isHome && foreground && SystemClock.uptimeMillis() - lastHomeAt > 250) {
+            lastHomeAt = SystemClock.uptimeMillis()
+            Log.i(TAG, "home intent while in front: next app")
+            nextAppRequest++
+        }
         applyDemoExtras(intent)
     }
 
+    private fun isSideButton(keyCode: Int) = keyCode == KeyEvent.KEYCODE_STEM_PRIMARY ||
+        keyCode == KeyEvent.KEYCODE_STEM_1 || keyCode == KeyEvent.KEYCODE_STEM_2 || keyCode == KeyEvent.KEYCODE_STEM_3
+
     /**
      * Debug-only staging for screenshots and review renders, e.g.
-     * `adb shell am start -n com.bunnyos/.MainActivity --es pose love --ef hour 22.5 --ez clock true`.
+     * `adb shell am start -n com.bunnyos/.MainActivity --es pose love --ei page 0`
+     * `adb shell am start -n com.bunnyos/.MainActivity --ei page 1 --ef time 10.15 --ez digital true`
      */
     private fun applyDemoExtras(intent: Intent) {
         if (!BuildConfig.DEBUG) return
         val brain = FaceWorld.brain
         intent.getStringExtra("pose")?.let { name ->
             Expression.byName(name)?.let { e ->
-                FaceWorld.frozen = true
                 brain.autonomous = false
                 brain.puppet = true
                 brain.show(e)
             }
         }
         if (intent.getBooleanExtra("live", false)) {
-            FaceWorld.frozen = false
             brain.autonomous = true
             brain.puppet = false
+            FaceWorld.hourOverride = null
+            ClockWorld.timeOverride = null
         }
         if (intent.hasExtra("hour")) FaceWorld.hourOverride = intent.getFloatExtra("hour", 12f).takeIf { it >= 0f }
-        if (intent.hasExtra("clock")) brain.setClock(intent.getBooleanExtra("clock", false))
+        if (intent.hasExtra("time")) ClockWorld.timeOverride = intent.getFloatExtra("time", 10f).takeIf { it >= 0f }
+        if (intent.hasExtra("digital")) ClockWorld.scene.digital = intent.getBooleanExtra("digital", false)
+        if (intent.hasExtra("clockmode")) ClockWorld.scene.mode = intent.getIntExtra("clockmode", 0).coerceIn(0, 3)
         if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
         if (intent.hasExtra("page")) homeRequest = -1L - intent.getIntExtra("page", 0)
         showDiagnostics = intent.getBooleanExtra("diagnostics", showDiagnostics)
         if (intent.getBooleanExtra("reel", false)) Thread { ReelRecorder.renderReel(applicationContext) }.start()
         if (intent.getBooleanExtra("poses", false)) Thread { ReelRecorder.renderPoses(applicationContext) }.start()
+        if (intent.getBooleanExtra("wffassets", false)) Thread { com.bunnyos.face.WatchFaceAssets.export(applicationContext) }.start()
     }
 
     @Suppress("DEPRECATION")
@@ -140,73 +215,127 @@ class MainActivity : ComponentActivity() {
                 android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             )
     }
+
+    companion object {
+        private const val TAG = "bunnyOS.nav"
+        private const val LONG_PRESS_MS = 450L
+    }
 }
 
+private const val CROWN_STEP_PX = 56f
+private const val CROWN_COOLDOWN_MS = 110L
+
 /**
- * The home world: a horizontal pager over [PageRegistry]. Horizontal swipes always move
- * between pages in both directions; vertical gestures, taps and the crown belong to the page.
- * `homeRequest` > 0 springs back to the face; a negative value -1-n jumps to page n.
+ * The apps in a horizontal pager over [PageRegistry].
+ * Side button: next app (wraps). Crown: one scroll step inside the app per detent.
+ * Swipes: horizontal moves between apps both ways; vertical does what the crown does.
  */
 @Composable
-private fun Home(homeRequest: Long, showDiagnostics: Boolean) {
+private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Float>, showDiagnostics: Boolean) {
     val pages = PageRegistry.pages
     val pager = rememberPagerState(initialPage = PageRegistry.HOME) { pages.size }
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val pulse = remember { Animatable(0f) }
+    val snappy = spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
 
-    LaunchedEffect(homeRequest) {
-        when {
-            homeRequest > 0 -> pager.animateScrollToPage(PageRegistry.HOME, animationSpec = spring(dampingRatio = 0.82f, stiffness = 260f))
-            homeRequest < 0 -> pager.scrollToPage((-1 - homeRequest).toInt().coerceIn(0, pages.size - 1))
+    fun scrollPage(dir: Int) {
+        val page = pages[pager.currentPage]
+        if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "scroll ${page.id} $dir")
+        page.scroll?.let {
+            it(dir)
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    LaunchedEffect(nextAppRequest) {
+        if (nextAppRequest == 0L) return@LaunchedEffect
+        val next = (pager.currentPage + 1) % pages.size
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        launch { pulse.snapTo(1f); pulse.animateTo(0f, tween(900)) }
+        pager.animateScrollToPage(next, animationSpec = snappy)
+    }
+    LaunchedEffect(homeRequest) {
+        when {
+            homeRequest > 0 -> pager.animateScrollToPage(PageRegistry.HOME, animationSpec = snappy)
+            homeRequest < 0 -> pager.scrollToPage((-1 - homeRequest).toInt().coerceIn(0, pages.size - 1))
+        }
+    }
+    LaunchedEffect(pager.settledPage) {
+        if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "page ${pages[pager.settledPage].id}")
+    }
+    LaunchedEffect(crown) {
+        var accum = 0f
+        var lastStepAt = 0L
+        crown.collect { px ->
+            accum += px
+            val now = SystemClock.uptimeMillis()
+            if (abs(accum) >= CROWN_STEP_PX && now - lastStepAt >= CROWN_COOLDOWN_MS) {
+                val dir = if (accum > 0) 1 else -1
+                accum = 0f
+                lastStepAt = now
+                scrollPage(dir)
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
         HorizontalPager(
             state = pager,
             modifier = Modifier.fillMaxSize(),
             beyondViewportPageCount = 0,
-            flingBehavior = PagerDefaults.flingBehavior(
-                state = pager,
-                snapAnimationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-            ),
+            flingBehavior = PagerDefaults.flingBehavior(state = pager, snapAnimationSpec = snappy),
             key = { pages[it].id },
         ) { index ->
-            val active = !pager.isScrollInProgress && pager.currentPage == index
-            pages[index].content(PageContext(active = active || pager.settledPage == index, ambient = false))
+            val page = pages[index]
+            val vertical = if (page.scroll == null) Modifier else Modifier.pointerInput(page.id) {
+                var total = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = {
+                        // swipe up = scroll down, like turning the crown forward
+                        if (total < -36f) scope.launch { scrollPage(1) } else if (total > 36f) scope.launch { scrollPage(-1) }
+                    },
+                ) { change, dy -> change.consume(); total += dy }
+            }
+            Box(Modifier.fillMaxSize().then(vertical)) {
+                page.content(PageContext(active = pager.settledPage == index))
+            }
         }
-        PageIndicator(pager, Modifier.align(Alignment.BottomCenter))
+        PageIndicator(pager, pulse.value)
         if (BuildConfig.DEBUG && showDiagnostics) Diagnostics(pager)
     }
 }
 
-/** Three small marks near the bottom edge; visible while swiping and briefly after. */
+/**
+ * Tiny pills on the bottom arc, one per app; the current app's pill is longer and brighter.
+ * Always faintly there; brightens and swells when the side button switches app.
+ */
 @Composable
-private fun PageIndicator(pager: PagerState, modifier: Modifier) {
-    val alpha = remember { Animatable(0f) }
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.isScrollInProgress to pager.settledPage }.collect { (scrolling, _) ->
-            if (scrolling) alpha.animateTo(1f, tween(120)) else {
-                delay(1100)
-                alpha.animateTo(0f, tween(420))
-            }
-        }
-    }
-    Canvas(modifier.padding(bottom = 22.dp).fillMaxSize()) {
-        val a = alpha.value
-        if (a <= 0.01f) return@Canvas
+private fun PageIndicator(pager: PagerState, pulse: Float) {
+    Canvas(Modifier.fillMaxSize()) {
         val n = pager.pageCount
-        val u = size.minDimension / 60f
+        val r = size.minDimension / 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
         val pos = pager.currentPage + pager.currentPageOffsetFraction
-        val gap = 3.2f * u
-        val y = size.height - 1.2f * u
-        val x0 = size.width / 2f - (n - 1) * gap / 2f
+        val ring = r * 0.955f
+        val step = 4.4f
+        val start = 180f + (n - 1) * step / 2f
         for (i in 0 until n) {
             val near = (1f - abs(pos - i)).coerceIn(0f, 1f)
-            val w = (1.3f + 1.6f * near) * u
-            val h = 1.3f * u
-            val cx = x0 + i * gap
+            val rad = Math.toRadians((start - i * step).toDouble())
+            val x = c.x + ring * sin(rad).toFloat()
+            val y = c.y - ring * cos(rad).toFloat()
+            val w = r * (0.024f + 0.03f * near) * (1f + 0.3f * pulse * near)
+            val h = r * 0.022f
+            val alpha = 0.3f + 0.5f * near + 0.2f * pulse
             drawRoundRect(
-                Color(0xFFFFF6EA).copy(alpha = a * (0.32f + 0.68f * near)),
-                Offset(cx - w / 2f, y - h / 2f), Size(w, h), CornerRadius(h / 2f)
+                Color(0xFFFFF6EA).copy(alpha = alpha.coerceIn(0f, 1f)),
+                Offset(x - w / 2f, y - h / 2f), Size(w, h), CornerRadius(h / 2f)
             )
         }
     }
@@ -220,7 +349,7 @@ private fun Diagnostics(pager: PagerState) {
     val freeMemory = Runtime.getRuntime().freeMemory() / (1024 * 1024)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         BasicText(
-            text = "page ${PageRegistry.pages[pager.currentPage].id} · ${FaceWorld.brain.expression.label}\nRAM $freeMemory MB · battery $battery%",
+            text = "app ${PageRegistry.pages[pager.currentPage].id} · ${FaceWorld.brain.expression.label}\nRAM $freeMemory MB · battery $battery%",
             modifier = Modifier.padding(top = 40.dp),
             style = TextStyle(color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
         )
