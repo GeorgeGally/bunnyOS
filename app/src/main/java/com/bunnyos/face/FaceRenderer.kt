@@ -13,15 +13,13 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Draws the creature in the compass and clock's toy language: the same cream dial in its dark
- * rubber bezel, with the eyes (and brows, mouth, props) as fat moulded charcoal shapes. Each shape
- * is a signed-distance field; its inside distance becomes a rounded bevel that is lit from the top
- * left like the compass needle, so the pieces look inflated, with a soft shadow cast on the dial.
+ * Draws the creature on a pure black page: big, soft eyes (and a tiny mouth and cheeks) as fat
+ * moulded cream shapes. Each shape is a signed-distance field; its inside distance becomes a
+ * rounded bevel lit from the top left like the compass needle, so the pieces look inflated.
  * Hearts and cheeks are the orange accent.
  */
 class FaceRenderer {
     val scene = FaceScene()
-    private val dial = ClockDial()
 
     private val fine = Raster(300).also { it.aa = it.cell * 1.1f }
     private val n = fine.n
@@ -29,30 +27,21 @@ class FaceRenderer {
     private val pixels = IntArray(n * n)
     private val height = FloatArray(n * n)
 
-    private val shadowN = 75
-    private val shadowBitmap = Bitmap.createBitmap(shadowN, shadowN, Bitmap.Config.ARGB_8888)
-    private val shadowPixels = IntArray(shadowN * shadowN)
-
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val src = Rect(0, 0, n, n)
-    private val shadowSrc = Rect(0, 0, shadowN, shadowN)
     private val dst = RectF()
-    private var led = 0f
+    private var dim = 1f
 
     /** Render one frame of the face page onto a square canvas of edge `size` pixels. */
     fun draw(canvas: Canvas, size: Float, brain: FaceBrain) {
-        val happy = brain.expression in CHEERFUL
-        led += ((if (happy) 1f else 0f) - led) * 0.12f
-        dial.drawDial(canvas, size, analog = 0f, night = if (ClockScene.isNight(brain.hour)) 1f else 0f, led = led)
+        // the face page is pure black (no dial): the eyes are the whole screen, and black is free on OLED
+        canvas.drawColor(Color.BLACK)
+        dim += ((if (ClockScene.isNight(brain.hour)) NIGHT_DIM else 1f) - dim) * 0.05f
 
         scene.compose(fine, brain)
         shade()
 
-        val u = size / 60f
-        // soft cast shadow on the dial, offset like the compass needle's
-        dst.set(0.6f * u, 1.0f * u, size + 0.6f * u, size + 1.0f * u)
         paint.alpha = 255
-        canvas.drawBitmap(shadowBitmap, shadowSrc, dst, paint)
         dst.set(0f, 0f, size, size)
         canvas.drawBitmap(bitmap, src, dst, paint)
     }
@@ -87,40 +76,24 @@ class FaceRenderer {
                 val spec = max(0f, nx * HX + ny * HY + nz * HZ).pow(28f)
                 val lift = (diffuse - LZ) * 1.35f
                 val br: Float; val bg: Float; val bb: Float
+                // warm cream moulded light; orange for cheeks and hearts
                 when {
-                    cov == l -> { br = 34f; bg = 31f; bb = 28f }
                     cov == b -> { br = 255f; bg = 96f; bb = 38f }
-                    else -> { br = 92f; bg = 86f; bb = 80f }
+                    else -> { br = 238f; bg = 230f; bb = 216f }
                 }
-                val gain = if (cov == b) 120f else 80f
-                val r = (br + lift * gain + spec * 150f).coerceIn(0f, 255f)
-                val g = (bg + lift * gain + spec * 146f).coerceIn(0f, 255f)
-                val bl = (bb + lift * gain * 0.95f + spec * 140f).coerceIn(0f, 255f)
+                val gain = if (cov == b) 120f else 70f
+                val r = ((br + lift * gain + spec * 60f) * dim).coerceIn(0f, 255f)
+                val g = ((bg + lift * gain + spec * 60f) * dim).coerceIn(0f, 255f)
+                val bl = ((bb + lift * gain * 0.95f + spec * 60f) * dim).coerceIn(0f, 255f)
                 pixels[i] = Color.argb((cov * 255f).roundToInt(), r.roundToInt(), g.roundToInt(), bl.roundToInt())
             }
         }
         bitmap.setPixels(pixels, 0, n, 0, 0, n, n)
-
-        // shadow: coverage box-filtered down 4×, drawn stretched for softness
-        val f = n / shadowN
-        for (sy in 0 until shadowN) for (sx in 0 until shadowN) {
-            var acc = 0f
-            for (yy in 0 until f) {
-                val row = (sy * f + yy) * n + sx * f
-                for (xx in 0 until f) {
-                    val k = row + xx
-                    acc += max(light[k], max(blush[k], night[k]))
-                }
-            }
-            val a = (acc / (f * f) * 0.3f * 255f).roundToInt().coerceIn(0, 255)
-            shadowPixels[sy * shadowN + sx] = Color.argb(a, 0, 0, 0)
-        }
-        shadowBitmap.setPixels(shadowPixels, 0, shadowN, 0, 0, shadowN, shadowN)
     }
 
     companion object {
         /** Bevel width in layout units: how far in from the edge the shapes round over. */
-        private const val BEVEL = 2.2f
+        private const val BEVEL = 2.8f
 
         // light from the top left, as on the compass and clock
         private val L = floatArrayOf(-0.45f, -0.62f, 0.64f).let { v ->
@@ -132,6 +105,7 @@ class FaceRenderer {
         }
         private val HX = H[0]; private val HY = H[1]; private val HZ = H[2]
 
-        private val CHEERFUL = setOf(Expression.HAPPY, Expression.LAUGH, Expression.LOVE, Expression.EXCITED, Expression.WINK)
+        /** Eyes glow a little softer after bedtime. */
+        private const val NIGHT_DIM = 0.72f
     }
 }

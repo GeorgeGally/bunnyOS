@@ -14,7 +14,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import com.bunnyos.face.ClockDial
-import com.bunnyos.face.ClockPalette
 import com.bunnyos.face.ClockPalette.DIAL
 import com.bunnyos.face.ClockPalette.DIAL_LIT
 import com.bunnyos.face.ClockPalette.DIAL_SHADE
@@ -53,7 +52,7 @@ internal class Spring(var x: Float = 0f) {
 /**
  * The music page, drawn on one moulded cream plate (see docs/design/music-art-direction.md):
  * a turning record, fat rounded title and artist, an inflated orange play button between cream
- * previous/next buttons, and a solid orange progress band riding the rubber bezel.
+ * previous/next buttons, and a solid orange progress ring just inside the edge of the full-bleed plate.
  * The crown scrolls an up-next wheel; tapping the record reveals the volume arc.
  */
 class MusicScene {
@@ -106,7 +105,6 @@ class MusicScene {
     private var corner: CornerPathEffect? = null
     private var plateShader: Shader? = null
     private var rimShader: Shader? = null
-    private var bezelShader: Shader? = null
     private val artShaders = HashMap<Bitmap, BitmapShader>()
 
     val isQueueOpen get() = queueOpen
@@ -125,7 +123,8 @@ class MusicScene {
         }
         val next = cursor + dir
         when {
-            next < 0 -> { queueOpen = false; haptic(false) }
+            // back up to the song that is playing = back to the now-playing view
+            next < 1 -> { queueOpen = false; haptic(false) }
             next >= rows -> bounce.v += 9f * dir
             else -> { cursor = next; haptic(false) }
         }
@@ -294,9 +293,8 @@ class MusicScene {
         val r = size / 2f
         val c = size / 2f
         val plate = r * PLATE
-        bezelShader = RadialGradient(c, c, r, intArrayOf(ClockPalette.BEZEL, ClockPalette.BEZEL, ClockPalette.HOUSING), floatArrayOf(0f, 0.8f, 1f), Shader.TileMode.CLAMP)
         plateShader = RadialGradient(c - r * 0.32f, c - r * 0.42f, r * 1.45f, intArrayOf(DIAL_LIT, DIAL, DIAL_SHADE), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        rimShader = RadialGradient(c, c, plate, intArrayOf(0x00000000, 0x00000000, 0x3D1E1B19), floatArrayOf(0f, 0.84f, 1f), Shader.TileMode.CLAMP)
+        rimShader = RadialGradient(c, c, plate, intArrayOf(0x00000000, 0x00000000, 0x331E1B19), floatArrayOf(0f, 0.88f, 1f), Shader.TileMode.CLAMP)
         blur = BlurMaskFilter(r * 0.035f, BlurMaskFilter.Blur.NORMAL)
         softBlur = BlurMaskFilter(r * 0.016f, BlurMaskFilter.Blur.NORMAL)
         corner = CornerPathEffect(r * 0.03f)
@@ -307,7 +305,7 @@ class MusicScene {
         val r = size / 2f
         val c = size / 2f
         val s = stateNow
-        drawHousing(canvas, r, c, s)
+        drawPlate(canvas, r, c, s)
 
         canvas.save()
         path.reset(); path.addCircle(c, c, r * PLATE, Path.Direction.CW)
@@ -331,64 +329,47 @@ class MusicScene {
     private fun polarX(c: Float, rad: Float, deg: Float) = c + rad * sin(Math.toRadians(deg.toDouble())).toFloat()
     private fun polarY(c: Float, rad: Float, deg: Float) = c - rad * cos(Math.toRadians(deg.toDouble())).toFloat()
 
-    private fun drawHousing(canvas: Canvas, r: Float, c: Float, s: MusicState) {
-        canvas.drawColor(ClockPalette.HOUSING)
+    /** The cream plate, full-bleed like the clock, and the progress ring just inside its edge. */
+    private fun drawPlate(canvas: Canvas, r: Float, c: Float, s: MusicState) {
+        canvas.drawColor(Color.BLACK)
         fill.reset(); fill.isAntiAlias = true
-        fill.shader = bezelShader
+        fill.shader = plateShader
+        canvas.drawCircle(c, c, r, fill)
+        fill.shader = rimShader
         canvas.drawCircle(c, c, r, fill)
         fill.shader = null
-        // grip ribs, lit from the top left
-        stroke.shader = null; stroke.maskFilter = null; stroke.strokeWidth = r * 0.02f
-        for (i in 1 until 60) {
-            val deg = i * 6f
-            val light = ((cos(Math.toRadians((deg + 40f).toDouble())) + 1.0) / 2.0).toFloat()
-            stroke.color = ClockDial.lerpColor(ClockPalette.RIB, ClockPalette.RIB_LIT, light)
-            canvas.drawLine(polarX(c, r * 0.905f, deg), polarY(c, r * 0.905f, deg), polarX(c, r * 0.955f, deg), polarY(c, r * 0.955f, deg), stroke)
-        }
-        // the plate
-        val plate = r * PLATE
-        fill.color = ClockPalette.SEAT
-        canvas.drawCircle(c, c, plate + r * 0.022f, fill)
-        fill.shader = plateShader
-        canvas.drawCircle(c, c, plate, fill)
-        fill.shader = rimShader
-        canvas.drawCircle(c, c, plate, fill)
-        fill.shader = null
-        stroke.color = Color.WHITE; stroke.alpha = 178; stroke.strokeWidth = r * 0.012f
-        val gi = plate - r * 0.02f
+        // a soft gloss on the top-left shoulder of the dome
+        stroke.reset(); stroke.isAntiAlias = true; stroke.style = Paint.Style.STROKE; stroke.strokeCap = Paint.Cap.ROUND
+        stroke.color = Color.WHITE; stroke.alpha = 150; stroke.strokeWidth = r * 0.012f
+        val gi = r - r * 0.035f
         oval.set(c - gi, c - gi, c + gi, c + gi)
         canvas.drawArc(oval, 198f, 56f, false, stroke)
         stroke.alpha = 255
 
-        // progress: a solid orange band in a groove over the ribs, starting at the bottom
-        if (s.status == SourceStatus.READY && s.track != null) {
-            val rr = r * 0.93f
+        // progress: a solid orange band from the bottom round, leaving a gap for the page dots
+        // the volume arc takes over while it is open, so the two never stack
+        val ringA = (1f - vp.x).coerceIn(0f, 1f)
+        if (s.status == SourceStatus.READY && s.track != null && ringA > 0.01f) {
+            val rr = r * RING_R
             val w = r * 0.052f
             oval.set(c - rr, c - rr, c + rr, c + rr)
-            stroke.strokeWidth = w * 0.62f; stroke.color = 0xFF080706.toInt(); stroke.alpha = 150
+            stroke.color = INK; stroke.alpha = (16 * ringA).toInt(); stroke.strokeWidth = w
             canvas.drawArc(oval, RING_START, RING_SWEEP, false, stroke)
             stroke.alpha = 255
             val sweep = RING_SWEEP * progress.x.coerceIn(0f, 1f)
             if (sweep > 0.3f) {
                 shade.reset(); shade.isAntiAlias = true; shade.style = Paint.Style.STROKE; shade.strokeCap = Paint.Cap.ROUND
-                shade.strokeWidth = w
-                shade.color = ORANGE
+                shade.maskFilter = softBlur; shade.color = Color.BLACK; shade.alpha = (115 * ringA).toInt(); shade.strokeWidth = w
+                canvas.save(); canvas.translate(r * 0.008f, r * 0.016f); canvas.drawArc(oval, RING_START, sweep, false, shade); canvas.restore()
+                shade.maskFilter = null
+                shade.color = ORANGE; shade.alpha = (255 * ringA).toInt()
                 canvas.drawArc(oval, RING_START, sweep, false, shade)
-                shade.color = ORANGE_LIT; shade.alpha = 200; shade.strokeWidth = w * 0.3f
-                val ri = rr - w * 0.16f
+                shade.color = ORANGE_LIT; shade.alpha = (204 * ringA).toInt(); shade.strokeWidth = w * 0.3f
+                val ri = rr - w * 0.18f
                 oval.set(c - ri, c - ri, c + ri, c + ri)
                 canvas.drawArc(oval, RING_START, sweep, false, shade)
                 shade.alpha = 255
             }
-            // the bead at the head
-            val head = Math.toRadians((RING_START + sweep).toDouble())
-            val hx = c + rr * cos(head).toFloat(); val hy = c + rr * sin(head).toFloat()
-            fill.color = Color.BLACK; fill.alpha = 90; fill.maskFilter = softBlur
-            canvas.drawCircle(hx + r * 0.006f, hy + r * 0.012f, w * 0.62f, fill)
-            fill.maskFilter = null; fill.alpha = 255
-            fill.shader = RadialGradient(hx - w * 0.2f, hy - w * 0.25f, w * 0.9f, DIAL_LIT, DIAL_SHADE, Shader.TileMode.CLAMP)
-            canvas.drawCircle(hx, hy, w * 0.46f, fill)
-            fill.shader = null
         }
     }
 
@@ -795,7 +776,8 @@ class MusicScene {
         private const val ICON_PREV = 2
         private const val ICON_NEXT = 3
 
-        private const val PLATE = 0.86f
+        private const val PLATE = 1f
+        private const val RING_R = 0.915f
         private const val DISC_Y = -0.37f
         private const val DISC_R = 0.3f
         private const val TITLE_Y = 0.1f
