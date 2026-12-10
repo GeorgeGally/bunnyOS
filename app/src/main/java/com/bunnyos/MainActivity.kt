@@ -162,6 +162,8 @@ class MainActivity : ComponentActivity() {
         setImmersive()
         // On the watch the side button reaches bunnyOS as a HOME intent (sent by the system, or by
         // the button-protection service). If bunnyOS is already in front, that means "next app".
+        // the debug side-button prototype asks for the next app this way
+        if (intent.getBooleanExtra("nextapp", false)) { nextAppRequest++; return }
         val isHome = intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
         if (isHome && foreground && SystemClock.uptimeMillis() - lastHomeAt > 250) {
             lastHomeAt = SystemClock.uptimeMillis()
@@ -206,6 +208,7 @@ class MainActivity : ComponentActivity() {
         showDiagnostics = intent.getBooleanExtra("diagnostics", showDiagnostics)
         if (intent.getBooleanExtra("reel", false)) Thread { ReelRecorder.renderReel(applicationContext) }.start()
         if (intent.getBooleanExtra("poses", false)) Thread { ReelRecorder.renderPoses(applicationContext) }.start()
+        if (intent.getBooleanExtra("loops", false)) Thread { ReelRecorder.renderLoops(applicationContext) }.start()
         if (intent.getBooleanExtra("wffassets", false)) Thread { com.bunnyos.face.WatchFaceAssets.export(applicationContext) }.start()
     }
 

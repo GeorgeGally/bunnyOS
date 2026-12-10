@@ -186,4 +186,92 @@ object ReelRecorder {
         File(dir, "DONE").writeText("ok")
         Log.i(TAG, "poses done")
     }
+
+    /**
+     * Short motion loops of the timer, stopwatch and seconds ring for the board, plus stopwatch
+     * frames across tenths and seconds rollovers to check that no digit ever moves.
+     */
+    fun renderLoops(context: Context) {
+        val root = File(context.filesDir, "loops").apply { deleteRecursively(); mkdirs() }
+        val bmp = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val size = SIZE.toFloat(); val r = size / 2f; val c = size / 2f
+        var sim = 9_000_000L
+        Chrono.clock = { sim }
+        Chrono.alarms = false
+        fun reset() {
+            Chrono.resetTimer(context)
+            if (Chrono.swRunning) Chrono.stopwatchToggle()
+            Chrono.stopwatchLapOrReset()
+        }
+        fun loop(name: String, seconds: Float, mode: Int, speed: (Float) -> Float = { 1f }, at: (Float, ClockScene) -> Unit) {
+            val dir = File(root, name).apply { mkdirs() }
+            val scene = ClockScene()
+            scene.snap(10, 9, 30, false); scene.snapMode(mode)
+            val dt = 1f / FPS
+            var t = 0f; var frame = 0
+            while (t < seconds) {
+                at(t, scene)
+                sim += (dt * 1000f * speed(t)).toLong()
+                scene.update(dt, 10, 9, 30, 0f)
+                scene.draw(canvas, size)
+                FileOutputStream(File(dir, "f%03d.png".format(frame))).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                t += dt; frame++
+            }
+        }
+        fun once(): (Float) -> Boolean { var done = false; return { _ -> if (done) false else { done = true; true } } }
+
+        // timer: pick 5 minutes (the chip wobbles), press start (crouch, then go), ring drains
+        reset(); Chrono.setMinutes(context, 3)
+        val chip = once(); val start = once()
+        loop("timer", 3.2f, ClockScene.TIMER, speed = { if (it > 1.1f) 40f else 1f }) { t, scene ->
+            if (t >= 0.3f && chip(t)) scene.tap(c + 0.5f * r * 0.25f, c + r * 0.2f, size, context)
+            if (t >= 1.0f && start(t)) scene.tap(c, c + r * 0.47f, size, context)
+        }
+        // finish: the last second of a minute, then the dial jiggles and the ring pulses
+        reset(); Chrono.setMinutes(context, 1); Chrono.timerToggle(context); sim += 59_300L
+        loop("finish", 3.4f, ClockScene.TIMER) { _, _ -> }
+        // stopwatch: start, a few ticks, a lap
+        reset()
+        val swStart = once(); val lap = once()
+        sim += 0L
+        loop("stopwatch", 3.0f, ClockScene.STOPWATCH) { t, scene ->
+            if (t >= 0.3f && swStart(t)) scene.tap(c + r * 0.27f, c + r * 0.47f, size, context)
+            if (t >= 2.2f && lap(t)) scene.tap(c - r * 0.27f, c + r * 0.47f, size, context)
+        }
+        // digital seconds ring across the top of the minute
+        run {
+            val dir = File(root, "seconds").apply { mkdirs() }
+            val scene = ClockScene(); scene.snap(10, 9, 57, true)
+            var secs = 57.4f; var frame = 0
+            while (secs < 61.2f) {
+                val m = if (secs >= 60f) 10 else 9
+                val s = secs % 60f
+                scene.update(1f / FPS, 10, m, s.toInt(), s - s.toInt())
+                scene.draw(canvas, size)
+                FileOutputStream(File(dir, "f%03d.png".format(frame))).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                secs += 1f / FPS; frame++
+            }
+        }
+        // rollover check: the stopwatch either side of x.9 -> y.0 and 19.9 -> 20.0
+        run {
+            val dir = File(root, "rollover").apply { mkdirs() }
+            reset(); Chrono.stopwatchToggle()
+            val begin = sim
+            val scene = ClockScene(); scene.snap(10, 9, 30, false); scene.snapMode(ClockScene.STOPWATCH)
+            repeat(40) { scene.update(1f / FPS, 10, 9, 30, 0f) }
+            for (ms in longArrayOf(10_850, 10_950, 11_050, 19_850, 19_950, 20_050, 20_150)) {
+                sim = begin + ms
+                repeat(40) { scene.update(1f / FPS, 10, 9, 30, 0f) }   // let any pop settle: compare positions, not motion
+                sim = begin + ms
+                scene.draw(canvas, size)
+                FileOutputStream(File(dir, "sw-$ms.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        reset()
+        Chrono.clock = { android.os.SystemClock.elapsedRealtime() }
+        Chrono.alarms = true
+        File(root, "DONE").writeText("ok")
+        Log.i(TAG, "loops done")
+    }
 }
