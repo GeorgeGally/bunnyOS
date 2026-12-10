@@ -32,7 +32,15 @@ Not a conventional watch launcher: an original character, living graphical world
 3. Create a minimal Kotlin Wear OS app with an original full-screen character scene, tap input, crown support and a diagnostics overlay.
 4. Demonstrate wake/sleep/relaunch reliably on the physical watch before adding AI.
 
-This repository currently holds the plan. **Implementation is not yet started.**
+M1 now has a pinned Kotlin/Compose Wear OS app, a debug APK build, and an ADB HOME/lockdown experiment. The OS-lockdown experiment is incomplete: Wear OS protects its Recents/app-list activity from user-level ADB disabling, so the side button can still open Google's list. See [device inventory](docs/device-inventory.md) and [recovery limits](docs/device-recovery.md) before treating this as a child-ready device.
+
+## Build
+
+```sh
+./gradlew --no-daemon --max-workers=2 :app:assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The release variant omits the diagnostics overlay.
 
 ## References
 
