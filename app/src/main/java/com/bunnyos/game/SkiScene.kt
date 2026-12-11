@@ -164,10 +164,10 @@ internal class SkiScene(private val game: SkiGame) {
             close()
         }
         drawPath(shadow, CastShadow)
-        drawRoundRect(Trunk, Offset(x - 3.5f * u, y - 16 * u), Size(7 * u, 17 * u), CornerRadius(2 * u))
-        pine(x, y - 14 * u, 92 * u, 30 * u)
-        pine(x, y - 44 * u, 74 * u, 40 * u)
-        pine(x, y - 70 * u, 50 * u, 24 * u)
+        drawRoundRect(Trunk, Offset(x - 4 * u, y - 16 * u), Size(8 * u, 17 * u), CornerRadius(2 * u))
+        pine(x, y - 15 * u, 54 * u, 70 * u)
+        pine(x, y - 46 * u, 47 * u, 58 * u)
+        pine(x, y - 72 * u, 40 * u, 43 * u)
     }
 
     /** One tier of the pine: a triangle whose base sits at [baseY], [h] tall, [w] wide. */

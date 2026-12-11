@@ -188,7 +188,7 @@ class SkiGame(var seed: Long = System.nanoTime()) {
             used++
         }
         if (used == 0) trees.add(SkiTree(if (gap < 0.5f) 0.92f else 0.08f, d, 1f))
-        nextRowD += 0.34f + 0.10f * frac(StarGardenGame.mix(seed, i, 4))
+        nextRowD += 0.30f + 0.09f * frac(StarGardenGame.mix(seed, i, 4))
     }
 
     companion object {
