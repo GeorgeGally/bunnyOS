@@ -186,6 +186,27 @@ class FaceBrain(seed: Long = System.nanoTime()) {
         touchReleasedAt = time
     }
 
+    // where gravity pulls the eyes, from the accelerometer (screen-normalised, 0 when off)
+    private var tiltX = 0f
+    private var tiltY = 0f
+
+    /** The accelerometer's pull on the eyes this frame; see [TiltEyes]. */
+    fun tilt(x: Float, y: Float) { tiltX = x; tiltY = y }
+
+    /** A sudden knock: a quick startled blink and a little squash. */
+    fun jolt() {
+        if (puppet) return
+        blinkNow()
+        anticipate(0.5f)
+    }
+
+    /** A proper shake: startled, then back to the mood of the hour. */
+    fun shake() {
+        if (puppet) return
+        lastInteraction = time
+        show(Expression.SURPRISED, 1.2f)
+    }
+
     /** A tap at screen-normalised (nx, ny); eyeHit = -1 left eye, 1 right eye, 0 neither. */
     fun tap(eyeHit: Int) {
         lastInteraction = time
@@ -418,6 +439,12 @@ class FaceBrain(seed: Long = System.nanoTime()) {
                 body.v[0] += (rnd.nextFloat() - 0.5f) * 0.5f
                 body.v[1] += (rnd.nextFloat() - 0.5f) * 0.4f
             }
+        }
+        // gravity: a tilt pulls the eyes its way and mostly overrides idle glances; a finger wins
+        if (!puppet && !touchActive && time - touchReleasedAt >= 0.5f) {
+            val m = min(1f, kotlin.math.hypot(tiltX, tiltY))
+            tx = tx * (1f - 0.8f * m) + tiltX
+            ty = ty * (1f - 0.8f * m) + tiltY
         }
         if (time < dizzyUntil) {
             tx = sin(time * 9f) * 0.5f

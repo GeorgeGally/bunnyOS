@@ -13,6 +13,9 @@ A tiny creature living inside a toy instrument. It is awake, curious and a littl
 - Eyes are always round: circles, ovals and pills. A heavy lid never cuts a flat edge; it shortens the eye into a pill that keeps its bottom and tilts with the lid.
 - No props or symbols: no Zzz, !, ?, floating hearts, sparkles, tears, steam or swirls. The eyes (shape, size, lids, tilt, squash and stretch, blink, gaze) carry every feeling. Love turns the eyes themselves into orange hearts; dizzy turns them into spirals.
 - 17 expressions: neutral, happy, laugh, love, wink, surprised, listening, thinking, curious, bored, sleepy, coffee, sad, angry, dizzy, shy, excited.
+- The pupils feel gravity. Tilt the watch and they slide that way, lag a little, overshoot and settle, as if they had weight. A knock makes a quick startled blink; a shake (three knocks within 1.2 s) makes the creature surprised. A finger still wins over gravity, and crown and taps still change the expression.
+- Only the screen-plane part of gravity counts, so it works however the watch is held. Flat on a table there is no pull. On the wrist, tipping it left, right, towards or away from you pulls the eyes that way. As a pendant, screen facing out, gravity points to 6 o'clock and swinging moves the eyes side to side. A pose held for a few seconds becomes the rest, and the steady pull fades to a 40% lean, so a pendant or the reading angle does not leave the creature staring at the floor. Small wobbles stay inside a dead zone of about 4°.
+- The accelerometer runs at game rate only while the face page is on screen and the app is in front. Ambient mode and the system watch face never run it.
 - Four bolder directions are on the board for the captain to choose from: glossy toy eyes, soft glow, line eyes with cheeks, big pupils.
 
 ## Palette

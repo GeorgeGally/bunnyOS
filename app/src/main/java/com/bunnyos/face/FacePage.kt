@@ -3,7 +3,14 @@ package com.bunnyos.face
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
+import android.content.pm.ApplicationInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -15,6 +22,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import com.bunnyos.location.rememberResumed
 import com.bunnyos.pages.PageContext
 import java.time.LocalTime
 
@@ -24,6 +33,7 @@ import java.time.LocalTime
  */
 object FaceWorld {
     val brain = FaceBrain()
+    val tilt = TiltEyes()
     val renderer = FaceRenderer()
     var hourOverride: Float? = null
 
@@ -56,8 +66,12 @@ internal fun rememberFrames(active: Boolean, onFrame: (dt: Float) -> Unit): Long
 @Composable
 fun FacePage(ctx: PageContext) {
     val brain = FaceWorld.brain
+    val tilt = FaceWorld.tilt
+    TiltSensor(ctx.active && rememberResumed())
     val frame = rememberFrames(ctx.active) { dt ->
         brain.hour = FaceWorld.hourNow()
+        tilt.step(dt)
+        brain.tilt(tilt.x, tilt.y)
         brain.update(dt)
     }
 
@@ -95,3 +109,50 @@ fun FacePage(ctx: PageContext) {
         drawIntoCanvas { c -> FaceWorld.renderer.draw(c.nativeCanvas, size.minDimension, brain) }
     }
 }
+
+/**
+ * The accelerometer behind the eyes, at game rate, registered only while the face page is the
+ * visible page and the app is in front. Ambient mode swaps the pages for the low-power clock,
+ * which disposes this, so the sleeping watch face never runs the sensor.
+ */
+@Composable
+private fun TiltSensor(on: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(on) {
+        val sm = context.getSystemService(SensorManager::class.java)
+        val sensor = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (!on || sm == null || sensor == null) return@DisposableEffect onDispose {}
+        val tilt = FaceWorld.tilt
+        val brain = FaceWorld.brain
+        val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val listener = object : SensorEventListener {
+            private var last = 0L
+            private var logged = 0L
+            override fun onSensorChanged(e: SensorEvent) {
+                val dt = if (last == 0L) 0.02f else ((e.timestamp - last) / 1e9f).coerceIn(0.001f, 0.2f)
+                last = e.timestamp
+                when (tilt.sample(e.values[0], e.values[1], e.values[2], dt)) {
+                    TiltEyes.Event.JOLT -> { brain.jolt(); Log.i(TAG, "jolt") }
+                    TiltEyes.Event.SHAKE -> { brain.shake(); Log.i(TAG, "shake") }
+                    TiltEyes.Event.NONE -> Unit
+                }
+                if (debug && e.timestamp - logged > 500_000_000L) {
+                    logged = e.timestamp
+                    Log.d(TAG, "accel=(%.2f, %.2f, %.2f) pull=(%.2f, %.2f) eyes=(%.2f, %.2f) gaze=(%.2f, %.2f)".format(
+                        e.values[0], e.values[1], e.values[2], tilt.pullX, tilt.pullY, tilt.x, tilt.y, brain.gazeX, brain.gazeY))
+                }
+            }
+            override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
+        }
+        sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        Log.i(TAG, "accelerometer on")
+        onDispose {
+            sm.unregisterListener(listener)
+            tilt.reset()
+            brain.tilt(0f, 0f)
+            Log.i(TAG, "accelerometer off")
+        }
+    }
+}
+
+private const val TAG = "bunnyOS.tilt"
