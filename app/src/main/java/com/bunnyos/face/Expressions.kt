@@ -156,6 +156,11 @@ enum class Expression(val label: String, private val build: FloatArray.() -> Uni
         this[P.ROUND] = 0.55f
         this[P.MOUTH_A] = 1f; this[P.MOUTH_OPEN] = 0.7f; this[P.MOUTH_W] = 0.5f; this[P.MOUTH_CURVE] = 1f
         this[P.SPARK] = 1f; this[P.BLUSH] = 0.5f
+    }),
+    /** A quiet, pleased resting face for the games: round eyes, a small smile and a little blush. Not on the crown's wheel. */
+    CONTENT("content", {
+        this[P.MOUTH_A] = 1f; this[P.MOUTH_W] = 0.42f; this[P.MOUTH_CURVE] = 0.85f
+        this[P.BLUSH] = 0.55f
     });
 
     val targets: FloatArray = P.DEFAULTS.copyOf().also { build(it) }

@@ -5,6 +5,8 @@ import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.FacePage
 import com.bunnyos.face.FaceWorld
+import com.bunnyos.game.StarGardenPage
+import com.bunnyos.game.StarGardenWorld
 import com.bunnyos.location.CompassStack
 import com.bunnyos.location.CompassWorld
 import com.bunnyos.music.MusicPage
@@ -43,6 +45,7 @@ object PageRegistry {
         BunnyPage("weather") { WeatherModule() },
         BunnyPage("compass", scroll = { CompassWorld.scroll(it) }) { ctx -> CompassStack(ctx) },
         BunnyPage("music", scroll = { MusicWorld.scroll(it) }) { ctx -> MusicPage(ctx) },
+        BunnyPage("stargarden", scroll = { StarGardenWorld.scroll(it) }) { ctx -> StarGardenPage(ctx) },
     )
 
     const val HOME = 0
