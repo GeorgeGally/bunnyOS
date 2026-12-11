@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -255,7 +255,7 @@ private fun Page(
     word: String, sky: Sky, number: Int?, r: Dp, note: String? = null,
     low: Int? = null, high: Int? = null, noteY: Float = .54f, onPickTown: () -> Unit = {},
 ) {
-    Label(word, -.70f, r, (r.value * .17f).sp, weight = FontWeight.Medium)
+    Label(word, -.70f, r, 16.sp)
     val turn = remember(sky) { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var yaw by remember(sky) { mutableFloatStateOf(0f) }
@@ -283,35 +283,39 @@ private fun Page(
         }
         drawImage(model.render(yaw + turn.value).asImageBitmap(), dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
     }
-    if (number != null) {
-        Row(Modifier.offset(y = r * .56f), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(r * .075f)) {
-            if (low != null) RangeReading(low, false, r)
-            BasicText("${number}°", style = TextStyle(color = Toy.ink, fontSize = (r.value * .345f).sp, fontWeight = FontWeight.Medium))
-            if (high != null) RangeReading(high, true, r)
-        }
-    }
-    if (note != null) Label(note, noteY, r, 11.sp, Toy.ink.copy(alpha = .68f), FontWeight.Medium)
+    if (number != null) TemperatureReading(number, low, high)
+    if (note != null) Label(note, noteY, r, 11.sp, Toy.ink.copy(alpha = .55f), FontWeight.Medium)
 }
 
 @Composable
-private fun RangeReading(value: Int, high: Boolean, r: Dp) {
-    val tint = if (high) Color(0xFFFFE5C6) else Color(0xFFDFE9F1)
-    val ink = if (high) Color(0xFF865329) else Color(0xFF45647D)
-    BasicText(
-        (if (high) "▴ " else "▾ ") + value,
-        Modifier.background(tint, RoundedCornerShape(50)).padding(horizontal = r * .08f, vertical = r * .023f),
-        style = TextStyle(color = ink, fontSize = (r.value * .12f).sp, fontWeight = FontWeight.Medium),
-    )
+private fun TemperatureReading(number: Int, low: Int?, high: Int?) {
+    val reading = listOfNotNull("${number}°", low?.let { "Low ${it}°" }, high?.let { "High ${it}°" }).joinToString(", ")
+    Canvas(Modifier.fillMaxSize().semantics { contentDescription = reading }) {
+        val c = center
+        val rr = size.minDimension / 2f
+        val y = c.y + rr * 0.56f
+        val clearance = maxOf(10f, rr * 0.045f)
+        var h = rr * 0.23f
+        var half = 0f
+        while (true) {
+            val digits = Numerals.width(number.toString(), h)
+            half = digits / 2f + Numerals.degreeWidth(h)
+            val widest = maxOf(low?.let { chipWidth(it, rr) } ?: 0f, high?.let { chipWidth(it, rr) } ?: 0f)
+            val chipFar = half + rr * 0.04f + widest - rr * CHIP_H / 2f
+            val reach = kotlin.math.hypot(chipFar, rr * 0.56f) + rr * CHIP_H / 2f
+            if (low == null || reach <= rr * RING_INNER - clearance || h < rr * 0.14f) break
+            h *= 0.94f
+        }
+        fatTemperature(number, Offset(c.x, y), h)
+        if (low != null) chip(Offset(c.x - half - rr * 0.04f - chipWidth(low, rr) / 2f, y), rr, low, up = false)
+        if (high != null) chip(Offset(c.x + half + rr * 0.04f + chipWidth(high, rr) / 2f, y), rr, high, up = true)
+    }
 }
 
-/**
- * The current reading uses the local day/night flag, with the pinned town or stale time taking priority.
- */
 @Composable
 private fun TodayPage(forecast: Forecast, today: LocalDate, stale: String?, r: Dp, onPickTown: () -> Unit) {
     val day = forecast.day(today)
-    Page(stale ?: (if (forecast.isDay) "Today" else "Tonight"), forecast.sky, forecast.temperature, r, low = day?.low, high = day?.high, onPickTown = onPickTown)
+    Page(stale ?: wordFor(forecast.sky, forecast.temperature), forecast.sky, forecast.temperature, r, low = day?.low, high = day?.high, onPickTown = onPickTown)
 }
 
 @Composable
