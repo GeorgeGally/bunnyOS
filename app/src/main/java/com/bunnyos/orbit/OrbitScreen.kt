@@ -1,30 +1,18 @@
 package com.bunnyos.orbit
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
-import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
-
-private val cream = Color(0xFFFFE6BC)
-private val burnt = Color(0xFF381600)
 
 @Composable
 internal fun OrbitScreen(active: Boolean, modifier: Modifier = Modifier) {
@@ -32,7 +20,6 @@ internal fun OrbitScreen(active: Boolean, modifier: Modifier = Modifier) {
     val sensors = remember(context) { OrbitSensors(context) { context.display?.rotation ?: 0 } }
     val physics = remember { OrbitPhysics() }
     var balls by remember { mutableStateOf(physics.angles) }
-    var heading by remember { mutableStateOf<Float?>(null) }
     DisposableEffect(sensors, active) {
         if (active) sensors.start()
         onDispose { sensors.stop() }
@@ -45,27 +32,15 @@ internal fun OrbitScreen(active: Boolean, modifier: Modifier = Modifier) {
                 physics.advance((now - previous) / 1_000_000_000.0, sensors.gravity.x.toDouble(), sensors.gravity.y.toDouble())
                 previous = now
                 balls = physics.angles
-                heading = sensors.heading
             }
         }
     }
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        OrbitTrack(balls, heading)
-        val bearing = heading
-        BasicText(
-            bearing?.let { "${it.roundToInt() % 360}°" } ?: "",
-            Modifier.semantics {
-                contentDescription = bearing?.let { "Magnetic heading ${it.roundToInt() % 360} degrees" }
-                    ?: "Compass unavailable"
-            },
-            style = TextStyle(color = burnt, fontSize = 29.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-        )
-    }
+    OrbitTrack(balls, modifier)
 }
 
 @Composable
-private fun OrbitTrack(balls: List<Double>, heading: Float?) {
-    Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Five silver balls rolling in an orange circular groove. The cream pointer marks magnetic north." }) {
+private fun OrbitTrack(balls: List<Double>, modifier: Modifier) {
+    Canvas(modifier.fillMaxSize().semantics { contentDescription = "Five silver balls rolling in an orange circular groove." }) {
         val unit = size.minDimension
         val ring = unit * 0.381f
         val ball = unit * 0.057f
@@ -84,21 +59,6 @@ private fun OrbitTrack(balls: List<Double>, heading: Float?) {
         )
         drawCircle(Color(0xFFFFAA3F).copy(alpha = 0.45f), unit * 0.305f, style = Stroke(unit * 0.002f))
 
-        heading?.let {
-            val angle = -it * PI / 180 - PI / 2
-            val direction = Offset(cos(angle).toFloat(), sin(angle).toFloat())
-            val tangent = Offset(-direction.y, direction.x)
-            val tip = center + direction * (unit * 0.282f)
-            val base = center + direction * (unit * 0.249f)
-            drawPath(Path().apply {
-                moveTo(tip.x, tip.y)
-                val left = base + tangent * (unit * 0.012f)
-                val right = base - tangent * (unit * 0.012f)
-                lineTo(left.x, left.y)
-                lineTo(right.x, right.y)
-                close()
-            }, cream)
-        }
         balls.forEach { angle ->
             val point = center + Offset(cos(angle).toFloat() * ring, sin(angle).toFloat() * ring)
             val shadow = point + Offset(ball * 0.32f, ball * 0.48f)
