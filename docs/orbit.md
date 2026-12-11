@@ -8,10 +8,10 @@ Sensors and animation run only while Orbit is the settled pager page and the act
 
 ## Verification
 
-On 11 December 2026, on a clean branch from main at 0a51bb8:
+On 11 December 2026, after integrating main at d2c673c:
 
-- All 73 debug unit tests passed, including five Orbit tests. The debug APK built successfully.
-- Full debug lint reported three existing API-level errors in unchanged `face/Chrono.kt` and `compass/CompassScreen.kt`, plus 72 warnings and one hint. No errors were reported in Orbit. These existing errors remain outside this change.
+- All 108 debug unit tests passed, including five Orbit tests. The debug APK built successfully.
+- Full debug lint reported three existing API-level errors in unchanged `face/Chrono.kt` and `compass/CompassScreen.kt`, plus 98 warnings and one hint. No errors were reported in Orbit. These existing errors remain outside this change.
 - Orbit tests cover right/down tilt settling, collision separation through the ring seam, frame-rate consistency and all display gravity rotations.
 - A dedicated Wear OS emulator showed the balls settling under simulated tilt. Changing the magnetic field changed heading from 0 to 90 degrees and moved the north pointer to the left.
 - Inspected the screen at 227 dp and approximately 182 dp across. The pointer and center controls remain separate.
