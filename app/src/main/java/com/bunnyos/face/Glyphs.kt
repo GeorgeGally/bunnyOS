@@ -86,16 +86,19 @@ object Glyphs {
 
     /**
      * Build the stroke path of `text` centred at (cx, cy) with glyph height `h` (pixels).
-     * Colons are left out; their centre is written to `colonOut` (x, yTop, yBottom) when given.
+     * Colons are left out; each one's centre is written to `colonOut` as (x, yTop, yBottom),
+     * three floats per colon for as many as fit. Unused slots are set to NaN.
      */
     fun path(out: Path, text: String, cx: Float, cy: Float, h: Float, gap: Float, colonOut: FloatArray? = null, tabular: Boolean = false) {
         out.reset()
         val k = h / 10f
         var x = cx - width(text, gap, tabular) * k / 2f
         val top = cy - h / 2f
+        colonOut?.fill(Float.NaN)
+        var slot = 0
         text.forEachIndexed { i, ch ->
             if (ch == ':') {
-                colonOut?.let { it[0] = x + COLON_W * k / 2f; it[1] = top + 3.0f * k; it[2] = top + 7.4f * k }
+                colonOut?.let { if (slot + 2 < it.size) { it[slot] = x + COLON_W * k / 2f; it[slot + 1] = top + 3.0f * k; it[slot + 2] = top + 7.4f * k; slot += 3 } }
                 x += COLON_W * k
             } else {
                 val g = glyph(ch)

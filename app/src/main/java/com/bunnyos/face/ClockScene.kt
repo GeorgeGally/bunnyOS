@@ -38,6 +38,9 @@ class ClockScene {
     private val jiggle = Bouncy(300f, 0.16f)       // the whole dial jiggles when the timer finishes
     private val chips = Array(Chrono.presets.size) { Bouncy(380f, 0.2f) }
     private var lastTick = -1L
+    private val signal = Bouncy(320f, 0.22f)        // the speaking clock's bead: a nudge each second, a burst on the signal
+    private var signalSec = Long.MIN_VALUE
+    private var signalPhase = SpeakingClock.Phase.IDLE
     private var lastJiggle = 0L
 
     var h = 0; private set
@@ -89,7 +92,16 @@ class ClockScene {
         ring.target = if (Chrono.finishedAt != 0L) 1f else Chrono.timerLeftMs(now) / Chrono.timerTotalMs().toFloat()
         if (Chrono.finishedAt != 0L && now - lastJiggle > JIGGLE_EVERY_MS) { jiggle.kick(JIGGLE_DEG); pop.kick(0.09f); lastJiggle = now }
         if (Chrono.finishedAt == 0L) lastJiggle = 0L
-        squash.step(dt); pop.step(dt); ring.step(dt); jiggle.step(dt)
+        // the speaking clock's cue nudges once a second while it counts down and bursts on the signal
+        val phase = SpeakingClock.phase
+        if (phase == SpeakingClock.Phase.COUNTING) {
+            val sec = (SpeakingClock.targetNanos - System.nanoTime()) / 1_000_000_000L
+            if (sec != signalSec) { if (signalSec != Long.MIN_VALUE) signal.kick(SIGNAL_TICK); signalSec = sec }
+        } else signalSec = Long.MIN_VALUE
+        if (phase == SpeakingClock.Phase.SIGNAL && signalPhase != phase) signal.kick(SIGNAL_BURST)
+        if (phase == SpeakingClock.Phase.COUNTING && signalPhase == SpeakingClock.Phase.IDLE) signal.kick(SIGNAL_TICK)
+        signalPhase = phase
+        squash.step(dt); pop.step(dt); ring.step(dt); jiggle.step(dt); signal.step(dt)
         chips.forEach { it.step(dt) }
     }
 
@@ -131,6 +143,9 @@ class ClockScene {
             }
             dial.drawRing(canvas, size, minuteFrac, wD, 0f, track = clearT >= 1f)
         }
+
+        val wSignal = maxOf(wA, wD)
+        if (SpeakingClock.phase != SpeakingClock.Phase.IDLE && wSignal > 0.01f) drawSignal(canvas, size, wSignal)
 
         slide(STOPWATCH) {
             val total = swMs / 1000L
@@ -198,6 +213,38 @@ class ClockScene {
         canvas.restore()
     }
 
+    /**
+     * The speaking clock's cue, low on the dial: a bead that nudges each second while the
+     * announcement counts down, or the announced time in orange when it is shown instead of
+     * spoken. On the signal it bursts into a ring that fades out.
+     */
+    private fun drawSignal(canvas: Canvas, size: Float, alpha: Float) {
+        val r = size / 2f
+        val cx = r
+        val cy = r + r * SIGNAL_Y
+        val a = (alpha * 255).toInt()
+        canvas.saveLayerAlpha(0f, 0f, size, size, a)
+        val sc = 1f + signal.x
+        canvas.save()
+        canvas.scale(sc, sc, cx, cy)
+        if (SpeakingClock.silent) dial.drawPuffyText(canvas, size, SpeakingClock.shown, cx, cy, SIGNAL_TEXT_S, 1f, orange = true)
+        else if (SpeakingClock.phase == SpeakingClock.Phase.COUNTING) dial.drawBead(canvas, size, cx, cy, r * SIGNAL_BEAD_R)
+        canvas.restore()
+        if (SpeakingClock.phase == SpeakingClock.Phase.SIGNAL) {
+            val t = ((System.nanoTime() - SpeakingClock.targetNanos) / 1e9f / 0.6f).coerceIn(0f, 1f)
+            val e = 1f - (1f - t) * (1f - t)
+            burst.strokeWidth = r * 0.035f * (1f - t) + 1f
+            burst.alpha = ((1f - t) * 255).toInt()
+            canvas.drawCircle(cx, cy, r * (SIGNAL_BEAD_R + 0.2f * e), burst)
+        }
+        canvas.restore()
+    }
+
+    private val burst = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        color = ClockPalette.ORANGE
+    }
+
     /** Press depth of a button: 0..1 while its squash spring is moving. */
     private val press get() = squash.x.coerceIn(0f, 1f)
 
@@ -228,6 +275,7 @@ class ClockScene {
         val c = size / 2f
         fun hit(cx: Float, cy: Float, rad: Float) = hypot(x - cx, y - cy) <= rad * 1.35f
         when (mode) {
+            ANALOG, DIGITAL -> { SpeakingClock.toggle(context); return true }
             STOPWATCH -> {
                 if (hit(c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL)) { Chrono.stopwatchLapOrReset(); press(10); pop.kick(0.06f); return true }
                 if (hit(c + r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_BIG) || hit(c, c - r * 0.1f, r * 0.3f)) {
@@ -287,6 +335,12 @@ class ClockScene {
         private const val CHIP_WOBBLE_DEG = 14f
         private const val JIGGLE_DEG = 4f
         private const val JIGGLE_EVERY_MS = 1600L
+
+        private const val SIGNAL_Y = 0.42f
+        private const val SIGNAL_BEAD_R = 0.05f
+        private const val SIGNAL_TEXT_S = 0.3f
+        private const val SIGNAL_TICK = 0.25f
+        private const val SIGNAL_BURST = 0.6f
 
         fun isNight(hour: Float) = hour >= 21.5f || hour < 6.5f
 

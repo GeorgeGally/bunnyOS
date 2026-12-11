@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         foreground = false
+        com.bunnyos.face.SpeakingClock.cancel("app stopped")
     }
 
     /**
@@ -203,6 +204,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("digital")) ClockWorld.scene.digital = intent.getBooleanExtra("digital", false)
         if (intent.hasExtra("clockmode")) ClockWorld.scene.mode = intent.getIntExtra("clockmode", 0).coerceIn(0, 3)
         if (intent.hasExtra("compasslevel")) com.bunnyos.location.CompassWorld.level = intent.getIntExtra("compasslevel", 0).coerceIn(0, 2)
+        if (intent.getBooleanExtra("speakprobe", false)) com.bunnyos.face.SpeakingClock.probe(applicationContext, intent.getFloatExtra("speakrate", 1f), intent.getFloatExtra("speakpitch", 1f), intent.getBooleanExtra("speakdirect", false))
         if (intent.getBooleanExtra("drawdemo", false)) com.bunnyos.location.DrawWorld.demoHeart()
         if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
         if (intent.hasExtra("page")) homeRequest = -1L - intent.getIntExtra("page", 0)

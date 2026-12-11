@@ -85,7 +85,8 @@ class ClockDial {
     private val path = Path()
     private val half = Path()
     private val oval = RectF()
-    private val colon = FloatArray(3)
+    /** Colon centres from [Glyphs.path]: up to two colons, so "12:25:35" works. */
+    private val colon = FloatArray(6) { Float.NaN }
 
     private var cachedSize = -1f
     private var plateShader: Shader? = null
@@ -302,6 +303,7 @@ class ClockDial {
         val h = r * DIGIT_H
         if (ch == ':') {
             path.reset()
+            colon.fill(Float.NaN)
             colon[0] = cx; colon[1] = cy - h / 2f + 3.0f * h / 10f; colon[2] = cy - h / 2f + 7.4f * h / 10f
         } else {
             Glyphs.path(path, ch.toString(), cx, cy, h, DIGIT_GAP)
@@ -334,16 +336,19 @@ class ClockDial {
         canvas.save(); canvas.translate(-sw * 0.16f, -sw * 0.19f); canvas.drawPath(path, shadowStroke); canvas.restore()
 
         // colon dots
-        if (colon[0].isNaN()) { fill.alpha = 255; stroke.alpha = 255; return }
         val cr = sw * 0.56f
-        for (yy in floatArrayOf(colon[1], colon[2])) {
-            fill.color = Color.BLACK; fill.alpha = (a * 0.22f).toInt(); fill.maskFilter = softBlur
-            canvas.drawCircle(colon[0] + r * 0.012f, yy + r * 0.024f, cr, fill)
-            fill.maskFilter = null
-            fill.color = lerpColor(ClockPalette.ORANGE_SHADE, ClockPalette.ORANGE, 0.6f + 0.4f * colonGlow); fill.alpha = a
-            canvas.drawCircle(colon[0], yy, cr, fill)
-            fill.color = ClockPalette.ORANGE_LIT; fill.alpha = (a * (0.5f + 0.5f * colonGlow)).toInt()
-            canvas.drawCircle(colon[0] - cr * 0.3f, yy - cr * 0.32f, cr * 0.38f, fill)
+        for (ci in colon.indices step 3) {
+            val cx = colon[ci]
+            if (cx.isNaN()) continue
+            for (yy in floatArrayOf(colon[ci + 1], colon[ci + 2])) {
+                fill.color = Color.BLACK; fill.alpha = (a * 0.22f).toInt(); fill.maskFilter = softBlur
+                canvas.drawCircle(cx + r * 0.012f, yy + r * 0.024f, cr, fill)
+                fill.maskFilter = null
+                fill.color = lerpColor(ClockPalette.ORANGE_SHADE, ClockPalette.ORANGE, 0.6f + 0.4f * colonGlow); fill.alpha = a
+                canvas.drawCircle(cx, yy, cr, fill)
+                fill.color = ClockPalette.ORANGE_LIT; fill.alpha = (a * (0.5f + 0.5f * colonGlow)).toInt()
+                canvas.drawCircle(cx - cr * 0.3f, yy - cr * 0.32f, cr * 0.38f, fill)
+            }
         }
         fill.alpha = 255; stroke.alpha = 255
     }

@@ -37,6 +37,10 @@ The clock plate is cream and runs full-bleed to the edge of the round screen: no
 3. **Stopwatch**: big m:ss with a small orange tenths digit on the baseline, the last lap above, a seconds ring on the edge, and big touch buttons (lap/reset and start/stop).
 4. **Timer**: preset chips 1, 3, 5, 10 minutes; tap the numerals to set minutes with the crown; an orange ring on the edge drains as time runs out. On finish the whole dial jiggles, the ring pulses, the numerals bounce, and the watch buzzes and chimes on an exact alarm, even dimmed or behind another page.
 
+**Speaking clock.** Tap the analog or digital clock and it announces, in a measured British voice, "When you hear the signal, it will be twelve twenty-five, and thirty-five seconds", then beeps on that second. It speaks 12-hour time ("three o'clock", "nine oh five", "precisely" on the minute). The announced second is the first whole five seconds the voice can reach. While it counts down, a small orange bead sits low on the dial and nudges each second; on the signal it bursts into a fading ring. Tap again to cancel. With a silent ringer, do not disturb or muted media it stays quiet and shows the announced time in orange instead. Face-page taps still change expressions, so the speaking clock lives on the clock page.
+
+Audio: the voice is synthesized offline to a file first, at the engine's own rate (24 kHz), then played with the beep on one deep-buffered stream. Voice and beep fade in and out, and gain never goes above 1. The beep is written to start on the exact frame the output clock says is heard on the second (measured drift under 0.1 ms on the emulator). Letting the engine speak live underran on a busy device, which is what made the first version click.
+
 Ticking readouts use tabular figures: every digit sits in the same slot, so nothing shifts when a 1 comes or goes. This is what made the stopwatch jerk. Everything playful is a spring kicked by an event and left to settle:
 
 - buttons squash and spring back;
