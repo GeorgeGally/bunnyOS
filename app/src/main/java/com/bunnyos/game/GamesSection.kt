@@ -32,6 +32,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.bunnyos.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -137,6 +142,7 @@ private object HomeFace {
 /** The games home: the companion's eyes, then one moulded pill per game; tap one to go to it. */
 @Composable
 private fun GamesHome(ctx: PageContext) {
+    val raceCar = ImageBitmap.imageResource(R.drawable.circuit_race)
     val frame = rememberFrames(ctx.active) { dt -> HomeFace.brain.update(dt) }
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
@@ -161,7 +167,11 @@ private fun GamesHome(ctx: PageContext) {
             Spacer(Modifier.height(4.dp))
             GamePill("Downhill", { pineIcon() }) { GamesWorld.show(GamesWorld.SKI) }
             Spacer(Modifier.height(4.dp))
-            GamePill("Race", { carIcon() }) { GamesWorld.show(GamesWorld.RACE) }
+            GamePill("Race", {
+                val h = size.height.toInt()
+                val w = h * raceCar.width / raceCar.height
+                drawImage(raceCar, dstOffset = IntOffset((size.width.toInt() - w) / 2, 0), dstSize = IntSize(w, h))
+            }) { GamesWorld.show(GamesWorld.RACE) }
         }
     }
 }
@@ -202,24 +212,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.cardsIcon() {
     val r = androidx.compose.ui.geometry.CornerRadius(w * 0.22f)
     drawRoundRect(CreamShade, Offset(size.width * 0.06f, size.height * 0.2f), androidx.compose.ui.geometry.Size(w, h), r)
     drawRoundRect(Brush.verticalGradient(listOf(OrangeLit, Orange)), Offset(size.width * 0.42f, size.height * 0.08f), androidx.compose.ui.geometry.Size(w, h), r)
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.carIcon() {
-    val w = size.width
-    val h = size.height
-    drawRoundRect(
-        Brush.verticalGradient(listOf(OrangeLit, Orange)),
-        Offset(w * 0.16f, h * 0.10f), androidx.compose.ui.geometry.Size(w * 0.68f, h * 0.80f),
-        androidx.compose.ui.geometry.CornerRadius(w * 0.22f),
-    )
-    drawRoundRect(
-        Color(0xFF23252A), Offset(w * 0.30f, h * 0.26f), androidx.compose.ui.geometry.Size(w * 0.40f, h * 0.22f),
-        androidx.compose.ui.geometry.CornerRadius(w * 0.08f),
-    )
-    drawRoundRect(
-        Color(0xFFF7F4EE).copy(alpha = 0.9f), Offset(w * 0.455f, h * 0.52f), androidx.compose.ui.geometry.Size(w * 0.09f, h * 0.32f),
-        androidx.compose.ui.geometry.CornerRadius(w * 0.045f),
-    )
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.pineIcon() {

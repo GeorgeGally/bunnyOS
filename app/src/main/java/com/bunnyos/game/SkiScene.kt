@@ -25,10 +25,12 @@ private val Pine = Color(0xFF4E9A55)
 private val Trunk = Color(0xFF8F6244)
 private val CastShadow = Color(0xFFD8D7D2)
 private val Jacket = Color(0xFFFF5A1F)
+private val JacketDeep = Color(0xFFD9430E)
 private val Fur = Color(0xFFF6E8D2)
 private val Pink = Color(0xFFFFB9C4)
 private val Scarf = Color(0xFFFFD25C)
 private val SkiInk = Color(0xFF2C2826)
+private val Pole = Color(0xFFBFD9EC)
 
 private class Puff(var x: Float, var y: Float, var vy: Float, var life: Float, val r: Float)
 
@@ -140,7 +142,7 @@ internal class SkiScene(private val game: SkiGame) {
                 for (p in puffs) drawCircle(Color.White.copy(alpha = min(1f, p.life * 1.6f)), p.r * s, Offset(p.x * s, p.y * s))
                 skier(s)
                 sparks(s)
-                if (game.phase == SkiPhase.CRASHED) crashed(s) else score(s, game.score, 0.068f, 0.135f, ScoreBlue)
+                if (game.phase == SkiPhase.CRASHED) crashed(s) else score(s, game.score, 0.06f, 0.12f, ScoreBlue)
             }
         }
     }
@@ -158,13 +160,13 @@ internal class SkiScene(private val game: SkiGame) {
             soft.lineTo((a.x + b.x) / 2f * s, (a.y + b.y) / 2f * s)
         }
         soft.lineTo(pts[n - 1].x * s, pts[n - 1].y * s)
-        drawPath(soft, TrailBlue.copy(alpha = 0.22f), style = Stroke(s * 0.03f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(soft, TrailBlue.copy(alpha = 0.26f), style = Stroke(s * 0.042f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
         for (i in 0 until n - 1) {
             val a = pts[i]
             val b = pts[i + 1]
             val t = i / (n - 1f)
-            val width = (0.003f + 0.014f * t * t) * s
+            val width = (0.004f + 0.021f * t * t) * s
             drawLine(
                 TrailBlue.copy(alpha = 0.2f + 0.8f * t), Offset(a.x * s, a.y * s), Offset(b.x * s, b.y * s),
                 width, StrokeCap.Round,
@@ -176,8 +178,8 @@ internal class SkiScene(private val game: SkiGame) {
 
     private fun DrawScope.trees(s: Float) {
         for (t in game.trees.sortedByDescending { it.d }) {
-            val cy = SkiTuning.PLAYER_Y - (t.d - game.distance)
-            if (cy < -0.2f || cy > 1.12f) continue
+            val cy = SkiTuning.PLAYER_Y + (t.d - game.distance)
+            if (cy < -0.10f || cy > 1.3f) continue
             pineTree(s, t.x, cy, t.size)
         }
     }
@@ -239,44 +241,46 @@ internal class SkiScene(private val game: SkiGame) {
         val px = (if (game.phase == SkiPhase.HOME) 0.5f else game.x) * s
         val drop = if (game.phase == SkiPhase.CRASHED) min(game.crashT * 0.1f, 0.03f) else 0f
         val py = (SkiTuning.PLAYER_Y + drop) * s
-        val bob = if (game.phase == SkiPhase.PLAYING && !reduceMotion) sin(time * 7.5f) * 1.4f * u else 0f
+        val bob = if (game.phase == SkiPhase.PLAYING && !reduceMotion) sin(time * 7.5f) * 1.2f * u else 0f
+        val droop = if (game.phase == SkiPhase.CRASHED) eased else 0f
 
         withTransform({
             rotate(rot, Offset(px, py))
-            scale(0.8f + settle, 0.8f - settle, Offset(px, py + 40 * u))
+            scale(0.82f + settle, 0.82f - settle, Offset(px, py + 40 * u))
+            scale(1f, -1f, Offset(px, py + 12 * u))
         }) {
+            // the poles, thin and pale, pointing down the hill
+            val poleFlare = 34 * u + droop * 8 * u
+            drawLine(Pole, Offset(px - 9 * u, py - 6 * u + bob), Offset(px - poleFlare, py - 70 * u + bob), 4.5f * u, StrokeCap.Round)
+            drawLine(Pole, Offset(px + 9 * u, py - 6 * u + bob), Offset(px + poleFlare, py - 70 * u + bob), 4.5f * u, StrokeCap.Round)
+            // skis: two black bars splayed under the body
             for (side in listOf(-1f, 1f)) {
-                drawLine(SkiInk, Offset(px + side * 27 * u, py + 66 * u), Offset(px + side * 21 * u, py + 28 * u), 9 * u, StrokeCap.Round)
-                drawRoundRect(SkiInk, Offset(px + side * 24 * u - 6 * u, py + 42 * u), Size(12 * u, 10 * u), CornerRadius(3 * u))
+                drawLine(SkiInk, Offset(px + side * 20 * u, py + 74 * u), Offset(px + side * 5 * u, py - 18 * u), 9 * u, StrokeCap.Round)
             }
-            val body = Path().apply {
-                moveTo(px - 25 * u, py + 44 * u + bob)
-                quadraticTo(px - 27 * u, py + 4 * u + bob, px - 18 * u, py - 9 * u + bob)
-                lineTo(px + 18 * u, py - 9 * u + bob)
-                quadraticTo(px + 27 * u, py + 4 * u + bob, px + 25 * u, py + 44 * u + bob)
+            // a low-poly body: one hexagonal hull, lit above, shaded below
+            val r = 30 * u
+            val hull = Path().apply {
+                moveTo(px + r * 0f, py - r + bob)
+                lineTo(px + r * 0.87f, py - r * 0.5f + bob)
+                lineTo(px + r * 0.87f, py + r * 0.5f + bob)
+                lineTo(px + r * 0f, py + r + bob)
+                lineTo(px - r * 0.87f, py + r * 0.5f + bob)
+                lineTo(px - r * 0.87f, py - r * 0.5f + bob)
                 close()
             }
-            drawPath(body, Jacket)
-            drawLine(Jacket, Offset(px - 21 * u, py + 4 * u + bob), Offset(px - 30 * u, py + 24 * u + bob), 10 * u, StrokeCap.Round)
-            drawLine(Jacket, Offset(px + 21 * u, py + 4 * u + bob), Offset(px + 30 * u, py + 24 * u + bob), 10 * u, StrokeCap.Round)
-            // the scarf, streaming away from the turn
-            val away = if (leanDeg > 0f) -1f else 1f
-            val flap = if (reduceMotion) 0f else sin(time * 9f) * 4 * u
-            val scarf = Path().apply {
-                moveTo(px, py - 6 * u + bob)
-                quadraticTo(px + away * 22 * u, py + 4 * u + bob + flap, px + away * 42 * u, py + 14 * u + bob - flap * 0.6f)
+            drawPath(hull, Jacket)
+            val shade = Path().apply {
+                moveTo(px + r * 0f, py + r + bob)
+                lineTo(px - r * 0.87f, py + r * 0.5f + bob)
+                lineTo(px - r * 0.87f, py - r * 0.5f + bob)
+                lineTo(px + r * 0.87f, py - r * 0.5f + bob)
+                lineTo(px + r * 0.87f, py + r * 0.5f + bob)
+                close()
             }
-            drawPath(scarf, Scarf, style = Stroke(6 * u, cap = StrokeCap.Round))
-            // ears behind, then the head over them
-            val flick = if (reduceMotion) 0f else sin(time * 6f + 0.6f) * 2f * u
-            val droop = if (game.phase == SkiPhase.CRASHED) eased else 0f
-            val earTipY = (-88 + 26 * droop) * u
-            val earFlop = 12 * droop * u
-            drawLine(Fur, Offset(px - 10 * u, py - 32 * u + bob), Offset(px - 19 * u - leanDeg * 0.3f + flick - earFlop, py + earTipY + bob), 14 * u, StrokeCap.Round)
-            drawLine(Fur, Offset(px + 10 * u, py - 32 * u + bob), Offset(px + 18 * u - leanDeg * 0.3f - flick + earFlop, py + earTipY + 4 * u + bob), 14 * u, StrokeCap.Round)
-            drawLine(Pink, Offset(px - 10 * u, py - 36 * u + bob), Offset(px - 17 * u + flick - earFlop, py + earTipY + 12 * u + bob), 5 * u, StrokeCap.Round)
-            drawLine(Pink, Offset(px + 10 * u, py - 36 * u + bob), Offset(px + 16 * u - flick + earFlop, py + earTipY + 15 * u + bob), 5 * u, StrokeCap.Round)
-            drawCircle(Fur, 22 * u, Offset(px, py - 26 * u + bob))
+            drawPath(shade, JacketDeep.copy(alpha = 0.55f))
+            drawPath(hull, JacketDeep, style = Stroke(1.6f))
+            // a small pale cap so the head reads at a glance
+            drawCircle(Fur, r * 0.30f, Offset(px - r * 0.16f, py - r * 0.30f + bob))
         }
     }
 
@@ -300,19 +304,19 @@ internal class SkiScene(private val game: SkiGame) {
     // ------------------------------------------------------------------ screens
 
     private fun DrawScope.home(s: Float) {
-        pineTree(s, 0.18f, 0.24f, 1f)
-        pineTree(s, 0.82f, 0.18f, 0.9f)
-        pineTree(s, 0.70f, 0.40f, 0.78f)
+        pineTree(s, 0.20f, 0.16f, 1f)
+        pineTree(s, 0.84f, 0.12f, 0.9f)
+        pineTree(s, 0.68f, 0.62f, 0.8f)
         skier(s)
         play(s, 0.84f, 1f)
-        if (best > 0) score(s, best, 0.055f, 0.105f, ScoreBlue.copy(alpha = 0.65f))
+        if (best > 0) score(s, best, 0.055f, 0.10f, ScoreBlue.copy(alpha = 0.65f))
     }
 
     private fun DrawScope.crashed(s: Float) {
         val appear = ((game.crashT - SkiTuning.CRASH_SECONDS) / 0.35f).coerceIn(0f, 1f)
         if (appear <= 0f) return
-        score(s, game.score, 0.075f * appear, 0.24f, ScoreBlue)
-        play(s, 0.84f, appear)
+        score(s, game.score, 0.075f * appear, 0.16f, ScoreBlue)
+        play(s, 0.80f, appear)
     }
 
     /** A small monoline play triangle: tap and ski again. */

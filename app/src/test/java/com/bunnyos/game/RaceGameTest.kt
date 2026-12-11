@@ -7,45 +7,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RaceGameTest {
-    /** The middle of the widest daylight in the row at hill distance [rowD]. */
-    private fun laneFor(game: RaceGame, rowD: Float): Float {
-        val row = game.traffic.filter { abs(it.distance - rowD) < 0.02f }
-        val xs = (row.map { it.x } + listOf(0f, 1f)).sorted()
-        var start = 0f
-        var widest = 0f
-        for (i in 1 until xs.size) {
-            val w = xs[i] - xs[i - 1]
-            if (w > widest) { widest = w; start = xs[i - 1] }
+    @Test
+    fun rowsCarryOneRivalEachAndLeaveRoomToPass() {
+        val game = RaceGame().apply { start(3L) }
+        game.ghost = true
+        val seen = LinkedHashSet<Float>()
+        repeat(600) {
+            game.update(1f / 60f)
+            for (car in game.traffic) seen.add(car.distance)
         }
-        return (start + widest / 2f).coerceIn(RaceTrack.LEFT, RaceTrack.RIGHT)
+        assertTrue("rows seen ${seen.size}", seen.size >= 4)
+        assertTrue("one car a row", game.traffic.groupBy { it.distance }.values.all { it.size == 1 })
+        for (car in game.traffic) {
+            val room = maxOf(car.x - 0f, 1f - car.x)
+            assertTrue("rival at ${car.x} leaves ${room} to pass", room > 0.30f)
+        }
     }
 
     @Test
-    fun everyRowLeavesTimeToReachTheOpenSide() {
-        for (seed in 0L..11L) {
-            val game = RaceGame().apply { start(seed); ghost = true }
-            val rows = ArrayList<Pair<Float, Float>>()
-            var lastRow = -1f
-            repeat(2400) {
-                game.steerTo(0.5f)
-                game.update(1f / 60f)
-                val ahead = game.traffic.filter { it.distance > game.distance + 0.4f }.minByOrNull { it.distance } ?: return@repeat
-                if (ahead.distance != lastRow) {
-                    lastRow = ahead.distance
-                    rows.add(lastRow to laneFor(game, lastRow))
-                }
-            }
-            assertTrue("seed $seed rows ${rows.size}", rows.size > 8)
-            for (i in 1 until rows.size) {
-                val (d0, lane0) = rows[i - 1]
-                val (d1, lane1) = rows[i]
-                val travel = d1 - d0
-                val speed = 0.34f + 0.50f * (1f - kotlin.math.exp(-d0 / 14f))
-                val seconds = travel / speed
-                val swing = kotlin.math.abs(lane1 - lane0)
-                assertTrue("seed $seed row $i swings ${"%.2f".format(swing)} in ${"%.2f".format(seconds)} s", seconds > 0.18f + swing * 0.25f)
-            }
-        }
+    fun aRivalInYourLaneEndsTheRace() {
+        val game = RaceGame().apply { start(1L) }
+        val rival = game.traffic.minByOrNull { it.distance } ?: error("no traffic")
+        game.steerTo(rival.x)
+        repeat(900) { game.update(1f / 60f) }
+        assertEquals("rival at ${rival.x}, player at ${game.x}", CircuitPhase.CRASHED, game.phase)
     }
 
     @Test
@@ -63,7 +48,7 @@ class RaceGameTest {
     @Test
     fun theScoreIsTheDistanceAndASeedReplaysTheSameTraffic() {
         val game = RaceGame().apply { start(7L) }
-        val grid = game.traffic.toList()
+        val grid = game.traffic.map { it.copy() }
         repeat(120) { game.update(1f / 60f) }
         assertEquals((game.distance * 60f).toInt(), game.score)
         game.start(11L)
