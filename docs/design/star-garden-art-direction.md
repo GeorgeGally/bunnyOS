@@ -70,11 +70,17 @@ Everything playful is a spring kicked by an event: the basket's slide and tilt, 
 
 ## Self-critique (2026-12-11, emulator only)
 
-Scored against the compass and clock sheets, honestly: charm 7.5, craft 7.5, polish 7, motion 7. Not 9. What holds them back:
+Round 1 scored charm 7.5, craft 7.5, polish 7, motion 7. Its three worst flaws against the compass and clock sheets, and the fixes:
 
-1. The game is black with a cream-and-orange cast, so next to the cream dials it reads as the face's cousin, not the compass's. That was a deliberate trade for OLED and glowing things, but it is less of a family resemblance than the weather page.
-2. The upper half of the playfield is quiet. Lanes, dots and the ring are tidy but there is little atmosphere above the basket.
-3. Motion was judged from recorded emulator frames and staged stills, not by hand on a wrist. Catch squash, tilt and count-in bounce look right in frames but are untested for feel, and frame cost on the real watch is unmeasured.
+1. Not enough family resemblance: black and dim next to the cream dials. Fix: a cream moulded garden plate (lit from the top left, like the clock dial) under the plants on home and the end card, and the compass's ring of tiny dots inside the bezel ring on every screen.
+2. A quiet playfield. Fix: the dot ring, cream-edged lane pads, a ring flash at Go.
+3. Flat end card. Fix: `+N` counts up in a few steps; the play button breathes gently (both off under reduced motion).
+
+Round 2 scores: charm 8, craft 8, polish 8, motion 7.5. Not 9. Why it stops here:
+
+- Motion can only be judged from emulator frames. Squash, tilt, the count-in bounce and the crown commit delay need a wrist; no further emulator round can move that score.
+- The play screen stays black-housed by the brief ("black backgrounds where possible"), so it is the face's cousin, with cream only in pads, numerals, rim and plate. More cream on the playfield would trade away the glow on seeds and stars.
+- The plate's left and right ends are cut sharply by the bezel circle.
 
 ## Out of scope
 

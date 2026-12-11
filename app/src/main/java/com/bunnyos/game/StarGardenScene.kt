@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -111,6 +112,7 @@ class StarGardenScene(private val game: StarGardenGame) {
     private var lastCrownAt = -10f
     private var ringShown = 0f
     private var gardenKick = 0f
+    private var goFlash = 0f
 
     // ------------------------------------------------------------------ layout
 
@@ -246,6 +248,7 @@ class StarGardenScene(private val game: StarGardenGame) {
         val it = bursts.iterator()
         while (it.hasNext()) { val b = it.next(); b.t += dt; if (b.t > 0.6f) it.remove() }
         countT += dt
+        goFlash = max(0f, goFlash - dt * 2.5f)
         lastPhase = game.phase
         if (game.phase == Phase.DONE) gardenKick = max(0f, 1f - (phaseT - 0.7f) / 2.2f) else gardenKick = 0f
     }
@@ -284,7 +287,7 @@ class StarGardenScene(private val game: StarGardenGame) {
                 brain.show(Expression.EXCITED, 0.9f, false)
                 if (!calm) bounce.kick(-0.05f)
             }
-            GameEvent.Go -> { brain.show(Expression.HAPPY, 0.9f, false); if (!calm) bounce.kick(-0.06f); haptic(true) }
+            GameEvent.Go -> { goFlash = 1f; brain.show(Expression.HAPPY, 0.9f, false); if (!calm) bounce.kick(-0.06f); haptic(true) }
             GameEvent.Finished -> { brain.show(Expression.LAUGH, 2.4f, false); haptic(true) }
             is GameEvent.LaneMoved -> haptic(false)
         }
@@ -296,6 +299,7 @@ class StarGardenScene(private val game: StarGardenGame) {
         val s = size.minDimension
         drawRect(Color.Black)
 
+        dotRing(s)
         faded(blend) { lanes(s); pads(s) }
         if (game.phase != Phase.PAUSED) faded(blend) { items(s) }
         faded(gardenA) { garden(s) }
@@ -380,8 +384,8 @@ class StarGardenScene(private val game: StarGardenGame) {
                     Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(-pw / 2f, -ph / 2f, pw / 2f, ph / 2f), CornerRadius(ph / 2f))) }
                 }
             } else {
-                drawRoundRect(Color(0xFF24201D), Offset(x - pw / 2f, padY - ph / 2f), Size(pw, ph), CornerRadius(ph / 2f))
-                drawRoundRect(Color(0xFF38322E), Offset(x - pw / 2f, padY - ph / 2f), Size(pw, ph), CornerRadius(ph / 2f), style = Stroke(s * 0.003f))
+                drawRoundRect(Color(0xFF2C2825), Offset(x - pw / 2f, padY - ph / 2f), Size(pw, ph), CornerRadius(ph / 2f))
+                drawRoundRect(Cream.copy(alpha = 0.28f), Offset(x - pw / 2f, padY - ph / 2f), Size(pw, ph), CornerRadius(ph / 2f), style = Stroke(s * 0.003f))
             }
             if (focusShown && l == game.focus) {
                 drawRoundRect(
@@ -560,7 +564,43 @@ class StarGardenScene(private val game: StarGardenGame) {
 
     // ---- the garden
 
+    /** The compass's ring of tiny dots, inside the gauge: every 6 degrees, a bigger one on the hours, open at six for the page dots. */
+    private fun DrawScope.dotRing(s: Float) {
+        val c = Offset(s / 2f, s / 2f)
+        val r = s * 0.443f
+        for (i in 0 until 60) {
+            val deg = i * 6f
+            if (abs(deg - 180f) < 16f) continue
+            val a = Math.toRadians((deg - 90f).toDouble())
+            val hour = i % 5 == 0
+            drawCircle(Cream.copy(alpha = if (hour) 0.34f else 0.16f), s * (if (hour) 0.0048f else 0.0028f), Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat()))
+        }
+    }
+
+    /** The garden bed: a convex cream plate rising from the bottom, lit from the top left like the clock dial. */
+    private fun DrawScope.plate(s: Float) {
+        val c = Offset(s * 0.5f, s * 1.27f)
+        val r = s * 0.56f
+        val clip = Path().apply { addOval(Rect(Offset(s / 2f, s / 2f), s * 0.452f)) }
+        clipPath(clip) {
+            drawCircle(Color(0xFFB9AE9C), r + s * 0.006f, c.plus(0f, s * 0.004f))
+            drawCircle(
+                Brush.radialGradient(
+                    0f to Color(0xFFFBF8F2), 0.55f to Color(0xFFF2ECE1), 1f to Color(0xFFDCD3C4),
+                    center = Offset(s * 0.36f, s * 0.8f), radius = r * 1.25f,
+                ),
+                r, c,
+            )
+            // a thin lit line along the top-left rim, and a soft shade pooling at the bottom
+            drawArc(
+                Color.White.copy(alpha = 0.7f), 215f, 70f, false, Offset(c.x - r + s * 0.008f, c.y - r + s * 0.008f),
+                Size((r - s * 0.008f) * 2f, (r - s * 0.008f) * 2f), style = Stroke(s * 0.004f, cap = StrokeCap.Round),
+            )
+        }
+    }
+
     private fun DrawScope.garden(s: Float) {
+        plate(s)
         for (p in 0 until Garden.PLANTS) {
             val dx = (p - (Garden.PLANTS - 1) / 2f) * 0.088f
             val r = 0.418f
@@ -576,7 +616,10 @@ class StarGardenScene(private val game: StarGardenGame) {
         sprite("sg.mound.${s.toInt()}", base, soilClay, lift = 0.04f, shadow = 0.05f) {
             Path().apply { addOval(Rect(-moundW / 2f, -moundH * 0.6f, moundW / 2f, moundH * 0.6f)) }
         }
-        if (g <= 0.001f) drawCircle(Color(0xFFC5F23C).copy(alpha = 0.9f), s * 0.0048f, base.plus(0f, -s * 0.002f))
+        if (g <= 0.001f) {
+            drawCircle(Color(0xFF45362B), s * 0.0068f, base.plus(0f, -s * 0.002f))
+            drawCircle(Color(0xFFC5F23C), s * 0.0048f, base.plus(0f, -s * 0.002f))
+        }
         if (g <= 0.001f) return
         val sway = if (reduceMotion) 0f else sin(time * 1.3f + index * 0.9f) * s * 0.0035f
         val growing = if (reduceMotion) 0f else (gardenKick * (0.5f + 0.5f * sin(time * 9f + index))).coerceIn(0f, 1f)
@@ -691,7 +734,13 @@ class StarGardenScene(private val game: StarGardenGame) {
 
     private fun DrawScope.endNumber(s: Float) {
         val e = enter.x.coerceIn(0f, 1.15f)
-        val digits = game.points.toString()
+        val shown = if (reduceMotion) game.points else run {
+            // a handful of steps, so each number is shaded once and the count stays smooth
+            val step = max(1, game.points / 8)
+            val raw = ((phaseT - 0.25f) / 0.9f * game.points).toInt().coerceAtLeast(0)
+            if (raw >= game.points) game.points else raw / step * step
+        }
+        val digits = shown.toString()
         val h = s * 0.09f
         val plusW = advance('+', h)
         val gap = Numerals.gap(h)
@@ -705,8 +754,8 @@ class StarGardenScene(private val game: StarGardenGame) {
     // ---- ring
 
     private fun DrawScope.ring(s: Float) {
-        val width = s * 0.02f
-        val radius = s * 0.5f - width * 0.5f - s * 0.011f
+        val width = s * 0.02f * (1f + (if (reduceMotion) 0f else 0.6f * goFlash))
+        val radius = s * 0.5f - s * 0.01f - s * 0.011f - width * 0.5f
         val c = Offset(s / 2f, s / 2f)
         val tl = Offset(c.x - radius, c.y - radius)
         val sz = Size(radius * 2f, radius * 2f)
@@ -741,7 +790,8 @@ class StarGardenScene(private val game: StarGardenGame) {
         val e = enter.x.coerceIn(0f, 1.2f)
         for ((i, b) in list.withIndex()) {
             val pressed = if (pressedAction == b.action) press.x else 0f
-            val sc = e * (1f - 0.1f * pressed.coerceIn(0f, 1.2f))
+            val breathe = if (reduceMotion || b.action != Action.PLAY && b.action != Action.REPLAY && b.action != Action.RESUME) 0f else 0.018f * sin(time * 2.4f)
+            val sc = e * (1f - 0.1f * pressed.coerceIn(0f, 1.2f) + breathe)
             val at = Offset(b.cx * s, b.cy * s)
             val w = b.w * s
             val h = b.h * s
