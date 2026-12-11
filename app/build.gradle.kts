@@ -36,5 +36,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.wear:wear:1.3.0")
     implementation("com.google.code.gson:gson:2.13.2")
+    implementation("androidx.wear.watchface:watchface-complications-data-source:1.2.1")
     testImplementation("junit:junit:4.13")
 }
