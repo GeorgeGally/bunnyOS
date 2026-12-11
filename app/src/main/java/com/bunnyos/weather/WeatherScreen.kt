@@ -1,84 +1,88 @@
 package com.bunnyos.weather
 
 import android.Manifest
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.Lifecycle
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * The weather module: today as one big clay character on the compass-family dial; swipe up
+ * The weather module: today as one clay character on a cream field; swipe up
  * (or turn the crown) for the next days. Fetches live Open-Meteo data for where the watch is,
  * refreshing at most every 30 minutes, and keeps the last good forecast for offline use.
  *
@@ -147,13 +151,6 @@ fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
     }
 }
 
-/** Seconds since the screen appeared, advanced every frame while it is visible. */
-@Composable
-private fun rememberClock(): State<Float> = produceState(0f) {
-    val start = withFrameNanos { it }
-    while (true) withFrameNanos { value = (it - start) / 1e9f }
-}
-
 /** Where the weather's day stack is, for the shared edge indicator. */
 object WeatherNav {
     var count by mutableIntStateOf(1)
@@ -191,7 +188,6 @@ fun WeatherScreen(
     val pager = rememberPagerState(LOOP_PAGES / 2 + initialPage) { if (count > 1) LOOP_PAGES else 1 }
     val page = if (count > 1) pager.currentPage.mod(count) else 0
     SideEffect { WeatherNav.count = count; WeatherNav.index = page }
-    val time by rememberClock()
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var crown by remember { mutableFloatStateOf(0f) }
@@ -201,12 +197,7 @@ fun WeatherScreen(
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .drawWithContent {
-                val ring = ringFor(forecast, today, page, days, fresh)
-                drawDial(ring)
-                drawContent()
-                drawGaugeMarks(ring)
-            }
+            .background(Porcelain)
             .onRotaryScrollEvent {
                 crown += it.verticalScrollPixels
                 if (abs(crown) > 48f) {
@@ -223,7 +214,7 @@ fun WeatherScreen(
         val r = minOf(maxWidth, maxHeight) / 2
         VerticalPager(
             state = pager,
-            modifier = Modifier.fillMaxSize(PLATE).clip(CircleShape),
+            modifier = Modifier.fillMaxSize(),
         ) { virtual ->
             val day = if (count > 1) virtual.mod(count) else 0
             Box(
@@ -231,26 +222,14 @@ fun WeatherScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    day > 0 -> DayCard(days[day - 1], today, time, r)
-                    forecast == null && state.where != Where.KNOWN -> LocationPage(state.where, time, r, onAskLocation, onPickTown)
-                    fresh -> TodayPage(forecast!!, today, time, stale(state, nowMillis, zone) ?: state.town?.name, r)
-                    else -> AsleepPage(state, time, zone, loading = !state.offline && forecast == null, r)
+                    day > 0 -> DayCard(days[day - 1], today, r, onPickTown)
+                    forecast == null && state.where != Where.KNOWN -> LocationPage(state.where, r, onAskLocation, onPickTown)
+                    fresh -> TodayPage(forecast!!, today, stale(state, nowMillis, zone) ?: state.town?.name, r, onPickTown)
+                    else -> AsleepPage(state, zone, loading = !state.offline && forecast == null, r)
                 }
             }
         }
     }
-}
-
-/** The gauge for [page], on a scale spanning the whole week: now (today) or the day's high. */
-private fun ringFor(forecast: Forecast?, today: LocalDate, page: Int, days: List<DayForecast>, fresh: Boolean): Ring? {
-    if (forecast == null) return null
-    val day = if (page == 0) (if (fresh) forecast.day(today) else null) else days.getOrNull(page - 1)
-    day ?: return null
-    val week = forecast.days.filter { !it.date.isBefore(today) }
-    val now = if (page == 0) forecast.temperature else null
-    val min = minOf(week.minOfOrNull { it.low } ?: day.low, now ?: day.low) - 1
-    val max = maxOf(week.maxOfOrNull { it.high } ?: day.high, now ?: day.high) + 1
-    return Ring(min, max, now ?: day.high, now, day.low, day.high)
 }
 
 private fun stale(state: WeatherUiState, nowMillis: Long, zone: ZoneId): String? {
@@ -269,74 +248,90 @@ private fun Label(text: String, y: Float, r: Dp, size: TextUnit, color: Color = 
     )
 }
 
-/** Canvas covering the plate; [draw] gets the screen centre and radius in pixels. */
-@Composable
-private fun PlateCanvas(draw: DrawScope.(c: Offset, r: Float) -> Unit) {
-    Canvas(Modifier.fillMaxSize()) {
-        val r = size.minDimension / 2f / PLATE
-        draw(center, r)
-    }
-}
+private val Porcelain = Color(0xFFFFF6ED)
 
-/**
- * One page: a word on top, the clay character in the middle, and one fat number flanked by
- * the low and high chips. The number shrinks if a long reading (like -12) would push the
- * chips within ten pixels of the ring.
- */
 @Composable
-private fun Page(word: String, sky: Sky, number: Int?, time: Float, r: Dp, note: String? = null, low: Int? = null, high: Int? = null, noteY: Float = 0.52f) {
-    PlateCanvas { c, rr ->
-        drawSky(sky, Offset(c.x, c.y - rr * 0.12f), rr * 0.88f, time)
-        if (number == null) return@PlateCanvas
-        val y = c.y + rr * 0.52f
-        val clearance = maxOf(10f, rr * 0.045f)
-        var h = rr * 0.23f
-        var half = 0f
-        while (true) {
-            val digits = Numerals.width(number.toString(), h)
-            half = digits / 2f + Numerals.degreeWidth(h)
-            val widest = maxOf(low?.let { chipWidth(it, rr) } ?: 0f, high?.let { chipWidth(it, rr) } ?: 0f)
-            val chipFar = half + rr * 0.04f + widest - rr * CHIP_H / 2f
-            val reach = kotlin.math.hypot(chipFar, rr * 0.52f) + rr * CHIP_H / 2f
-            if (low == null || reach <= rr * RING_INNER - clearance || h < rr * 0.14f) break
-            h *= 0.94f
+private fun Page(
+    word: String, sky: Sky, number: Int?, r: Dp, note: String? = null,
+    low: Int? = null, high: Int? = null, noteY: Float = .54f, onPickTown: () -> Unit = {},
+) {
+    Label(word, -.70f, r, (r.value * .17f).sp, weight = FontWeight.Medium)
+    val turn = remember(sky) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var yaw by remember(sky) { mutableFloatStateOf(0f) }
+    val pixels = with(LocalDensity.current) { (r * 1.12f).roundToPx().coerceIn(96,256) }
+    val model = remember(sky,pixels) { WeatherSculpture(sky,pixels) }
+    val hero = Modifier.offset(y = -r * .115f).size(r * 1.12f)
+    Canvas(hero.then(if (number == null) Modifier else Modifier
+        .semantics { contentDescription = wordFor(sky, number) }
+        .draggable(
+            orientation = Orientation.Horizontal,
+            state = rememberDraggableState { delta -> yaw += delta * Math.PI.toFloat() / pixels },
+            onDragStarted = { turn.stop() },
+        )
+        .combinedClickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Spin", onLongClickLabel = "Pick a town", onLongClick = onPickTown,
+            onClick = { if (!turn.isRunning) scope.launch {
+                yaw += turn.value
+                turn.snapTo(0f)
+                turn.animateTo((2 * Math.PI).toFloat(), tween(1050))
+            } },
+        ))) {
+        val shadow = Brush.radialGradient(listOf(Color(0x30835E42), Color.Transparent), center, size.width*.34f)
+        withTransform({ translate(0f,size.height*.41f); scale(1f,.18f,center) }) {
+            drawCircle(shadow,size.width*.34f,center)
         }
-        fatTemperature(number, Offset(c.x, y), h)
-        if (low != null) chip(Offset(c.x - half - rr * 0.04f - chipWidth(low, rr) / 2f, y), rr, low, up = false)
-        if (high != null) chip(Offset(c.x + half + rr * 0.04f + chipWidth(high, rr) / 2f, y), rr, high, up = true)
+        drawImage(model.render(yaw + turn.value).asImageBitmap(), dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
     }
-    Label(word, -0.64f, r, 16.sp)
-    if (note != null) Label(note, noteY, r, 11.sp, Toy.ink.copy(alpha = 0.55f), FontWeight.Medium)
+    if (number != null) {
+        Row(Modifier.offset(y = r * .56f), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(r * .075f)) {
+            if (low != null) RangeReading(low, false, r)
+            BasicText("${number}°", style = TextStyle(color = Toy.ink, fontSize = (r.value * .345f).sp, fontWeight = FontWeight.Medium))
+            if (high != null) RangeReading(high, true, r)
+        }
+    }
+    if (note != null) Label(note, noteY, r, 11.sp, Toy.ink.copy(alpha = .68f), FontWeight.Medium)
+}
+
+@Composable
+private fun RangeReading(value: Int, high: Boolean, r: Dp) {
+    val tint = if (high) Color(0xFFFFE5C6) else Color(0xFFDFE9F1)
+    val ink = if (high) Color(0xFF865329) else Color(0xFF45647D)
+    BasicText(
+        (if (high) "▴ " else "▾ ") + value,
+        Modifier.background(tint, RoundedCornerShape(50)).padding(horizontal = r * .08f, vertical = r * .023f),
+        style = TextStyle(color = ink, fontSize = (r.value * .12f).sp, fontWeight = FontWeight.Medium),
+    )
 }
 
 /**
- * Today. The word slot shows the weather word, or the picked town's name when the weather is
- * pinned to one, or when the data was fetched when it is old.
+ * The current reading uses the local day/night flag, with the pinned town or stale time taking priority.
  */
 @Composable
-private fun TodayPage(forecast: Forecast, today: LocalDate, time: Float, stale: String?, r: Dp) {
+private fun TodayPage(forecast: Forecast, today: LocalDate, stale: String?, r: Dp, onPickTown: () -> Unit) {
     val day = forecast.day(today)
-    Page(stale ?: wordFor(forecast.sky, forecast.temperature), forecast.sky, forecast.temperature, time, r, low = day?.low, high = day?.high)
+    Page(stale ?: (if (forecast.isDay) "Today" else "Tonight"), forecast.sky, forecast.temperature, r, low = day?.low, high = day?.high, onPickTown = onPickTown)
 }
 
 @Composable
-private fun DayCard(day: DayForecast, today: LocalDate, time: Float, r: Dp) =
-    Page(dayName(day.date, today), day.sky, day.high, time, r, low = day.low, high = day.high)
+private fun DayCard(day: DayForecast, today: LocalDate, r: Dp, onPickTown: () -> Unit) =
+    Page(dayName(day.date, today), day.sky, day.high, r, low = day.low, high = day.high, onPickTown = onPickTown)
 
 @Composable
-private fun AsleepPage(state: WeatherUiState, time: Float, zone: ZoneId, loading: Boolean, r: Dp) {
+private fun AsleepPage(state: WeatherUiState, zone: ZoneId, loading: Boolean, r: Dp) {
     val at = state.updatedAt
     val note = when {
         loading -> null
         at == null -> "Needs Wi-Fi"
         else -> "Updated " + Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("EEE HH:mm"))
     }
-    Page(if (loading) "Looking" else wordFor(Sky.ASLEEP, null), if (loading) Sky.CLOUD else Sky.ASLEEP, null, time, r, note)
+    Page(if (loading) "Looking" else wordFor(Sky.ASLEEP, null), if (loading) Sky.CLOUD else Sky.ASLEEP, null, r, note)
 }
 
 /** No place to ask about: say honestly why, and offer a town. */
 @Composable
-private fun LocationPage(where: Where, time: Float, r: Dp, onAsk: () -> Unit, onPickTown: () -> Unit) {
+private fun LocationPage(where: Where, r: Dp, onAsk: () -> Unit, onPickTown: () -> Unit) {
     val (word, note) = when (where) {
         Where.SEARCHING -> "Finding you" to null
         Where.NO_PERMISSION -> "Where am I?" to "Ask a grown-up for location"
@@ -349,9 +344,9 @@ private fun LocationPage(where: Where, time: Float, r: Dp, onAsk: () -> Unit, on
         ),
         contentAlignment = Alignment.Center,
     ) {
-        Page(word, Sky.CLOUD, null, time, r, note, noteY = 0.29f)
+        Page(word, Sky.CLOUD, null, r, note, noteY = 0.40f)
         if (where != Where.SEARCHING) {
-            Pill("Pick a town", selected = true, onClick = onPickTown, modifier = Modifier.offset(y = r * 0.55f))
+            Pill("Pick a town", selected = true, onClick = onPickTown, modifier = Modifier.offset(y = r * 0.68f))
         }
     }
 }
@@ -385,7 +380,7 @@ private fun TownPicker(current: Town?, onPick: (Town?) -> Unit, onClose: () -> U
     Box(
         Modifier
             .fillMaxSize()
-            .drawBehind { drawDial(null) }
+            .background(Porcelain)
             .onRotaryScrollEvent {
                 scope.launch { scroll.scrollBy(it.verticalScrollPixels) }
                 true
