@@ -117,12 +117,13 @@ class MainActivity : ComponentActivity() {
         com.bunnyos.music.MusicWorld.init(applicationContext)
         setImmersive()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.HOME) }
+            override fun handleOnBackPressed() { goHome() }
         })
         applyDemoExtras(intent)
+        openLittleNotes(intent)
         setContent {
             if (ambient) AmbientClock(ambientTick)
-            else Home(nextAppRequest, pageRequest, interactive, homePage, { homePage = it }, crown, showDiagnostics)
+            else Home(nextAppRequest, pageRequest, interactive, homePage, { homePage = it }, crown, showDiagnostics, ::goHome)
         }
     }
 
@@ -201,6 +202,17 @@ class MainActivity : ComponentActivity() {
             nextAppRequest++
         }
         applyDemoExtras(intent)
+        openLittleNotes(intent)
+    }
+
+    private fun goHome() {
+        pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.HOME)
+    }
+
+    private fun openLittleNotes(intent: Intent) {
+        if (intent.action != OPEN_LITTLE_NOTES) return
+        LittleNotesDeck.reset()
+        pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.pages.indexOfFirst { it.id == LITTLE_NOTES_PAGE_ID })
     }
 
     private fun isSideButton(keyCode: Int) = keyCode == KeyEvent.KEYCODE_STEM_PRIMARY ||
@@ -262,6 +274,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        internal const val OPEN_LITTLE_NOTES = "com.bunnyos.OPEN_LITTLE_NOTES"
         private const val TAG = "bunnyOS.nav"
         private const val LONG_PRESS_MS = 450L
     }
@@ -286,6 +299,7 @@ private fun Home(
     onSettled: (Int) -> Unit,
     crown: SharedFlow<Float>,
     showDiagnostics: Boolean,
+    goHome: () -> Unit,
 ) {
     val pages = PageRegistry.pages
     val n = pages.size
@@ -407,7 +421,7 @@ private fun Home(
             }
             // clipped, so a page that paints its whole canvas (drawColor) can not black out its neighbour mid-slide
             Box(Modifier.fillMaxSize().clipToBounds().then(vertical)) {
-                page.content(PageContext(active = pager.settledPage == index))
+                page.content(PageContext(active = pager.settledPage == index, goHome = goHome))
             }
         }
         if (locked) EdgeSwipe { dir -> scope.launch { slideTo(pager.currentPage + dir) } }

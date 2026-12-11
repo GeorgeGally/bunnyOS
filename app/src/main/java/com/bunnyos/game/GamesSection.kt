@@ -102,7 +102,7 @@ fun GamesSection(ctx: PageContext) {
             val d = Loop.distance(i, p, GamesWorld.PAGES)
             if (abs(d) < 0.99f) {
                 Box(Modifier.fillMaxSize().graphicsLayer { translationY = Loop.distance(i, p, GamesWorld.PAGES) * h }) {
-                    content(PageContext(active = ctx.active && GamesWorld.page == i))
+                    content(ctx.copy(active = ctx.active && GamesWorld.page == i))
                 }
             }
         }

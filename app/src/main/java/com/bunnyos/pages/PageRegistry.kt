@@ -1,6 +1,9 @@
 package com.bunnyos.pages
 
 import androidx.compose.runtime.Composable
+import com.bunnyos.LITTLE_NOTES_PAGE_ID
+import com.bunnyos.LittleNotes
+import com.bunnyos.LittleNotesDeck
 import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.FacePage
@@ -19,6 +22,7 @@ import com.bunnyos.weather.WeatherModule
 data class PageContext(
     /** True while this page is the settled, visible page; pause work when false. */
     val active: Boolean,
+    val goHome: () -> Unit,
 )
 
 /**
@@ -56,7 +60,7 @@ object PageRegistry {
             vertical = { Vertical(ClockScene.FACES, ClockWorld.scene.mode) },
         ) { ctx -> ClockPage(ctx) },
         BunnyPage(
-            "weather", vertical = { if (WeatherNav.count > 1) Vertical(WeatherNav.count, WeatherNav.index) else null },
+            "weather", vertical = { if (WeatherNav.count > 1 && !WeatherNav.picking) Vertical(WeatherNav.count, WeatherNav.index) else null },
         ) { ctx -> WeatherModule(active = ctx.active) },
         BunnyPage(
             "compass", scroll = { CompassWorld.scroll(it) },
@@ -69,6 +73,7 @@ object PageRegistry {
             vertical = { GamesWorld.vertical() },
             locked = { GamesWorld.playing() },
         ) { ctx -> GamesSection(ctx) },
+        BunnyPage(LITTLE_NOTES_PAGE_ID, scroll = LittleNotesDeck::step) { ctx -> LittleNotes(onClose = ctx.goHome) },
     )
 
     const val HOME = 0
