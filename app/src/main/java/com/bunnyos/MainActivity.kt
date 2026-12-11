@@ -70,8 +70,7 @@ class MainActivity : ComponentActivity() {
     private var showDiagnostics by mutableStateOf(false)
     /** Incremented to ask the pager for the next app (side button). */
     private var nextAppRequest by mutableLongStateOf(0L)
-    /** Incremented to ask the pager to spring home (back). Negative -1-n jumps to page n. */
-    private var homeRequest by mutableLongStateOf(0L)
+    private var pageJump by mutableStateOf<PageJump?>(null)
     private var foreground = false
     private var lastHomeAt = 0L
     /** Crown rotation in pixels, positive = forward (scroll down). */
@@ -101,11 +100,12 @@ class MainActivity : ComponentActivity() {
         com.bunnyos.music.MusicWorld.init(applicationContext)
         setImmersive()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { homeRequest++ }
+            override fun handleOnBackPressed() { goHome() }
         })
         applyDemoExtras(intent)
+        openLittleNotes(intent)
         setContent {
-            if (ambient) AmbientClock(ambientTick) else Home(nextAppRequest, homeRequest, crown, showDiagnostics)
+            if (ambient) AmbientClock(ambientTick) else Home(nextAppRequest, pageJump, crown, showDiagnostics, ::goHome)
         }
     }
 
@@ -173,6 +173,17 @@ class MainActivity : ComponentActivity() {
             nextAppRequest++
         }
         applyDemoExtras(intent)
+        openLittleNotes(intent)
+    }
+
+    private fun goHome() {
+        pageJump = PageJump(PageRegistry.HOME, animated = true)
+    }
+
+    private fun openLittleNotes(intent: Intent) {
+        if (intent.action != OPEN_LITTLE_NOTES) return
+        LittleNotesDeck.reset()
+        pageJump = PageJump(PageRegistry.pages.indexOfFirst { it.id == LITTLE_NOTES_PAGE_ID }, animated = false)
     }
 
     private fun isSideButton(keyCode: Int) = keyCode == KeyEvent.KEYCODE_STEM_PRIMARY ||
@@ -207,7 +218,9 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("speakprobe", false)) com.bunnyos.face.SpeakingClock.probe(applicationContext, intent.getFloatExtra("speakrate", 1f), intent.getFloatExtra("speakpitch", 1f), intent.getBooleanExtra("speakdirect", false))
         if (intent.getBooleanExtra("drawdemo", false)) com.bunnyos.location.DrawWorld.demoHeart()
         if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
-        if (intent.hasExtra("page")) homeRequest = -1L - intent.getIntExtra("page", 0)
+        if (intent.hasExtra("page")) {
+            pageJump = PageJump(intent.getIntExtra("page", 0).coerceIn(PageRegistry.pages.indices), animated = false)
+        }
         showDiagnostics = intent.getBooleanExtra("diagnostics", showDiagnostics)
         if (intent.getBooleanExtra("reel", false)) Thread { ReelRecorder.renderReel(applicationContext) }.start()
         if (intent.getBooleanExtra("poses", false)) Thread { ReelRecorder.renderPoses(applicationContext) }.start()
@@ -230,10 +243,13 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        internal const val OPEN_LITTLE_NOTES = "com.bunnyos.OPEN_LITTLE_NOTES"
         private const val TAG = "bunnyOS.nav"
         private const val LONG_PRESS_MS = 450L
     }
 }
+
+private class PageJump(val index: Int, val animated: Boolean)
 
 private const val CROWN_STEP_PX = 56f
 private const val CROWN_COOLDOWN_MS = 110L
@@ -246,7 +262,13 @@ private const val CROWN_COOLDOWN_MS = 110L
  * Swipes: horizontal moves between apps both ways; vertical does what the crown does.
  */
 @Composable
-private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Float>, showDiagnostics: Boolean) {
+private fun Home(
+    nextAppRequest: Long,
+    pageJump: PageJump?,
+    crown: SharedFlow<Float>,
+    showDiagnostics: Boolean,
+    goHome: () -> Unit,
+) {
     val pages = PageRegistry.pages
     val n = pages.size
     val middle = VIRTUAL_PAGES / 2 - (VIRTUAL_PAGES / 2) % n
@@ -278,11 +300,11 @@ private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Floa
         launch { pulse.snapTo(1f); pulse.animateTo(0f, tween(900)) }
         pager.animateScrollToPage(next, animationSpec = snappy)
     }
-    LaunchedEffect(homeRequest) {
-        when {
-            homeRequest > 0 -> pager.animateScrollToPage(nearest(PageRegistry.HOME), animationSpec = snappy)
-            homeRequest < 0 -> pager.scrollToPage(nearest((-1 - homeRequest).toInt().coerceIn(0, n - 1)))
-        }
+    LaunchedEffect(pageJump) {
+        if (pageJump == null) return@LaunchedEffect
+        val destination = nearest(pageJump.index)
+        if (pageJump.animated) pager.animateScrollToPage(destination, animationSpec = snappy)
+        else pager.scrollToPage(destination)
     }
     LaunchedEffect(pager.settledPage) {
         if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "page ${pages[pager.settledPage.mod(n)].id}")
@@ -325,7 +347,7 @@ private fun Home(nextAppRequest: Long, homeRequest: Long, crown: SharedFlow<Floa
                 ) { change, dy -> change.consume(); total += dy }
             }
             Box(Modifier.fillMaxSize().then(vertical)) {
-                page.content(PageContext(active = pager.settledPage == index))
+                page.content(PageContext(active = pager.settledPage == index, goHome = goHome))
             }
         }
         PageIndicator(pager, n, pulse.value)
