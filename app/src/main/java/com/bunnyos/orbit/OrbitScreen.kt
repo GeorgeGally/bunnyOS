@@ -1,27 +1,22 @@
 package com.bunnyos.orbit
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -32,13 +27,12 @@ private val cream = Color(0xFFFFE6BC)
 private val burnt = Color(0xFF381600)
 
 @Composable
-internal fun OrbitScreen(active: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun OrbitScreen(active: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val sensors = remember(context) { OrbitSensors(context) { context.display?.rotation ?: 0 } }
     val physics = remember { OrbitPhysics() }
     var balls by remember { mutableStateOf(physics.angles) }
     var heading by remember { mutableStateOf<Float?>(null) }
-    var status by remember { mutableStateOf("Tilt to roll") }
     DisposableEffect(sensors, active) {
         if (active) sensors.start()
         onDispose { sensors.stop() }
@@ -52,39 +46,21 @@ internal fun OrbitScreen(active: Boolean, onClose: () -> Unit, modifier: Modifie
                 previous = now
                 balls = physics.angles
                 heading = sensors.heading
-                status = when {
-                    !sensors.tiltAvailable -> "Tilt unavailable"
-                    !sensors.compassAvailable -> "No compass"
-                    sensors.needsCalibration -> "Figure-8 to calibrate"
-                    else -> "Tilt to roll"
-                }
             }
         }
     }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         OrbitTrack(balls, heading)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val bearing = heading
-            OrbitText(
-                bearing?.let { "${it.roundToInt() % 360}°" } ?: "—",
-                29, burnt,
-                Modifier.semantics { contentDescription = bearing?.let { "Magnetic heading ${it.roundToInt() % 360} degrees" } ?: "Compass unavailable" }
-            )
-            OrbitText(status, 10, burnt, Modifier.padding(top = 3.dp))
-            Box(
-                Modifier.padding(top = 3.dp).size(60.dp, 44.dp).clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                OrbitText("Home", 12, burnt)
-            }
-        }
+        val bearing = heading
+        BasicText(
+            bearing?.let { "${it.roundToInt() % 360}°" } ?: "",
+            Modifier.semantics {
+                contentDescription = bearing?.let { "Magnetic heading ${it.roundToInt() % 360} degrees" }
+                    ?: "Compass unavailable"
+            },
+            style = TextStyle(color = burnt, fontSize = 29.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        )
     }
-}
-
-@Composable
-private fun OrbitText(text: String, size: Int, color: Color, modifier: Modifier = Modifier) {
-    BasicText(text, modifier, style = TextStyle(color = color, fontSize = size.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
 }
 
 @Composable
