@@ -94,8 +94,10 @@ class FaceScene {
     /**
      * @param scale overall size of the face (1 = full screen face page, ~0.45 on the clock dial)
      * @param eyesAt where the eyes' centre line sits, in screen layout units; NaN = natural place
+     * @param eyesAtX sideways shift of the whole face, in screen layout units
+     * @param tiltAdd extra head tilt in radians, on top of the expression's own
      */
-    fun compose(r: Raster, b: FaceBrain, scale: Float = 1f, eyesAt: Float = Float.NaN) {
+    fun compose(r: Raster, b: FaceBrain, scale: Float = 1f, eyesAt: Float = Float.NaN, eyesAtX: Float = 0f, tiltAdd: Float = 0f) {
         r.clear()
         val v = b.params
         val t = b.time
@@ -105,11 +107,11 @@ class FaceScene {
         // ---- transform
         k = scale
         sx = b.scaleX; sy = b.scaleY
-        val tilt = v[P.TILT]
+        val tilt = v[P.TILT] + tiltAdd
         cosT = cos(tilt); sinT = sin(tilt)
         ax = 0f
         ay = L.eyeY + L.h * (1f + v[P.EYES_Y])
-        ox = (b.offsetX + v[P.SHIFT_X] * L.w) * k
+        ox = (b.offsetX + v[P.SHIFT_X] * L.w) * k + eyesAtX
         oy = b.offsetY * k + (if (eyesAt.isNaN()) 0f else eyesAt - L.eyeY * k)
         dScale = k * min(sx, sy)
 

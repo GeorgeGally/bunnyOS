@@ -18,10 +18,10 @@ import kotlin.math.sqrt
  * rounded bevel lit from the top left like the compass needle, so the pieces look inflated.
  * Hearts and cheeks are the orange accent.
  */
-class FaceRenderer {
+class FaceRenderer(cells: Int = 300) {
     val scene = FaceScene()
 
-    private val fine = Raster(300).also { it.aa = it.cell * 1.1f }
+    private val fine = Raster(cells).also { it.aa = it.cell * 1.1f }
     private val n = fine.n
     private val bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
     private val pixels = IntArray(n * n)
@@ -33,12 +33,15 @@ class FaceRenderer {
     private var dim = 1f
 
     /** Render one frame of the face page onto a square canvas of edge `size` pixels. */
-    fun draw(canvas: Canvas, size: Float, brain: FaceBrain) {
+    fun draw(
+        canvas: Canvas, size: Float, brain: FaceBrain,
+        scale: Float = 1f, eyesAt: Float = Float.NaN, eyesAtX: Float = 0f, tiltAdd: Float = 0f, clear: Boolean = true,
+    ) {
         // the face page is pure black (no dial): the eyes are the whole screen, and black is free on OLED
-        canvas.drawColor(Color.BLACK)
+        if (clear) canvas.drawColor(Color.BLACK)
         dim += ((if (ClockScene.isNight(brain.hour)) NIGHT_DIM else 1f) - dim) * 0.05f
 
-        scene.compose(fine, brain)
+        scene.compose(fine, brain, scale, eyesAt, eyesAtX, tiltAdd)
         shade()
 
         paint.alpha = 255
