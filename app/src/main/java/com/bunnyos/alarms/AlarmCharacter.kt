@@ -5,108 +5,134 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import com.bunnyos.face.ClockPalette
-import com.bunnyos.weather.ClayColor
-import com.bunnyos.weather.piece
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 
 internal val cream = Color(0xFFF2ECE1)
 internal val orange = Color(0xFFFF5A1F)
 internal val muted = Color(0xFF81766B)
 internal val charcoal = Color(0xFF24211E)
 
-@Composable
-internal fun AlarmCharacter(sound: AlarmSound, playing: Boolean, modifier: Modifier = Modifier) {
-    val bounce = remember { Animatable(0f) }
-    LaunchedEffect(playing) {
-        if (playing) while (true) {
-            bounce.animateTo(1f, tween(200))
-            bounce.animateTo(0f, tween(340))
-        } else bounce.snapTo(0f)
+private data class Voxel(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float, val color: Color, val layer: Int = 0)
+private val white = Color(0xFFF5F6F8)
+private val red = Color(0xFFD9183A)
+private val coral = Color(0xFFF16A52)
+private val yellow = Color(0xFFFFD644)
+private val dark = Color(0xFF271920)
+private val pink = Color(0xFFFFA6B4)
+
+private fun model(sound: AlarmSound): List<Voxel> = buildList {
+    fun box(x: Number, y: Number, z: Number, w: Number, d: Number, h: Number, c: Color, layer: Int = 0) {
+        add(Voxel(x.toFloat(), y.toFloat(), z.toFloat(), w.toFloat(), d.toFloat(), h.toFloat(), c, layer))
     }
-    Canvas(modifier) {
-        scale(size.minDimension / 100f, pivot = Offset.Zero) {
-            translate(top = -bounce.value * 5f) {
-                when (sound) {
-                    AlarmSound.BUNNY -> {
-                        rotate(-9f, Offset(35f, 38f)) { puffyOval(cream, Offset(26f, 3f), Size(18f, 46f)) }
-                        rotate(9f, Offset(65f, 38f)) { puffyOval(cream, Offset(56f, 3f), Size(18f, 46f)) }
-                        puffyOval(orange, Offset(32f, 12f), Size(6f, 24f))
-                        puffyOval(orange, Offset(62f, 12f), Size(6f, 24f))
-                        puffyOval(cream, Offset(15f, 32f), Size(70f, 59f))
-                        drawCircle(Color.Black, 4f, Offset(36f, 57f))
-                        drawCircle(Color.Black, 4f, Offset(64f, 57f))
-                        drawCircle(orange.copy(alpha = .55f), 5f, Offset(27f, 69f))
-                        drawCircle(orange.copy(alpha = .55f), 5f, Offset(73f, 69f))
-                        drawOval(Color.Black, Offset(45f, 67f), Size(10f, if (playing) 12f else 6f))
-                        puffyOval(cream, Offset(22f, 85f), Size(20f, 10f))
-                        puffyOval(cream, Offset(58f, 85f), Size(20f, 10f))
-                    }
-                    AlarmSound.ROOSTER -> {
-                        rotate(-20f, Offset(35f, 65f)) {
-                            puffyOval(orange, Offset(8f, 32f), Size(15f, 44f))
-                            puffyOval(cream, Offset(18f, 24f), Size(15f, 50f))
-                        }
-                        puffyOval(cream, Offset(25f, 39f), Size(53f, 43f))
-                        puffyCircle(cream, 19f, Offset(64f, 36f))
-                        listOf(Offset(51f, 18f), Offset(61f, 12f), Offset(72f, 17f)).forEach { puffyCircle(orange, 7f, it) }
-                        puffyOval(orange, Offset(71f, 42f), Size(10f, 18f))
-                        drawPath(Path().apply { moveTo(80f, 32f); lineTo(97f, 39f); lineTo(80f, 44f); close() }, orange)
-                        drawCircle(Color.Black, 3.5f, Offset(69f, 32f))
-                        drawArc(orange, 20f, 130f, false, Offset(37f, 49f), Size(28f, 22f), style = Stroke(3f, cap = StrokeCap.Round))
-                        for (x in listOf(43f, 64f)) {
-                            drawLine(orange, Offset(x, 79f), Offset(x, 92f), 4f, StrokeCap.Round)
-                            drawLine(orange, Offset(x - 6, 94f), Offset(x + 5, 94f), 4f, StrokeCap.Round)
-                        }
-                    }
-                    AlarmSound.TRUMPET -> {
-                        rotate(-10f + bounce.value * 6f, Offset(50f, 50f)) {
-                            puffyBell()
-                            drawRoundRect(cream, Offset(12f, 41f), Size(53f, 14f), androidx.compose.ui.geometry.CornerRadius(5f))
-                            drawRoundRect(cream, Offset(24f, 48f), Size(40f, 29f), androidx.compose.ui.geometry.CornerRadius(12f), style = Stroke(7f))
-                            drawLine(cream, Offset(7f, 39f), Offset(7f, 57f), 5f, StrokeCap.Round)
-                            for (x in listOf(30f, 41f, 52f)) {
-                                drawLine(orange, Offset(x, 31f), Offset(x, 48f), 4f, StrokeCap.Round)
-                                drawLine(cream, Offset(x - 3, 30f), Offset(x + 3, 30f), 4f, StrokeCap.Round)
-                            }
-                            drawOval(charcoal, Offset(85f, 25f), Size(9f, 47f))
-                            drawCircle(Color.Black, 2f, Offset(73f, 44f))
-                            drawCircle(Color.Black, 2f, Offset(80f, 44f))
-                        }
-                        if (playing) puffyCircle(cream, 3f, Offset(95f, 13f))
-                    }
-                }
+    when (sound) {
+        AlarmSound.BUNNY -> {
+            box(-2.3, -1.7, 1, 4.6, 3.4, 4, white)
+            box(-2.8, -2, 5, 5.6, 4, 5, white)
+            for (x in listOf(-2.2, 1.0)) {
+                box(x, -.7, 10, 1.2, 1.6, 4.8, white)
+                box(x+.3, .94, 10.8, .6, .12, 3.3, pink)
+                box(x-.3, 1.1, .2, 1.8, 2.2, 1.2, white)
             }
+            for (x in listOf(-1.8, 1.1)) box(x, 2.04, 7.3, .7, .2, 1, dark)
+            box(-.35, 2.08, 6.2, .7, .25, .5, pink)
+            box(-2.25, 2.05, 6.25, .8, .13, .45, pink)
+            box(1.45, 2.05, 6.25, .8, .13, .45, pink)
+        }
+        AlarmSound.ROOSTER -> {
+            box(-2.8, -2, 3, 5.6, 4, 6, coral)
+            box(-2.5, -1.8, 8, 5, 3.8, 5.5, coral)
+            for (x in listOf(-1.4, .7)) {
+                box(x, .2, .8, .6, .8, 2.4, yellow)
+                box(x-.35, .3, .25, 1.3, 2.8, .65, yellow)
+            }
+            box(2.8, -1.5, 4.4, .65, 3.5, 3, coral)
+            box(3.45, -.9, 5, .4, 2.3, 1.9, Color(0xFFD35447))
+            box(-.8, -3.9, 5.2, 2, 2, 4.2, Color(0xFFAA423F))
+            box(-.7, -4.6, 8, .8, 1.2, 3.1, Color(0xFFBF4B40))
+            box(.2, -3.9, 8, .8, 1.2, 2.2, coral)
+            for ((x,h) in listOf(-1.6 to .8, -.3 to 1.3, 1.0 to 1.0)) box(x, -.4, 13.5, .95, 1.3, h, red)
+            for (x in listOf(-1.9, .75)) {
+                box(x, 2.03, 10.3, 1.15, .18, 1.7, white)
+                box(x+.35, 2.23, 10.45, .65, .12, 1.15, dark)
+            }
+            box(-.65, 2.1, 9, 1.5, 1.3, 1.15, yellow)
+            box(-.35, 2.14, 7.9, .85, .65, 1.1, red)
+        }
+        AlarmSound.TRUMPET -> {
+            box(-4.2, -.5, 5, 5.7, 1, 1.2, yellow)
+            box(-4.8, -.8, 4.7, .6, 1.6, 1.8, cream)
+            box(-3.4, -.5, 2.6, 4, 1, .9, yellow)
+            box(-3.4, -.5, 3.4, .8, 1, 1.6, yellow)
+            box(-.2, -.5, 3.4, .8, 1, 1.6, yellow)
+            for (x in listOf(-2.5, -1.2, .1)) {
+                box(x, -.2, 6.2, .4, .4, 1.5, orange)
+                box(x-.25, -.45, 7.7, .9, .9, .35, cream)
+            }
+            box(1.3, -.9, 4.7, 1, 1.8, 1.8, orange)
+            box(2.3, -1.4, 4.2, .8, 2.8, 2.8, orange)
+            box(3.1, -2, 3.6, .65, 4, 4, orange)
+            box(3.78, -1.6, 4, .12, 3.2, 3.2, dark)
+            box(-2.3, .55, 5.35, .4, .1, .45, dark)
+            box(-1.2, .55, 5.35, .4, .1, .45, dark)
+        }
+        AlarmSound.ROBOT -> {
+            box(-2.1, -1.4, 1.5, 4.2, 3.2, 4.7, white)
+            box(-3.8, -2.2, 6.4, 7.6, 4.8, 4.8, white)
+            box(-3.4, 2.65, 7.65, 6.8, .2, 2.45, dark)
+            box(-3.4, 2.87, 7.65, .5, .1, 2.45, Color(0xFF247BFF), layer = 1)
+            box(3.82, -1.8, 7.65, .13, 4.4, 2.45, dark)
+            for ((x,height) in listOf(-2.1 to 3.0, 1.9 to 6.0)) {
+                box(x, -1.2, 11.2, .55, .55, height, white)
+                box(x-.08, -1.28, 11.2+height, .71, .71, .6, red)
+            }
+            box(-3.1, -.2, 2.9, 1, 2, 2.2, white)
+            box(2.1, -.2, 2.9, 1, 2, 2.2, white)
+            box(-3.2, 1.85, 3, 1.2, .9, 1.3, dark)
+            box(2, 1.85, 3, 1.2, .9, 1.3, dark)
+            box(-2.1, .2, .2, 1.9, 2.6, 1.2, dark)
+            box(.25, .2, .2, 1.9, 2.6, 1.2, dark)
         }
     }
 }
 
-private val characterCream = ClayColor(Color(ClockPalette.DIAL_LIT), cream, Color(ClockPalette.DIAL_SHADE))
-private val characterOrange = ClayColor(Color(ClockPalette.ORANGE_LIT), orange, Color(ClockPalette.ORANGE_SHADE))
+private fun project(x: Float, y: Float, z: Float) = Offset((x-y)*.866f, (x+y)*.43f-z)
+private fun Voxel.corners() = listOf(
+    project(x,y,z), project(x+w,y,z), project(x+w,y+d,z), project(x,y+d,z),
+    project(x,y,z+h), project(x+w,y,z+h), project(x+w,y+d,z+h), project(x,y+d,z+h))
+private fun Color.shade(k: Float) = Color((red*k).coerceIn(0f,1f), (green*k).coerceIn(0f,1f), (blue*k).coerceIn(0f,1f), alpha)
 
-private fun DrawScope.puffyOval(color: Color, top: Offset, shapeSize: Size) {
-    piece("alarm-character-oval-$color-$shapeSize", top + Offset(shapeSize.width / 2f, shapeSize.height / 2f),
-        if (color == orange) characterOrange else characterCream, shadowAlpha = .15f) {
-        Path().apply { addOval(Rect(-shapeSize.width / 2f, -shapeSize.height / 2f, shapeSize.width / 2f, shapeSize.height / 2f)) }
+@Composable
+internal fun AlarmCharacter(sound: AlarmSound, playing: Boolean, modifier: Modifier = Modifier) {
+    val cubes = remember(sound) { model(sound).sortedWith(compareBy<Voxel> { it.layer }.thenBy { it.x+it.w/2 + it.y+it.d/2 + (it.z+it.h/2)*.7f }) }
+    val corners = remember(cubes) { cubes.map { it.corners() } }
+    val all = remember(corners) { corners.flatten() }
+    val minX = all.minOf { it.x }; val maxX = all.maxOf { it.x }
+    val minY = all.minOf { it.y }; val maxY = all.maxOf { it.y }
+    val bounce = remember { Animatable(0f) }
+    LaunchedEffect(playing) {
+        if (playing) while (true) { bounce.animateTo(1f,tween(180)); bounce.animateTo(0f,tween(320)) }
+        else bounce.snapTo(0f)
     }
-}
-
-private fun DrawScope.puffyCircle(color: Color, radius: Float, at: Offset) {
-    puffyOval(color, at - Offset(radius, radius), Size(radius * 2, radius * 2))
-}
-
-private fun DrawScope.puffyBell() {
-    piece("alarm-trumpet-bell", Offset.Zero, characterOrange, shadowAlpha = .18f) {
-        Path().apply { moveTo(62f, 40f); lineTo(89f, 23f); lineTo(89f, 74f); lineTo(62f, 57f); close() }
+    Canvas(modifier) {
+        val factor = minOf(size.width*.85f/(maxX-minX), size.height*.86f/(maxY-minY))
+        val ox = size.width/2-(minX+maxX)/2*factor
+        val oy = size.height*.48f-(minY+maxY)/2*factor-bounce.value*size.height*.025f
+        drawOval(Color(0xFF352A24).copy(alpha=.10f), Offset(size.width*.23f,size.height*.88f),Size(size.width*.54f,size.height*.06f))
+        fun face(points: List<Offset>, color: Color) {
+            val path = Path().apply {
+                points.forEachIndexed { i,p -> val q=Offset(ox+p.x*factor,oy+p.y*factor); if(i==0)moveTo(q.x,q.y)else lineTo(q.x,q.y) }
+                close()
+            }
+            drawPath(path,color)
+        }
+        cubes.forEachIndexed { i,c ->
+            val p=corners[i]
+            face(listOf(p[1],p[2],p[6],p[5]), c.color.shade(.72f))
+            face(listOf(p[2],p[3],p[7],p[6]), c.color)
+            face(listOf(p[4],p[5],p[6],p[7]), c.color.shade(1.12f))
+        }
     }
 }
