@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -86,7 +88,7 @@ import kotlin.math.abs
  * the page comes back on screen.
  */
 @Composable
-fun WeatherModule(modifier: Modifier = Modifier) {
+fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
     val context = LocalContext.current
     val repository = remember { WeatherRepository(context) }
     val location = remember { DeviceLocation(context) }
@@ -96,8 +98,9 @@ fun WeatherModule(modifier: Modifier = Modifier) {
     var picking by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { attempt++ }
-    LaunchedEffect(Unit) {
-        if (state.town == null && !location.allowed() && !prefs.getBoolean("asked_location", false)) {
+    // only once the page is really on screen: the pager composes its neighbours ahead of time
+    LaunchedEffect(active) {
+        if (active && state.town == null && !location.allowed() && !prefs.getBoolean("asked_location", false)) {
             prefs.edit().putBoolean("asked_location", true).apply()
             ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
@@ -126,7 +129,9 @@ fun WeatherModule(modifier: Modifier = Modifier) {
             if (searching) state.copy(where = Where.SEARCHING) else state,
             onAskLocation = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
             onPickTown = { picking = true },
+            active = active,
         )
+        SideEffect { WeatherNav.picking = picking }
         if (picking) {
             TownPicker(
                 current = state.town,
@@ -149,6 +154,20 @@ private fun rememberClock(): State<Float> = produceState(0f) {
     while (true) withFrameNanos { value = (it - start) / 1e9f }
 }
 
+/** Where the weather's day stack is, for the shared edge indicator. */
+object WeatherNav {
+    var count by mutableIntStateOf(1)
+        internal set
+    var index by mutableIntStateOf(0)
+        internal set
+    /** The town picker is open: a list, not a day, so no day indicator. */
+    var picking by mutableStateOf(false)
+        internal set
+}
+
+/** A long run of virtual pages for the looping day stack; divisible by every count up to 10. */
+private const val LOOP_PAGES = 100_800
+
 /** Stateless weather screen; [state] comes from [WeatherRepository] or a test fixture. */
 @Composable
 fun WeatherScreen(
@@ -158,6 +177,8 @@ fun WeatherScreen(
     zone: ZoneId = ZoneId.systemDefault(),
     initialPage: Int = 0,
     onAskLocation: () -> Unit = {},
+    /** Visible page: only then does it take crown focus, which would scroll the app pager to it. */
+    active: Boolean = true,
     onPickTown: () -> Unit = {},
 ) {
     val forecast = state.forecast
@@ -165,26 +186,31 @@ fun WeatherScreen(
     val today = forecast?.localDate ?: Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val fresh = forecast != null && state.updatedAt != null && nowMillis - state.updatedAt < WeatherConfig.STALE_AFTER_MS
     val days = forecast?.upcoming(today).orEmpty()
-    val pager = rememberPagerState(initialPage) { 1 + days.size }
+    // the days loop: past the last day comes today again, sliding on in the same direction
+    val count = 1 + days.size
+    val pager = rememberPagerState(LOOP_PAGES / 2 + initialPage) { if (count > 1) LOOP_PAGES else 1 }
+    val page = if (count > 1) pager.currentPage.mod(count) else 0
+    SideEffect { WeatherNav.count = count; WeatherNav.index = page }
     val time by rememberClock()
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var crown by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(active) { if (active) runCatching { focus.requestFocus() } else focusManager.clearFocus() }
 
     BoxWithConstraints(
         modifier
             .fillMaxSize()
             .drawWithContent {
-                val ring = ringFor(forecast, today, pager.currentPage, days, fresh)
-                drawDial(pager.pageCount, pager.currentPage + pager.currentPageOffsetFraction, ring)
+                val ring = ringFor(forecast, today, page, days, fresh)
+                drawDial(ring)
                 drawContent()
                 drawGaugeMarks(ring)
             }
             .onRotaryScrollEvent {
                 crown += it.verticalScrollPixels
                 if (abs(crown) > 48f) {
-                    val target = (pager.currentPage + if (crown > 0) 1 else -1).coerceIn(0, pager.pageCount - 1)
+                    val target = pager.currentPage + if (crown > 0) 1 else -1
                     crown = 0f
                     scope.launch { pager.animateScrollToPage(target) }
                 }
@@ -198,13 +224,14 @@ fun WeatherScreen(
         VerticalPager(
             state = pager,
             modifier = Modifier.fillMaxSize(PLATE).clip(CircleShape),
-        ) { page ->
+        ) { virtual ->
+            val day = if (count > 1) virtual.mod(count) else 0
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { onPickTown() }) },
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    page > 0 -> DayCard(days[page - 1], today, time, r)
+                    day > 0 -> DayCard(days[day - 1], today, time, r)
                     forecast == null && state.where != Where.KNOWN -> LocationPage(state.where, time, r, onAskLocation, onPickTown)
                     fresh -> TodayPage(forecast!!, today, time, stale(state, nowMillis, zone) ?: state.town?.name, r)
                     else -> AsleepPage(state, time, zone, loading = !state.offline && forecast == null, r)
@@ -358,7 +385,7 @@ private fun TownPicker(current: Town?, onPick: (Town?) -> Unit, onClose: () -> U
     Box(
         Modifier
             .fillMaxSize()
-            .drawBehind { drawDial(0, 0f, null) }
+            .drawBehind { drawDial(null) }
             .onRotaryScrollEvent {
                 scope.launch { scroll.scrollBy(it.verticalScrollPixels) }
                 true

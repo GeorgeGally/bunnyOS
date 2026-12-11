@@ -44,6 +44,17 @@ object Glyphs {
         'S' to G(6f, 0f, arrayOf(arc(3f, 2.6f, 2.6f, -0.45f, -4.712f), arc(3f, 7.4f, 2.6f, -1.5708f, 2.69f))),
         '.' to G(1.2f, 0f, arrayOf(seg(0.6f, 10f, 0.6f, 10f))),
         'k' to G(4.8f, 0f, arrayOf(seg(0f, 0f, 0f, 10f), seg(4.6f, 4f, 0f, 7.6f), seg(1.6f, 6.4f, 4.8f, 10f))),
+        // arithmetic for the games: + − × = ? / and "of", in the same strokes
+        '+' to G(5f, 0f, arrayOf(seg(2.5f, 2.5f, 2.5f, 7.5f), seg(0f, 5f, 5f, 5f))),
+        '-' to G(5f, 0f, arrayOf(seg(0f, 5f, 5f, 5f))),
+        '−' to G(5f, 0f, arrayOf(seg(0f, 5f, 5f, 5f))),
+        '×' to G(4.6f, 0f, arrayOf(seg(0.3f, 2.9f, 4.3f, 6.9f), seg(4.3f, 2.9f, 0.3f, 6.9f))),
+        '=' to G(5f, 0f, arrayOf(seg(0f, 3.6f, 5f, 3.6f), seg(0f, 6.4f, 5f, 6.4f))),
+        '?' to G(5f, 0f, arrayOf(arc(2.5f, 2.6f, 2.5f, 3.1416f, 7.4832f), seg(3.4f, 4.93f, 2.5f, 6.8f), seg(2.5f, 10f, 2.5f, 10f))),
+        '/' to G(4.4f, 0f, arrayOf(seg(4.4f, 0f, 0f, 10f))),
+        'o' to G(5f, 0f, arrayOf(ring(2.5f, 7.5f, 2.5f))),
+        'f' to G(3.6f, 0f, arrayOf(seg(1.2f, 10f, 1.2f, 2.4f), arc(3.2f, 2.4f, 2f, 3.1416f, 4.712f), seg(0f, 4.6f, 3.2f, 4.6f))),
+        ' ' to G(2.4f, 0f, arrayOf()),
         'm' to G(7f, 0f, arrayOf(
             seg(0f, 4f, 0f, 10f), arc(1.75f, 5.75f, 1.75f, 3.1416f, 6.2832f), seg(3.5f, 5.75f, 3.5f, 10f),
             arc(5.25f, 5.75f, 1.75f, 3.1416f, 6.2832f), seg(7f, 5.75f, 7f, 10f),
