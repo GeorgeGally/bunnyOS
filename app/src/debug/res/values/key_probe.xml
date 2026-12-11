@@ -1,0 +1,4 @@
+<resources>
+    <string name="key_probe_description">Debug only: logs hardware keys to learn what the watch buttons send.</string>
+    <string name="side_button_description">Debug only: a short side-button press opens the next bunnyOS app. Never touches key events.</string>
+</resources>
