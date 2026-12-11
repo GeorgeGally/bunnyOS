@@ -297,7 +297,7 @@ class ClockDial {
      * One digital character centred at (cx, cy) on a canvas for a screen of `size`, for the
      * watch face's bitmap font.
      */
-    fun drawDigitalGlyph(canvas: Canvas, size: Float, ch: Char, cx: Float, cy: Float) {
+    fun drawDigitalGlyph(canvas: Canvas, size: Float, ch: Char, cx: Float, cy: Float, cream: Boolean = false) {
         ensure(size)
         val r = size / 2f
         val h = r * DIGIT_H
@@ -309,10 +309,10 @@ class ClockDial {
             Glyphs.path(path, ch.toString(), cx, cy, h, DIGIT_GAP)
             colon[0] = Float.NaN
         }
-        puffy(canvas, cx, cy, r, 255, 1f)
+        puffy(canvas, cx, cy, r, 255, 1f, cream = cream)
     }
 
-    /** Fat numerals in ink, or orange, or cream (for black backgrounds). */
+    /** Fat numerals in ink, or orange, or cream (for black backgrounds such as the eyes face). */
     private fun puffy(canvas: Canvas, c: Float, cy: Float, r: Float, a: Int, colonGlow: Float, s: Float = 1f, orange: Boolean = false, cream: Boolean = false) {
         val h = r * DIGIT_H * s
         val sw = r * 0.1f * s

@@ -9,6 +9,16 @@ object WeatherConfig {
      */
     val PARENT_LOCATION: Coordinates? = null
 
+    /** Towns offered when the watch cannot find itself, or to pin the weather to one place. */
+    val TOWNS = listOf(
+        Town("bali", "Bali", Coordinates(-8.65, 115.22)),
+        Town("singapore", "Singapore", Coordinates(1.29, 103.85)),
+        Town("london", "London", Coordinates(51.51, -0.13)),
+        Town("sydney", "Sydney", Coordinates(-33.87, 151.21)),
+        Town("new-york", "New York", Coordinates(40.71, -74.01)),
+        Town("tokyo", "Tokyo", Coordinates(35.68, 139.69)),
+    )
+
     const val FORECAST_DAYS = 7
 
     /** Never refresh more often than this, including retries after a failed request. */
@@ -17,3 +27,6 @@ object WeatherConfig {
     /** Past this age the current conditions are no longer trusted. */
     const val STALE_AFTER_MS = 12L * 60 * 60 * 1000
 }
+
+/** A town picked on the weather page. Bali uses Denpasar. */
+data class Town(val id: String, val name: String, val place: Coordinates)

@@ -1,6 +1,25 @@
 package com.bunnyos.weather
 
 import android.Manifest
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -62,7 +81,11 @@ import kotlin.math.abs
  * The weather module: today as one big clay character on the compass-family dial; swipe up
  * (or turn the crown) for the next days. Fetches live Open-Meteo data for where the watch is,
  * refreshing at most every 30 minutes, and keeps the last good forecast for offline use.
- * Asks for coarse location once; if it is refused, the "Where am I?" page asks again on tap.
+ *
+ * Asks for coarse location once. While it looks for a fix the page says "Finding you"; if it
+ * cannot, it says why (no permission, location off, no fix) and offers a town to pin the
+ * weather to. A long press on any weather page opens the town list. It tries again whenever
+ * the page comes back on screen.
  */
 @Composable
 fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
@@ -71,22 +94,57 @@ fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
     val location = remember { DeviceLocation(context) }
     val prefs = remember { context.getSharedPreferences("bunnyos_weather", android.content.Context.MODE_PRIVATE) }
     var state by remember { mutableStateOf(repository.cached()) }
+    var searching by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { attempt++ }
     // only once the page is really on screen: the pager composes its neighbours ahead of time
     LaunchedEffect(active) {
-        if (active && !location.allowed() && !prefs.getBoolean("asked_location", false)) {
+        if (active && state.town == null && !location.allowed() && !prefs.getBoolean("asked_location", false)) {
             prefs.edit().putBoolean("asked_location", true).apply()
             ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
     }
+    // Try again whenever the page comes back on screen and the weather still has no place.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && (state.forecast == null || state.where != Where.KNOWN)) attempt++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(repository, attempt) {
         while (true) {
-            if (attempt > 0 || state.offline || state.needsLocation || repository.needsRefresh(state)) state = repository.refresh()
+            if (attempt > 0 || state.offline || state.forecast == null || repository.needsRefresh(state)) {
+                searching = state.forecast == null && state.town == null && location.allowed()
+                state = repository.refresh()
+                searching = false
+            }
             delay(WeatherConfig.REFRESH_AFTER_MS)
         }
     }
-    WeatherScreen(state, modifier, onAskLocation = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }, active = active)
+    Box(modifier.fillMaxSize()) {
+        WeatherScreen(
+            if (searching) state.copy(where = Where.SEARCHING) else state,
+            onAskLocation = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+            onPickTown = { picking = true },
+            active = active,
+        )
+        SideEffect { WeatherNav.picking = picking }
+        if (picking) {
+            TownPicker(
+                current = state.town,
+                onPick = { town ->
+                    repository.pickTown(town)
+                    state = repository.cached()
+                    picking = false
+                    attempt++
+                },
+                onClose = { picking = false },
+            )
+        }
+    }
 }
 
 /** Seconds since the screen appeared, advanced every frame while it is visible. */
@@ -101,6 +159,9 @@ object WeatherNav {
     var count by mutableIntStateOf(1)
         internal set
     var index by mutableIntStateOf(0)
+        internal set
+    /** The town picker is open: a list, not a day, so no day indicator. */
+    var picking by mutableStateOf(false)
         internal set
 }
 
@@ -118,6 +179,7 @@ fun WeatherScreen(
     onAskLocation: () -> Unit = {},
     /** Visible page: only then does it take crown focus, which would scroll the app pager to it. */
     active: Boolean = true,
+    onPickTown: () -> Unit = {},
 ) {
     val forecast = state.forecast
     // Use the date where the forecast is for; the watch's clock may be in another time zone.
@@ -164,11 +226,14 @@ fun WeatherScreen(
             modifier = Modifier.fillMaxSize(PLATE).clip(CircleShape),
         ) { virtual ->
             val day = if (count > 1) virtual.mod(count) else 0
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { onPickTown() }) },
+                contentAlignment = Alignment.Center,
+            ) {
                 when {
                     day > 0 -> DayCard(days[day - 1], today, time, r)
-                    forecast == null && state.needsLocation -> WhereAmIPage(time, r, onAskLocation)
-                    fresh -> TodayPage(forecast!!, today, time, stale(state, nowMillis, zone), r)
+                    forecast == null && state.where != Where.KNOWN -> LocationPage(state.where, time, r, onAskLocation, onPickTown)
+                    fresh -> TodayPage(forecast!!, today, time, stale(state, nowMillis, zone) ?: state.town?.name, r)
                     else -> AsleepPage(state, time, zone, loading = !state.offline && forecast == null, r)
                 }
             }
@@ -219,7 +284,7 @@ private fun PlateCanvas(draw: DrawScope.(c: Offset, r: Float) -> Unit) {
  * chips within ten pixels of the ring.
  */
 @Composable
-private fun Page(word: String, sky: Sky, number: Int?, time: Float, r: Dp, note: String? = null, low: Int? = null, high: Int? = null) {
+private fun Page(word: String, sky: Sky, number: Int?, time: Float, r: Dp, note: String? = null, low: Int? = null, high: Int? = null, noteY: Float = 0.52f) {
     PlateCanvas { c, rr ->
         drawSky(sky, Offset(c.x, c.y - rr * 0.12f), rr * 0.88f, time)
         if (number == null) return@PlateCanvas
@@ -241,10 +306,13 @@ private fun Page(word: String, sky: Sky, number: Int?, time: Float, r: Dp, note:
         if (high != null) chip(Offset(c.x + half + rr * 0.04f + chipWidth(high, rr) / 2f, y), rr, high, up = true)
     }
     Label(word, -0.64f, r, 16.sp)
-    if (note != null) Label(note, 0.52f, r, 11.sp, Toy.ink.copy(alpha = 0.55f), FontWeight.Medium)
+    if (note != null) Label(note, noteY, r, 11.sp, Toy.ink.copy(alpha = 0.55f), FontWeight.Medium)
 }
 
-/** Today; when the forecast is old the word slot shows when it was fetched instead. */
+/**
+ * Today. The word slot shows the weather word, or the picked town's name when the weather is
+ * pinned to one, or when the data was fetched when it is old.
+ */
 @Composable
 private fun TodayPage(forecast: Forecast, today: LocalDate, time: Float, stale: String?, r: Dp) {
     val day = forecast.day(today)
@@ -266,11 +334,74 @@ private fun AsleepPage(state: WeatherUiState, time: Float, zone: ZoneId, loading
     Page(if (loading) "Looking" else wordFor(Sky.ASLEEP, null), if (loading) Sky.CLOUD else Sky.ASLEEP, null, time, r, note)
 }
 
-/** No location known yet: a curious cloud asks a grown-up to turn location on. Tap to ask. */
+/** No place to ask about: say honestly why, and offer a town. */
 @Composable
-private fun WhereAmIPage(time: Float, r: Dp, onAsk: () -> Unit) {
-    Box(Modifier.fillMaxSize().clickable(onClick = onAsk), contentAlignment = Alignment.Center) {
-        Page("Where am I?", Sky.CLOUD, null, time, r, "Ask a grown-up for location")
+private fun LocationPage(where: Where, time: Float, r: Dp, onAsk: () -> Unit, onPickTown: () -> Unit) {
+    val (word, note) = when (where) {
+        Where.SEARCHING -> "Finding you" to null
+        Where.NO_PERMISSION -> "Where am I?" to "Ask a grown-up for location"
+        Where.LOCATION_OFF -> "Location is off" to "Turn it on in Settings"
+        else -> "Can't find you" to null
+    }
+    Box(
+        Modifier.fillMaxSize().then(
+            if (where == Where.NO_PERMISSION) Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onAsk() }, onLongPress = { onPickTown() }) } else Modifier,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Page(word, Sky.CLOUD, null, time, r, note, noteY = 0.29f)
+        if (where != Where.SEARCHING) {
+            Pill("Pick a town", selected = true, onClick = onPickTown, modifier = Modifier.offset(y = r * 0.55f))
+        }
     }
 }
 
+private val Orange = Color(0xFFFF5A1F)
+
+@Composable
+private fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) Orange else Toy.groove)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        BasicText(
+            text,
+            style = TextStyle(color = if (selected) Color.White else Toy.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+        )
+    }
+}
+
+/** Pick a town to pin the weather to, or go back to the watch's own location. Kept until changed. */
+@Composable
+private fun TownPicker(current: Town?, onPick: (Town?) -> Unit, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind { drawDial(null) }
+            .onRotaryScrollEvent {
+                scope.launch { scroll.scrollBy(it.verticalScrollPixels) }
+                true
+            }
+            .focusRequester(focus)
+            .focusable(),
+    ) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = 34.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            BasicText("Pick a town", style = TextStyle(color = Toy.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold))
+            Spacer(Modifier.height(4.dp))
+            Pill("My location", selected = current == null, onClick = { onPick(null) })
+            WeatherConfig.TOWNS.forEach { town -> Pill(town.name, selected = town == current, onClick = { onPick(town) }) }
+        }
+    }
+}
