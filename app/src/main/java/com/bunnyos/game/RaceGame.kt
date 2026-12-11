@@ -6,17 +6,26 @@ import kotlin.random.Random
 
 internal enum class CircuitPhase { HOME, PLAYING, CRASHED }
 
-internal data class TrafficCar(val x: Float, val distance: Float, val theme: Int)
+internal data class TrafficCar(
+    val x: Float,
+    var distance: Float,
+    val theme: Int,
+    private val pace: Float,
+) {
+    fun advance(playerTravel: Float) {
+        distance += playerTravel * pace
+    }
+}
 
 internal object RaceTrack {
     const val PLAYER_Y = 0.70f
-    const val LEFT = 0.17f
-    const val RIGHT = 0.83f
-    const val CAR_WIDTH = 0.108f
+    const val LEFT = 0.19f
+    const val RIGHT = 0.81f
+    const val CAR_WIDTH = 0.134f
     const val CAR_LENGTH = 0.208f
 }
 
-/** One run of the race. Positions and distance are screen-widths; traffic is fixed on the course. */
+/** One run of the race. Positions and distances are measured in screen widths. */
 internal class RaceGame {
     var phase = CircuitPhase.HOME; private set
     var seed = 0L; private set
@@ -25,7 +34,7 @@ internal class RaceGame {
     var targetX = x; private set
     var lean = 0f; private set
     var crashTime = 0f; private set
-    val speed get() = 0.34f + 0.50f * (1f - exp(-distance / 14f))
+    val speed get() = 0.36f + 0.50f * (1f - exp(-distance / 18f))
     val score get() = (distance * 60f).toInt()
     val traffic: List<TrafficCar> get() = cars
     /** Debug only: stages a long screenshot run without ending it. */
@@ -34,7 +43,8 @@ internal class RaceGame {
     private val cars = ArrayList<TrafficCar>()
     private var random = Random(seed)
     private var gapOnLeft = false
-    private var nextRow = 0f
+    private var distanceToNextPair = 0f
+    private var rowIndex = 0
 
     fun home() {
         phase = CircuitPhase.HOME
@@ -42,6 +52,7 @@ internal class RaceGame {
     }
 
     fun start(runSeed: Long = System.nanoTime()) {
+        ghost = false
         seed = runSeed
         random = Random(runSeed)
         phase = CircuitPhase.PLAYING
@@ -50,7 +61,8 @@ internal class RaceGame {
         targetX = x
         lean = 0f
         crashTime = 0f
-        nextRow = 0.98f
+        distanceToNextPair = 1.10f
+        rowIndex = 0
         gapOnLeft = random.nextBoolean()
         cars.clear()
         fillRoad()
@@ -72,7 +84,8 @@ internal class RaceGame {
         val before = x
         x += (targetX - x) * (1f - exp(-12f * dt))
         lean = ((x - before) / dt).coerceIn(-1f, 1f)
-        distance += speed * dt
+        val travel = speed * dt
+        distance += travel
         cars.removeAll { it.distance < distance - 0.40f }
         fillRoad()
         if (ghost) return
@@ -87,13 +100,12 @@ internal class RaceGame {
     }
 
     private fun fillRoad() {
-        while (nextRow < distance + 1.05f) {
-            val gapLeft = gapOnLeft
-            val blockX = if (gapLeft) 0.74f + (random.nextFloat() - 0.5f) * 0.04f else 0.26f + (random.nextFloat() - 0.5f) * 0.04f
-            cars += TrafficCar(0.5f + (random.nextFloat() - 0.5f) * 0.03f, nextRow, random.nextInt(3))
-            cars += TrafficCar(blockX, nextRow, random.nextInt(3))
-            gapOnLeft = !gapOnLeft
-            nextRow += 1.05f + random.nextFloat() * 0.28f
+        while (distanceToNextPair < distance + 1.45f) {
+            // one rival a row, moving between the middle and the two edges
+            val lane = when (rowIndex % 3) { 0 -> 0.5f; 1 -> 0.33f; else -> 0.67f }
+            rowIndex++
+            cars += TrafficCar(lane + (random.nextFloat() - 0.5f) * 0.05f, distanceToNextPair, random.nextInt(3), 0f)
+            distanceToNextPair += 1.20f + random.nextFloat() * 0.30f
         }
     }
 

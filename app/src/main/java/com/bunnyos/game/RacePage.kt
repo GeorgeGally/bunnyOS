@@ -25,6 +25,7 @@ internal object RaceWorld {
     fun init(context: Context) {
         if (store != null) return
         val prefs = context.applicationContext.getSharedPreferences("race", Context.MODE_PRIVATE)
+        scene.loadArt(context.resources)
         store = prefs
         scene.best = prefs.getInt(BEST, 0)
         scene.onStart = { game.start() }
@@ -41,7 +42,7 @@ internal object RaceWorld {
             }
         }
         lastPhase = game.phase
-        scene.update(dt)
+        scene.update()
     }
 
     fun scroll(dir: Int) = scene.scroll(dir)
@@ -57,7 +58,7 @@ internal object RaceWorld {
                 while (t < 21f) {
                     game.steerTo(0.5f + 0.13f * kotlin.math.sin(t * 0.9f))
                     game.update(0.016f)
-                    scene.update(0.016f)
+                    scene.update()
                     t += 0.016f
                 }
             }
@@ -68,11 +69,11 @@ internal object RaceWorld {
                 while (t < 6f) {
                     game.steerTo(0.5f + 0.1f * kotlin.math.sin(t))
                     game.update(0.016f)
-                    scene.update(0.016f)
+                    scene.update()
                     t += 0.016f
                 }
                 game.forceCrash()
-                repeat(30) { game.update(0.016f); scene.update(0.016f) }
+                repeat(30) { game.update(0.016f); scene.update() }
             }
             else -> return
         }

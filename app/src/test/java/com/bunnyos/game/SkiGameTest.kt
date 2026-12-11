@@ -167,6 +167,6 @@ class SkiGameTest {
         repeat(300) { g.update(0.016f) }
         assertTrue(g.trail.isNotEmpty())
         assertTrue("trail stays bounded", g.trail.size < 421)
-        assertTrue("trail trails behind the skier", g.trail.all { it.y >= SkiTuning.PLAYER_Y - 0.001f })
+        assertTrue("trail trails up the hill behind the skier", g.trail.all { it.y <= SkiTuning.PLAYER_Y + 0.001f })
     }
 }

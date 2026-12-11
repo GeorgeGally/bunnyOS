@@ -17,9 +17,9 @@ class TrailPoint(val x: Float, var y: Float)
  * one height while the trees come at him, and the trail streams away up the hill behind him.
  */
 object SkiTuning {
-    const val PLAYER_Y = 0.63f
-    /** Where the line starts: at the tails of the skis, behind him. */
-    const val TRAIL_Y = 0.675f
+    const val PLAYER_Y = 0.38f
+    /** Where the line starts: at the skier, running away up the hill behind him. */
+    const val TRAIL_Y = 0.38f
     const val EDGE_L = 0.11f
     const val EDGE_R = 0.89f
     const val MIN_SPEED = 0.34f
@@ -30,7 +30,7 @@ object SkiTuning {
     const val HIT_X = 0.05f
     const val HIT_D = 0.05f
     const val AHEAD = 0.85f
-    const val BEHIND = 0.55f
+    const val BEHIND = 0.30f
     const val METRES = 60f
     /** The trail drifts up the hill slower than the trees come down, so it reads as a long line. */
     const val TRAIL_DRIFT = 0.35f
@@ -144,8 +144,8 @@ class SkiGame(var seed: Long = System.nanoTime()) {
         val it = trail.iterator()
         while (it.hasNext()) {
             val p = it.next()
-            p.y += dy
-            if (p.y > 1.15f) it.remove()
+            p.y -= dy
+            if (p.y < -0.12f) it.remove()
         }
     }
 
@@ -168,7 +168,7 @@ class SkiGame(var seed: Long = System.nanoTime()) {
             else -> (lastGap - swing).coerceIn(lo, hi)
         }
         lastGap = gap
-        val pines = 2 + (StarGardenGame.mix(seed, i, 3) % 2)
+        val pines = 3
         val left = gap - gapHalf
         val right = gap + gapHalf
         var used = 0
@@ -188,7 +188,7 @@ class SkiGame(var seed: Long = System.nanoTime()) {
             used++
         }
         if (used == 0) trees.add(SkiTree(if (gap < 0.5f) 0.92f else 0.08f, d, 1f))
-        nextRowD += 0.30f + 0.09f * frac(StarGardenGame.mix(seed, i, 4))
+        nextRowD += 0.26f + 0.08f * frac(StarGardenGame.mix(seed, i, 4))
     }
 
     companion object {
