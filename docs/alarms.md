@@ -4,7 +4,7 @@ Open **Alarms** from the watch launcher or by moving to the Alarms page immediat
 
 The compact screens use the existing Fredoka typeface, cream on black, orange for selected controls, and one primary action at the lower edge. Time, sound and ringing each fit the small round display. Lists scroll between a fixed header and footer.
 
-All sounds are bundled WAV files. Bunny says "Get up! Get up!" using a prerecorded, slightly raised voice. Rooster is a synthesized toy-like crow, and Trumpet is an original short C-major fanfare. `tools/generate-alarm-sounds.py` records the generation recipe. Playback uses the watch's alarm volume and leaves that volume setting unchanged. Preview stops on navigation or when the app loses visibility.
+All sounds are bundled WAV files. Bunny says "Get up! Get up!" using a prerecorded, slightly raised voice. Rooster is a real CC0 recording by BenjaminNelan, with natural pitch, short fades, 6 dB peak headroom and a 1.5-second pause, and Trumpet is an original short C-major fanfare. `tools/generate-alarm-sounds.py` records the bunny/trumpet recipe. `tools/prepare-rooster-sound.py` prepares the recorded crow; its source and license are in `tools/audio-sources/README.md`. Playback uses the watch's alarm volume and leaves that volume setting unchanged. Preview stops on navigation or when the app loses visibility.
 
 ## Delivery
 

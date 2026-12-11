@@ -5,8 +5,8 @@ On macOS: say -v Samantha -r 195 -o /tmp/voice.aiff 'Get up! Get up!'
 afconvert -f WAVE -d LEI16@22050 /tmp/voice.aiff /tmp/voice.wav
 python3 tools/generate-alarm-sounds.py /tmp/voice.wav
 
-The rooster is an intentionally toy-like synthesized crow; the trumpet is an
-original C-major fanfare. No downloaded samples or runtime TTS are required.
+The trumpet is an original C-major fanfare. The rooster is a bundled CC0
+recording prepared separately by prepare-rooster-sound.py and is not overwritten.
 """
 import math
 import struct
@@ -34,19 +34,7 @@ with wave.open(sys.argv[1], 'rb') as f:
 voice = [voice[min(len(voice) - 1, int(i * 1.14))] for i in range(int(len(voice) / 1.14))]
 write('bunny', silence(.1) + voice + silence(1.4))
 
-crow = silence(.15)
-for duration, low, high in [(.17, 610, 780), (.21, 760, 930), (.18, 800, 720), (.68, 890, 520)]:
-    phase = 0
-    for i in range(int(RATE * duration)):
-        t = i / RATE
-        u = t / duration
-        freq = low + (high - low) * u + 32 * math.sin(2 * math.pi * 23 * t)
-        phase += 2 * math.pi * freq / RATE
-        envelope = min(1, t / .018, (duration - t) / .05)
-        signal = sum(math.sin(phase * h) / h for h in range(1, 8))
-        crow.append(signal * envelope * (.8 + .2 * math.sin(2 * math.pi * 31 * t)))
-    crow += silence(.045)
-write('rooster', crow + silence(1.4))
+# Preserve the recorded rooster. Regenerate it with tools/prepare-rooster-sound.py.
 
 fanfare = silence(.1)
 for freq, duration in [(523.25, .16), (523.25, .16), (523.25, .20), (659.25, .26), (783.99, .64)]:
