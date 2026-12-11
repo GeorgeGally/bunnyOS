@@ -57,7 +57,8 @@ object GamesWorld {
     const val STAR_GARDEN = 1
     const val POCKET_MEMORY = 2
     const val MOONSHOT = 3
-    const val PAGES = 4
+    const val SKI = 4
+    const val PAGES = 5
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
     var goal by mutableIntStateOf(HOME)
@@ -72,6 +73,7 @@ object GamesWorld {
         STAR_GARDEN -> StarGardenWorld.game.phase == Phase.PLAYING || StarGardenWorld.game.phase == Phase.READY
         POCKET_MEMORY -> PocketMemoryWorld.game.phase == MemPhase.PLAYING
         MOONSHOT -> MoonshotWorld.racing
+        SKI -> SkiWorld.game.phase == SkiPhase.PLAYING
         else -> false
     }
 
@@ -82,6 +84,7 @@ object GamesWorld {
             when (page) {
                 STAR_GARDEN -> StarGardenWorld.scroll(dir)
                 POCKET_MEMORY -> PocketMemoryWorld.scroll(dir)
+                SKI -> SkiWorld.scroll(dir)
             }
             return
         }
@@ -110,6 +113,7 @@ fun GamesSection(ctx: PageContext) {
         layer(GamesWorld.STAR_GARDEN) { StarGardenPage(it) }
         layer(GamesWorld.POCKET_MEMORY) { PocketMemoryPage(it) }
         layer(GamesWorld.MOONSHOT) { MoonshotPage(it, onHome = { GamesWorld.show(GamesWorld.HOME) }) }
+        layer(GamesWorld.SKI) { SkiPage(it) }
     }
 }
 
@@ -144,12 +148,14 @@ private fun GamesHome(ctx: PageContext) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(26.dp))
             GamePill("Star Garden", { starIcon() }) { GamesWorld.show(GamesWorld.STAR_GARDEN) }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(5.dp))
             GamePill("Pocket Memory", { cardsIcon() }) { GamesWorld.show(GamesWorld.POCKET_MEMORY) }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(5.dp))
             GamePill("Moonshot", { moonIcon() }) { GamesWorld.show(GamesWorld.MOONSHOT) }
+            Spacer(Modifier.height(5.dp))
+            GamePill("Downhill", { pineIcon() }) { GamesWorld.show(GamesWorld.SKI) }
         }
     }
 }
@@ -159,7 +165,7 @@ private fun GamePill(name: String, icon: androidx.compose.ui.graphics.drawscope.
     Row(
         Modifier
             .width(164.dp)
-            .height(36.dp)
+            .height(31.dp)
             .shadow(4.dp, CircleShape)
             .background(Brush.verticalGradient(listOf(CreamLit, Cream, CreamShade)), CircleShape)
             .clickable(onClick = onTap)
@@ -190,6 +196,23 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.cardsIcon() {
     val r = androidx.compose.ui.geometry.CornerRadius(w * 0.22f)
     drawRoundRect(CreamShade, Offset(size.width * 0.06f, size.height * 0.2f), androidx.compose.ui.geometry.Size(w, h), r)
     drawRoundRect(Brush.verticalGradient(listOf(OrangeLit, Orange)), Offset(size.width * 0.42f, size.height * 0.08f), androidx.compose.ui.geometry.Size(w, h), r)
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.pineIcon() {
+    val w = size.width
+    val h = size.height
+    for (i in 0 until 3) {
+        val top = h * (0.06f + i * 0.26f)
+        val half = w * (0.22f + i * 0.12f)
+        val p = Path().apply {
+            moveTo(w * 0.5f, top)
+            lineTo(w * 0.5f - half, top + h * 0.42f)
+            lineTo(w * 0.5f + half, top + h * 0.42f)
+            close()
+        }
+        drawPath(p, Brush.verticalGradient(listOf(OrangeLit, Orange)))
+    }
+    drawRoundRect(Orange, Offset(w * 0.45f, h * 0.88f), androidx.compose.ui.geometry.Size(w * 0.1f, h * 0.1f), androidx.compose.ui.geometry.CornerRadius(w * 0.03f))
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.moonIcon() {
