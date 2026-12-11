@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.FocusRequester
@@ -21,8 +19,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.text.font.FontVariation
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -31,24 +27,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bunnyos.R
 import java.time.DayOfWeek
 import java.util.UUID
 import kotlinx.coroutines.launch
-
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private val fredoka = FontFamily(
-    *listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold).map { weight ->
-        Font(R.font.alarm_fredoka, weight = weight, variationSettings = FontVariation.Settings(weight, FontStyle.Normal))
-    }.toTypedArray()
-)
 
 internal val LocalAlarmActive = staticCompositionLocalOf { true }
 
@@ -79,16 +63,6 @@ internal object AlarmPreview {
 }
 
 @Composable
-internal fun AlarmText(
-    text: String, size: Int = 13, color: Color = cream, modifier: Modifier = Modifier,
-    weight: FontWeight = FontWeight.Medium, align: TextAlign = TextAlign.Center
-) {
-    BasicText(text, modifier, style = TextStyle(fontFamily = fredoka, fontWeight = weight,
-        fontSize = size.sp, color = color, textAlign = align), maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minOf(size, 10).sp, size.sp, 1.sp))
-}
-
-@Composable
 private fun IconButton(label: String, icon: String, onClick: () -> Unit) {
     Box(Modifier.size(44.dp, 44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
@@ -107,7 +81,7 @@ private fun IconButton(label: String, icon: String, onClick: () -> Unit) {
                     moveTo(s * if (right) .4f else .65f, s * .2f)
                     lineTo(s * if (right) .7f else .35f, s * .5f)
                     lineTo(s * if (right) .4f else .65f, s * .8f)
-                }, cream, style = Stroke(1.7.dp.toPx(), cap = StrokeCap.Round))
+                }, alarmInk, style = Stroke(1.7.dp.toPx(), cap = StrokeCap.Round))
             }
         }
     }
@@ -115,11 +89,9 @@ private fun IconButton(label: String, icon: String, onClick: () -> Unit) {
 
 @Composable
 private fun PrimaryAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.height(48.dp).widthIn(min = 96.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
-        .padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth().clip(CircleShape).background(orange), contentAlignment = Alignment.Center) {
-            AlarmText(label, 13, modifier = Modifier.padding(horizontal = 12.dp), weight = FontWeight.SemiBold)
-        }
+    MouldedPress(label, onClick, modifier.height(48.dp).widthIn(min = 72.dp)) {
+        MouldedSurface(true, Modifier.fillMaxSize())
+        AlarmText(label, 13, Color.White, Modifier.padding(horizontal = 14.dp))
     }
 }
 
@@ -128,9 +100,13 @@ private fun RoundScreen(
     title: String, onBack: (() -> Unit)? = null, onDelete: (() -> Unit)? = null,
     footer: @Composable () -> Unit, content: @Composable BoxScope.() -> Unit
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        AlarmPlate(Modifier.fillMaxSize())
+        val bottomSpace = maxHeight * .08f
         val contentWidth = (maxWidth - 40.dp).coerceAtMost(184.dp)
-        Column(Modifier.fillMaxSize().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val diameter = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
+        CompositionLocalProvider(LocalAlarmDiameter provides diameter) {
+        Column(Modifier.fillMaxSize().padding(bottom = bottomSpace), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.width(140.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
                 if (onBack == null) Spacer(Modifier.width(44.dp)) else IconButton("Back", "back", onBack)
@@ -140,6 +116,7 @@ private fun RoundScreen(
             Box(Modifier.width(contentWidth).weight(1f), contentAlignment = Alignment.Center, content = content)
             Box(Modifier.height(48.dp).width(144.dp), contentAlignment = Alignment.Center) { footer() }
         }
+        }
     }
 }
 
@@ -148,7 +125,7 @@ private fun SettingsRow(label: String, value: String? = null, selected: Boolean 
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AlarmText(label, 13, if (selected) orange else cream, Modifier.weight(1f), align = TextAlign.Start)
+        AlarmText(label, 13, alarmInk, Modifier.weight(1f), align = TextAlign.Start)
         if (value != null) AlarmText(value, 11, muted)
         else if (selected) Canvas(Modifier.size(6.dp)) { drawCircle(orange) }
     }
@@ -235,7 +212,7 @@ internal fun AlarmScreen(
 
     if (error != null) {
         RoundScreen("Alarms", onBack = { pendingSave = null; error = null }, footer = { PrimaryAction("Try again", { pendingSave?.let { persist(it) } ?: run { error = null } }, Modifier.width(104.dp)) }) {
-            AlarmText(error!!, 12, orange, Modifier.fillMaxWidth())
+            AlarmText(error!!, 12, alarmInk, Modifier.fillMaxWidth())
         }
         return
     }
@@ -254,46 +231,46 @@ internal fun AlarmScreen(
                     Row(Modifier.fillMaxWidth().heightIn(min = 84.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { edit(alarm) }
                             .padding(start = 6.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            AlarmText(alarm.timeText, 32, if (active) cream else muted, weight = FontWeight.SemiBold)
+                            AlarmDigits(alarm.timeText, Modifier.fillMaxWidth().height(40.dp))
                             AlarmText(if (alarm.snoozedUntil > System.currentTimeMillis()) "Snoozed · 5 min" else alarm.repeatText,
                                 10, muted, Modifier.fillMaxWidth(), align = TextAlign.Start)
                         }
                         Box(Modifier.size(48.dp).toggleable(active, role = Role.Switch) {
                             persist(alarm.copy(enabled = it, snoozedUntil = 0))
                         }.semantics { contentDescription = "Alarm ${alarm.timeText}" }, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(30.dp, 18.dp).clip(CircleShape).background(if (active) orange else charcoal)) {
+                            Box(Modifier.size(30.dp, 18.dp).clip(CircleShape).background(if (active) alarmInk else muted.copy(alpha = .28f))) {
                                 Box(Modifier.padding(3.dp).size(12.dp).align(if (active) Alignment.CenterEnd else Alignment.CenterStart)
                                     .background(cream, CircleShape))
                             }
                         }
                     }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(charcoal))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .16f)))
                 }
             }
         }
         "edit" -> RoundScreen("Alarm", onBack = { back() },
             onDelete = if (alarms.any { it.id == editingId }) ({ page = "delete" }) else null,
             footer = { PrimaryAction("Save", { persist(draft) }, Modifier.width(96.dp)) }) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { page = "time" }
-                    .semantics { contentDescription = "Change time, ${draft.timeText}" }, contentAlignment = Alignment.Center) {
-                    AlarmText(draft.timeText, 38, weight = FontWeight.SemiBold)
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { auditionName = soundName; page = "sound" },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        AlarmText("Sound", 10, muted)
-                        AlarmText(shortSound, 12, orange)
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val compact = maxHeight < 110.dp
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().height(if (compact) 38.dp else 56.dp)
+                        .clickable(role = Role.Button) { page = "time" }
+                        .semantics { contentDescription = "Change time, ${draft.timeText}" }, contentAlignment = Alignment.Center) {
+                        AlarmDigits(draft.timeText, Modifier.fillMaxSize())
                     }
-                    Box(Modifier.width(1.dp).height(22.dp).background(charcoal))
-                    Column(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { page = "days" },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        AlarmText("Repeat", 10, muted)
-                        AlarmText(repeatLabel, 12)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        AlarmChoice("Sound: $shortSound", shortSound, compact, {
+                            auditionName = soundName; page = "sound"
+                        }) { AlarmCharacter(sound, false, Modifier.size(if (compact) 26.dp else 32.dp)) }
+                        AlarmChoice("Repeat: $repeatLabel", repeatLabel, compact, { page = "days" }) {
+                            RepeatStamp(Modifier.size(if (compact) 23.dp else 27.dp))
+                        }
                     }
                 }
             }
         }
+
         "time" -> RoundScreen("Time", onBack = { back() },
             footer = { PrimaryAction("Done", { back() }, Modifier.width(96.dp)) }) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -344,7 +321,7 @@ internal fun AlarmScreen(
         "delete" -> RoundScreen("Delete?", onBack = { page = "edit" },
             footer = { PrimaryAction("Delete", { store.delete(draft.id); revision++; page = "list" }, Modifier.width(96.dp)) }) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AlarmText(draft.timeText, 34, weight = FontWeight.SemiBold)
+                AlarmDigits(draft.timeText, Modifier.fillMaxWidth().height(46.dp))
                 AlarmText("Remove this alarm?", 12, muted)
             }
         }
@@ -378,9 +355,9 @@ private fun TimeWheel(label: String, value: Int, count: Int, active: Boolean, on
             customActions = listOf(CustomAccessibilityAction("Increase $label") { step(1); true },
                 CustomAccessibilityAction("Decrease $label") { step(-1); true })
         }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        AlarmText(label, 10, if (active) orange else muted)
+        AlarmText(label, 10, if (active) alarmInk else muted)
         AlarmText("%02d".format((value + count - 1) % count), 12, muted.copy(alpha = .4f))
-        AlarmText("%02d".format(value), 35, cream, weight = FontWeight.SemiBold)
+        AlarmDigits("%02d".format(value), Modifier.width(60.dp).height(40.dp), selected = active)
         AlarmText("%02d".format((value + 1) % count), 12, muted.copy(alpha = .4f))
     }
 }
@@ -389,19 +366,22 @@ private fun TimeWheel(label: String, value: Int, count: Int, active: Boolean, on
 internal fun AlarmRingingScreen(alarm: Alarm, onSnooze: () -> Unit, onDismiss: () -> Unit) {
     RoundScreen("Wake up!", footer = {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).height(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onSnooze),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                AlarmText("Snooze", 12)
-                AlarmText("5 min", 10, muted)
+            MouldedPress("Snooze for 5 minutes", onSnooze, Modifier.weight(1f).height(48.dp)) {
+                MouldedSurface(false, Modifier.fillMaxSize())
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    AlarmText("Snooze", 11)
+                    AlarmText("5 min", 8, muted)
+                }
             }
             PrimaryAction("I'm up!", onDismiss, Modifier.width(72.dp))
         }
     }) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val characterSize = if (maxHeight < 100.dp) 46.dp else 62.dp
+            val compact = maxHeight < 100.dp
+            val characterSize = if (compact) 46.dp else 62.dp
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 AlarmCharacter(alarm.sound, true, Modifier.size(characterSize))
-                AlarmText(alarm.timeText, 28, weight = FontWeight.SemiBold)
+                AlarmDigits(alarm.timeText, Modifier.width(142.dp).height(if (compact) 36.dp else 44.dp))
             }
         }
     }
