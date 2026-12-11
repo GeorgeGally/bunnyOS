@@ -83,6 +83,28 @@
                 <Image resource="amb_pivot" />
             </PartImage>
         </Group>
+        <ComplicationSlot slotId="1" supportedTypes="LONG_TEXT EMPTY"
+            x="100" y="307" width="250" height="46">
+            <BoundingBox x="0" y="0" width="250" height="46" />
+            <DefaultProviderPolicy primaryProvider="com.bunnyos/com.bunnyos.LittleNotesComplicationService"
+                primaryProviderType="LONG_TEXT" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY" />
+            <Complication type="LONG_TEXT">
+                <PartDraw x="0" y="0" width="250" height="46">
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
+                    <RoundRectangle x="12" y="5" width="226" height="36" cornerRadiusX="18" cornerRadiusY="18">
+                        <Fill color="#FFF2ECE1" />
+                    </RoundRectangle>
+                </PartDraw>
+                <PartText x="0" y="0" width="250" height="46">
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
+                    <Text align="CENTER">
+                        <Font family="SYNC_TO_DEVICE" size="21" color="#FF1E1B19">
+                            <Template>%s<Parameter expression="[COMPLICATION.TEXT]" /></Template>
+                        </Font>
+                    </Text>
+                </PartText>
+            </Complication>
+        </ComplicationSlot>
     </Scene>
 
     <BitmapFonts>
