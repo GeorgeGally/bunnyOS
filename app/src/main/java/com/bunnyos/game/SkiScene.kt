@@ -247,15 +247,15 @@ internal class SkiScene(private val game: SkiGame) {
         withTransform({
             rotate(rot, Offset(px, py))
             scale(0.82f + settle, 0.82f - settle, Offset(px, py + 40 * u))
-            scale(1f, -1f, Offset(px, py + 12 * u))
         }) {
-            // the poles, thin and pale, pointing down the hill
-            val poleFlare = 34 * u + droop * 8 * u
-            drawLine(Pole, Offset(px - 9 * u, py - 6 * u + bob), Offset(px - poleFlare, py - 70 * u + bob), 4.5f * u, StrokeCap.Round)
-            drawLine(Pole, Offset(px + 9 * u, py - 6 * u + bob), Offset(px + poleFlare, py - 70 * u + bob), 4.5f * u, StrokeCap.Round)
-            // skis: two black bars splayed under the body
+            // skis run under him and out both ends: tips ahead, tails behind
             for (side in listOf(-1f, 1f)) {
-                drawLine(SkiInk, Offset(px + side * 20 * u, py + 74 * u), Offset(px + side * 5 * u, py - 18 * u), 9 * u, StrokeCap.Round)
+                drawLine(
+                    SkiInk,
+                    Offset(px + side * (20 * u + droop * 3 * u), py - 86 * u + bob),
+                    Offset(px + side * 9 * u, py + 88 * u + bob),
+                    9 * u, StrokeCap.Round,
+                )
             }
             // a low-poly body: one hexagonal hull, lit above, shaded below
             val r = 30 * u
