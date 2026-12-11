@@ -179,7 +179,7 @@ internal fun AlarmScreen(
     val days = DayOfWeek.entries.filter { dayMask and (1 shl it.ordinal) != 0 }.toSet()
     val draft = Alarm(editingId ?: "draft", hour, minute, sound, days)
     val repeatLabel = when (dayMask) { 0 -> "Once"; 127 -> "Daily"; 31 -> "Weekdays"; else -> "Custom" }
-    val shortSound = when (sound) { AlarmSound.BUNNY -> "Bunny"; AlarmSound.ROOSTER -> "Rooster"; AlarmSound.TRUMPET -> "Trumpet" }
+    val shortSound = when (sound) { AlarmSound.BUNNY -> "Bunny"; AlarmSound.ROOSTER -> "Rooster"; AlarmSound.TRUMPET -> "Trumpet"; AlarmSound.ROBOT -> "Robot" }
 
     fun edit(alarm: Alarm) {
         editingId = alarm.id; hour = alarm.hour; minute = alarm.minute; soundName = alarm.sound.name
@@ -282,6 +282,8 @@ internal fun AlarmScreen(
         "sound" -> RoundScreen("Sound", onBack = { back() },
             footer = { PrimaryAction("Choose", { soundName = auditionName; back() }, Modifier.width(96.dp)) }) {
             val audition = AlarmSound.valueOf(auditionName)
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val figureSize = if (maxHeight < 110.dp) 64.dp else 84.dp
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     fun move(step: Int) {
@@ -289,16 +291,16 @@ internal fun AlarmScreen(
                         auditionName = next.name; AlarmPreview.play(context, next)
                     }
                     IconButton("Previous sound", "back", { move(-1) })
-                    Box(Modifier.size(60.dp).clip(CircleShape).clickable(role = Role.Button) { AlarmPreview.play(context, audition) }
+                    Box(Modifier.size(figureSize).clip(CircleShape).clickable(role = Role.Button) { AlarmPreview.play(context, audition) }
                         .semantics { contentDescription = "Play ${audition.title}" }, contentAlignment = Alignment.Center) {
-                        AlarmCharacter(audition, AlarmPreview.sound == audition, Modifier.size(56.dp))
+                        AlarmCharacter(audition, AlarmPreview.sound == audition, Modifier.size(figureSize - 4.dp))
                     }
                     IconButton("Next sound", "next", { move(1) })
                 }
                 AlarmText(audition.title, 14)
-                AlarmText(if (AlarmPreview.sound == audition) "Playing" else "Tap to hear", 10, muted)
             }
         }
+            }
         "days" -> RoundScreen("Repeat", onBack = { back() },
             footer = { PrimaryAction("Done", { back() }, Modifier.width(96.dp)) }) {
             ScrollBody {

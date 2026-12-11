@@ -16,6 +16,7 @@ internal fun AlarmSound.resource(): Int = when (this) {
     AlarmSound.BUNNY -> R.raw.alarm_bunny
     AlarmSound.ROOSTER -> R.raw.alarm_rooster
     AlarmSound.TRUMPET -> R.raw.alarm_trumpet
+    AlarmSound.ROBOT -> R.raw.alarm_robot
 }
 
 internal fun alarmPlayer(context: android.content.Context, sound: AlarmSound, loop: Boolean): MediaPlayer =

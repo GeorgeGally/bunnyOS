@@ -9,7 +9,8 @@ import java.util.Locale
 enum class AlarmSound(val title: String, val description: String) {
     BUNNY("Get up! Get up!", "A little bunny wake-up call"),
     ROOSTER("Rooster", "Cock-a-doodle-doo!"),
-    TRUMPET("Trumpet", "A bright little fanfare")
+    TRUMPET("Trumpet", "A bright little fanfare"),
+    ROBOT("Robot", "A friendly digital wake-up beep")
 }
 
 data class Alarm(
