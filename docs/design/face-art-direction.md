@@ -76,7 +76,11 @@ The clay weather screen from its own branch, with the same full-bleed cream plat
 
 ## Watch face
 
-The system watch face is a Watch Face Format package (`watchface/`), because Wear OS 6 no longer runs code-based faces. Its layers are rendered by the app's own `ClockDial` (`tools/export-watchface-assets.sh`), so it matches the in-app clock exactly: analog or digital (user setting), night tint, and an ambient outline dial with about 2% lit pixels.
+The system watch face is a Watch Face Format package (`watchface/`), because Wear OS 6 no longer runs code-based faces. Its layers are rendered by the app's own `FaceRenderer` and `ClockDial` (`tools/export-watchface-assets.sh`), so it matches the app exactly. Three modes (user setting):
+
+- **Eyes** (default): the creature's moulded eyes from the face page, with the time under them in cream puffy numerals and an orange colon, on true black. In ambient the eyes close into two thin grey lids and the time becomes thin grey outline digits: about 1% of pixels lit.
+- **Hands**: the moulded dial with springy hands and a night tint; ambient is an outline dial with about 2% lit.
+- **Numbers**: the dial with big puffy numerals.
 
 ## Motion principles
 

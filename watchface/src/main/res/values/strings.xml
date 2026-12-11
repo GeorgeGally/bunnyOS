@@ -1,6 +1,7 @@
 <resources>
     <string name="watch_face_name">bunnyOS clock</string>
     <string name="mode_label">Clock</string>
+    <string name="mode_eyes">Eyes</string>
     <string name="mode_analog">Hands</string>
     <string name="mode_digital">Numbers</string>
 </resources>

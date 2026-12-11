@@ -1,12 +1,18 @@
 package com.bunnyos.pages
 
 import androidx.compose.runtime.Composable
+import com.bunnyos.LITTLE_NOTES_PAGE_ID
+import com.bunnyos.LittleNotes
+import com.bunnyos.LittleNotesDeck
+import com.bunnyos.alarms.AlarmsPage
 import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.FacePage
 import com.bunnyos.face.FaceWorld
-import com.bunnyos.game.StarGardenPage
-import com.bunnyos.game.StarGardenWorld
+import com.bunnyos.face.ClockScene
+import com.bunnyos.game.GamesSection
+import com.bunnyos.game.GamesWorld
+import com.bunnyos.weather.WeatherNav
 import com.bunnyos.location.CompassStack
 import com.bunnyos.location.CompassWorld
 import com.bunnyos.music.MusicPage
@@ -17,6 +23,7 @@ import com.bunnyos.weather.WeatherModule
 data class PageContext(
     /** True while this page is the settled, visible page; pause work when false. */
     val active: Boolean,
+    val goHome: () -> Unit,
 )
 
 /**
@@ -31,23 +38,45 @@ class BunnyPage(
     val id: String,
     /** One scroll step inside the page; null when the page has nothing to scroll. */
     val scroll: ((dir: Int) -> Unit)? = null,
+    /** A vertical swipe, when it means something different from the crown; defaults to [scroll]. */
+    val swipe: ((dir: Int) -> Unit)? = scroll,
+    /** The section's vertical stack, for the edge indicator; null for a single page. */
+    val vertical: (() -> Vertical?)? = null,
+    /** True while swipes must not leave the page (a game in play); the side button still works. */
+    val locked: () -> Boolean = { false },
     val content: @Composable (PageContext) -> Unit,
 )
 
 /**
- * The apps, in side-button order. Face is home and always first. The pager wraps endlessly,
- * so any number of entries works. Weather scrolls its own days (crown and vertical swipe).
+ * The sections, in side-button order. Face is home and always first. The side button and
+ * sideways swipes move between sections only, wrapping endlessly; inside a section, the crown
+ * and vertical swipes move through its own looping stack (clock faces, weather days, compass
+ * pages, the music queue, the games).
  */
 object PageRegistry {
     val pages: List<BunnyPage> = listOf(
         BunnyPage("face", scroll = { FaceWorld.brain.stepExpression(it) }) { ctx -> FacePage(ctx) },
-        BunnyPage("clock", scroll = { ClockWorld.scroll(it) }) { ctx -> ClockPage(ctx) },
-        BunnyPage("weather") { WeatherModule() },
-        BunnyPage("compass", scroll = { CompassWorld.scroll(it) }) { ctx -> CompassStack(ctx) },
-        BunnyPage("music", scroll = { MusicWorld.scroll(it) }) { ctx -> MusicPage(ctx) },
-        BunnyPage("pocketmemory", scroll = { com.bunnyos.game.PocketMemoryWorld.scroll(it) }) { ctx -> com.bunnyos.game.PocketMemoryPage(ctx) },
+        BunnyPage(
+            "clock", scroll = { ClockWorld.scroll(it) },
+            vertical = { Vertical(ClockScene.FACES, ClockWorld.scene.mode) },
+        ) { ctx -> ClockPage(ctx) },
+        BunnyPage("alarms") { ctx -> AlarmsPage(ctx) },
+        BunnyPage(
+            "weather", vertical = { if (WeatherNav.count > 1 && !WeatherNav.picking) Vertical(WeatherNav.count, WeatherNav.index) else null },
+        ) { ctx -> WeatherModule(active = ctx.active) },
+        BunnyPage(
+            "compass", scroll = { CompassWorld.scroll(it) },
+            vertical = { Vertical(CompassWorld.LEVELS, CompassWorld.level) },
+        ) { ctx -> CompassStack(ctx) },
+        BunnyPage("music", scroll = { MusicWorld.scroll(it) }, vertical = { MusicWorld.vertical() }) { ctx -> MusicPage(ctx) },
+        BunnyPage(
+            "games", scroll = { GamesWorld.scroll(it, fromSwipe = false) },
+            swipe = { GamesWorld.scroll(it, fromSwipe = true) },
+            vertical = { GamesWorld.vertical() },
+            locked = { GamesWorld.playing() },
+        ) { ctx -> GamesSection(ctx) },
         BunnyPage("orbit") { ctx -> com.bunnyos.orbit.OrbitPage(ctx) },
-        BunnyPage("stargarden", scroll = { StarGardenWorld.scroll(it) }) { ctx -> StarGardenPage(ctx) },
+        BunnyPage(LITTLE_NOTES_PAGE_ID, scroll = LittleNotesDeck::step) { LittleNotes() },
     )
 
     const val HOME = 0
