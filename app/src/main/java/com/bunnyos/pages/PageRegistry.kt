@@ -45,6 +45,7 @@ object PageRegistry {
         BunnyPage("weather") { WeatherModule() },
         BunnyPage("compass", scroll = { CompassWorld.scroll(it) }) { ctx -> CompassStack(ctx) },
         BunnyPage("music", scroll = { MusicWorld.scroll(it) }) { ctx -> MusicPage(ctx) },
+        BunnyPage("pocketmemory", scroll = { com.bunnyos.game.PocketMemoryWorld.scroll(it) }) { ctx -> com.bunnyos.game.PocketMemoryPage(ctx) },
         BunnyPage("stargarden", scroll = { StarGardenWorld.scroll(it) }) { ctx -> StarGardenPage(ctx) },
     )
 
