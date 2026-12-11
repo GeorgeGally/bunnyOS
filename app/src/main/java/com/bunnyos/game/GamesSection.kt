@@ -64,7 +64,8 @@ object GamesWorld {
     const val MOONSHOT = 3
     const val SKI = 4
     const val RACE = 5
-    const val PAGES = 6
+    const val HURDLES = 6
+    const val PAGES = 7
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
     var goal by mutableIntStateOf(HOME)
@@ -81,6 +82,7 @@ object GamesWorld {
         MOONSHOT -> MoonshotWorld.racing
         SKI -> SkiWorld.game.phase == SkiPhase.PLAYING
         RACE -> RaceWorld.game.phase == CircuitPhase.PLAYING
+        HURDLES -> HurdleWorld.game.phase == HurdlePhase.PLAYING
         else -> false
     }
 
@@ -123,6 +125,7 @@ fun GamesSection(ctx: PageContext) {
         layer(GamesWorld.MOONSHOT) { MoonshotPage(it, onHome = { GamesWorld.show(GamesWorld.HOME) }) }
         layer(GamesWorld.SKI) { SkiPage(it) }
         layer(GamesWorld.RACE) { RacePage(it) }
+        layer(GamesWorld.HURDLES) { HurdlePage(it) }
     }
 }
 

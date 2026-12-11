@@ -246,7 +246,7 @@ internal class SkiScene(private val game: SkiGame) {
 
         withTransform({
             rotate(rot, Offset(px, py))
-            scale(0.82f + settle, 0.82f - settle, Offset(px, py + 40 * u))
+            scale(0.62f + settle, 0.62f - settle, Offset(px, py + 40 * u))
         }) {
             // skis run under him and out both ends: tips ahead, tails behind
             for (side in listOf(-1f, 1f)) {

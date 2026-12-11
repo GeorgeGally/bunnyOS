@@ -120,7 +120,7 @@ class SkiGame(var seed: Long = System.nanoTime()) {
         distance += speed * dt
 
         val before = x
-        x += (targetX - x) * min(1f, dt * 9f)
+        x += (targetX - x) * min(1f, dt * 5f)
         x = x.coerceIn(SkiTuning.EDGE_L, SkiTuning.EDGE_R)
         lean = if (dt > 0f) ((x - before) / dt).coerceIn(-1.2f, 1.2f) else 0f
 
