@@ -112,22 +112,36 @@ class MusicScene {
 
     // ------------------------------------------------------------------ input
 
-    /** Crown detent or vertical swipe: +1 down the up-next wheel, -1 back up. */
+    /**
+     * Crown detent or vertical swipe: +1 down the up-next wheel, -1 back up. It loops: past the
+     * last song in the queue comes the now-playing view again, and up from now-playing opens the
+     * queue at its last song.
+     */
     fun scroll(dir: Int, state: MusicState) {
         idle = 0f
         if (volumeOpen) volumeOpen = false
         val rows = if (state.track == null || state.status != SourceStatus.READY) 0 else upNext(state).size
+        if (rows <= 1) return
         if (!queueOpen) {
-            if (dir > 0 && rows > 1) { queueOpen = true; cursor = 1; cur.snap(0f); haptic(false) } else bounce.v += 9f * dir
+            queueOpen = true
+            cursor = if (dir > 0) 1 else rows - 1
+            cur.snap(if (dir > 0) 0f else rows.toFloat())
+            haptic(false)
             return
         }
         val next = cursor + dir
         when {
-            // back up to the song that is playing = back to the now-playing view
-            next < 1 -> { queueOpen = false; haptic(false) }
-            next >= rows -> bounce.v += 9f * dir
+            // back up to the song that is playing, or on past the last one = the now-playing view
+            next < 1 || next >= rows -> { queueOpen = false; haptic(false) }
             else -> { cursor = next; haptic(false) }
         }
+    }
+
+    /** The now-playing view and the songs up next, as one looping vertical stack. */
+    fun vertical(state: MusicState): com.bunnyos.pages.Vertical? {
+        val rows = if (state.track == null || state.status != SourceStatus.READY) 0 else upNext(state).size
+        if (rows <= 1) return null
+        return com.bunnyos.pages.Vertical(rows, if (queueOpen) cursor else 0)
     }
 
     /** Finger down: which part is under it (for the squishy press). */

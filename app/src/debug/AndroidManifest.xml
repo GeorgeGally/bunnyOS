@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <!-- Keep the alarm type visible to lint's debug-manifest-only foreground-service check. -->
+        <service android:name="com.bunnyos.alarms.AlarmPlaybackService"
+            android:foregroundServiceType="mediaPlayback" />
         <!-- Debug-only: shows the weather module with a faked Open-Meteo response. -->
         <activity
             android:name=".weather.WeatherDemoActivity"

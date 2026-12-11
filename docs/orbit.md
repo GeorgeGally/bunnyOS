@@ -1,6 +1,6 @@
 # Orbit
 
-Open Orbit with the side button or a horizontal app swipe. It follows Pocket Memory in the app pager. Tilt the watch to roll five silver balls around the orange groove. The center shows magnetic heading in degrees; the cream pointer marks magnetic north. Use Back to return to the face page. Degrees are the only visible text.
+Open Orbit with the side button or a horizontal app swipe. It follows Games in the app pager. Tilt the watch to roll five silver balls around the orange groove. The center shows magnetic heading in degrees; the cream pointer marks magnetic north. Use Back to return to the face page. Degrees are the only visible text.
 
 The accelerometer drives tangential acceleration, friction and ball collisions. Compass direction comes from filtered accelerometer and magnetometer readings with display rotation applied. Compass rotation does not exert force on the balls. Unreliable magnetic readings and a near-vertical watch hide the heading. Without a magnetometer, tilt still works.
 

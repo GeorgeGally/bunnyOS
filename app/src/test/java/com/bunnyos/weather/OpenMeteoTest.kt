@@ -155,3 +155,38 @@ class TemperatureColourTest {
         assertTrue(tempColor(10f).blue > tempColor(30f).blue)
     }
 }
+
+class PlaceChoiceTest {
+    private val bali = WeatherConfig.TOWNS.first { it.id == "bali" }
+    private val here = Coordinates(-8.6817, 115.1928)
+    private val saved = Coordinates(51.51, -0.13)
+
+    @Test
+    fun pickedTownWinsOverTheWatch() {
+        assertEquals(bali.place, choosePlace(bali, Fix.Found(here), saved, null))
+    }
+
+    @Test
+    fun watchFixIsRoundedToAboutAKilometre() {
+        assertEquals(Coordinates(-8.68, 115.19), choosePlace(null, Fix.Found(here), saved, null))
+    }
+
+    @Test
+    fun fallsBackToLastPlaceThenParent() {
+        assertEquals(saved, choosePlace(null, Fix.NoFix, saved, null))
+        assertEquals(Coordinates(1.29, 103.85), choosePlace(null, Fix.LocationOff, null, Coordinates(1.2897, 103.8501)))
+    }
+
+    @Test
+    fun nothingKnownMeansNoPlaceAndAnHonestReason() {
+        assertEquals(null, choosePlace(null, Fix.NoPermission, null, null))
+        assertEquals(Where.NO_PERMISSION, Fix.NoPermission.toWhere())
+        assertEquals(Where.LOCATION_OFF, Fix.LocationOff.toWhere())
+        assertEquals(Where.NO_FIX, Fix.NoFix.toWhere())
+    }
+
+    @Test
+    fun baliIsOffered() {
+        assertTrue(WeatherConfig.TOWNS.any { it.name == "Bali" && it.place.latitude < 0 })
+    }
+}
