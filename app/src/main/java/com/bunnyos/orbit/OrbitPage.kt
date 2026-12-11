@@ -29,10 +29,7 @@ internal fun OrbitPage(page: PageContext) {
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
-    OrbitScreen(
-        active = page.active && resumed,
-        onClose = { activity?.onBackPressedDispatcher?.onBackPressed() }
-    )
+    OrbitScreen(active = page.active && resumed)
 }
 
 private fun Context.orbitActivity(): ComponentActivity? {

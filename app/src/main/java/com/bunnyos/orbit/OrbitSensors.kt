@@ -20,19 +20,14 @@ internal class OrbitSensors(context: Context, private val rotation: () -> Int) :
     private var hasAcceleration = false
     private var hasMagnetic = false
     private var magneticAccuracy = SensorManager.SENSOR_STATUS_UNRELIABLE
-    var tiltAvailable = false
-        private set
-    var compassAvailable = false
-        private set
     var gravity = ScreenGravity(0f, 0f)
         private set
     var heading: Float? = null
         private set
-    val needsCalibration: Boolean get() = hasMagnetic && magneticAccuracy < SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
 
     fun start() {
-        tiltAvailable = accelerometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } ?: false
-        compassAvailable = magnetometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) } ?: false
+        accelerometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        magnetometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     }
 
     fun stop() { manager.unregisterListener(this) }
