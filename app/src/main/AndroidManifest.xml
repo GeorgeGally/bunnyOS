@@ -13,6 +13,12 @@
             <action android:name="com.android.settings.panel.action.MEDIA_OUTPUT" />
         </intent>
     </queries>
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <application
         android:allowBackup="false"
         android:label="bunnyOS"
@@ -39,6 +45,26 @@
             android:exported="true"
             android:label="Compass"
             android:screenOrientation="portrait" />
+        <activity android:name=".alarms.AlarmsActivity" android:exported="true"
+            android:label="Alarms" android:icon="@drawable/alarm_icon">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".alarms.AlarmRingingActivity" android:exported="false"
+            android:excludeFromRecents="true" android:launchMode="singleTop" />
+        <service android:name="com.bunnyos.alarms.AlarmPlaybackService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".alarms.AlarmReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".face.TimerDoneReceiver"
             android:exported="false" />

@@ -121,9 +121,17 @@ class MainActivity : ComponentActivity() {
         })
         applyDemoExtras(intent)
         openLittleNotes(intent)
+        if (intent.action == OPEN_CLOCK) showClock()
         setContent {
-            if (ambient) AmbientClock(ambientTick)
-            else Home(nextAppRequest, pageRequest, interactive, homePage, { homePage = it }, crown, showDiagnostics, ::goHome)
+            Box(Modifier.fillMaxSize()) {
+                if (ambient) AmbientClock(ambientTick)
+                else Home(nextAppRequest, pageRequest, interactive, homePage, { homePage = it }, crown, showDiagnostics, ::goHome)
+                com.bunnyos.alarms.AlarmPlaybackService.ringing?.let { alarm ->
+                    com.bunnyos.alarms.AlarmRingingScreen(alarm,
+                        { com.bunnyos.alarms.answerAlarm(this@MainActivity, alarm, true) },
+                        { com.bunnyos.alarms.answerAlarm(this@MainActivity, alarm, false) })
+                }
+            }
         }
     }
 
@@ -191,6 +199,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         setImmersive()
+        if (intent.action == OPEN_CLOCK) { showClock(); return }
         // On the watch the side button reaches bunnyOS as a HOME intent (sent by the system, or by
         // the button-protection service). If bunnyOS is already in front, that means "next app".
         // the debug side-button prototype asks for the next app this way
@@ -213,6 +222,10 @@ class MainActivity : ComponentActivity() {
         if (intent.action != OPEN_LITTLE_NOTES) return
         LittleNotesDeck.reset()
         pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.pages.indexOfFirst { it.id == LITTLE_NOTES_PAGE_ID })
+    }
+
+    internal fun showClock() {
+        pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.pages.indexOfFirst { it.id == "clock" })
     }
 
     private fun isSideButton(keyCode: Int) = keyCode == KeyEvent.KEYCODE_STEM_PRIMARY ||
@@ -275,6 +288,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         internal const val OPEN_LITTLE_NOTES = "com.bunnyos.OPEN_LITTLE_NOTES"
+        internal const val OPEN_CLOCK = "com.bunnyos.OPEN_CLOCK"
         private const val TAG = "bunnyOS.nav"
         private const val LONG_PRESS_MS = 450L
     }
