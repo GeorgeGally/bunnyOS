@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -63,7 +64,7 @@ import kotlin.math.abs
  * Asks for coarse location once; if it is refused, the "Where am I?" page asks again on tap.
  */
 @Composable
-fun WeatherModule(modifier: Modifier = Modifier) {
+fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
     val context = LocalContext.current
     val repository = remember { WeatherRepository(context) }
     val location = remember { DeviceLocation(context) }
@@ -71,8 +72,9 @@ fun WeatherModule(modifier: Modifier = Modifier) {
     var state by remember { mutableStateOf(repository.cached()) }
     var attempt by remember { mutableIntStateOf(0) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { attempt++ }
-    LaunchedEffect(Unit) {
-        if (!location.allowed() && !prefs.getBoolean("asked_location", false)) {
+    // only once the page is really on screen: the pager composes its neighbours ahead of time
+    LaunchedEffect(active) {
+        if (active && !location.allowed() && !prefs.getBoolean("asked_location", false)) {
             prefs.edit().putBoolean("asked_location", true).apply()
             ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
@@ -83,7 +85,7 @@ fun WeatherModule(modifier: Modifier = Modifier) {
             delay(WeatherConfig.REFRESH_AFTER_MS)
         }
     }
-    WeatherScreen(state, modifier, onAskLocation = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) })
+    WeatherScreen(state, modifier, onAskLocation = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }, active = active)
 }
 
 /** Seconds since the screen appeared, advanced every frame while it is visible. */
@@ -102,6 +104,8 @@ fun WeatherScreen(
     zone: ZoneId = ZoneId.systemDefault(),
     initialPage: Int = 0,
     onAskLocation: () -> Unit = {},
+    /** Visible page: only then does it take crown focus, which would scroll the app pager to it. */
+    active: Boolean = true,
 ) {
     val forecast = state.forecast
     // Use the date where the forecast is for; the watch's clock may be in another time zone.
@@ -113,7 +117,8 @@ fun WeatherScreen(
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var crown by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(active) { if (active) runCatching { focus.requestFocus() } else focusManager.clearFocus() }
 
     BoxWithConstraints(
         modifier

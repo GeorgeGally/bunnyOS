@@ -56,6 +56,8 @@ fun ClockPage(ctx: PageContext) {
             }
     ) {
         @Suppress("UNUSED_EXPRESSION") frame
+        // a neighbour page sliding in shows the real time, not wherever the hands were last left
+        if (!ctx.active) ClockWorld.now().let { (h, m, sec) -> scene.snap(h, m, sec.toInt(), scene.digital) }
         drawIntoCanvas { c -> scene.draw(c.nativeCanvas, size.minDimension) }
     }
 }
