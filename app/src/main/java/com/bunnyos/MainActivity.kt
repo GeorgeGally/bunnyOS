@@ -261,6 +261,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("game")) com.bunnyos.game.GamesWorld.show(intent.getIntExtra("game", 0))
         intent.getStringExtra("moonshot")?.let { com.bunnyos.game.MoonshotWorld.debugStage(it) }
         intent.getStringExtra("ski")?.let { com.bunnyos.game.SkiWorld.debugStage(it) }
+        intent.getStringExtra("race")?.let { com.bunnyos.game.RaceWorld.debugStage(it) }
         if (intent.getBooleanExtra("drawdemo", false)) com.bunnyos.location.DrawWorld.demoHeart()
         if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
         if (intent.hasExtra("page")) {
