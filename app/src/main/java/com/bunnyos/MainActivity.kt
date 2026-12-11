@@ -18,6 +18,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -62,6 +66,7 @@ import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.ReelRecorder
 import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.PageRegistry
+import com.bunnyos.pages.Vertical
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
@@ -228,6 +233,8 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("clockmode")) ClockWorld.scene.mode = intent.getIntExtra("clockmode", 0).coerceIn(0, 3)
         if (intent.hasExtra("compasslevel")) com.bunnyos.location.CompassWorld.level = intent.getIntExtra("compasslevel", 0).coerceIn(0, 2)
         if (intent.getBooleanExtra("speakprobe", false)) com.bunnyos.face.SpeakingClock.probe(applicationContext, intent.getFloatExtra("speakrate", 1f), intent.getFloatExtra("speakpitch", 1f), intent.getBooleanExtra("speakdirect", false))
+        if (intent.hasExtra("game")) com.bunnyos.game.GamesWorld.show(intent.getIntExtra("game", 0))
+        intent.getStringExtra("moonshot")?.let { com.bunnyos.game.MoonshotWorld.debugStage(it) }
         if (intent.getBooleanExtra("drawdemo", false)) com.bunnyos.location.DrawWorld.demoHeart()
         if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
         if (intent.hasExtra("page")) {
@@ -312,12 +319,26 @@ private fun Home(
         pager.animateScrollToPage(target, animationSpec = slide)
     }
 
-    fun scrollPage(dir: Int) {
+    fun scrollPage(dir: Int, fromSwipe: Boolean = false) {
         val page = pages[pager.currentPage.mod(n)]
-        if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "scroll ${page.id} $dir")
-        page.scroll?.let {
+        if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "${if (fromSwipe) "swipe" else "scroll"} ${page.id} $dir")
+        (if (fromSwipe) page.swipe else page.scroll)?.let {
             it(dir)
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+
+    // the settled section's lock (a game in play) and vertical stack, polled each frame: they live
+    // in the pages' own worlds, which are not all snapshot state
+    var locked by remember { mutableStateOf(false) }
+    var stack by remember { mutableStateOf<Vertical?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) withFrameNanos {
+            val page = pages[pager.settledPage.mod(n)]
+            val l = page.locked()
+            if (l != locked) locked = l
+            val v = page.vertical?.invoke()
+            if (v != stack) stack = v
         }
     }
 
@@ -365,6 +386,8 @@ private fun Home(
     ) {
         HorizontalPager(
             state = pager,
+            // a game in play keeps its swipes; leave with pause, the side button or an edge swipe
+            userScrollEnabled = !locked,
             modifier = Modifier.fillMaxSize(),
             // neighbours stay composed (idle: pages only animate while active), so a button slide
             // never waits on a page being built mid-way
@@ -372,13 +395,13 @@ private fun Home(
             flingBehavior = PagerDefaults.flingBehavior(state = pager, snapAnimationSpec = snappy),
         ) { index ->
             val page = pages[index.mod(n)]
-            val vertical = if (page.scroll == null) Modifier else Modifier.pointerInput(page.id) {
+            val vertical = if (page.swipe == null) Modifier else Modifier.pointerInput(page.id) {
                 var total = 0f
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
                     onDragEnd = {
                         // swipe up = scroll down, like turning the crown forward
-                        if (total < -36f) scope.launch { scrollPage(1) } else if (total > 36f) scope.launch { scrollPage(-1) }
+                        if (total < -36f) scope.launch { scrollPage(1, fromSwipe = true) } else if (total > 36f) scope.launch { scrollPage(-1, fromSwipe = true) }
                     },
                 ) { change, dy -> change.consume(); total += dy }
             }
@@ -387,8 +410,74 @@ private fun Home(
                 page.content(PageContext(active = pager.settledPage == index))
             }
         }
-        PageIndicator(pager, n, pulse.value)
+        if (locked) EdgeSwipe { dir -> scope.launch { slideTo(pager.currentPage + dir) } }
+        // a game in play owns the whole dial (its race rings sit where the dots would)
+        if (!locked) {
+            PageIndicator(pager, n, pulse.value)
+            stack?.let { VerticalIndicator(it) }
+        }
         if (BuildConfig.DEBUG && showDiagnostics) Diagnostics(pager)
+    }
+}
+
+/**
+ * While a game is in play, sideways swipes belong to the game; a deliberate swipe that starts on
+ * the very edge of the screen still moves to the next or previous section.
+ */
+@Composable
+private fun EdgeSwipe(onSwipe: (dir: Int) -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        for (side in listOf(-1, 1)) {
+            Box(
+                Modifier
+                    .align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(EDGE_FRACTION)
+                    .pointerInput(side) {
+                        var total = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { total = 0f },
+                            onDragEnd = { if (abs(total) > EDGE_SWIPE_PX) onSwipe(if (total < 0) 1 else -1) },
+                        ) { change, dx -> change.consume(); total += dx }
+                    }
+            )
+        }
+    }
+}
+
+/**
+ * Inside a section with more than one vertical page: a short column of pills at three o'clock,
+ * inset from the round edge. The current page's pill is longer; it moves the short way round
+ * when the stack loops.
+ */
+@Composable
+private fun VerticalIndicator(v: Vertical) {
+    if (v.count < 2) return
+    // follow the index around the loop, so the last page hands over to the first without a jump
+    val goal = remember { mutableIntStateOf(v.index) }
+    val cur = goal.intValue
+    val wanted = com.bunnyos.pages.Loop.nearest(cur, v.index, v.count)
+    if (wanted != cur) goal.intValue = wanted
+    val pos by androidx.compose.animation.core.animateFloatAsState(goal.intValue.toFloat(), spring(dampingRatio = 0.8f, stiffness = 300f), label = "vertical-indicator")
+    Canvas(Modifier.fillMaxSize()) {
+        val r = size.minDimension / 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val ring = r * 0.93f
+        val step = 4.6f
+        val start = 90f - (v.count - 1) * step / 2f
+        for (i in 0 until v.count) {
+            val d = abs(com.bunnyos.pages.Loop.distance(i, pos, v.count))
+            val near = (1f - d).coerceIn(0f, 1f)
+            val deg = start + i * step
+            val rad = Math.toRadians(deg.toDouble())
+            val x = c.x + ring * sin(rad).toFloat()
+            val y = c.y - ring * cos(rad).toFloat()
+            val w = r * 0.022f
+            val h = r * (0.024f + 0.03f * near)
+            // a faint dark halo keeps the pill readable on the cream dials as well as on black
+            drawRoundRect(Color.Black.copy(alpha = 0.22f), Offset(x - w / 2f - 1.5f, y - h / 2f - 1.5f), Size(w + 3f, h + 3f), CornerRadius(w / 2f + 1.5f))
+            drawRoundRect(Color(0xFFFFF6EA).copy(alpha = 0.35f + 0.6f * near), Offset(x - w / 2f, y - h / 2f), Size(w, h), CornerRadius(w / 2f))
+        }
     }
 }
 
@@ -440,6 +529,9 @@ private fun Diagnostics(pager: PagerState) {
 
 /** Virtual pages behind the endless pager; far more than anyone will ever swipe through. */
 private const val VIRTUAL_PAGES = 100_000
+/** Width of the edge strips that still swipe between sections while a game is in play. */
+private const val EDGE_FRACTION = 0.1f
+private const val EDGE_SWIPE_PX = 48f
 /** Length of the button and back slide. */
 private const val SLIDE_MS = 320
 

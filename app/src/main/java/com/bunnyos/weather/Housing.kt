@@ -121,9 +121,10 @@ private fun DrawScope.trackArc(radius: Float, width: Float, color: Color) {
 /**
  * The moulded cream dial, edge to edge, with a soft groove just inside the rim. A solid
  * rounded line fills the groove from six o'clock up to now (or the day's high), each point in
- * the colour of the temperature it stands for. Page dots sit in the gap at six.
+ * the colour of the temperature it stands for. The day's place in the week is shown by the
+ * shared edge indicator, not here.
  */
-internal fun DrawScope.drawDial(pages: Int, page: Float, ring: Ring?) {
+internal fun DrawScope.drawDial(ring: Ring?) {
     val r = size.minDimension / 2f
     val c = center
     drawRect(Toy.plateShade)
@@ -164,15 +165,6 @@ internal fun DrawScope.drawDial(pages: Int, page: Float, ring: Ring?) {
         }
     }
 
-    if (pages > 1) {
-        val step = minOf(5f, (GAP - 12f) / (pages - 1))
-        val span = (pages - 1) * step
-        for (i in 0 until pages) {
-            val angle = 180f + span / 2f - i * step
-            val on = (1f - abs(page - i)).coerceIn(0f, 1f)
-            drawCircle(Toy.ink.copy(alpha = 0.18f + 0.55f * on), r * (0.011f + 0.005f * on), polar(c, radius, angle))
-        }
-    }
 }
 
 /** The round marker for now. */
