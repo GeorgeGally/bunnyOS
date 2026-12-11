@@ -15,12 +15,12 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import com.bunnyos.weather.Numerals
 import kotlin.math.sin
 
-private class Track(val field: Color, val line: Color, val jerseys: List<Color>, val skin: Color)
+private class Track(val field: Color, val band: Color, val line: Color, val jerseys: List<Color>, val skin: Color)
 
 private val tracks = listOf(
-    Track(Color(0xFFD0661F), Color(0xFFF7EFDF), listOf(Color(0xFF23303A), Color(0xFFF4E9D6), Color(0xFF3F6F4E)), Color(0xFFD9A07B)),
-    Track(Color(0xFF1C5F87), Color(0xFFF1F4F1), listOf(Color(0xFFE4572F), Color(0xFFF7EEDC), Color(0xFF22303A)), Color(0xFFC98B62)),
-    Track(Color(0xFF57704F), Color(0xFFF4EFE2), listOf(Color(0xFFE9C25A), Color(0xFFF2E7D6), Color(0xFF2A3A33)), Color(0xFFCE9670)),
+    Track(Color(0xFF135F8B), Color(0xFF5EAFD8), Color(0xFFEAF3F6), listOf(Color(0xFF1E4F63), Color(0xFFF2D9B8), Color(0xFF2F7A4F)), Color(0xFFD79A72)),
+    Track(Color(0xFF8F3A10), Color(0xFFD0661F), Color(0xFFF7EFDF), listOf(Color(0xFF23303A), Color(0xFFF4E9D6), Color(0xFF3F6F4E)), Color(0xFFD9A07B)),
+    Track(Color(0xFF2E4B3A), Color(0xFF57704F), Color(0xFFF4EFE2), listOf(Color(0xFFE9C25A), Color(0xFFF2E7D6), Color(0xFF22303A)), Color(0xFFCE9670)),
 )
 
 /**
@@ -89,14 +89,19 @@ internal class HurdleScene(private val game: HurdleGame) {
     private fun DrawScope.lanes(s: Float, t: Track) {
         val left = game.laneCentre(0) - HurdleTrack.LANE_W / 2f
         val right = game.laneCentre(HurdleTrack.LANES - 1) + HurdleTrack.LANE_W / 2f
+        drawRect(t.band, Offset(left * s, 0f), Size((right - left) * s, size.height))
         val w = s * HurdleTrack.LINE
         for (i in 0..HurdleTrack.LANES) {
             val x = (left + i * HurdleTrack.LANE_W) * s
-            drawLine(t.line.copy(alpha = 0.92f), Offset(x, 0f), Offset(x, size.height), w)
+            drawLine(t.line.copy(alpha = 0.95f), Offset(x, 0f), Offset(x, size.height), w)
         }
-        // a thin outer edge, as the track is cut into the field
-        drawLine(t.line.copy(alpha = 0.5f), Offset(left * s - w, 0f), Offset(left * s - w, size.height), w * 0.7f)
-        drawLine(t.line.copy(alpha = 0.5f), Offset(right * s + w, 0f), Offset(right * s + w, size.height), w * 0.7f)
+        // the start ladder: a band of white boxes across the track, as on a real start line
+        val y = size.height * 0.90f
+        val cell = HurdleTrack.LANE_W * s
+        for (i in 0 until HurdleTrack.LANES) {
+            drawRect(t.line.copy(alpha = 0.9f), Offset(left * s + i * cell + cell * 0.18f, y), Size(cell * 0.64f, s * 0.016f))
+            drawRect(t.line.copy(alpha = 0.9f), Offset(left * s + i * cell + cell * 0.18f, y + s * 0.026f), Size(cell * 0.64f, s * 0.016f))
+        }
     }
 
     private fun DrawScope.hurdles(s: Float, t: Track, home: Boolean) {
@@ -122,18 +127,21 @@ internal class HurdleScene(private val game: HurdleGame) {
             Color.Black.copy(alpha = 0.16f),
             Offset(x - w / 2f + s * 0.012f, y + s * 0.004f), Size(w, thick * 1.4f), CornerRadius(thick),
         )
-        drawRoundRect(t.line, Offset(x - w / 2f, y), Size(w, thick), CornerRadius(thick))
-        drawRoundRect(t.line.copy(alpha = 0.75f), Offset(x - w / 2f + s * 0.004f, y + thick * 1.1f), Size(w * 0.96f, thick * 0.45f), CornerRadius(thick * 0.4f))
+        // the shadow under the bar gives it height against a light track
+        drawRoundRect(
+            Color.Black.copy(alpha = 0.22f),
+            Offset(x - w / 2f + s * 0.008f, y + thick * 1.4f), Size(w, thick * 0.8f), CornerRadius(thick * 0.5f),
+        )
+        drawRoundRect(t.line, Offset(x - w / 2f, y), Size(w, thick * 1.6f), CornerRadius(thick))
+        drawRoundRect(Color.Black.copy(alpha = 0.10f), Offset(x - w / 2f, y + thick * 1.2f), Size(w, thick * 0.4f), CornerRadius(thick * 0.3f))
     }
 
     private fun DrawScope.rivals(s: Float, t: Track) {
-        val pace = 0.6f
-        val offsets = listOf(0.34f to 1, 0.20f to 2)
+        val offsets = listOf(0.26f to 0, 0.16f to 3)
         for ((offset, lane) in offsets) {
-            val d = game.distance + offset - 0.42f + sin(time * pace + offset * 8f) * 0.02f
+            val d = game.distance + offset - 0.30f + sin(time * 0.5f + offset * 10f) * 0.03f
             val y = HurdleTrack.PLAYER_Y - (d - game.distance)
-            val x = game.laneCentre(lane)
-            runner(s, x, y, 1f, t.jerseys[lane % t.jerseys.size], t.skin, 0f, 0f)
+            runner(s, game.laneCentre(lane), y, 1f, t.jerseys[lane % t.jerseys.size], t.skin, 0f, 0f)
         }
     }
 
@@ -141,67 +149,59 @@ internal class HurdleScene(private val game: HurdleGame) {
      * A low-poly runner from above: a faceted body, a head, swinging arms and legs, and the long
      * grey shadow the poster style wants.
      */
+    /**
+     * A runner seen from above, drawn with volume: a rounded jersey lit from the top left, shoulders,
+     * arms out for balance, a head with its own shading, and the long shadow the poster style wants.
+     */
     private fun DrawScope.runner(s: Float, xFrac: Float, yFrac: Float, k: Float, jersey: Color, skin: Color, height: Float, angle: Float) {
-        val u = s * 0.0017f * k
+        val u = s * 0.001f * k
         val cx = xFrac * s
         val cy = yFrac * s
-        val lift = height * 0.06f * s
+        val lift = height * 0.07f * s
         val y = cy - lift
-        val stride = if (reduceMotion) 0f else sin(time * 13f) * 5f * u
-        val scale = 1f + height * 0.10f
-        val deep = blend(jersey, Color.Black, 0.28f)
-        val light = blend(jersey, Color.White, 0.22f)
+        val stride = if (reduceMotion) 0f else sin(time * 13f) * 6f * u
+        val deep = blend(jersey, Color.Black, 0.30f)
+        val light = blend(jersey, Color.White, 0.30f)
+        val skinDeep = blend(skin, Color.Black, 0.28f)
 
         withTransform({ rotate(angle, Offset(cx, cy)) }) {
-            // the long shadow, thrown away from the light
-            withTransform({ scale(1f, 0.30f, Offset(cx, cy)) }) {
-                drawCircle(Color.Black.copy(alpha = 0.16f - height * 0.06f), 42 * u, Offset(cx - 30 * u, cy + 52 * u))
+            // a long soft shadow, thrown away from the light
+            withTransform({ scale(1f, 0.28f, Offset(cx, cy)) }) {
+                drawCircle(Color.Black.copy(alpha = 0.20f - height * 0.08f), 52 * u, Offset(cx - 34 * u, cy + 58 * u))
             }
-            // legs and arms swing across the stride
-            drawLine(skin, Offset(cx - 7 * u, y + 12 * u), Offset(cx - 12 * u, y + 34 * u - stride), 8 * u, StrokeCap.Round)
-            drawLine(skin, Offset(cx + 7 * u, y + 12 * u), Offset(cx + 12 * u, y + 34 * u + stride), 8 * u, StrokeCap.Round)
-            drawLine(skin, Offset(cx - 11 * u, y - 6 * u), Offset(cx - 22 * u, y + 6 * u + stride * 0.6f), 7 * u, StrokeCap.Round)
-            drawLine(skin, Offset(cx + 11 * u, y - 6 * u), Offset(cx + 22 * u, y + 6 * u - stride * 0.6f), 7 * u, StrokeCap.Round)
-            // the faceted torso
-            val body = Path().apply {
-                moveTo(cx, y - 26 * u)
-                lineTo(cx + 13 * u, y - 12 * u)
-                lineTo(cx + 10 * u, y + 16 * u)
-                lineTo(cx, y + 22 * u)
-                lineTo(cx - 10 * u, y + 16 * u)
-                lineTo(cx - 13 * u, y - 12 * u)
+            // legs, then arms, both with a shaded underside so they read round
+            for (side in listOf(-1f, 1f)) {
+                val sway = side * stride
+                drawLine(skinDeep, Offset(cx + side * 8 * u, y + 14 * u), Offset(cx + side * 13 * u + sway * 0.4f, y + 40 * u), 10 * u, StrokeCap.Round)
+                drawLine(skin, Offset(cx + side * 8 * u - 1 * u, y + 13 * u), Offset(cx + side * 13 * u + sway * 0.4f - 1 * u, y + 38 * u), 8 * u, StrokeCap.Round)
+                drawLine(skinDeep, Offset(cx + side * 12 * u, y - 8 * u), Offset(cx + side * 26 * u, y + 8 * u - sway * 0.5f), 9 * u, StrokeCap.Round)
+                drawLine(skin, Offset(cx + side * 12 * u - 1 * u, y - 9 * u), Offset(cx + side * 26 * u - 1 * u, y + 6 * u - sway * 0.5f), 7 * u, StrokeCap.Round)
+            }
+            // the jersey: shoulders into a tapered back, lit from the top left
+            val torso = Path().apply {
+                moveTo(cx, y - 30 * u)
+                quadraticTo(cx + 17 * u, y - 26 * u, cx + 16 * u, y - 6 * u)
+                quadraticTo(cx + 12 * u, y + 18 * u, cx, y + 22 * u)
+                quadraticTo(cx - 12 * u, y + 18 * u, cx - 16 * u, y - 6 * u)
+                quadraticTo(cx - 17 * u, y - 26 * u, cx, y - 30 * u)
                 close()
             }
-            withTransform({ scale(scale, scale, Offset(cx, y)) }) {
-                drawPath(body, jersey)
-                // three flat facets, the low-poly read: lit shoulder, dark flank, shaded back
-                val lit = Path().apply {
-                    moveTo(cx, y - 26 * u)
-                    lineTo(cx - 13 * u, y - 12 * u)
-                    lineTo(cx - 10 * u, y + 16 * u)
-                    lineTo(cx, y + 22 * u)
-                    close()
-                }
-                drawPath(lit, light)
-                val flank = Path().apply {
-                    moveTo(cx, y - 26 * u)
-                    lineTo(cx + 13 * u, y - 12 * u)
-                    lineTo(cx + 10 * u, y + 16 * u)
-                    lineTo(cx, y + 22 * u)
-                    close()
-                }
-                drawPath(flank, deep)
-                drawPath(body, deep.copy(alpha = 0.55f), style = Stroke(1.2f))
-                val head = Offset(cx, y - 31 * u)
-                drawCircle(skin, 9 * u, head)
-                val half = Path().apply {
-                    moveTo(head.x, head.y - 9 * u)
-                    lineTo(head.x + 9 * u, head.y)
-                    lineTo(head.x, head.y + 9 * u)
-                    close()
-                }
-                drawPath(half, deep.copy(alpha = 0.45f))
-            }
+            drawPath(
+                torso,
+                Brush.radialGradient(
+                    0f to light, 0.55f to jersey, 1f to deep,
+                    center = Offset(cx - 7 * u, y - 14 * u), radius = 34 * u,
+                ),
+            )
+            // the head sits forward of the shoulders, with its own round shading
+            drawCircle(skinDeep, 9 * u, Offset(cx, y - 34 * u + 1.5f * u))
+            drawCircle(
+                Brush.radialGradient(
+                    0f to blend(skin, Color.White, 0.25f), 0.7f to skin, 1f to skinDeep,
+                    center = Offset(cx - 2.5f * u, y - 37 * u), radius = 11 * u,
+                ),
+                8 * u, Offset(cx, y - 34 * u),
+            )
         }
     }
 
