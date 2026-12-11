@@ -297,7 +297,7 @@ class ClockDial {
      * One digital character centred at (cx, cy) on a canvas for a screen of `size`, for the
      * watch face's bitmap font.
      */
-    fun drawDigitalGlyph(canvas: Canvas, size: Float, ch: Char, cx: Float, cy: Float) {
+    fun drawDigitalGlyph(canvas: Canvas, size: Float, ch: Char, cx: Float, cy: Float, cream: Boolean = false) {
         ensure(size)
         val r = size / 2f
         val h = r * DIGIT_H
@@ -309,10 +309,11 @@ class ClockDial {
             Glyphs.path(path, ch.toString(), cx, cy, h, DIGIT_GAP)
             colon[0] = Float.NaN
         }
-        puffy(canvas, cx, cy, r, 255, 1f)
+        puffy(canvas, cx, cy, r, 255, 1f, cream = cream)
     }
 
-    private fun puffy(canvas: Canvas, c: Float, cy: Float, r: Float, a: Int, colonGlow: Float, s: Float = 1f, orange: Boolean = false) {
+    /** Fat numerals in ink, or orange, or cream (for black backgrounds such as the eyes face). */
+    private fun puffy(canvas: Canvas, c: Float, cy: Float, r: Float, a: Int, colonGlow: Float, s: Float = 1f, orange: Boolean = false, cream: Boolean = false) {
         val h = r * DIGIT_H * s
         val sw = r * 0.1f * s
         // cast shadow
@@ -321,8 +322,8 @@ class ClockDial {
         canvas.save(); canvas.translate(r * 0.018f * s, r * 0.036f * s); canvas.drawPath(path, shadowStroke); canvas.restore()
 
         // body: lit from the top left
-        val lit = if (orange) ClockPalette.ORANGE_LIT else ClockPalette.INK_LIT
-        val dark = if (orange) ClockPalette.ORANGE_SHADE else ClockPalette.INK
+        val lit = if (orange) ClockPalette.ORANGE_LIT else if (cream) ClockPalette.DIAL_LIT else ClockPalette.INK_LIT
+        val dark = if (orange) ClockPalette.ORANGE_SHADE else if (cream) ClockPalette.DIAL_SHADE else ClockPalette.INK
         stroke.shader = LinearGradient(c - r * 0.3f * s, cy - h * 0.6f, c + r * 0.2f * s, cy + h * 0.6f, lit, dark, Shader.TileMode.CLAMP)
         stroke.alpha = a; stroke.strokeWidth = sw
         canvas.drawPath(path, stroke)
@@ -333,6 +334,7 @@ class ClockDial {
         shadowStroke.color = 0xFF9C948A.toInt(); shadowStroke.alpha = (a * 0.55f).toInt()
         shadowStroke.strokeWidth = sw * 0.3f
         if (orange) { shadowStroke.color = 0xFFFFC09A.toInt(); shadowStroke.alpha = (a * 0.6f).toInt() }
+        if (cream) { shadowStroke.color = Color.WHITE; shadowStroke.alpha = (a * 0.7f).toInt() }
         canvas.save(); canvas.translate(-sw * 0.16f, -sw * 0.19f); canvas.drawPath(path, shadowStroke); canvas.restore()
 
         // colon dots
