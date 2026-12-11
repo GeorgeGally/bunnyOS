@@ -18,6 +18,8 @@ class TrailPoint(val x: Float, var y: Float)
  */
 object SkiTuning {
     const val PLAYER_Y = 0.63f
+    /** Where the line starts: at the tails of the skis, behind him. */
+    const val TRAIL_Y = 0.675f
     const val EDGE_L = 0.11f
     const val EDGE_R = 0.89f
     const val MIN_SPEED = 0.34f
@@ -122,7 +124,7 @@ class SkiGame(var seed: Long = System.nanoTime()) {
         x = x.coerceIn(SkiTuning.EDGE_L, SkiTuning.EDGE_R)
         lean = if (dt > 0f) ((x - before) / dt).coerceIn(-1.2f, 1.2f) else 0f
 
-        trail.add(TrailPoint(x, SkiTuning.PLAYER_Y))
+        trail.add(TrailPoint(x, SkiTuning.TRAIL_Y))
         driftTrail(dt)
         while (trail.size > 420) trail.removeAt(0)
 
@@ -142,8 +144,8 @@ class SkiGame(var seed: Long = System.nanoTime()) {
         val it = trail.iterator()
         while (it.hasNext()) {
             val p = it.next()
-            p.y -= dy
-            if (p.y < -0.1f) it.remove()
+            p.y += dy
+            if (p.y > 1.15f) it.remove()
         }
     }
 
