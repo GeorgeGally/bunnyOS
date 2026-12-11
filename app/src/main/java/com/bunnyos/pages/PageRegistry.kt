@@ -75,7 +75,7 @@ object PageRegistry {
             vertical = { GamesWorld.vertical() },
             locked = { GamesWorld.playing() },
         ) { ctx -> GamesSection(ctx) },
-        BunnyPage(LITTLE_NOTES_PAGE_ID, scroll = LittleNotesDeck::step) { ctx -> LittleNotes(onClose = ctx.goHome) },
+        BunnyPage(LITTLE_NOTES_PAGE_ID, scroll = LittleNotesDeck::step) { LittleNotes() },
     )
 
     const val HOME = 0
