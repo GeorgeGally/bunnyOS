@@ -206,13 +206,13 @@ class ClockScene {
                 }
             } else if (ringing) {
                 // done: one big centred button, any tap dismisses
-                button(canvas, size, 30, c, c + r * BTN_Y, r * BTN_BIG, true, ClockDial.ICON_RESET, wT)
+                button(canvas, size, 30, c, c + r * TIMER_BTN_Y, r * BTN_BIG, true, ClockDial.ICON_RESET, wT)
             } else {
-                button(canvas, size, 20, c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL, false, ClockDial.ICON_RESET, wT)
+                button(canvas, size, 20, c - r * BTN_SIDE_X, c + r * TIMER_BTN_Y, r * BTN_SMALL, false, ClockDial.ICON_RESET, wT)
             }
             if (!ringing) {
                 val x = if (idle) c else c + r * BTN_SIDE_X
-                button(canvas, size, 21, x, c + r * BTN_Y, r * BTN_BIG, true,
+                button(canvas, size, 21, x, c + r * TIMER_BTN_Y, r * BTN_BIG, true,
                     if (Chrono.timerRunning) ClockDial.ICON_PAUSE else ClockDial.ICON_PLAY, wT)
             }
         }
@@ -300,11 +300,11 @@ class ClockScene {
                             Chrono.setMinutes(context, mins); chips[i].kick(CHIP_WOBBLE_DEG); pop.kick(0.1f); return true
                         }
                     }
-                    if (hit(c, c + r * BTN_Y, r * BTN_BIG)) { pop.kick(START_CROUCH); Chrono.timerToggle(context); press(21); return true }
+                    if (hit(c, c + r * TIMER_BTN_Y, r * BTN_BIG)) { pop.kick(START_CROUCH); Chrono.timerToggle(context); press(21); return true }
                     if (hit(c, c - r * 0.14f, r * 0.3f)) { Chrono.editing = !Chrono.editing; return true }
                 } else {
-                    if (hit(c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL)) { Chrono.resetTimer(context); press(20); pop.kick(0.08f); return true }
-                    if (hit(c + r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_BIG) || hit(c, c - r * 0.14f, r * 0.3f)) {
+                    if (hit(c - r * BTN_SIDE_X, c + r * TIMER_BTN_Y, r * BTN_SMALL)) { Chrono.resetTimer(context); press(20); pop.kick(0.08f); return true }
+                    if (hit(c + r * BTN_SIDE_X, c + r * TIMER_BTN_Y, r * BTN_BIG) || hit(c, c - r * 0.14f, r * 0.3f)) {
                         pop.kick(if (Chrono.timerRunning) 0.07f else START_CROUCH)
                         Chrono.timerToggle(context); press(21); return true
                     }
@@ -330,6 +330,7 @@ class ClockScene {
         const val FACES = 4
 
         private const val BTN_Y = 0.47f
+        private const val TIMER_BTN_Y = 0.55f
         private const val BTN_SIDE_X = 0.27f
         private const val BTN_BIG = 0.16f
         private const val BTN_SMALL = 0.11f

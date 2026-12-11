@@ -3,18 +3,14 @@ package com.bunnyos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
@@ -22,8 +18,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -77,7 +71,7 @@ internal object LittleNotesDeck {
 
 @Composable
 @OptIn(ExperimentalTextApi::class)
-internal fun LittleNotes(onClose: () -> Unit) {
+internal fun LittleNotes() {
     val assets = LocalContext.current.assets
     val font = remember(assets) {
         FontFamily(
@@ -89,13 +83,16 @@ internal fun LittleNotes(onClose: () -> Unit) {
     }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color.Black).semantics { paneTitle = "Little Notes" },
+        Modifier.fillMaxSize().background(Color.Black)
+            .clickable(role = Role.Button) { LittleNotesDeck.step(1) }
+            .semantics { paneTitle = "Little Notes" },
         contentAlignment = Alignment.Center
     ) {
         ClayDial()
         val compact = maxHeight < 180.dp
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = if (compact) 22.dp else 25.dp),
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 22.dp else 25.dp, vertical = 0.dp)
+                .padding(top = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ClayEnvelope(
@@ -119,34 +116,6 @@ internal fun LittleNotes(onClose: () -> Unit) {
                     maxLines = 3
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NoteButton("Done", font, onClick = onClose)
-                NoteButton("Next", font, primary = true) { LittleNotesDeck.step(1) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NoteButton(text: String, font: FontFamily, primary: Boolean = false, onClick: () -> Unit) {
-    Box(
-        Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        val surface = if (primary) listOf(orangeLit, orange, orangeShade) else listOf(plateLit, plate, plateShade)
-        Box(
-            Modifier.shadow(2.dp, CircleShape).background(Brush.verticalGradient(surface), CircleShape)
-                .padding(horizontal = 17.dp, vertical = 7.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            BasicText(
-                text, style = TextStyle(
-                    color = ink, fontFamily = font, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
-                )
-            )
         }
     }
 }
