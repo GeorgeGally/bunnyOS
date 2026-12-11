@@ -50,7 +50,7 @@ private val inkClay = ClayColor(Color(0xFF5E5650), Color(0xFF2C2826), Color(0xFF
 private val dishClay = ClayColor(Color(0xFFC93A0A), Color(0xFFE64A14), Color(0xFFFF8A55))
 private val Origin = Offset.Zero
 
-private class Burst(val x: Float, val y: Float, var t: Float = 0f)
+private class MemBurst(val x: Float, val y: Float, var t: Float = 0f)
 
 /** Per-tile motion state. Every value is a spring or a timer kicked by a game event. */
 private class TileFx {
@@ -108,7 +108,7 @@ class PocketMemoryScene(private val game: PocketMemoryGame) {
     private val bounce = Bouncy(300f, 0.22f)
     private val enter = Bouncy(240f, 0.42f, start = 1f).also { it.target = 1f }
     private val press = Bouncy(520f, 0.5f)
-    private val bursts = ArrayList<Burst>()
+    private val bursts = ArrayList<MemBurst>()
 
     // ------------------------------------------------------------------ layout
 
@@ -304,7 +304,7 @@ class PocketMemoryScene(private val game: PocketMemoryGame) {
                     for (i in intArrayOf(e.a, e.b)) {
                         tiles[i].matchT = 0f
                         val c = tileCentre(i, n)
-                        bursts.add(Burst(c.x, c.y))
+                        bursts.add(MemBurst(c.x, c.y))
                     }
                 } else { tiles[e.a].matchT = 0f; tiles[e.b].matchT = 0f }
             }
