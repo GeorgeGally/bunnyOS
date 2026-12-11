@@ -5,6 +5,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import kotlin.math.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -98,17 +103,65 @@ private fun model(sound: AlarmSound): List<Voxel> = buildList {
     }
 }
 
-private fun project(x: Float, y: Float, z: Float) = Offset((x-y)*.866f, (x+y)*.43f-z)
-private fun Voxel.corners() = listOf(
-    project(x,y,z), project(x+w,y,z), project(x+w,y+d,z), project(x,y+d,z),
-    project(x,y,z+h), project(x+w,y,z+h), project(x+w,y+d,z+h), project(x,y+d,z+h))
+private fun project(x: Float, y: Float, z: Float, angle: Float): Offset {
+    val a = angle * PI.toFloat() / 180f
+    val rx = x*cos(a)-y*sin(a); val ry = x*sin(a)+y*cos(a)
+    return Offset((rx-ry)*.866f, (rx+ry)*.43f-z)
+}
+private fun Voxel.corners(angle: Float) = listOf(
+    project(x,y,z,angle), project(x+w,y,z,angle), project(x+w,y+d,z,angle), project(x,y+d,z,angle),
+    project(x,y,z+h,angle), project(x+w,y,z+h,angle), project(x+w,y+d,z+h,angle), project(x,y+d,z+h,angle))
 private fun Color.shade(k: Float) = Color((red*k).coerceIn(0f,1f), (green*k).coerceIn(0f,1f), (blue*k).coerceIn(0f,1f), alpha)
 
 @Composable
-internal fun AlarmCharacter(sound: AlarmSound, playing: Boolean, modifier: Modifier = Modifier) {
-    val cubes = remember(sound) { model(sound).sortedWith(compareBy<Voxel> { it.layer }.thenBy { it.x+it.w/2 + it.y+it.d/2 + (it.z+it.h/2)*.7f }) }
-    val corners = remember(cubes) { cubes.map { it.corners() } }
-    val all = remember(corners) { corners.flatten() }
+internal fun AlarmCharacter(
+    sound: AlarmSound, playing: Boolean, modifier: Modifier = Modifier,
+    interactive: Boolean = false, onPreview: () -> Unit = {}
+) {
+    val cubes = remember(sound) { model(sound) }
+    val all = remember(cubes) { (0 until 16).flatMap { turn -> cubes.flatMap { it.corners(turn*22.5f) } } }
+    var angle by remember(sound) { mutableFloatStateOf(0f) }
+    var velocity by remember(sound) { mutableFloatStateOf(0f) }
+    var dragging by remember(sound) { mutableStateOf(false) }
+    val active = LocalAlarmActive.current
+    val preview by rememberUpdatedState(onPreview)
+    LaunchedEffect(sound, dragging, active) {
+        if (!active) { velocity = 0f; return@LaunchedEffect }
+        if (!dragging && interactive) {
+            var previous = withFrameNanos { it }
+            while (abs(velocity) > 1f) {
+                val now = withFrameNanos { it }
+                val dt = ((now-previous)/1_000_000_000f).coerceAtMost(.04f)
+                previous = now
+                angle = (angle + velocity*dt) % 360f
+                velocity *= exp(-dt*4.5f)
+            }
+        }
+    }
+    val interaction = if (!interactive) Modifier else Modifier
+        .pointerInput(sound) {
+            var lastTime = 0L
+            detectDragGestures(onDragStart = { dragging=true; velocity=0f; lastTime=0L },
+                onDragEnd = { dragging=false }, onDragCancel = { dragging=false; velocity=0f }) { change, delta ->
+                change.consume()
+                val step = delta.x/size.width*300f
+                angle = (angle+step)%360f
+                if (lastTime != 0L) {
+                    val dt = ((change.uptimeMillis-lastTime)/1000f).coerceIn(.008f,.08f)
+                    velocity = (velocity*.65f + step/dt*.35f).coerceIn(-720f,720f)
+                }
+                lastTime = change.uptimeMillis
+            }
+        }
+        .pointerInput(sound) { detectTapGestures { preview() } }
+        .semantics {
+            contentDescription = "${sound.title}. Drag to spin; tap to hear."
+            role = Role.Button
+            onClick("Preview alarm") { preview(); true }
+            customActions = listOf(
+                CustomAccessibilityAction("Turn left") { angle-=45f; true },
+                CustomAccessibilityAction("Turn right") { angle+=45f; true })
+        }
     val minX = all.minOf { it.x }; val maxX = all.maxOf { it.x }
     val minY = all.minOf { it.y }; val maxY = all.maxOf { it.y }
     val bounce = remember { Animatable(0f) }
@@ -116,11 +169,11 @@ internal fun AlarmCharacter(sound: AlarmSound, playing: Boolean, modifier: Modif
         if (playing) while (true) { bounce.animateTo(1f,tween(180)); bounce.animateTo(0f,tween(320)) }
         else bounce.snapTo(0f)
     }
-    Canvas(modifier) {
-        val factor = minOf(size.width*.85f/(maxX-minX), size.height*.86f/(maxY-minY))
+    Canvas(modifier.then(interaction)) {
+        val factor = minOf(size.width*.94f/(maxX-minX), size.height*.90f/(maxY-minY))
         val ox = size.width/2-(minX+maxX)/2*factor
-        val oy = size.height*.48f-(minY+maxY)/2*factor-bounce.value*size.height*.025f
-        drawOval(Color(0xFF352A24).copy(alpha=.10f), Offset(size.width*.23f,size.height*.88f),Size(size.width*.54f,size.height*.06f))
+        val oy = size.height*.49f-(minY+maxY)/2*factor-bounce.value*size.height*.020f
+        drawOval(Color(0xFF352A24).copy(alpha=.10f), Offset(size.width*.23f,size.height*.94f),Size(size.width*.54f,size.height*.04f))
         fun face(points: List<Offset>, color: Color) {
             val path = Path().apply {
                 points.forEachIndexed { i,p -> val q=Offset(ox+p.x*factor,oy+p.y*factor); if(i==0)moveTo(q.x,q.y)else lineTo(q.x,q.y) }
@@ -128,11 +181,21 @@ internal fun AlarmCharacter(sound: AlarmSound, playing: Boolean, modifier: Modif
             }
             drawPath(path,color)
         }
-        cubes.forEachIndexed { i,c ->
-            val p=corners[i]
-            face(listOf(p[1],p[2],p[6],p[5]), c.color.shade(.72f))
-            face(listOf(p[2],p[3],p[7],p[6]), c.color)
-            face(listOf(p[4],p[5],p[6],p[7]), c.color.shade(1.12f))
+        val radians = angle*PI.toFloat()/180f
+        val ca=cos(radians); val sa=sin(radians)
+        val showX = ca+sa > 0
+        val showY = ca-sa > 0
+        val ordered = cubes.sortedWith(compareBy<Voxel> { if (showY) it.layer else 0 }.thenBy {
+            val x=it.x+it.w/2; val y=it.y+it.d/2
+            x*(ca+sa)+y*(ca-sa)+(it.z+it.h/2)*.7f
+        })
+        ordered.forEach { c ->
+            val p=c.corners(angle)
+            if (showX) face(listOf(p[1],p[2],p[6],p[5]),c.color.shade(.72f))
+            else face(listOf(p[0],p[3],p[7],p[4]),c.color.shade(.80f))
+            if (showY) face(listOf(p[2],p[3],p[7],p[6]),c.color)
+            else face(listOf(p[0],p[1],p[5],p[4]),c.color.shade(.86f))
+            face(listOf(p[4],p[5],p[6],p[7]),c.color.shade(1.12f))
         }
     }
 }

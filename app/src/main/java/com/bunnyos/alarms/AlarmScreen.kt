@@ -97,17 +97,17 @@ private fun PrimaryAction(label: String, onClick: () -> Unit, modifier: Modifier
 
 @Composable
 private fun RoundScreen(
-    title: String, onBack: (() -> Unit)? = null, onDelete: (() -> Unit)? = null,
+    title: String, onBack: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, hero: Boolean = false,
     footer: @Composable () -> Unit, content: @Composable BoxScope.() -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         AlarmPlate(Modifier.fillMaxSize())
-        val bottomSpace = maxHeight * .08f
+        val bottomSpace = maxHeight * if (hero) .06f else .08f
         val contentWidth = (maxWidth - 40.dp).coerceAtMost(184.dp)
         val diameter = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
         CompositionLocalProvider(LocalAlarmDiameter provides diameter) {
         Column(Modifier.fillMaxSize().padding(bottom = bottomSpace), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.width(140.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.width(140.dp).height(if (hero) 32.dp else 40.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
                 if (onBack == null) Spacer(Modifier.width(44.dp)) else IconButton("Back", "back", onBack)
                 AlarmText(title, 12, muted, Modifier.weight(1f))
@@ -262,7 +262,7 @@ internal fun AlarmScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         AlarmChoice("Sound: $shortSound", shortSound, compact, {
                             auditionName = soundName; page = "sound"
-                        }) { AlarmCharacter(sound, false, Modifier.size(if (compact) 26.dp else 32.dp)) }
+                        }) { AlarmCharacter(sound, false, Modifier.size(if (compact) 32.dp else 40.dp)) }
                         AlarmChoice("Repeat: $repeatLabel", repeatLabel, compact, { page = "days" }) {
                             RepeatStamp(Modifier.size(if (compact) 23.dp else 27.dp))
                         }
@@ -279,28 +279,28 @@ internal fun AlarmScreen(
                 TimeWheel("Minute", minute, 60, field == "minute", { field = "minute" }) { minute = (minute + it + 60) % 60 }
             }
         }
-        "sound" -> RoundScreen("Sound", onBack = { back() },
+        "sound" -> RoundScreen("Sound", onBack = { back() }, hero = true,
             footer = { PrimaryAction("Choose", { soundName = auditionName; back() }, Modifier.width(96.dp)) }) {
             val audition = AlarmSound.valueOf(auditionName)
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val figureSize = if (maxHeight < 110.dp) 64.dp else 84.dp
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    fun move(step: Int) {
-                        val next = AlarmSound.entries[(audition.ordinal + step + AlarmSound.entries.size) % AlarmSound.entries.size]
-                        auditionName = next.name; AlarmPreview.play(context, next)
-                    }
-                    IconButton("Previous sound", "back", { move(-1) })
-                    Box(Modifier.size(figureSize).clip(CircleShape).clickable(role = Role.Button) { AlarmPreview.play(context, audition) }
-                        .semantics { contentDescription = "Play ${audition.title}" }, contentAlignment = Alignment.Center) {
-                        AlarmCharacter(audition, AlarmPreview.sound == audition, Modifier.size(figureSize - 4.dp))
-                    }
-                    IconButton("Next sound", "next", { move(1) })
+                val figureSize = (maxHeight - 24.dp).coerceAtMost(136.dp)
+                fun move(step: Int) {
+                    val next = AlarmSound.entries[(audition.ordinal + step + AlarmSound.entries.size) % AlarmSound.entries.size]
+                    auditionName = next.name; AlarmPreview.play(context, next)
                 }
-                AlarmText(audition.title, 14)
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(figureSize)) {
+                            AlarmCharacter(audition, AlarmPreview.sound == audition, Modifier.fillMaxSize(), interactive = true,
+                                onPreview = { AlarmPreview.play(context, audition) })
+                        }
+                        Box(Modifier.align(Alignment.CenterStart)) { IconButton("Previous sound", "back", { move(-1) }) }
+                        Box(Modifier.align(Alignment.CenterEnd)) { IconButton("Next sound", "next", { move(1) }) }
+                    }
+                    AlarmText(audition.title, 14)
+                }
             }
         }
-            }
         "days" -> RoundScreen("Repeat", onBack = { back() },
             footer = { PrimaryAction("Done", { back() }, Modifier.width(96.dp)) }) {
             ScrollBody {
@@ -366,7 +366,7 @@ private fun TimeWheel(label: String, value: Int, count: Int, active: Boolean, on
 
 @Composable
 internal fun AlarmRingingScreen(alarm: Alarm, onSnooze: () -> Unit, onDismiss: () -> Unit) {
-    RoundScreen("Wake up!", footer = {
+    RoundScreen("Wake up!", hero = true, footer = {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             MouldedPress("Snooze for 5 minutes", onSnooze, Modifier.weight(1f).height(48.dp)) {
                 MouldedSurface(false, Modifier.fillMaxSize())
@@ -379,11 +379,12 @@ internal fun AlarmRingingScreen(alarm: Alarm, onSnooze: () -> Unit, onDismiss: (
         }
     }) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val compact = maxHeight < 100.dp
-            val characterSize = if (compact) 46.dp else 62.dp
+            val compact = maxHeight < 115.dp
+            val digitHeight = if (compact) 28.dp else 36.dp
+            val characterSize = (maxHeight - digitHeight - 2.dp).coerceAtMost(128.dp)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 AlarmCharacter(alarm.sound, true, Modifier.size(characterSize))
-                AlarmDigits(alarm.timeText, Modifier.width(142.dp).height(if (compact) 36.dp else 44.dp))
+                AlarmDigits(alarm.timeText, Modifier.width(142.dp).height(digitHeight))
             }
         }
     }
