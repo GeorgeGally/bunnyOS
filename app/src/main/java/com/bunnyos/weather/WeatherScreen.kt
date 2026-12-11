@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -95,6 +96,17 @@ private fun rememberClock(): State<Float> = produceState(0f) {
     while (true) withFrameNanos { value = (it - start) / 1e9f }
 }
 
+/** Where the weather's day stack is, for the shared edge indicator. */
+object WeatherNav {
+    var count by mutableIntStateOf(1)
+        internal set
+    var index by mutableIntStateOf(0)
+        internal set
+}
+
+/** A long run of virtual pages for the looping day stack; divisible by every count up to 10. */
+private const val LOOP_PAGES = 100_800
+
 /** Stateless weather screen; [state] comes from [WeatherRepository] or a test fixture. */
 @Composable
 fun WeatherScreen(
@@ -112,7 +124,11 @@ fun WeatherScreen(
     val today = forecast?.localDate ?: Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val fresh = forecast != null && state.updatedAt != null && nowMillis - state.updatedAt < WeatherConfig.STALE_AFTER_MS
     val days = forecast?.upcoming(today).orEmpty()
-    val pager = rememberPagerState(initialPage) { 1 + days.size }
+    // the days loop: past the last day comes today again, sliding on in the same direction
+    val count = 1 + days.size
+    val pager = rememberPagerState(LOOP_PAGES / 2 + initialPage) { if (count > 1) LOOP_PAGES else 1 }
+    val page = if (count > 1) pager.currentPage.mod(count) else 0
+    SideEffect { WeatherNav.count = count; WeatherNav.index = page }
     val time by rememberClock()
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -124,15 +140,15 @@ fun WeatherScreen(
         modifier
             .fillMaxSize()
             .drawWithContent {
-                val ring = ringFor(forecast, today, pager.currentPage, days, fresh)
-                drawDial(pager.pageCount, pager.currentPage + pager.currentPageOffsetFraction, ring)
+                val ring = ringFor(forecast, today, page, days, fresh)
+                drawDial(ring)
                 drawContent()
                 drawGaugeMarks(ring)
             }
             .onRotaryScrollEvent {
                 crown += it.verticalScrollPixels
                 if (abs(crown) > 48f) {
-                    val target = (pager.currentPage + if (crown > 0) 1 else -1).coerceIn(0, pager.pageCount - 1)
+                    val target = pager.currentPage + if (crown > 0) 1 else -1
                     crown = 0f
                     scope.launch { pager.animateScrollToPage(target) }
                 }
@@ -146,10 +162,11 @@ fun WeatherScreen(
         VerticalPager(
             state = pager,
             modifier = Modifier.fillMaxSize(PLATE).clip(CircleShape),
-        ) { page ->
+        ) { virtual ->
+            val day = if (count > 1) virtual.mod(count) else 0
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when {
-                    page > 0 -> DayCard(days[page - 1], today, time, r)
+                    day > 0 -> DayCard(days[day - 1], today, time, r)
                     forecast == null && state.needsLocation -> WhereAmIPage(time, r, onAskLocation)
                     fresh -> TodayPage(forecast!!, today, time, stale(state, nowMillis, zone), r)
                     else -> AsleepPage(state, time, zone, loading = !state.offline && forecast == null, r)

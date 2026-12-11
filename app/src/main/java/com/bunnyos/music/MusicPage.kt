@@ -61,6 +61,8 @@ object MusicWorld {
 
     fun scroll(dir: Int) = scene.scroll(dir, source.state)
 
+    fun vertical() = scene.vertical(source.state)
+
     /**
      * Debug-only staging for screenshots, e.g.
      * `adb shell am start -n com.bunnyos/.MainActivity --ei page 4 --es music demo --es musicstate playing --ef musicprogress 0.4`

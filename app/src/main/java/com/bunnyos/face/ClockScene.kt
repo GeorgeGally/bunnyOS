@@ -11,7 +11,7 @@ import kotlin.math.sqrt
 
 /**
  * The clock app: one moulded dial with a vertical stack of faces the crown scrolls through,
- * analog (the default) → digital → stopwatch → timer. The clock is only a clock; the creature
+ * analog (the default) → digital → stopwatch → timer, looping back to analog. The clock is only a clock; the creature
  * lives on the Face page. Stopwatch and timer state lives in [Chrono], so both keep running
  * while you are elsewhere.
  */
@@ -19,8 +19,12 @@ class ClockScene {
     val hands = ClockHands()
     private val dial = ClockDial()
 
+    /** Unbounded step count through the stack; it loops, so timer goes on to analog. */
+    private var goal = ANALOG
     /** Requested face in the stack; the drawing springs towards it. */
-    var mode = ANALOG
+    var mode: Int
+        get() = goal.mod(FACES)
+        set(v) { goal = com.bunnyos.pages.Loop.nearest(goal, v, FACES) }
     /** Compatibility with the two-face clock: true = digital. */
     var digital: Boolean
         get() = mode == DIGITAL
@@ -52,16 +56,16 @@ class ClockScene {
         h = hour; m = minute; s = second
         hands.snap(hour, minute, second)
         digital = digitalNow
-        p = mode.toFloat(); pv = 0f
+        p = goal.toFloat(); pv = 0f
         night = if (isNight(hour + minute / 60f)) 1f else 0f
     }
 
-    fun snapMode(newMode: Int) { mode = newMode; p = newMode.toFloat(); pv = 0f }
+    fun snapMode(newMode: Int) { mode = newMode; p = goal.toFloat(); pv = 0f }
 
     /** Crown or vertical swipe: one face down (+1) or up (-1) the stack. */
     fun scroll(dir: Int, context: Context?) {
         if (mode == TIMER && Chrono.editing && context != null) { Chrono.nudgeMinutes(context, -dir); pop.kick(0.08f); return }
-        mode = (mode + dir).coerceIn(ANALOG, TIMER)
+        goal += dir
     }
 
     /** Advance hands, the stack spring, the night tone and the timer's finish. */
@@ -72,7 +76,7 @@ class ClockScene {
         var rem = dt
         while (rem > 0f) {
             val st = minOf(rem, 1f / 240f)
-            pv += (k * (mode - p) - 2f * z * sqrt(k) * pv) * st
+            pv += (k * (goal - p) - 2f * z * sqrt(k) * pv) * st
             p += pv * st
             rem -= st
         }
@@ -105,7 +109,9 @@ class ClockScene {
         chips.forEach { it.step(dt) }
     }
 
-    private fun weight(i: Int) = (1f - abs(i - p) * 1.25f).coerceIn(0f, 1f)
+    /** Signed distance of face [i] from the stack's position, around the loop. */
+    private fun offset(i: Int) = com.bunnyos.pages.Loop.distance(i, p, FACES)
+    private fun weight(i: Int) = (1f - abs(offset(i)) * 1.25f).coerceIn(0f, 1f)
 
     fun draw(canvas: Canvas, size: Float) {
         val r = size / 2f
@@ -123,7 +129,7 @@ class ClockScene {
             val w = weight(i)
             if (w <= 0.01f) return
             canvas.save()
-            canvas.translate(0f, (i - p) * r * 0.32f)
+            canvas.translate(0f, offset(i) * r * 0.32f)
             block()
             canvas.restore()
         }
@@ -321,6 +327,7 @@ class ClockScene {
         const val DIGITAL = 1
         const val STOPWATCH = 2
         const val TIMER = 3
+        const val FACES = 4
 
         private const val BTN_Y = 0.47f
         private const val BTN_SIDE_X = 0.27f
