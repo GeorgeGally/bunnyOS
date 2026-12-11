@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import com.bunnyos.LITTLE_NOTES_PAGE_ID
 import com.bunnyos.LittleNotes
 import com.bunnyos.LittleNotesDeck
+import com.bunnyos.alarms.AlarmsPage
 import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.FacePage
@@ -59,6 +60,7 @@ object PageRegistry {
             "clock", scroll = { ClockWorld.scroll(it) },
             vertical = { Vertical(ClockScene.FACES, ClockWorld.scene.mode) },
         ) { ctx -> ClockPage(ctx) },
+        BunnyPage("alarms") { ctx -> AlarmsPage(ctx) },
         BunnyPage(
             "weather", vertical = { if (WeatherNav.count > 1 && !WeatherNav.picking) Vertical(WeatherNav.count, WeatherNav.index) else null },
         ) { ctx -> WeatherModule(active = ctx.active) },

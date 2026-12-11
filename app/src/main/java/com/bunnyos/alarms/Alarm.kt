@@ -1,0 +1,47 @@
+package com.bunnyos.alarms
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.Locale
+
+enum class AlarmSound(val title: String, val description: String) {
+    BUNNY("Get up! Get up!", "A little bunny wake-up call"),
+    ROOSTER("Rooster", "Cock-a-doodle-doo!"),
+    TRUMPET("Trumpet", "A bright little fanfare")
+}
+
+data class Alarm(
+    val id: String,
+    val hour: Int = 7,
+    val minute: Int = 0,
+    val sound: AlarmSound = AlarmSound.BUNNY,
+    val days: Set<DayOfWeek> = emptySet(),
+    val enabled: Boolean = true,
+    val snoozedUntil: Long = 0
+) {
+    init {
+        require(hour in 0..23 && minute in 0..59)
+        require(id.isNotBlank())
+    }
+
+    val timeText: String get() = String.format(Locale.ROOT, "%02d:%02d", hour, minute)
+    val repeatText: String get() = when {
+        days.isEmpty() -> "Once"
+        days.size == 7 -> "Every day"
+        days == DayOfWeek.entries.take(5).toSet() -> "Weekdays"
+        days.size > 3 -> "${days.size} days / week"
+        else -> days.sortedBy { it.value }.joinToString(" ") { it.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }
+    }
+
+    fun nextOccurrence(now: Instant, zone: ZoneId): Instant? {
+        if (snoozedUntil > now.toEpochMilli()) return Instant.ofEpochMilli(snoozedUntil)
+        if (!enabled) return null
+        val today = now.atZone(zone).toLocalDate()
+        return (0L..7L).asSequence().map { today.plusDays(it) }
+            .filter { days.isEmpty() || it.dayOfWeek in days }
+            .map { it.atTime(LocalTime.of(hour, minute)).atZone(zone).toInstant() }
+            .first { it > now }
+    }
+}
