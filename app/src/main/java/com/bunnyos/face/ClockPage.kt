@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -36,6 +37,11 @@ object ClockWorld {
 @Composable
 fun ClockPage(ctx: PageContext) {
     val scene = ClockWorld.scene
+    // the speaking clock warms up while the clock is on screen and falls quiet when it leaves
+    DisposableEffect(ctx.active) {
+        if (ctx.active) ClockWorld.context?.let { SpeakingClock.warm(it) }
+        onDispose { SpeakingClock.cancel("left the clock") }
+    }
     val frame = rememberFrames(ctx.active) { dt ->
         val (h, m, s) = ClockWorld.now()
         scene.update(dt, h, m, s.toInt(), s - s.toInt())
