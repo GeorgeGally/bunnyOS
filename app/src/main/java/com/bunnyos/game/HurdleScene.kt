@@ -18,7 +18,7 @@ import kotlin.math.sin
 private class Track(val field: Color, val band: Color, val line: Color, val jerseys: List<Color>, val skin: Color)
 
 private val tracks = listOf(
-    Track(Color(0xFF135F8B), Color(0xFF5EAFD8), Color(0xFFEAF3F6), listOf(Color(0xFF1E4F63), Color(0xFFF2D9B8), Color(0xFF2F7A4F)), Color(0xFFD79A72)),
+    Track(Color(0xFF135F8B), Color(0xFF5EAFD8), Color(0xFFEAF3F6), listOf(Color(0xFFF3E7D0), Color(0xFF1E4F63), Color(0xFF2F7A4F)), Color(0xFFD79A72)),
     Track(Color(0xFF8F3A10), Color(0xFFD0661F), Color(0xFFF7EFDF), listOf(Color(0xFF23303A), Color(0xFFF4E9D6), Color(0xFF3F6F4E)), Color(0xFFD9A07B)),
     Track(Color(0xFF2E4B3A), Color(0xFF57704F), Color(0xFFF4EFE2), listOf(Color(0xFFE9C25A), Color(0xFFF2E7D6), Color(0xFF22303A)), Color(0xFFCE9670)),
 )
@@ -150,58 +150,68 @@ internal class HurdleScene(private val game: HurdleGame) {
      * grey shadow the poster style wants.
      */
     /**
-     * A runner seen from above, drawn with volume: a rounded jersey lit from the top left, shoulders,
-     * arms out for balance, a head with its own shading, and the long shadow the poster style wants.
+     * A runner from directly above: shoulders wider than the waist, a head set into them, arms
+     * swinging one forward and one back, legs striding underneath, and a long shadow cast clear.
      */
     private fun DrawScope.runner(s: Float, xFrac: Float, yFrac: Float, k: Float, jersey: Color, skin: Color, height: Float, angle: Float) {
         val u = s * 0.001f * k
+        val r = 26f * u
         val cx = xFrac * s
         val cy = yFrac * s
-        val lift = height * 0.07f * s
-        val y = cy - lift
-        val stride = if (reduceMotion) 0f else sin(time * 13f) * 6f * u
-        val deep = blend(jersey, Color.Black, 0.30f)
-        val light = blend(jersey, Color.White, 0.30f)
-        val skinDeep = blend(skin, Color.Black, 0.28f)
+        val y = cy - height * 0.07f * s
+        val stride = if (reduceMotion) 0f else sin(time * 12f)
+        val deep = blend(jersey, Color.Black, 0.32f)
+        val light = blend(jersey, Color.White, 0.26f)
+        val skinDeep = blend(skin, Color.Black, 0.26f)
+        val hair = Color(0xFF241E1A)
+
+        fun limb(x0: Float, y0: Float, x1: Float, y1: Float, w: Float, colour: Color) =
+            drawLine(colour, Offset(cx + x0, y + y0), Offset(cx + x1, y + y1), w, StrokeCap.Round)
 
         withTransform({ rotate(angle, Offset(cx, cy)) }) {
-            // a long soft shadow, thrown away from the light
-            withTransform({ scale(1f, 0.28f, Offset(cx, cy)) }) {
-                drawCircle(Color.Black.copy(alpha = 0.20f - height * 0.08f), 52 * u, Offset(cx - 34 * u, cy + 58 * u))
+            // the shadow, stretched away from the light
+            withTransform({ scale(1f, 0.26f, Offset(cx, cy)) }) {
+                drawCircle(Color.Black.copy(alpha = 0.20f - height * 0.09f), 62 * u, Offset(cx - 40 * u, cy + 70 * u))
             }
-            // legs, then arms, both with a shaded underside so they read round
-            for (side in listOf(-1f, 1f)) {
-                val sway = side * stride
-                drawLine(skinDeep, Offset(cx + side * 8 * u, y + 14 * u), Offset(cx + side * 13 * u + sway * 0.4f, y + 40 * u), 10 * u, StrokeCap.Round)
-                drawLine(skin, Offset(cx + side * 8 * u - 1 * u, y + 13 * u), Offset(cx + side * 13 * u + sway * 0.4f - 1 * u, y + 38 * u), 8 * u, StrokeCap.Round)
-                drawLine(skinDeep, Offset(cx + side * 12 * u, y - 8 * u), Offset(cx + side * 26 * u, y + 8 * u - sway * 0.5f), 9 * u, StrokeCap.Round)
-                drawLine(skin, Offset(cx + side * 12 * u - 1 * u, y - 9 * u), Offset(cx + side * 26 * u - 1 * u, y + 6 * u - sway * 0.5f), 7 * u, StrokeCap.Round)
-            }
-            // the jersey: shoulders into a tapered back, lit from the top left
+            // legs: one driving back, one folding forward
+            limb(-0.5f * r, 0.9f * r, -0.6f * r + stride * 0.5f * r, 3.0f * r, 1.05f * r, skinDeep)
+            limb(-0.5f * r, 0.9f * r, -0.6f * r + stride * 0.5f * r, 3.0f * r, 0.8f * r, skin)
+            limb(0.5f * r, 0.9f * r, 0.6f * r - stride * 0.5f * r, 2.9f * r, 1.05f * r, skinDeep)
+            limb(0.5f * r, 0.9f * r, 0.6f * r - stride * 0.5f * r, 2.9f * r, 0.8f * r, skin)
+            // arms: opposite swing to the legs
+            limb(-1.3f * r, -0.5f * r, -1.7f * r - stride * 0.5f * r, -2.0f * r, 0.95f * r, skinDeep)
+            limb(-1.3f * r, -0.5f * r, -1.7f * r - stride * 0.5f * r, -2.0f * r, 0.7f * r, skin)
+            limb(1.3f * r, -0.5f * r, 1.7f * r + stride * 0.5f * r, 1.4f * r, 0.95f * r, skinDeep)
+            limb(1.3f * r, -0.5f * r, 1.7f * r + stride * 0.5f * r, 1.4f * r, 0.7f * r, skin)
+            // the jersey: broad shoulders narrowing to the waist
             val torso = Path().apply {
-                moveTo(cx, y - 30 * u)
-                quadraticTo(cx + 17 * u, y - 26 * u, cx + 16 * u, y - 6 * u)
-                quadraticTo(cx + 12 * u, y + 18 * u, cx, y + 22 * u)
-                quadraticTo(cx - 12 * u, y + 18 * u, cx - 16 * u, y - 6 * u)
-                quadraticTo(cx - 17 * u, y - 26 * u, cx, y - 30 * u)
+                moveTo(cx - 1.5f * r, y - 0.55f * r)
+                quadraticTo(cx, y - 1.15f * r, cx + 1.5f * r, y - 0.55f * r)
+                quadraticTo(cx + 1.25f * r, y + 0.5f * r, cx + 0.75f * r, y + 1.0f * r)
+                lineTo(cx - 0.75f * r, y + 1.0f * r)
+                quadraticTo(cx - 1.25f * r, y + 0.5f * r, cx - 1.5f * r, y - 0.55f * r)
                 close()
             }
             drawPath(
                 torso,
                 Brush.radialGradient(
-                    0f to light, 0.55f to jersey, 1f to deep,
-                    center = Offset(cx - 7 * u, y - 14 * u), radius = 34 * u,
+                    0f to light, 0.6f to jersey, 1f to deep,
+                    center = Offset(cx - 0.5f * r, y - 0.75f * r), radius = 2.6f * r,
                 ),
             )
-            // the head sits forward of the shoulders, with its own round shading
-            drawCircle(skinDeep, 9 * u, Offset(cx, y - 34 * u + 1.5f * u))
-            drawCircle(
-                Brush.radialGradient(
-                    0f to blend(skin, Color.White, 0.25f), 0.7f to skin, 1f to skinDeep,
-                    center = Offset(cx - 2.5f * u, y - 37 * u), radius = 11 * u,
-                ),
-                8 * u, Offset(cx, y - 34 * u),
+            // shorts over the hips, and a number panel on the back
+            drawRoundRect(
+                blend(jersey, Color.Black, 0.55f),
+                Offset(cx - 1.05f * r, y + 0.62f * r), Size(2.1f * r, 0.75f * r), CornerRadius(0.28f * r),
             )
+            drawRoundRect(
+                blend(jersey, Color.Black, 0.35f).copy(alpha = 0.55f),
+                Offset(cx - 0.5f * r, y - 0.45f * r), Size(1.0f * r, 1.05f * r), CornerRadius(0.22f * r),
+            )
+            // head set into the shoulders, hair on top, one ear catching the light
+            drawCircle(hair, 0.95f * r, Offset(cx, y - 1.55f * r))
+            drawCircle(blend(hair, Color.White, 0.22f), 0.55f * r, Offset(cx - 0.25f * r, y - 1.8f * r))
+            drawCircle(skin, 0.28f * r, Offset(cx + 0.8f * r, y - 1.45f * r))
         }
     }
 
