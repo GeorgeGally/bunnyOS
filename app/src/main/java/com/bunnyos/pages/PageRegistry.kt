@@ -5,6 +5,7 @@ import com.bunnyos.LITTLE_NOTES_PAGE_ID
 import com.bunnyos.LittleNotes
 import com.bunnyos.LittleNotesDeck
 import com.bunnyos.alarms.AlarmsPage
+import com.bunnyos.eightball.MagicEightBall
 import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.FacePage
@@ -77,6 +78,7 @@ object PageRegistry {
         ) { ctx -> GamesSection(ctx) },
         BunnyPage("orbit") { ctx -> com.bunnyos.orbit.OrbitPage(ctx) },
         BunnyPage(LITTLE_NOTES_PAGE_ID, scroll = LittleNotesDeck::step) { LittleNotes() },
+        BunnyPage("magic-eight-ball") { ctx -> MagicEightBall(ctx.active) },
     )
 
     const val HOME = 0
