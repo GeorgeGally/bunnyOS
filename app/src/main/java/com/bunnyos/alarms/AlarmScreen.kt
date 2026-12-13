@@ -276,7 +276,9 @@ internal fun AlarmScreen(
             footer = { PrimaryAction("Done", { back() }, Modifier.width(96.dp)) }) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 TimeWheel("Hour", hour, 24, field == "hour", { field = "hour" }) { hour = (hour + it + 24) % 24 }
-                AlarmText(":", 24, alarmPink, Modifier.width(8.dp))
+                Canvas(Modifier.width(8.dp).height(40.dp).offset(y=8.dp)) {
+                    for (dy in listOf(-5f,5f)) drawCircle(alarmPink,1.8.dp.toPx(),Offset(center.x,center.y+dy.dp.toPx()))
+                }
                 TimeWheel("Minute", minute, 60, field == "minute", { field = "minute" }) { minute = (minute + it + 60) % 60 }
             }
         }
