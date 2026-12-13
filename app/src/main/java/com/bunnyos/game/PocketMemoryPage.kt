@@ -23,7 +23,7 @@ import com.bunnyos.pages.PageContext
 import kotlin.random.Random
 
 /**
- * Pocket Memory's state, shared so the crown can reach it from the pager and so a round survives
+ * Peekaboo's state, shared so the crown can reach it from the pager and so a round survives
  * the page leaving composition. The round in progress lives in [PocketMemoryStore].
  */
 object PocketMemoryWorld {
@@ -47,10 +47,7 @@ object PocketMemoryWorld {
     private fun act(a: MemAction) {
         when (a) {
             MemAction.PLAY, MemAction.REPLAY -> { game.start(rnd.nextLong()); save() }
-            MemAction.HOME -> game.goHome()
             MemAction.RESUME -> { game.resume(); save() }
-            MemAction.PAUSE -> { game.pause(); save() }
-            MemAction.END -> { game.abandon(); store?.snapshot = "" }
         }
     }
 
@@ -82,6 +79,9 @@ object PocketMemoryWorld {
     /** The player left (app switched, screen asleep, page gone): hold the round and write it down. */
     fun leave() {
         game.pause()
+        // a finished board is not kept: coming back opens on the opening scene and a fresh deal
+        if (game.phase == MemPhase.DONE) { settle(); game.goHome() }
+        scene.restartIntro()
         save()
     }
 
@@ -98,8 +98,8 @@ object PocketMemoryWorld {
     /**
      * Debug-only staging for screenshots, e.g.
      * `adb shell am start -n com.bunnyos/.MainActivity --ei page 5 --es memory play`
-     * memory: home | play | mid | pause | done; memseed: N fixes the shuffle; memeasy: true for 2 pairs;
-     * memflips: "0,3" turns those tiles; memfocus: show the crown ring; mempose: pin an expression;
+     * memory: home | play | mid | pause | done; memseed: N fixes the shuffle; memeasy: true for 3 pairs;
+     * memflips: "0,3" turns those tiles; memfocus: show the crown ring;
      * memslow: set the slow-round count.
      */
     private fun pollDemo() {
@@ -108,7 +108,6 @@ object PocketMemoryWorld {
         seenIntent = intent
         val s = store ?: return
         if (intent.hasExtra("memslow")) { s.slowRun = intent.getIntExtra("memslow", 0); game.setSlowRun(s.slowRun) }
-        if (intent.hasExtra("mempose")) scene.pinnedPose = com.bunnyos.face.Expression.byName(intent.getStringExtra("mempose"))
         if (intent.hasExtra("memfocus")) scene.pinnedFocus = intent.getBooleanExtra("memfocus", false)
         val mode = intent.getStringExtra("memory") ?: return
         val seed = intent.getLongExtra("memseed", 7L)
@@ -151,7 +150,7 @@ private fun reducedMotion(context: Context) =
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
 /**
- * The Pocket Memory page. Taps turn tiles; the crown moves the focus ring; the side button and
+ * The Peekaboo page. Taps turn tiles; the crown moves the focus ring; the side button and
  * horizontal swipes belong to the pager. Leaving the page, the app or the screen holds the round.
  */
 @Composable
@@ -160,6 +159,7 @@ fun PocketMemoryPage(ctx: PageContext) {
     val view = LocalView.current
     PocketMemoryWorld.init(context)
     val scene = PocketMemoryWorld.scene
+    if (scene.art == null) scene.art = PeekArt(context.resources)
     scene.haptic = { strong ->
         view.performHapticFeedback(if (strong) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK)
     }
