@@ -5,7 +5,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -160,11 +161,9 @@ private fun GamesHome(ctx: PageContext) {
             }
         }
         Column(
-            Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 42.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(16.dp))
             GamePill("Star Garden", { starIcon() }) { GamesWorld.show(GamesWorld.STAR_GARDEN) }
             Spacer(Modifier.height(4.dp))
             GamePill("Peekaboo", { cardsIcon() }) { GamesWorld.show(GamesWorld.POCKET_MEMORY) }
@@ -178,6 +177,22 @@ private fun GamesHome(ctx: PageContext) {
                 val w = h * raceCar.width / raceCar.height
                 drawImage(raceCar, dstOffset = IntOffset((size.width.toInt() - w) / 2, 0), dstSize = IntSize(w, h))
             }) { GamesWorld.show(GamesWorld.RACE) }
+            Spacer(Modifier.height(4.dp))
+            GamePill("Hurdles", {
+                val w = size.width
+                val h = size.height
+                drawLine(Ink, Offset(w * 0.18f, h * 0.35f), Offset(w * 0.18f, h * 0.85f), w * 0.09f)
+                drawLine(Ink, Offset(w * 0.82f, h * 0.35f), Offset(w * 0.82f, h * 0.85f), w * 0.09f)
+                drawLine(Orange, Offset(w * 0.1f, h * 0.33f), Offset(w * 0.9f, h * 0.33f), w * 0.16f)
+            }) { GamesWorld.show(GamesWorld.HURDLES) }
+            Spacer(Modifier.height(4.dp))
+            GamePill("Maze", {
+                val r = size.minDimension * 0.43f
+                drawCircle(Color(0xFFF16B94), r, center)
+                drawCircle(CreamLit, r * 0.76f, center)
+                drawCircle(Color(0xFFF16B94), r * 0.52f, center)
+                drawCircle(Color(0xFFFFCF52), r * 0.29f, center)
+            }) { GamesWorld.show(GamesWorld.MAZE) }
         }
     }
 }
