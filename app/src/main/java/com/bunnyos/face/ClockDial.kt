@@ -76,6 +76,9 @@ class ClockHands {
     fun snap(h: Int, m: Int, s: Int) { init = false; update(0f, h, m, s) }
 }
 
+/** How far the analog ticks, numerals and hands reach beyond their base proportions. */
+private const val ANALOG_REACH = 1.12f
+
 class ClockDial {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -142,6 +145,7 @@ class ClockDial {
 
         val a = (analog.coerceIn(0f, 1f) * 255).toInt()
         if (a > 2) {
+            canvas.save(); canvas.scale(ANALOG_REACH, ANALOG_REACH, c, c)
             stroke.color = ClockPalette.INK; stroke.alpha = a; stroke.strokeWidth = r * 0.038f
             for (i in 0 until 12) {
                 if (i % 3 == 0) continue
@@ -155,6 +159,7 @@ class ClockDial {
             numeral(canvas, "6", c, polarY(c, r * 0.69f, 180f), h, a)
             numeral(canvas, "9", polarX(c, r * 0.69f, 270f), c, h, a)
             stroke.alpha = 255
+            canvas.restore()
         }
 
         if (night > 0.01f) {
@@ -191,6 +196,7 @@ class ClockDial {
         val r = size / 2f
         val c = size / 2f
 
+        canvas.save(); canvas.scale(ANALOG_REACH, ANALOG_REACH, c, c)
         handPath(path, hourDeg, r * 0.38f, r * 0.1f, r * 0.078f, c)
         val hourPath = Path(path)
         handPath(path, minuteDeg, r * 0.6f, r * 0.12f, r * 0.064f, c)
@@ -235,6 +241,7 @@ class ClockDial {
             canvas.drawCircle(c, c, r * 0.024f, fill)
         }
         stroke.alpha = 255; fill.alpha = 255
+        canvas.restore()
     }
 
     /** Elongated diamond: tip at `len`, tail at `tail`, widest (`w`) just past the pivot. */
