@@ -188,10 +188,10 @@ private fun GamesHome(ctx: PageContext) {
             Spacer(Modifier.height(4.dp))
             GamePill("Maze", {
                 val r = size.minDimension * 0.43f
-                drawCircle(Ink, r, center)
-                drawCircle(Cream, r * 0.76f, center)
-                drawCircle(Ink, r * 0.48f, center)
-                drawCircle(Orange, r * 0.32f, center + Offset(0f, r * 0.70f))
+                drawCircle(Color(0xFFF16B94), r, center)
+                drawCircle(CreamLit, r * 0.76f, center)
+                drawCircle(Color(0xFFF16B94), r * 0.52f, center)
+                drawCircle(Color(0xFFFFCF52), r * 0.29f, center)
             }) { GamesWorld.show(GamesWorld.MAZE) }
         }
     }
