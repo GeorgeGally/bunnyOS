@@ -240,6 +240,8 @@ class PocketMemoryScene(private val game: PocketMemoryGame) {
 
     /** A soft pool of warm shade, so a piece sits on the plate instead of floating. */
     private fun DrawScope.shade(at: Offset, rx: Float, ry: Float, alpha: Float) {
+        // a gradient cannot have no size, which a piece still popping in does
+        if (rx < 1f) return
         withTransform({ scale(1f, ry / rx, at) }) {
             drawCircle(
                 Brush.radialGradient(0.55f to Shade.copy(alpha = alpha), 1f to Shade.copy(alpha = 0f), center = at, radius = rx),
