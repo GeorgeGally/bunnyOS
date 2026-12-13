@@ -102,8 +102,8 @@ internal fun AlarmText(
             val baseline=this.size.height/2f-(paint.ascent()+paint.descent())/2f
             paint.shader=null; paint.color=Color.White.copy(alpha=color.alpha*.75f).toArgb()
             c.drawText(text,x,baseline+fitted*.045f,paint)
-            val lit=if(color==Color.White) 0xFFFFFFFF.toInt() else color.toArgb()
-            val dark=if(color==Color.White) 0xFFFFEBE8.toInt() else Color(color.red*.86f,color.green*.86f,color.blue*.86f,color.alpha).toArgb()
+            val lit=if(color==Color.White) 0xFFFFFFFF.toInt() else color.copy(alpha=1f).toArgb()
+            val dark=if(color==Color.White) 0xFFFFEBE8.toInt() else Color(color.red*.86f,color.green*.86f,color.blue*.86f).toArgb()
             paint.alpha=(color.alpha*255).toInt()
             paint.shader=LinearGradient(0f,baseline-fitted,0f,baseline,lit,dark,Shader.TileMode.CLAMP)
             c.drawText(text,x,baseline,paint)
