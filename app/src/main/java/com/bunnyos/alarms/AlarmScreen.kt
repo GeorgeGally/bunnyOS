@@ -106,7 +106,7 @@ private fun RoundScreen(
         val contentWidth = (maxWidth - 40.dp).coerceAtMost(184.dp)
         val diameter = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
         CompositionLocalProvider(LocalAlarmDiameter provides diameter) {
-        Column(Modifier.fillMaxSize().padding(bottom = bottomSpace), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().padding(top = 8.dp, bottom = bottomSpace), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.width(140.dp).height(if (hero) 32.dp else 40.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
                 if (onBack == null) Spacer(Modifier.width(44.dp)) else IconButton("Back", "back", onBack)
@@ -238,7 +238,7 @@ internal fun AlarmScreen(
                         Box(Modifier.size(48.dp).toggleable(active, role = Role.Switch) {
                             persist(alarm.copy(enabled = it, snoozedUntil = 0))
                         }.semantics { contentDescription = "Alarm ${alarm.timeText}" }, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(30.dp, 18.dp).clip(CircleShape).background(if (active) alarmInk else muted.copy(alpha = .28f))) {
+                            Box(Modifier.size(30.dp, 18.dp).clip(CircleShape).background(if (active) alarmPink else muted.copy(alpha = .22f))) {
                                 Box(Modifier.padding(3.dp).size(12.dp).align(if (active) Alignment.CenterEnd else Alignment.CenterStart)
                                     .background(cream, CircleShape))
                             }
@@ -303,19 +303,36 @@ internal fun AlarmScreen(
         }
         "days" -> RoundScreen("Repeat", onBack = { back() },
             footer = { PrimaryAction("Done", { back() }, Modifier.width(96.dp)) }) {
-            ScrollBody {
-                SettingsRow("Once", selected = dayMask == 0) { dayMask = 0 }
-                SettingsRow("Every day", selected = dayMask == 127) { dayMask = 127 }
-                SettingsRow("Weekdays", selected = dayMask == 31) { dayMask = 31 }
-                SettingsRow("Choose days", if (dayMask !in listOf(0, 31, 127)) "Custom" else null) { page = "week" }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (row in listOf(listOf("Once" to 0, "Every day" to 127), listOf("Weekdays" to 31, "Custom" to -1))) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        row.forEach { (label, mask) ->
+                            val chosen = if (mask == -1) dayMask !in listOf(0,31,127) else dayMask == mask
+                            MouldedPress(label, { if(mask == -1) page = "week" else dayMask = mask },
+                                Modifier.size(72.dp, 38.dp).semantics { stateDescription = if(chosen) "Selected" else "Not selected" }) {
+                                MouldedSurface(chosen, Modifier.fillMaxSize())
+                                AlarmText(label, 10, if(chosen) Color.White else alarmInk)
+                            }
+                        }
+                    }
+                }
             }
         }
         "week" -> RoundScreen("Days", onBack = { back() },
             footer = { PrimaryAction("Done", { page = "days" }, Modifier.width(96.dp)) }) {
-            ScrollBody {
-                DayOfWeek.entries.forEach { day ->
-                    SettingsRow(day.name.lowercase().replaceFirstChar(Char::uppercase), selected = day in days) {
-                        dayMask = dayMask xor (1 shl day.ordinal)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (row in listOf(DayOfWeek.entries.take(4),DayOfWeek.entries.drop(4))) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        row.forEach { day ->
+                            val selected = day in days
+                            val name=day.name.lowercase().replaceFirstChar(Char::uppercase)
+                            Box(Modifier.size(34.dp,34.dp)
+                                .toggleable(selected, role=Role.Checkbox) { dayMask = dayMask xor (1 shl day.ordinal) }
+                                .semantics { contentDescription=name }, contentAlignment=Alignment.Center) {
+                                MouldedSurface(selected,Modifier.fillMaxSize())
+                                AlarmText(name.take(3),10,if(selected) Color.White else alarmInk)
+                            }
+                        }
                     }
                 }
             }
