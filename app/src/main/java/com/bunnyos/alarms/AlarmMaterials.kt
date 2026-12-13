@@ -172,7 +172,7 @@ internal fun MouldedSurface(primary: Boolean, modifier: Modifier = Modifier, rou
 }
 
 @Composable
-private fun SplashBunny(modifier: Modifier = Modifier) {
+internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false) {
     val paint=remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     Canvas(modifier) {
         drawIntoCanvas {
@@ -196,11 +196,18 @@ private fun SplashBunny(modifier: Modifier = Modifier) {
             for (x in listOf(.57f,.78f)) {
                 val rect=RectF(w*(x-.035f),h*.625f,w*(x+.035f),h*.742f)
                 paint.alpha=255
-                paint.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
-                    0xFF6A5149.toInt(),0xFF302725.toInt(),Shader.TileMode.CLAMP)
-                c.drawOval(rect,paint); paint.shader=null
-                paint.color=0x88FFFFFF.toInt()
-                c.drawOval(RectF(rect.left+w*.012f,rect.top+h*.012f,rect.left+w*.027f,rect.top+h*.04f),paint)
+                if (asleep) {
+                    paint.shader=null; paint.color=0xFF71534B.toInt()
+                    paint.style=Paint.Style.STROKE; paint.strokeCap=Paint.Cap.ROUND; paint.strokeWidth=w*.021f
+                    c.drawArc(RectF(rect.left-w*.014f,rect.top,rect.right+w*.014f,rect.bottom-h*.035f),0f,180f,false,paint)
+                    paint.style=Paint.Style.FILL
+                } else {
+                    paint.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
+                        0xFF6A5149.toInt(),0xFF302725.toInt(),Shader.TileMode.CLAMP)
+                    c.drawOval(rect,paint); paint.shader=null
+                    paint.color=0x88FFFFFF.toInt()
+                    c.drawOval(RectF(rect.left+w*.012f,rect.top+h*.012f,rect.left+w*.027f,rect.top+h*.04f),paint)
+                }
             }
             paint.maskFilter=null; paint.shader=null
         }
@@ -213,7 +220,7 @@ internal fun AlarmWelcome(onStart: () -> Unit) {
         AlarmPlate(Modifier.fillMaxSize(), rings = true)
         val heroSize=maxWidth*.35f
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            SplashBunny(Modifier.size(heroSize))
+            AlarmBunny(Modifier.size(heroSize))
             AlarmText("Alarms",21)
             Spacer(Modifier.height(7.dp))
             MouldedPress("Open alarms",onStart,Modifier.size(48.dp)) {

@@ -217,11 +217,16 @@ internal fun AlarmScreen(
         return
     }
     when (page) {
-        "list" -> RoundScreen("Alarms", onBack = onClose,
-            footer = { PrimaryAction("+ Alarm", { edit(Alarm(UUID.randomUUID().toString())) }, Modifier.width(104.dp)) }) {
-            if (alarms.isEmpty()) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AlarmCharacter(AlarmSound.BUNNY, false, Modifier.size(48.dp))
-                AlarmText("No alarms yet", 12, muted)
+        "list" -> RoundScreen("Alarms", onBack = onClose, hero = alarms.isEmpty(),
+            footer = { PrimaryAction("+ Add alarm", { edit(Alarm(UUID.randomUUID().toString())) }, Modifier.width(116.dp)) }) {
+            if (alarms.isEmpty()) BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
+                val bunnySize=(maxHeight-47.dp).coerceAtMost(82.dp)
+                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                    AlarmBunny(Modifier.size(bunnySize),asleep=true)
+                    Spacer(Modifier.height(3.dp))
+                    AlarmText("Sleep easy",15)
+                    AlarmText("Set your first alarm",10,muted)
+                }
             } else ScrollBody {
                 if (!canNotify && alarms.any { it.enabled || it.snoozedUntil > 0 }) {
                     SettingsRow("Allow notifications", onClick = onRequestNotifications)
