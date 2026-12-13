@@ -18,6 +18,10 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.bunnyos.MainActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import com.bunnyos.pages.AppIntro
 import com.bunnyos.pages.PageContext
 
 @Composable
@@ -61,7 +65,12 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
         val ringing = AlarmPlaybackService.ringing
         if (ringing != null) AlarmRingingScreen(ringing,
             { answerAlarm(activity, ringing, true) }, { answerAlarm(activity, ringing, false) })
-        else AlarmScreen(canNotify, accessRevision,
+        else {
+        // the intro greets every arrival; leaving the page brings it back
+        var started by remember { mutableStateOf(false) }
+        LaunchedEffect(active) { if (!active) started = false }
+        Box {
+        AlarmScreen(canNotify, accessRevision,
             onRequestNotifications = {
                 if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     if (prefs.getBoolean("asked", false) && !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -74,6 +83,11 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
             },
             onRequestExact = { openAccess(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) },
             onClose = onClose)
+        AppIntro("Alarms", shown = !started, active = active, onStart = { started = true }, coverWhenIdle = true) {
+            AlarmCharacter(AlarmSound.BUNNY, false, Modifier.fillMaxSize())
+        }
+        }
+        }
     }
 }
 
