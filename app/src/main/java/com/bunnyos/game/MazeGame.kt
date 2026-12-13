@@ -19,7 +19,7 @@ internal data class MazeCell(val sector: Int, val ring: Int) {
 internal class MazeGame {
     companion object {
         const val SECTORS = 10
-        const val RINGS = 3
+        const val RINGS = 2
         val startCell = MazeCell(SECTORS / 2, RINGS - 1)
         val gate = MazeCell(0, 0)
         val center = MazeCell(0, -1)
@@ -65,13 +65,16 @@ internal class MazeGame {
         seed = newSeed
         doors.fill(0)
         val random = Random(seed)
+        // Three spaced crossings leave long cream arcs between the two lanes.
+        val offset = random.nextInt(SECTORS)
+        val crossings = (0 until 3).map { (offset + it * SECTORS / 3).mod(SECTORS) }
         val visited = mutableSetOf(startCell)
         val stack = ArrayDeque(listOf(startCell))
         while (stack.isNotEmpty()) {
             val current = stack.last()
             val options = MazeWay.entries.filter {
                 val next = current.neighbor(it)
-                next.ring in 0 until RINGS && next !in visited
+                next.ring in 0 until RINGS && next !in visited && (it.radial == 0 || current.sector in crossings)
             }
             if (options.isEmpty()) {
                 stack.removeLast()

@@ -93,7 +93,7 @@ internal fun MazePage(ctx: PageContext) {
     }
     Canvas(Modifier.fillMaxSize()
         .semantics {
-            contentDescription = "Maze. Tap a passage to roll the marble to the flag."
+            contentDescription = "Maze. Tap a passage to roll the marble to the smiling star."
             if (game.phase == MazePhase.HOME) onClick("Play Maze") { MazeWorld.start(); true }
         }
         .pointerInput(ctx.active) {

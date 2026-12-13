@@ -2,15 +2,17 @@ package com.bunnyos.game
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.bunnyos.R
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -23,8 +25,10 @@ import kotlin.math.sin
 internal object MazeDial {
     const val SIZE = 400f
     const val MID = SIZE / 2
-    const val OUTER = 173f
-    const val HUB = 57f
+    const val OUTER = 142f
+    const val HUB = 62f
+    const val WIDTH_SCALE = 1.035f
+    const val HEIGHT_SCALE = 0.915f
     const val SLICE = 360f / MazeGame.SECTORS
     fun lane(hub: Float) = (OUTER - hub) / MazeGame.RINGS
     fun radius(ring: Float, hub: Float) = if (ring < 0f) 0f else hub + (ring + 0.5f) * lane(hub)
@@ -33,53 +37,59 @@ internal object MazeDial {
     fun y(sector: Float, radius: Float) = MID + radius * sin(angle(sector) * PI / 180).toFloat()
 
     fun hit(x: Float, y: Float): MazeCell? {
-        val r = hypot(x - MID, y - MID)
+        val dx = (x - MID) / WIDTH_SCALE
+        val dy = (y - MID) / HEIGHT_SCALE
+        val r = hypot(dx, dy)
         if (r > OUTER + 8f) return null
         if (r < HUB) return MazeGame.center
-        val degrees = atan2(y - MID, x - MID) * 180 / PI + 90
+        val degrees = atan2(dy, dx) * 180 / PI + 90
         val sector = floor(degrees / SLICE + 0.5).toInt().mod(MazeGame.SECTORS)
         return MazeCell(sector, ((r - HUB) / lane(HUB)).toInt().coerceAtMost(MazeGame.RINGS - 1))
     }
 }
 
-private val ink = Color.rgb(40, 36, 31)
-private val ivory = Color.rgb(247, 238, 214)
-private val pool = Color.rgb(95, 193, 174)
-private val orange = Color.rgb(255, 103, 38)
+private val cocoa = Color.rgb(94, 44, 50)
+private val vanilla = Color.rgb(255, 244, 224)
 
 internal class MazeScene(private val game: MazeGame, context: Context) {
+    private val cover = BitmapFactory.decodeResource(context.resources, R.drawable.maze_cover)
+    private val flower = BitmapFactory.decodeResource(context.resources, R.drawable.maze_flower)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val font = Typeface.Builder(context.assets, "fonts/Fredoka.ttf")
         .setFontVariationSettings("'wght' 650").build()
     private var plate: Bitmap? = null
     private var plateSeed = 0L
-    private var plateHome = false
 
     fun draw(canvas: Canvas, width: Float, height: Float, best: Int) {
         val size = minOf(width, height)
         val pixels = size.roundToInt()
         if (pixels <= 0) return
         val home = game.phase == MazePhase.HOME
-        if (plate?.width != pixels || plateSeed != game.seed || plateHome != home) {
+        if (!home && (plate?.width != pixels || plateSeed != game.seed)) {
             val image = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
             Canvas(image).apply {
                 scale(pixels / MazeDial.SIZE, pixels / MazeDial.SIZE)
-                board(home)
+                board()
             }
             plate = image
-            plateHome = home
             plateSeed = game.seed
         }
         canvas.save()
         canvas.translate((width - size) / 2f, (height - size) / 2f)
         // The bitmap was rasterized at the viewport's physical pixel size.
-        canvas.drawBitmap(plate!!, null, Rect(0, 0, pixels, pixels), null)
+        canvas.drawBitmap(if (home) cover else requireNotNull(plate), null, Rect(0, 0, pixels, pixels), fill(Color.WHITE))
         canvas.scale(size / MazeDial.SIZE, size / MazeDial.SIZE)
-        if (home) canvas.cover(best) else canvas.play()
+        if (home) {
+            canvas.button(best)
+        } else {
+            canvas.scale(MazeDial.WIDTH_SCALE, MazeDial.HEIGHT_SCALE, MazeDial.MID, MazeDial.MID)
+            canvas.play()
+        }
         canvas.restore()
     }
 
     private fun fill(color: Int): Paint {
+        paint.maskFilter = null
         paint.shader = null
         paint.style = Paint.Style.FILL
         paint.color = color
@@ -89,12 +99,10 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
     private fun Canvas.disc(x: Float, y: Float, r: Float, color: Int) =
         drawCircle(x, y, r, fill(color))
 
-    private fun Canvas.board(home: Boolean) {
-        val hub = if (home) 91f else MazeDial.HUB
-        drawColor(Color.BLACK)
-        val p = fill(Color.WHITE)
-        p.shader = LinearGradient(57f, 43f, 344f, 365f, 0xFF514E43.toInt(), 0xFF242623.toInt(), Shader.TileMode.CLAMP)
-        drawCircle(200f, 200f, 180f, p)
+    private fun Canvas.board() {
+        val hub = MazeDial.HUB
+        drawBitmap(flower, null, Rect(0, 0, MazeDial.SIZE.toInt(), MazeDial.SIZE.toInt()), fill(Color.WHITE))
+        scale(MazeDial.WIDTH_SCALE, MazeDial.HEIGHT_SCALE, MazeDial.MID, MazeDial.MID)
         val rails = Path()
         for (ring in 0 until MazeGame.RINGS) {
             val inner = hub + MazeDial.lane(hub) * ring
@@ -113,36 +121,25 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
             }
         }
         rails.addCircle(200f, 200f, MazeDial.OUTER, Path.Direction.CW)
-        fun relief(color: Int, width: Float, lift: Float) {
+        // Shade the joined wall as one piece, including the rounded ends at every doorway.
+        fun relief(color: Int, width: Float, dx: Float, dy: Float, blur: Float = 0f) {
             val stroke = fill(color)
             stroke.strokeWidth = width
             stroke.style = Paint.Style.STROKE
             stroke.strokeCap = Paint.Cap.ROUND
             stroke.strokeJoin = Paint.Join.ROUND
+            if (blur > 0f) stroke.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
             save()
-            translate(0f, lift)
+            translate(dx, dy)
             drawPath(rails, stroke)
             restore()
         }
-        relief(0x820D100F.toInt(), 11f, 3.6f)
-        relief(0xFFB8A98E.toInt(), 8.5f, 1.8f)
-        relief(ivory, 7.4f, -0.5f)
-
-        if (!home) {
-            disc(200f, 202f, 26f, 0xFF68665A.toInt())
-            disc(200f, 200f, 26f, 0xFF202521.toInt())
-            disc(200f, 201f, 21f, 0xFF334941.toInt())
-            flag()
-        }
-    }
-
-    private fun Canvas.flag() {
-        drawRoundRect(192f, 189f, 195f, 212f, 1.5f, 1.5f, fill(ivory))
-        for (row in 0..1) for (col in 0..2) {
-            val x = 195f + col * 4.8f
-            val y = 189f + row * 4.8f
-            drawRect(x, y, x + 5f, y + 5f, fill(if ((row + col) % 2 == 0) ivory else pool))
-        }
+        relief(0xB5662133.toInt(), 19.2f, 1.5f, 5.5f, 3.6f)
+        relief(0xFFCA8F70.toInt(), 17.8f, 0.5f, 3.8f)
+        relief(0xFFE5BB98.toInt(), 17.9f, 0.4f, 2.4f)
+        relief(0xFFF4DCC0.toInt(), 17.8f, 0f, 0.6f)
+        relief(0xFFFFEED9.toInt(), 17.4f, 0f, -0.8f)
+        relief(0xFFFFF7E9.toInt(), 13f, -0.75f, -2f, 1.4f)
     }
 
     private fun Canvas.label(text: String, y: Float, size: Float, color: Int) {
@@ -153,13 +150,12 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
         drawText(text, 200f, y, p)
     }
 
-    private fun Canvas.cover(best: Int) {
-        label("Maze", 192f, 59f, ivory)
-        drawRoundRect(151f, 205f, 249f, 248f, 22f, 22f, fill(0xFF974021.toInt()))
-        drawRoundRect(151f, 202f, 249f, 244f, 21f, 21f, fill(orange))
-        label("Play", 231f, 25f, ink)
-        label(if (best > 0) "Best $best" else "Tap to roll", 268f, 20f, ivory)
-        marble(MazeDial.x(5f, MazeDial.radius(2f, 91f)), MazeDial.y(5f, MazeDial.radius(2f, 91f)), 9f)
+    private fun Canvas.button(best: Int) {
+        val text = if (best > 0) "Play · Best $best" else "Play"
+        val half = if (best > 0) 66f else 36f
+        drawRoundRect(200f - half, 336f, 200f + half, 367f, 16f, 16f, fill(0xFFC68873.toInt()))
+        drawRoundRect(200f - half, 333f, 200f + half, 364f, 16f, 16f, fill(vanilla))
+        label(text, 355f, 21f, cocoa)
     }
 
     private fun Canvas.play() {
@@ -181,7 +177,7 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
         }
         for (i in 1 until game.trail.size) segment(game.trail[i - 1], game.trail[i], 1f)
         game.heading?.let { segment(game.cell, game.cell.neighbor(it), game.progress) }
-        val stroke = fill(0xFFC88D64.toInt())
+        val stroke = fill(0xFFA53C5E.toInt())
         stroke.style = Paint.Style.STROKE
         stroke.strokeCap = Paint.Cap.ROUND
         stroke.strokeJoin = Paint.Join.ROUND
@@ -194,7 +190,7 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
                 val next = game.cell.neighbor(way)
                 if (next == MazeGame.center) continue
                 val r = MazeDial.radius(next.ring.toFloat(), MazeDial.HUB)
-                disc(MazeDial.x(next.sector.toFloat(), r), MazeDial.y(next.sector.toFloat(), r), 4f, 0xFFBAB3A2.toInt())
+                disc(MazeDial.x(next.sector.toFloat(), r), MazeDial.y(next.sector.toFloat(), r), 4f, 0xFFAE3D65.toInt())
             }
         }
         val cell = game.cell
@@ -206,18 +202,18 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
         val r = from + (to - from) * t
         val x = MazeDial.x(sector, r)
         val y = MazeDial.y(sector, r)
-        marble(x, y, 12.8f)
+        if (game.phase == MazePhase.SOLVING) marble(x, y, 8.2f)
         if (game.phase == MazePhase.ARRIVED) {
-            drawRoundRect(165f, 229f, 235f, 259f, 15f, 15f, fill(ink))
-            label("✓ " + game.solved, 251f, 20f, ivory)
+            drawRoundRect(165f, 229f, 235f, 259f, 15f, 15f, fill(vanilla))
+            label("✓ " + game.solved, 251f, 20f, cocoa)
         }
     }
 
     private fun Canvas.marble(x: Float, y: Float, r: Float) {
-        disc(x + 1f, y + 3f, r + 1f, 0x950F100E.toInt())
+        disc(x + 1f, y + 3f, r + 1f, 0x836A233A.toInt())
         val p = fill(Color.WHITE)
         p.shader = RadialGradient(x - r * 0.38f, y - r * 0.45f, r * 1.5f,
-            intArrayOf(0xFFFFC08A.toInt(), orange, 0xFFAE3D1B.toInt()), floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(0xFFC3F9FF.toInt(), 0xFF319EB5.toInt(), 0xFF1E617E.toInt()), floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
         drawCircle(x, y, r, p)
     }
 }
