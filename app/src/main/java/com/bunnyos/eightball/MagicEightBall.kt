@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import com.bunnyos.location.rememberResumed
 import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 private val answers = listOf(
     "It is\ncertain", "It is so", "Yes,\nindeed", "Definitely", "Count\non it",
@@ -33,13 +34,23 @@ private val answers = listOf(
 @Composable
 internal fun MagicEightBall(active: Boolean) {
     val awake = rememberResumed() && active
-    val scene = remember { EightBallScene() }
+    val context = LocalContext.current
+    val scene = remember(context) { EightBallScene(context.assets) }
+    val intro = remember { Animatable(1f) }
+    val opening = intro.value > 0f
+    LaunchedEffect(awake) {
+        intro.snapTo(1f)
+        if (awake) {
+            delay(3_000)
+            intro.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
+        }
+    }
     val turn = remember { Animatable(0f) }
     var answer by rememberSaveable { mutableIntStateOf(-1) }
     var pending by remember { mutableIntStateOf(-1) }
     val view = LocalView.current
     val ask = {
-        if (awake && pending < 0) {
+        if (awake && !opening && pending < 0) {
             pending = if (answer < 0) answers.indices.random() else
                 (answer + Random.nextInt(1, answers.size)) % answers.size
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -53,13 +64,17 @@ internal fun MagicEightBall(active: Boolean) {
             turn.snapTo(0f)
         }
     }
-    if (awake) ListenForShake(ask)
-    val description = answers.getOrNull(answer)?.replace('\n', ' ') ?: "Shake or tap to ask"
+    if (awake && !opening) ListenForShake(ask)
+    val description = if (opening) {
+        "Ask a yes/no question. Shake or tap for an answer."
+    } else {
+        answers.getOrNull(answer)?.replace('\n', ' ') ?: "Shake or tap to ask"
+    }
     Canvas(
         Modifier.fillMaxSize()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null, enabled = awake, role = Role.Button,
+                indication = null, enabled = awake && !opening, role = Role.Button,
                 onClickLabel = "Ask the Magic 8-Ball", onClick = ask,
             )
             .semantics {
@@ -69,8 +84,10 @@ internal fun MagicEightBall(active: Boolean) {
             }
     ) {
         drawIntoCanvas {
-            scene.draw(it.nativeCanvas, size.width, size.height, answers.getOrNull(answer),
-                answers.getOrNull(pending), turn.value)
+            scene.draw(it.nativeCanvas, size.width, size.height,
+                if (opening) null else answers.getOrNull(answer),
+                if (opening) null else answers.getOrNull(pending),
+                if (opening) 0f else turn.value, intro.value)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.bunnyos.eightball
 
+import android.content.res.AssetManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.CornerPathEffect
@@ -18,10 +19,11 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** Drawn in a 360-unit dial, with the ball and its markings sharing one local origin. */
-internal class EightBallScene {
+internal class EightBallScene(assets: AssetManager) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val blackType = Typeface.create("sans-serif-black", Typeface.NORMAL)
-    private val labelType = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val titleType = Typeface.Builder(assets, "fonts/Fredoka.ttf").setFontVariationSettings("'wght' 600").build()
+    private val labelType = Typeface.create("sans-serif", Typeface.NORMAL)
     private val answerType = Typeface.create("sans-serif-condensed", Typeface.BOLD)
     private val clamp = Shader.TileMode.CLAMP
     private val paper = RadialGradient(100f, 64f, 342f, 0xfffaf5e8.toInt(), 0xffd9cfbb.toInt(), clamp)
@@ -37,6 +39,8 @@ internal class EightBallScene {
         intArrayOf(0xff36469d.toInt(), 0xff202963.toInt(), 0xff10122d.toInt(), 0xff080910.toInt()), null, clamp)
     private val die = LinearGradient(-15f, -40f, 24f, 65f,
         0xff666ff0.toInt(), 0xff3848a6.toInt(), clamp)
+    private val bunny = RadialGradient(-24f, -40f, 102f,
+        intArrayOf(0xffffac70.toInt(), 0xffff682b.toInt(), 0xffd74313.toInt()), null, clamp)
     private val rounded = CornerPathEffect(5f)
     private val triangle = Path().apply {
         moveTo(-64f, -35f)
@@ -49,7 +53,7 @@ internal class EightBallScene {
     private val reflection = RadialGradient(0f, 0f, 1f,
         intArrayOf(0x66fff9e9, 0x22fff9e9, 0x00fff9e9), floatArrayOf(0f, .53f, 1f), clamp)
 
-    fun draw(canvas: Canvas, width: Float, height: Float, current: String?, next: String?, progress: Float) {
+    fun draw(canvas: Canvas, width: Float, height: Float, current: String?, next: String?, progress: Float, intro: Float) {
         val scale = min(width, height) / 360f
         canvas.withSave {
             translate(width / 2f, height / 2f)
@@ -58,10 +62,15 @@ internal class EightBallScene {
             drawPaint(fill(shader = paper))
 
             val lift = if (next == null) 0f else sin(PI.toFloat() * progress)
-            glow(186f, 271f, 85f, 12f, shadow)
-            glow(181f, 268f, 45f * (1f - .1f * lift), 5f, shadow)
+            if (intro > 0f) {
+                val layer = saveLayerAlpha(0f, 0f, 360f, 360f, (255 * intro).toInt())
+                opening()
+                restoreToCount(layer)
+            }
+            val layer = saveLayerAlpha(0f, 0f, 360f, 360f, (255 * (1f - intro)).toInt())
+            glow(186f, 294f, 85f, 12f, shadow)
             withSave {
-                translate(180f, 157f - 5f * lift)
+                translate(180f, 180f - 5f * lift)
                 drawCircle(0f, 0f, 113f, fill(shader = resin))
                 withSave {
                     rotate(-37f, -56f, -74f)
@@ -81,7 +90,7 @@ internal class EightBallScene {
                     window(if (progress >= .5f && next != null) next else current, visibility, lift)
                 }
             }
-            caption(if (current == null && next == null) "Shake or tap to ask" else "Shake or tap again")
+            restoreToCount(layer)
         }
     }
 
@@ -122,9 +131,51 @@ internal class EightBallScene {
         }
     }
 
-    private fun Canvas.caption(text: String) {
-        val ink = fill(0xff48453f.toInt()).apply { typeface = labelType; textSize = 17f }
-        drawText(text, 180f, 310f, ink)
+    private fun Canvas.opening() {
+        val title = fill(0xff1e1b19.toInt()).apply {
+            typeface = titleType
+            textSize = 33f
+        }
+        drawText("Magic 8-ball", 180f, 64f, title)
+        withSave {
+            translate(180f, 166f)
+            glow(2f, 88f, 56f, 7f, shadow)
+            for (side in listOf(-1f, 1f)) {
+                withSave {
+                    rotate(side * 12f, side * 21f, -32f)
+                    drawRoundRect(side * 21f - 12f, -87f, side * 21f + 12f, -25f, 13f, 13f, fill(shader = bunny))
+                    drawRoundRect(side * 21f - 5f, -76f, side * 21f + 5f, -39f, 6f, 6f, fill(0xffffd8b6.toInt()))
+                }
+            }
+            drawCircle(0f, -18f, 41f, fill(shader = bunny))
+            for (side in listOf(-1f, 1f)) {
+                drawRoundRect(side * 15f - 3f, -29f, side * 15f + 3f, -19f, 4f, 4f, fill(0xff342019.toInt()))
+                drawCircle(side * 24f, -10f, 6f, fill(0xffffa877.toInt()))
+            }
+            drawCircle(0f, -9f, 3f, fill(0xff73381f.toInt()))
+            val smile = fill(0xff73381f.toInt()).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+                strokeCap = Paint.Cap.ROUND
+            }
+            drawArc(-6f, -7f, 6f, 2f, 12f, 156f, false, smile)
+            withSave {
+                translate(0f, 37f)
+                scale(.44f, .44f)
+                drawCircle(0f, 0f, 113f, fill(shader = resin))
+                glow(-56f, -74f, 30f, 10f, reflection)
+                number()
+            }
+            for (side in listOf(-1f, 1f)) {
+                drawOval(side * 43f - 10f, 29f, side * 43f + 10f, 55f, fill(shader = bunny))
+            }
+        }
+        val instruction = fill(0xff48453f.toInt()).apply {
+            typeface = labelType
+            textSize = 17f
+        }
+        drawText("Ask a yes/no question.", 180f, 285f, instruction)
+        drawText("Shake or tap for an answer.", 180f, 308f, instruction)
     }
 
     private fun Canvas.glow(x: Float, y: Float, rx: Float, ry: Float, light: Shader) = withSave {
@@ -137,5 +188,6 @@ internal class EightBallScene {
         this.shader = shader
         this.color = color
         pathEffect = null
+        style = Paint.Style.FILL
     }
 }
