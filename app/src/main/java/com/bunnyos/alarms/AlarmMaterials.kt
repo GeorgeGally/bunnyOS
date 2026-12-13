@@ -20,18 +20,62 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bunnyos.face.ClockDial
-import com.bunnyos.face.ClockPalette
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.toArgb
+import android.graphics.*
 import com.bunnyos.face.Glyphs
 import com.bunnyos.music.MusicType
 
 internal val LocalAlarmDiameter = staticCompositionLocalOf { 450f }
 
-internal val alarmInk = Color(ClockPalette.INK)
+internal val alarmInk = Color(0xFF714D47)
+internal val alarmPink = Color(0xFFF587A3)
+private const val IVORY = 0xFFFFF6F0.toInt()
+private const val BLUSH = 0xFFF7E4E2.toInt()
+private const val ROSE = 0xFFF58BA6.toInt()
+private const val ROSE_SHADE = 0xFFD96786.toInt()
+
+private fun Paint.softShadow(radius: Float, color: Int) {
+    shader = null; this.color = color
+    maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
+}
 
 @Composable
 internal fun AlarmPlate(modifier: Modifier = Modifier) {
-    val dial = remember { ClockDial() }
-    Canvas(modifier) { drawIntoCanvas { dial.drawDial(it.nativeCanvas, size.minDimension, 0f, 0f) } }
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    Canvas(modifier) {
+        drawIntoCanvas {
+            val c = it.nativeCanvas
+            val r = size.minDimension / 2f
+            val x = center.x; val y = center.y
+            fun disc(radius: Float, lit: Int, shade: Int, offset: Float = .24f) {
+                paint.maskFilter = null; paint.alpha=255
+                paint.shader = RadialGradient(x-r*offset, y-r*.48f, r*1.6f,
+                    lit, shade, Shader.TileMode.CLAMP)
+                c.drawCircle(x,y,radius,paint)
+                paint.shader = null
+            }
+            disc(r, IVORY, 0xFFE1C5BE.toInt())
+            // A recessed pink channel between the ivory case and its rounded inner lip.
+            paint.softShadow(r*.026f, 0x5588504E)
+            c.drawCircle(x+r*.008f,y+r*.014f,r*.926f,paint)
+            disc(r*.927f, 0xFFFFB7C8.toInt(), ROSE_SHADE)
+            paint.softShadow(r*.018f, 0x559A4D63)
+            c.drawCircle(x,y-r*.018f,r*.872f,paint)
+            disc(r*.866f, 0xFFFFFAF6.toInt(), 0xFFECC3C7.toInt())
+            paint.softShadow(r*.025f, 0x558F5B55)
+            c.drawCircle(x+r*.006f,y+r*.016f,r*.812f,paint)
+            disc(r*.807f, 0xFFFFF5F0.toInt(), BLUSH)
+            // Soft inner shade is clipped into the face, like a moulded bowl.
+            c.save()
+            c.clipPath(Path().apply { addCircle(x,y,r*.807f,Path.Direction.CW) })
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = r*.018f
+            paint.softShadow(r*.026f, 0x55985758)
+            c.drawCircle(x+r*.012f,y+r*.025f,r*.814f,paint)
+            c.restore()
+            paint.maskFilter=null; paint.style=Paint.Style.FILL
+        }
+    }
 }
 
 @Composable
@@ -41,15 +85,16 @@ internal fun AlarmText(
 ) {
     val context = LocalContext.current
     MusicType.load(context)
+    val face = remember(context) {
+        Typeface.Builder(context.assets, "fonts/Fredoka.ttf").setFontVariationSettings("'wght' 600, 'wdth' 100").build()
+    }
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+
     val density = LocalDensity.current
     val pixels = with(density) { size.sp.toPx() }
     val naturalWidth = MusicType.width(text, pixels)
     val width = with(density) { (naturalWidth + 4.dp.toPx()).toDp() }
     val height = with(density) { (pixels * 1.65f).toDp() }
-    val tone = when (color) {
-        Color.White -> MusicType.Tone.WHITE
-        else -> if (color.copy(alpha = 1f) == muted) MusicType.Tone.SOFT else MusicType.Tone.INK
-    }
     Canvas(modifier.width(width).height(height).semantics { contentDescription = text }) {
         val fitted = pixels * minOf(1f, (this.size.width - 2.dp.toPx()).coerceAtLeast(1f) / naturalWidth.coerceAtLeast(1f))
         val x = when (align) {
@@ -57,63 +102,99 @@ internal fun AlarmText(
             TextAlign.End -> this.size.width - MusicType.width(text, fitted) / 2f - 1.dp.toPx()
             else -> this.size.width / 2f
         }
-        drawIntoCanvas { MusicType.draw(it.nativeCanvas, text, x, this.size.height / 2f, fitted, tone, color.alpha) }
+        drawIntoCanvas {
+            val c = it.nativeCanvas
+            paint.typeface=face; paint.textSize=fitted; paint.textAlign=Paint.Align.CENTER
+            val baseline=this.size.height/2f-(paint.ascent()+paint.descent())/2f
+            paint.shader=null; paint.color=Color.White.copy(alpha=color.alpha*.75f).toArgb()
+            c.drawText(text,x,baseline+fitted*.045f,paint)
+            val lit=if(color==Color.White) 0xFFFFFFFF.toInt() else color.toArgb()
+            val dark=if(color==Color.White) 0xFFFFEBE8.toInt() else Color(color.red*.86f,color.green*.86f,color.blue*.86f,color.alpha).toArgb()
+            paint.alpha=(color.alpha*255).toInt()
+            paint.shader=LinearGradient(0f,baseline-fitted,0f,baseline,lit,dark,Shader.TileMode.CLAMP)
+            c.drawText(text,x,baseline,paint)
+            paint.shader=null
+        }
     }
 }
 
 @Composable
 internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false) {
-    val dial = remember { ClockDial() }
-    val reference = LocalAlarmDiameter.current
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style=Paint.Style.STROKE; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
+    } }
+    val path = remember { Path() }
+    val dots = remember { FloatArray(3) }
     Canvas(modifier.semantics { contentDescription = text }) {
         val glyphWidth = Glyphs.width(text, ClockDial.DIGIT_GAP, tabular = true)
-        val height = minOf(size.height * .66f, size.width * .88f * 10f / (glyphWidth + 3f))
-        val factor = height / (reference / 2f * ClockDial.DIGIT_H)
+        val h = minOf(size.height*.66f, size.width*.88f*10f/(glyphWidth+3f))
         drawIntoCanvas {
-            dial.drawPuffyText(it.nativeCanvas, reference, text, size.width / 2f, size.height / 2f,
-                factor, 1f, orange = selected)
+            val c=it.nativeCanvas
+            Glyphs.path(path,text,center.x,center.y,h,ClockDial.DIGIT_GAP,dots,tabular=true)
+            paint.strokeWidth=h*.245f
+            paint.softShadow(h*.06f, 0x407F4B45)
+            c.save(); c.translate(h*.015f,h*.06f); c.drawPath(path,paint); c.restore()
+            paint.maskFilter=null; paint.alpha=255
+            paint.shader=LinearGradient(0f,center.y-h*.5f,0f,center.y+h*.6f,
+                if(selected) 0xFFFFB4C6.toInt() else 0xFF967169.toInt(),
+                if(selected) ROSE_SHADE else 0xFF67433F.toInt(),Shader.TileMode.CLAMP)
+            c.drawPath(path,paint); paint.shader=null
+            if (!dots[0].isNaN()) {
+                paint.style=Paint.Style.FILL; paint.color=ROSE
+                c.drawCircle(dots[0],dots[1],h*.09f,paint)
+                c.drawCircle(dots[0],dots[2],h*.09f,paint)
+                paint.style=Paint.Style.STROKE
+            }
         }
     }
 }
 
 @Composable
 internal fun MouldedSurface(primary: Boolean, modifier: Modifier = Modifier, round: Boolean = false) {
-    val dial = remember { ClockDial() }
-    val reference = LocalAlarmDiameter.current
-    val fill = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
-    val stroke = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { strokeCap = android.graphics.Paint.Cap.ROUND } }
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     Canvas(modifier) {
         drawIntoCanvas {
-            val canvas = it.nativeCanvas
-            if (round) {
-                dial.drawButton(canvas, reference, center.x, center.y, size.minDimension * .41f,
-                    primary, -1, 1f)
-            } else {
-                val hw = size.width * .43f
-                val hh = size.height * .35f
-                val lit = if (primary) ClockPalette.ORANGE_LIT else ClockPalette.DIAL_LIT
-                val body = if (primary) ClockPalette.ORANGE else ClockPalette.DIAL
-                val shade = if (primary) ClockPalette.ORANGE_SHADE else ClockPalette.DIAL_SHADE
-                canvas.save()
-                canvas.translate(center.x, center.y)
-                fill.shader = null
-                fill.color = android.graphics.Color.BLACK
-                fill.alpha = 68
-                fill.maskFilter = android.graphics.BlurMaskFilter(hh * .23f, android.graphics.BlurMaskFilter.Blur.NORMAL)
-                canvas.drawRoundRect(-hw + 1.dp.toPx(), -hh + 3.dp.toPx(), hw + 1.dp.toPx(), hh + 3.dp.toPx(), hh, hh, fill)
-                fill.maskFilter = null
-                fill.shader = android.graphics.RadialGradient(-hw * .4f, -hh * .9f, hw * 1.6f,
-                    intArrayOf(lit, body, shade), floatArrayOf(0f, .45f, 1f), android.graphics.Shader.TileMode.CLAMP)
-                fill.alpha = 255
-                canvas.drawRoundRect(-hw, -hh, hw, hh, hh, hh, fill)
-                fill.shader = null
-                stroke.color = android.graphics.Color.WHITE
-                stroke.alpha = 140
-                stroke.strokeWidth = hh * .12f
-                stroke.maskFilter = android.graphics.BlurMaskFilter(hh * .08f, android.graphics.BlurMaskFilter.Blur.NORMAL)
-                canvas.drawLine(-hw + hh * .9f, -hh * .66f, hw * .1f, -hh * .66f, stroke)
-                stroke.maskFilter = null
-                canvas.restore()
+            val c=it.nativeCanvas
+            val hw=if(round) size.minDimension*.42f else size.width*.46f
+            val hh=if(round) hw else size.height*.38f
+            val x=center.x; val y=center.y
+            val rect=RectF(x-hw,y-hh,x+hw,y+hh)
+            paint.softShadow(hh*.25f,0x508D4B52)
+            c.save(); c.translate(hh*.03f,hh*.16f)
+            c.drawRoundRect(rect,hh,hh,paint); c.restore()
+            paint.maskFilter=null; paint.alpha=255
+            paint.shader=LinearGradient(x-hw,y-hh,x+hw*.3f,y+hh,
+                intArrayOf(if(primary) 0xFFFFB3C6.toInt() else IVORY,
+                    if(primary) ROSE else 0xFFF9E7E3.toInt(),
+                    if(primary) ROSE_SHADE else 0xFFE7C9C4.toInt()),
+                floatArrayOf(0f,.6f,1f),Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect,hh,hh,paint); paint.shader=null
+            paint.style=Paint.Style.STROKE; paint.strokeWidth=hh*.035f
+            paint.color=0x88FFFFFF.toInt()
+            c.drawRoundRect(RectF(rect.left+1,rect.top+1,rect.right-1,rect.bottom-1),hh,hh,paint)
+            paint.style=Paint.Style.FILL
+        }
+    }
+}
+
+@Composable
+internal fun AlarmWelcome(onStart: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
+        AlarmPlate(Modifier.fillMaxSize())
+        val heroSize=maxWidth*.35f
+        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+            AlarmCharacter(AlarmSound.BUNNY,false,Modifier.size(heroSize),interactive=true)
+            AlarmText("Alarms",21)
+            Spacer(Modifier.height(7.dp))
+            MouldedPress("Open alarms",onStart,Modifier.size(48.dp)) {
+                MouldedSurface(true,Modifier.fillMaxSize(),round=true)
+                Canvas(Modifier.size(18.dp)) {
+                    drawPath(androidx.compose.ui.graphics.Path().apply {
+                        moveTo(size.width*.25f,size.height*.14f)
+                        lineTo(size.width*.82f,size.height*.5f)
+                        lineTo(size.width*.25f,size.height*.86f); close()
+                    },Color.White)
+                }
             }
         }
     }

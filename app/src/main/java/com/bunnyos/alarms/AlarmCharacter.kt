@@ -15,9 +15,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 
-internal val cream = Color(0xFFF2ECE1)
-internal val orange = Color(0xFFFF5A1F)
-internal val muted = Color(0xFF81766B)
+internal val cream = Color(0xFFFFF4EF)
+internal val orange = Color(0xFFF587A3)
+internal val muted = Color(0xFFA18179)
 internal val charcoal = Color(0xFF24211E)
 
 private data class Voxel(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float, val color: Color, val layer: Int = 0)

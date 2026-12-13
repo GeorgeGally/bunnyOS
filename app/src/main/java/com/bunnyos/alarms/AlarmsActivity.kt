@@ -21,7 +21,6 @@ import com.bunnyos.MainActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import com.bunnyos.pages.AppIntro
 import com.bunnyos.pages.PageContext
 
 @Composable
@@ -83,9 +82,7 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
             },
             onRequestExact = { openAccess(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) },
             onClose = onClose)
-        AppIntro("Alarms", shown = !started, active = active, onStart = { started = true }, coverWhenIdle = true) {
-            AlarmCharacter(AlarmSound.BUNNY, false, Modifier.fillMaxSize())
-        }
+        if (!started) AlarmWelcome { started = true }
         }
         }
     }
