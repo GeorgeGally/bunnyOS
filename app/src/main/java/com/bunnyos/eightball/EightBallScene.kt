@@ -53,6 +53,9 @@ internal class EightBallScene(assets: AssetManager) {
     private val reflection = RadialGradient(0f, 0f, 1f,
         intArrayOf(0x66fff9e9, 0x22fff9e9, 0x00fff9e9), floatArrayOf(0f, .53f, 1f), clamp)
 
+    /** How much larger than its 113-unit drawing the ball is shown; 1.35 nearly fills the dial. */
+    private val BALL = 1.35f
+
     fun draw(canvas: Canvas, width: Float, height: Float, current: String?, next: String?, progress: Float, intro: Float) {
         val scale = min(width, height) / 360f
         canvas.withSave {
@@ -68,9 +71,10 @@ internal class EightBallScene(assets: AssetManager) {
                 restoreToCount(layer)
             }
             val layer = saveLayerAlpha(0f, 0f, 360f, 360f, (255 * (1f - intro)).toInt())
-            glow(186f, 294f, 85f, 12f, shadow)
+            glow(180f + 6f * BALL, 180f + 114f * BALL, 85f * BALL, 12f, shadow)
             withSave {
                 translate(180f, 180f - 5f * lift)
+                scale(BALL, BALL)
                 drawCircle(0f, 0f, 113f, fill(shader = resin))
                 withSave {
                     rotate(-37f, -56f, -74f)
