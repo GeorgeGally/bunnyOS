@@ -113,7 +113,7 @@ internal fun AlarmText(
 }
 
 @Composable
-internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false, alignStart: Boolean = false) {
+internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false, alignStart: Boolean = false, colonColor: Color = alarmPink) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style=Paint.Style.STROKE; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
     } }
@@ -150,7 +150,7 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
                 if(selected) ROSE_SHADE else 0xFF67433F.toInt(),Shader.TileMode.CLAMP)
             c.drawPath(path,paint); paint.shader=null
             if (!dots[0].isNaN()) {
-                paint.style=Paint.Style.FILL; paint.color=ROSE
+                paint.style=Paint.Style.FILL; paint.color=colonColor.toArgb()
                 c.drawCircle(dots[0],dots[1],h*.09f,paint)
                 c.drawCircle(dots[0],dots[2],h*.09f,paint)
                 paint.style=Paint.Style.STROKE
@@ -188,7 +188,7 @@ internal fun MouldedSurface(primary: Boolean, modifier: Modifier = Modifier, rou
 }
 
 @Composable
-internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false) {
+internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false, waking: Boolean = false) {
     val paint=remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     Canvas(modifier) {
         drawIntoCanvas {
@@ -223,6 +223,13 @@ internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false) 
                     c.drawOval(rect,paint); paint.shader=null
                     paint.color=0x88FFFFFF.toInt()
                     c.drawOval(RectF(rect.left+w*.012f,rect.top+h*.012f,rect.left+w*.027f,rect.top+h*.04f),paint)
+                }
+            }
+            if (waking) {
+                paint.shader=null; paint.color=ROSE; paint.alpha=255
+                paint.strokeWidth=w*.045f; paint.strokeCap=Paint.Cap.ROUND
+                for (ray in listOf(floatArrayOf(.83f,.19f,.87f,.08f),floatArrayOf(.93f,.27f,1.00f,.19f),floatArrayOf(.97f,.38f,1.07f,.36f))) {
+                    c.drawLine(w*ray[0],h*ray[1],w*ray[2],h*ray[3],paint)
                 }
             }
             paint.maskFilter=null; paint.shader=null
@@ -275,26 +282,6 @@ internal fun AlarmSetting(label: String, value: String, compact: Boolean, onClic
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
             AlarmText(label,9,muted)
             AlarmText(value,12)
-        }
-    }
-}
-
-@Composable
-internal fun AlarmCardSurface(modifier: Modifier = Modifier) {
-    val paint=remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    Canvas(modifier) {
-        drawIntoCanvas {
-            val c=it.nativeCanvas
-            val inset=4.dp.toPx(); val radius=19.dp.toPx()
-            val rect=RectF(inset,inset,size.width-inset,size.height-inset)
-            paint.softShadow(4.dp.toPx(),0x258F5A52)
-            c.save(); c.translate(0f,2.dp.toPx()); c.drawRoundRect(rect,radius,radius,paint); c.restore()
-            paint.maskFilter=null; paint.alpha=255
-            paint.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
-                IVORY,0xFFF6DFDB.toInt(),Shader.TileMode.CLAMP)
-            c.drawRoundRect(rect,radius,radius,paint); paint.shader=null
-            paint.color=0xBBFFFFFF.toInt(); paint.style=Paint.Style.STROKE; paint.strokeWidth=1.dp.toPx()
-            c.drawRoundRect(rect,radius,radius,paint); paint.style=Paint.Style.FILL
         }
     }
 }

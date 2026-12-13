@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
@@ -220,15 +221,14 @@ internal fun AlarmScreen(
         "list" -> RoundScreen("Alarms", onBack = onClose, hero = alarms.isEmpty(),
             footer = { PrimaryAction("+ Add alarm", { edit(Alarm(UUID.randomUUID().toString())) }, Modifier.width(116.dp)) }) {
             if (alarms.isEmpty()) BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
-                val bunnySize=(maxHeight-47.dp).coerceAtMost(82.dp)
+                val bunnySize=(maxHeight-29.dp).coerceAtMost(94.dp)
                 Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                    AlarmBunny(Modifier.size(bunnySize),asleep=true)
+                    AlarmBunny(Modifier.size(bunnySize),waking=true)
                     Spacer(Modifier.height(3.dp))
-                    AlarmText("Sleep easy",15)
-                    AlarmText("Set your first alarm",10,muted)
+                    AlarmText("No alarms yet",14)
                 }
             } else BoxWithConstraints(Modifier.fillMaxSize()) {
-                val cardHeight=(maxHeight-8.dp).coerceIn(72.dp,92.dp)
+                val rowHeight=((maxHeight-4.dp)/2).coerceIn(46.dp,64.dp)
                 ScrollBody {
                     if (!canNotify && alarms.any { it.enabled || it.snoozedUntil > 0 }) {
                         SettingsRow("Allow notifications", onClick = onRequestNotifications)
@@ -236,24 +236,20 @@ internal fun AlarmScreen(
                     Spacer(Modifier.height(4.dp))
                     alarms.forEach { alarm ->
                         val active=alarm.enabled || alarm.snoozedUntil > System.currentTimeMillis()
-                        val voice=if(alarm.sound==AlarmSound.BUNNY) "Bunny" else alarm.sound.title
                         val schedule=if(alarm.snoozedUntil > System.currentTimeMillis()) "Snoozed · 5 min" else alarm.repeatText
-                        Box(Modifier.fillMaxWidth().height(cardHeight)
-                            .clip(RoundedCornerShape(22.dp)).clickable(role=Role.Button) { edit(alarm) }
-                            .semantics { contentDescription="Edit alarm ${alarm.timeText}" }) {
-                            AlarmCardSurface(Modifier.fillMaxSize())
-                            Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=6.dp),
-                                verticalArrangement=Arrangement.Center) {
-                                Row(Modifier.fillMaxWidth().height(40.dp),verticalAlignment=Alignment.CenterVertically) {
-                                    AlarmDigits(alarm.timeText,Modifier.weight(1f).height(36.dp),alignStart=true)
-                                    AlarmSwitch(active,Modifier.size(40.dp).toggleable(active,role=Role.Switch) {
-                                        persist(alarm.copy(enabled=it,snoozedUntil=0))
-                                    }.semantics { contentDescription="Alarm ${alarm.timeText}" })
-                                }
-                                AlarmText("$schedule · $voice",10,muted,Modifier.fillMaxWidth(),align=TextAlign.Start)
+                        Row(Modifier.fillMaxWidth().height(rowHeight).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                .clickable(role=Role.Button) { edit(alarm) }
+                                .semantics { contentDescription="Edit alarm ${alarm.timeText}" }
+                                .alpha(if(active) 1f else .38f)) {
+                                AlarmDigits(alarm.timeText,Modifier.fillMaxWidth().height(30.dp),alignStart=true,colonColor=alarmInk)
+                                AlarmText(schedule,10,alarmInk,Modifier.fillMaxWidth(),align=TextAlign.Start)
                             }
+                            AlarmSwitch(active,Modifier.size(44.dp).toggleable(active,role=Role.Switch) {
+                                persist(alarm.copy(enabled=it,snoozedUntil=0))
+                            }.semantics { contentDescription="Alarm ${alarm.timeText}" })
                         }
-                        Spacer(Modifier.height(6.dp))
+                        if (alarm != alarms.last()) Box(Modifier.fillMaxWidth().padding(horizontal=8.dp).height(1.dp).background(muted.copy(alpha=.18f)))
                     }
                 }
             }
