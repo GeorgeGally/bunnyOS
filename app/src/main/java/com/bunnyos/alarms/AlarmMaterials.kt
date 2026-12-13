@@ -41,7 +41,7 @@ private fun Paint.softShadow(radius: Float, color: Int) {
 }
 
 @Composable
-internal fun AlarmPlate(modifier: Modifier = Modifier) {
+internal fun AlarmPlate(modifier: Modifier = Modifier, rings: Boolean = false) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     Canvas(modifier) {
         drawIntoCanvas {
@@ -56,6 +56,17 @@ internal fun AlarmPlate(modifier: Modifier = Modifier) {
                 paint.shader = null
             }
             disc(r, IVORY, BLUSH)
+            if (rings) {
+                paint.softShadow(r*.026f, 0x5588504E)
+                c.drawCircle(x+r*.008f,y+r*.014f,r*.926f,paint)
+                disc(r*.927f, 0xFFFFB7C8.toInt(), ROSE_SHADE)
+                paint.softShadow(r*.018f, 0x559A4D63)
+                c.drawCircle(x,y-r*.018f,r*.872f,paint)
+                disc(r*.866f, 0xFFFFFAF6.toInt(), 0xFFECC3C7.toInt())
+                paint.softShadow(r*.025f, 0x558F5B55)
+                c.drawCircle(x+r*.006f,y+r*.016f,r*.812f,paint)
+                disc(r*.807f, IVORY, BLUSH)
+            }
             paint.maskFilter=null; paint.style=Paint.Style.FILL
         }
     }
@@ -161,12 +172,48 @@ internal fun MouldedSurface(primary: Boolean, modifier: Modifier = Modifier, rou
 }
 
 @Composable
+private fun SplashBunny(modifier: Modifier = Modifier) {
+    val paint=remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    Canvas(modifier) {
+        drawIntoCanvas {
+            val c=it.nativeCanvas
+            val w=size.width; val h=size.height
+            fun clay(rect: RectF, rotation: Float = 0f) {
+                c.save()
+                c.rotate(rotation,rect.centerX(),rect.centerY())
+                paint.maskFilter=null; paint.alpha=255
+                paint.shader=RadialGradient(rect.left+rect.width()*.3f,rect.top+rect.height()*.22f,
+                    rect.width()*1.25f, intArrayOf(0xFFFFFDFA.toInt(),0xFFF5E6DF.toInt(),0xFFE4BDAF.toInt()),
+                    floatArrayOf(0f,.65f,1f),Shader.TileMode.CLAMP)
+                c.drawOval(rect,paint); paint.shader=null
+                c.restore()
+            }
+            paint.softShadow(w*.055f,0x408F5A4A)
+            c.drawOval(RectF(w*.17f,h*.78f,w*.89f,h*.97f),paint)
+            clay(RectF(w*.27f,h*.035f,w*.49f,h*.57f),-13f)
+            clay(RectF(w*.56f,h*.015f,w*.78f,h*.55f),5f)
+            clay(RectF(w*.075f,h*.37f,w*.94f,h*.94f))
+            for (x in listOf(.57f,.78f)) {
+                val rect=RectF(w*(x-.035f),h*.625f,w*(x+.035f),h*.742f)
+                paint.alpha=255
+                paint.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
+                    0xFF6A5149.toInt(),0xFF302725.toInt(),Shader.TileMode.CLAMP)
+                c.drawOval(rect,paint); paint.shader=null
+                paint.color=0x88FFFFFF.toInt()
+                c.drawOval(RectF(rect.left+w*.012f,rect.top+h*.012f,rect.left+w*.027f,rect.top+h*.04f),paint)
+            }
+            paint.maskFilter=null; paint.shader=null
+        }
+    }
+}
+
+@Composable
 internal fun AlarmWelcome(onStart: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
-        AlarmPlate(Modifier.fillMaxSize())
+        AlarmPlate(Modifier.fillMaxSize(), rings = true)
         val heroSize=maxWidth*.35f
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            AlarmCharacter(AlarmSound.BUNNY,false,Modifier.size(heroSize),interactive=true)
+            SplashBunny(Modifier.size(heroSize))
             AlarmText("Alarms",21)
             Spacer(Modifier.height(7.dp))
             MouldedPress("Open alarms",onStart,Modifier.size(48.dp)) {
