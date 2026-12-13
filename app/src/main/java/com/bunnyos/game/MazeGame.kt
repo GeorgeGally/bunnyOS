@@ -24,8 +24,14 @@ internal class MazeGame {
         val startCell = MazeCell(SECTORS / 2, RINGS - 1)
         val gate = MazeCell(0, 0)
         val center = MazeCell(0, -1)
-        const val TILT_REST = 1.1f
-        const val TILT_FIT = 0.45f
+        /** Tilt below this leaves the marble lying still. */
+        const val TILT_REST = 0.7f
+        /** How squarely a way must lead downhill to be taken. */
+        const val TILT_FIT = 0.35f
+        const val GRIP = 7f
+        const val DRAG = 3.5f
+        const val TOP_SPEED = 7f
+        const val COAST = 1f
     }
 
     var phase = MazePhase.HOME
@@ -43,6 +49,8 @@ internal class MazeGame {
         private set
     val heading get() = moves.firstOrNull()
     private var rest = 0f
+    private var rolling = false
+    private var speed = 0f
 
     init { build(seed) }
 
@@ -96,10 +104,18 @@ internal class MazeGame {
         trail.add(cell)
         moves.clear()
         progress = 0f
+        rolling = false
+        speed = 0f
     }
 
     /** A tap can cover a whole unobstructed arc or spoke. Never steer around a corner for the player. */
     fun rollTo(target: MazeCell): Boolean {
+        if (rolling) {
+            moves.clear()
+            progress = 0f
+            speed = 0f
+            rolling = false
+        }
         if (phase != MazePhase.SOLVING || moves.isNotEmpty() || target == cell) return false
         val way: MazeWay
         val steps: Int
@@ -132,26 +148,75 @@ internal class MazeGame {
     }
 
     /**
-     * Gravity's pull across the screen, in m/s² (x to the right, y down), measured from how the
-     * watch was held at the start. The marble takes the open way that leads most nearly downhill,
-     * one cell at a time; [directions] is where each way points on screen. Flat enough, it rests.
+     * Roll under gravity's pull across the screen: [x] right and [y] down in m/s², measured from how
+     * the watch was held at the start. The marble keeps to the open ways, gathers speed the steeper
+     * the tilt, carries it through a junction and can roll back. [direction] is where a way points
+     * on screen, part way along it. True when the marble moved.
      */
-    fun tilt(x: Float, y: Float, directions: (MazeWay) -> Pair<Float, Float>): Boolean {
-        if (phase != MazePhase.SOLVING || moves.isNotEmpty()) return false
-        val pull = hypot(x, y)
-        if (pull < TILT_REST) return false
-        var best: MazeWay? = null
-        var bestFit = TILT_FIT
-        for (way in MazeWay.entries) {
-            if (!open(cell, way)) continue
-            val (dx, dy) = directions(way)
+    fun roll(dt: Float, x: Float, y: Float, direction: (MazeCell, MazeWay, Float) -> Pair<Float, Float>): Boolean {
+        if (phase != MazePhase.SOLVING || (moves.isNotEmpty() && !rolling)) return false
+        val raw = hypot(x, y)
+        val pull = (raw - TILT_REST).coerceAtLeast(0f)
+        fun fit(way: MazeWay, at: Float): Float {
+            val (dx, dy) = direction(cell, way, at)
             val length = hypot(dx, dy)
-            if (length == 0f) continue
-            val fit = (x * dx + y * dy) / (pull * length)
-            if (fit > bestFit) { best = way; bestFit = fit }
+            return if (length == 0f || raw == 0f) 0f else (x * dx + y * dy) / (raw * length)
         }
-        moves.addLast(best ?: return false)
-        return true
+        fun downhill() = MazeWay.entries.filter { open(cell, it) }
+            .map { it to fit(it, 0f) }.filter { it.second > TILT_FIT }.maxByOrNull { it.second }?.first
+
+        if (moves.isEmpty()) {
+            if (pull == 0f) return false
+            moves.addLast(downhill() ?: return false)
+            rolling = true
+            progress = 0f
+            speed = 0f
+        }
+        val way = moves.first()
+        speed += (fit(way, progress) * pull * GRIP - speed * DRAG) * dt
+        speed = speed.coerceIn(-TOP_SPEED, TOP_SPEED)
+        val before = progress
+        progress += speed * dt
+        if (progress >= 1f) {
+            val over = progress - 1f
+            arrive(moves.removeFirst())
+            progress = 0f
+            if (phase != MazePhase.SOLVING) return true
+            // on into the downhill way, or straight ahead while there is still speed in it
+            val next = (if (pull > 0f) downhill() else null)
+                ?: way.takeIf { open(cell, it) && speed > COAST && fit(it, 0f) > -0.1f }
+            if (next == null) speed = 0f
+            else {
+                if (next == way.opposite) speed = 0f
+                moves.addLast(next)
+                progress = over.coerceAtMost(0.9f)
+            }
+        } else if (progress <= 0f && speed <= 0f) {
+            // rolled back to where this way began
+            moves.clear()
+            progress = 0f
+            val back = way.opposite
+            if (open(cell, back) && speed < -COAST) {
+                moves.addLast(back)
+                speed = -speed
+            } else {
+                speed = 0f
+            }
+        }
+        return abs(progress - before) > 0.001f
+    }
+
+    private fun arrive(way: MazeWay) {
+        cell = cell.neighbor(way)
+        if (trail.size >= 2 && cell == trail[trail.lastIndex - 1]) trail.removeAt(trail.lastIndex)
+        else trail.add(cell)
+        if (cell == center) {
+            solved++
+            phase = MazePhase.ARRIVED
+            rest = 0.8f
+            moves.clear()
+            speed = 0f
+        }
     }
 
     fun update(dt: Float) {
@@ -163,18 +228,12 @@ internal class MazeGame {
             }
             return
         }
-        if (moves.isEmpty()) return
+        if (moves.isEmpty() || rolling) return
         progress += dt / 0.18f
         while (progress >= 1f && moves.isNotEmpty()) {
-            cell = cell.neighbor(moves.removeFirst())
+            val way = moves.removeFirst()
             progress -= 1f
-            if (trail.size >= 2 && cell == trail[trail.lastIndex - 1]) trail.removeAt(trail.lastIndex)
-            else trail.add(cell)
-            if (cell == center) {
-                solved++
-                phase = MazePhase.ARRIVED
-                rest = 0.8f
-            }
+            arrive(way)
         }
         if (moves.isEmpty()) progress = 0f
     }

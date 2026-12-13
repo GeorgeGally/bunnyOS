@@ -83,21 +83,29 @@ class MazeGameTest {
         assertNull(MazeDial.hit(0f, 0f))
     }
 
-    @Test fun tiltRollsDownAnOpenWayOnlyAndRestsWhenLevel() {
+    @Test fun aSteeperTiltRollsFartherAndLevelRests() {
+        fun travelled(pull: Float): Float {
+            val game = MazeGame()
+            game.start(11L)
+            val open = MazeWay.entries.first { game.open(game.cell, it) }
+            game.roll(0.02f, 0f, pull) { _, way, _ -> if (way == open) 0f to 1f else 0f to -1f }
+            repeat(5) { game.roll(0.02f, 0f, pull) { _, way, _ -> if (way == open) 0f to 1f else 0f to -1f } }
+            return game.progress
+        }
+        assertEquals(0f, travelled(0.3f), 0f)
+        assertTrue(travelled(4f) > travelled(1.5f))
+    }
+
+    @Test fun tiltingBackRollsTheMarbleBack() {
         val game = MazeGame()
         game.start(11L)
         val from = game.cell
         val open = MazeWay.entries.first { game.open(from, it) }
-        fun toward(way: MazeWay) = if (way == open) 0f to 1f else 0f to -1f
-        assertFalse(game.tilt(0f, 0.5f, ::toward))
-        assertTrue(game.tilt(0f, 3f, ::toward))
-        game.update(0.2f)
-        assertEquals(from.neighbor(open), game.cell)
-    }
-
-    @Test fun tiltDoesNothingWhenNothingLeadsDownhill() {
-        val game = MazeGame()
-        game.start(11L)
-        assertFalse(game.tilt(3f, 0f) { 0f to 1f })
+        val direction = { _: MazeCell, way: MazeWay, _: Float -> if (way == open) 0f to 1f else 1f to 0f }
+        repeat(6) { game.roll(0.02f, 0f, 3f, direction) }
+        val out = game.progress
+        repeat(10) { game.roll(0.02f, 0f, -3f, direction) }
+        assertTrue(game.progress < out)
+        assertEquals(from, game.cell)
     }
 }

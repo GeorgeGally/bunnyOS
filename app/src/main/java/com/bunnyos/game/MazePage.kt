@@ -93,9 +93,13 @@ private fun rememberTilt(active: Boolean): Tilt {
             ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         var level: FloatArray? = null
         var seen = MazeWorld.rounds
+        var since = 0L
         val listener = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
-                if (seen != MazeWorld.rounds) { seen = MazeWorld.rounds; level = null }
+                if (seen != MazeWorld.rounds) { seen = MazeWorld.rounds; level = null; since = 0L }
+                // the tap that starts a round knocks the watch, so wait for it to settle
+                if (since == 0L) since = e.timestamp
+                if (level == null && e.timestamp - since < 350_000_000L) return
                 val base = level ?: floatArrayOf(e.values[0], e.values[1]).also { level = it }
                 // the sensor reads the push back against gravity: downhill is -x, and +y on screen
                 tilt.x = -(e.values[0] - base[0])
@@ -135,9 +139,11 @@ internal fun MazePage(ctx: PageContext) {
         var previous = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            if (game.heading == null && game.tilt(tilt.x, tilt.y) { MazeDial.direction(game.cell, it) })
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            val moving = game.heading != null || game.phase == MazePhase.ARRIVED
+            val step = ((now - previous) / 1e9f).coerceAtMost(0.05f)
+            val at = game.cell
+            val rolled = game.roll(step, tilt.x, tilt.y, MazeDial::direction)
+            if (game.cell != at) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val moving = rolled || game.heading != null || game.phase == MazePhase.ARRIVED
             val solved = game.solved
             game.update(((now - previous) / 1e9f).coerceAtMost(0.1f))
             previous = now
