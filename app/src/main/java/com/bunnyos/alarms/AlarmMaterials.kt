@@ -119,12 +119,27 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
     } }
     val path = remember { Path() }
     val dots = remember { FloatArray(3) }
+    val part = remember { Path() }
+    val colonGap = 3.0f
+    val groups = text.split(':')
+    val paired = groups.size == 2
     Canvas(modifier.semantics { contentDescription = text }) {
-        val glyphWidth = Glyphs.width(text, ClockDial.DIGIT_GAP, tabular = true)
+        val glyphWidth = if (paired) groups.sumOf { Glyphs.width(it,ClockDial.DIGIT_GAP,tabular=true).toDouble() }.toFloat()+Glyphs.COLON_W+colonGap*2
+            else Glyphs.width(text, ClockDial.DIGIT_GAP, tabular = true)
         val h = minOf(size.height*.66f, size.width*.88f*10f/(glyphWidth+3f))
         drawIntoCanvas {
             val c=it.nativeCanvas
-            Glyphs.path(path,text,center.x,center.y,h,ClockDial.DIGIT_GAP,dots,tabular=true)
+            if (paired) {
+                val k=h/10f
+                val leftWidth=Glyphs.width(groups[0],ClockDial.DIGIT_GAP,tabular=true)*k
+                val rightWidth=Glyphs.width(groups[1],ClockDial.DIGIT_GAP,tabular=true)*k
+                val start=center.x-glyphWidth*k/2f
+                Glyphs.path(path,groups[0],start+leftWidth/2f,center.y,h,ClockDial.DIGIT_GAP,tabular=true)
+                val colonX=start+leftWidth+(colonGap+Glyphs.COLON_W/2f)*k
+                Glyphs.path(part,groups[1],start+glyphWidth*k-rightWidth/2f,center.y,h,ClockDial.DIGIT_GAP,tabular=true)
+                path.addPath(part)
+                dots[0]=colonX; dots[1]=center.y-h*.2f; dots[2]=center.y+h*.24f
+            } else Glyphs.path(path,text,center.x,center.y,h,ClockDial.DIGIT_GAP,dots,tabular=true)
             paint.strokeWidth=h*.245f
             paint.softShadow(h*.06f, 0x407F4B45)
             c.save(); c.translate(h*.015f,h*.06f); c.drawPath(path,paint); c.restore()
@@ -253,29 +268,12 @@ internal fun MouldedPress(
 }
 
 @Composable
-internal fun AlarmChoice(label: String, caption: String, compact: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    MouldedPress(label, onClick, Modifier.width(68.dp).height(if (compact) 50.dp else 64.dp)) {
-        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-            Box(Modifier.size(if (compact) 34.dp else 44.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                MouldedSurface(false, Modifier.fillMaxSize(), round = true)
-                icon()
-            }
-            AlarmText(caption, 10)
+internal fun AlarmSetting(label: String, value: String, compact: Boolean, onClick: () -> Unit) {
+    MouldedPress("$label: $value", onClick, Modifier.size(if(compact) 72.dp else 80.dp,if(compact) 42.dp else 48.dp)) {
+        MouldedSurface(false,Modifier.fillMaxSize())
+        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+            AlarmText(label,9,muted)
+            AlarmText(value,12)
         }
-    }
-}
-
-@Composable
-internal fun RepeatStamp(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(w * .075f)
-        drawRoundRect(alarmInk, androidx.compose.ui.geometry.Offset(w * .16f, w * .20f),
-            androidx.compose.ui.geometry.Size(w * .68f, w * .66f), androidx.compose.ui.geometry.CornerRadius(w * .1f), style = stroke)
-        drawLine(orange, androidx.compose.ui.geometry.Offset(w * .22f, w * .40f),
-            androidx.compose.ui.geometry.Offset(w * .78f, w * .40f), w * .08f, androidx.compose.ui.graphics.StrokeCap.Round)
-        for (x in listOf(.34f, .66f)) drawLine(alarmInk, androidx.compose.ui.geometry.Offset(w * x, w * .12f),
-            androidx.compose.ui.geometry.Offset(w * x, w * .29f), w * .08f, androidx.compose.ui.graphics.StrokeCap.Round)
-        for (x in listOf(.36f, .62f)) drawCircle(alarmInk, w * .045f, androidx.compose.ui.geometry.Offset(w * x, w * .62f))
     }
 }

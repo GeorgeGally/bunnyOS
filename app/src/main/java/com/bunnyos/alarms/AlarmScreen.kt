@@ -255,22 +255,18 @@ internal fun AlarmScreen(
         }
         "edit" -> RoundScreen("Alarm", onBack = { back() },
             onDelete = if (alarms.any { it.id == editingId }) ({ page = "delete" }) else null,
-            footer = { PrimaryAction("Save", { persist(draft) }, Modifier.width(96.dp)) }) {
+            footer = { PrimaryAction("Save", { persist(draft) }, Modifier.width(112.dp)) }) {
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val compact = maxHeight < 110.dp
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().height(if (compact) 38.dp else 56.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement=Arrangement.spacedBy(if(compact) 4.dp else 8.dp)) {
+                    Box(Modifier.width(if(compact) 140.dp else 152.dp).height(if (compact) 34.dp else 48.dp)
                         .clickable(role = Role.Button) { page = "time" }
                         .semantics { contentDescription = "Change time, ${draft.timeText}" }, contentAlignment = Alignment.Center) {
                         AlarmDigits(draft.timeText, Modifier.fillMaxSize())
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        AlarmChoice("Sound: $shortSound", shortSound, compact, {
-                            auditionName = soundName; page = "sound"
-                        }) { AlarmCharacter(sound, false, Modifier.size(if (compact) 32.dp else 40.dp)) }
-                        AlarmChoice("Repeat: $repeatLabel", repeatLabel, compact, { page = "days" }) {
-                            RepeatStamp(Modifier.size(if (compact) 23.dp else 27.dp))
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AlarmSetting("Sound", shortSound, compact) { auditionName = soundName; page = "sound" }
+                        AlarmSetting("Repeat", repeatLabel, compact) { page = "days" }
                     }
                 }
             }
@@ -280,7 +276,7 @@ internal fun AlarmScreen(
             footer = { PrimaryAction("Done", { back() }, Modifier.width(96.dp)) }) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 TimeWheel("Hour", hour, 24, field == "hour", { field = "hour" }) { hour = (hour + it + 24) % 24 }
-                AlarmText(":", 28, muted, Modifier.padding(horizontal = 2.dp))
+                AlarmText(":", 24, alarmPink, Modifier.width(8.dp))
                 TimeWheel("Minute", minute, 60, field == "minute", { field = "minute" }) { minute = (minute + it + 60) % 60 }
             }
         }
@@ -360,7 +356,7 @@ private fun TimeWheel(label: String, value: Int, count: Int, active: Boolean, on
     var rotaryRemainder by remember { mutableFloatStateOf(0f) }
     val pageActive = LocalAlarmActive.current
     LaunchedEffect(active, pageActive) { if (active && pageActive) focus.requestFocus() }
-    Column(Modifier.width(60.dp).fillMaxHeight().focusRequester(focus).onRotaryScrollEvent {
+    Column(Modifier.width(52.dp).fillMaxHeight().focusRequester(focus).onRotaryScrollEvent {
         rotaryRemainder += it.verticalScrollPixels
         if (kotlin.math.abs(rotaryRemainder) >= 24) {
             step(if (rotaryRemainder > 0) 1 else -1); rotaryRemainder = 0f
@@ -381,7 +377,7 @@ private fun TimeWheel(label: String, value: Int, count: Int, active: Boolean, on
         }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         AlarmText(label, 10, if (active) alarmInk else muted)
         AlarmText("%02d".format((value + count - 1) % count), 12, muted.copy(alpha = .4f))
-        AlarmDigits("%02d".format(value), Modifier.width(60.dp).height(40.dp), selected = active)
+        AlarmDigits("%02d".format(value), Modifier.width(52.dp).height(40.dp), selected = active)
         AlarmText("%02d".format((value + 1) % count), 12, muted.copy(alpha = .4f))
     }
 }
