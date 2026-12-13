@@ -1,5 +1,8 @@
 package com.bunnyos.game
 
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -78,5 +81,23 @@ class MazeGameTest {
         }
         assertEquals(MazeGame.center, MazeDial.hit(200f, 200f))
         assertNull(MazeDial.hit(0f, 0f))
+    }
+
+    @Test fun tiltRollsDownAnOpenWayOnlyAndRestsWhenLevel() {
+        val game = MazeGame()
+        game.start(11L)
+        val from = game.cell
+        val open = MazeWay.entries.first { game.open(from, it) }
+        fun toward(way: MazeWay) = if (way == open) 0f to 1f else 0f to -1f
+        assertFalse(game.tilt(0f, 0.5f, ::toward))
+        assertTrue(game.tilt(0f, 3f, ::toward))
+        game.update(0.2f)
+        assertEquals(from.neighbor(open), game.cell)
+    }
+
+    @Test fun tiltDoesNothingWhenNothingLeadsDownhill() {
+        val game = MazeGame()
+        game.start(11L)
+        assertFalse(game.tilt(3f, 0f) { 0f to 1f })
     }
 }

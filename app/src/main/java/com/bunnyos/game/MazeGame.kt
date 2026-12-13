@@ -1,6 +1,7 @@
 package com.bunnyos.game
 
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.random.Random
 
 internal enum class MazePhase { HOME, SOLVING, ARRIVED }
@@ -23,6 +24,8 @@ internal class MazeGame {
         val startCell = MazeCell(SECTORS / 2, RINGS - 1)
         val gate = MazeCell(0, 0)
         val center = MazeCell(0, -1)
+        const val TILT_REST = 1.1f
+        const val TILT_FIT = 0.45f
     }
 
     var phase = MazePhase.HOME
@@ -125,6 +128,29 @@ internal class MazeGame {
             if (!open(cursor, way)) return false
             cursor = cursor.neighbor(way)
         }
+        return true
+    }
+
+    /**
+     * Gravity's pull across the screen, in m/s² (x to the right, y down), measured from how the
+     * watch was held at the start. The marble takes the open way that leads most nearly downhill,
+     * one cell at a time; [directions] is where each way points on screen. Flat enough, it rests.
+     */
+    fun tilt(x: Float, y: Float, directions: (MazeWay) -> Pair<Float, Float>): Boolean {
+        if (phase != MazePhase.SOLVING || moves.isNotEmpty()) return false
+        val pull = hypot(x, y)
+        if (pull < TILT_REST) return false
+        var best: MazeWay? = null
+        var bestFit = TILT_FIT
+        for (way in MazeWay.entries) {
+            if (!open(cell, way)) continue
+            val (dx, dy) = directions(way)
+            val length = hypot(dx, dy)
+            if (length == 0f) continue
+            val fit = (x * dx + y * dy) / (pull * length)
+            if (fit > bestFit) { best = way; bestFit = fit }
+        }
+        moves.addLast(best ?: return false)
         return true
     }
 
