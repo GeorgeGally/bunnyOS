@@ -55,24 +55,7 @@ internal fun AlarmPlate(modifier: Modifier = Modifier) {
                 c.drawCircle(x,y,radius,paint)
                 paint.shader = null
             }
-            disc(r, IVORY, 0xFFE1C5BE.toInt())
-            // A recessed pink channel between the ivory case and its rounded inner lip.
-            paint.softShadow(r*.026f, 0x5588504E)
-            c.drawCircle(x+r*.008f,y+r*.014f,r*.926f,paint)
-            disc(r*.927f, 0xFFFFB7C8.toInt(), ROSE_SHADE)
-            paint.softShadow(r*.018f, 0x559A4D63)
-            c.drawCircle(x,y-r*.018f,r*.872f,paint)
-            disc(r*.866f, 0xFFFFFAF6.toInt(), 0xFFECC3C7.toInt())
-            paint.softShadow(r*.025f, 0x558F5B55)
-            c.drawCircle(x+r*.006f,y+r*.016f,r*.812f,paint)
-            disc(r*.807f, 0xFFFFF5F0.toInt(), BLUSH)
-            // Soft inner shade is clipped into the face, like a moulded bowl.
-            c.save()
-            c.clipPath(Path().apply { addCircle(x,y,r*.807f,Path.Direction.CW) })
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = r*.018f
-            paint.softShadow(r*.026f, 0x55985758)
-            c.drawCircle(x+r*.012f,y+r*.025f,r*.814f,paint)
-            c.restore()
+            disc(r, IVORY, BLUSH)
             paint.maskFilter=null; paint.style=Paint.Style.FILL
         }
     }
