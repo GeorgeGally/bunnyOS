@@ -227,32 +227,38 @@ internal fun AlarmScreen(
                     AlarmText("Sleep easy",15)
                     AlarmText("Set your first alarm",10,muted)
                 }
-            } else ScrollBody {
-                if (!canNotify && alarms.any { it.enabled || it.snoozedUntil > 0 }) {
-                    SettingsRow("Allow notifications", onClick = onRequestNotifications)
-                }
-                alarms.forEach { alarm ->
-                    val active = alarm.enabled || alarm.snoozedUntil > System.currentTimeMillis()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 84.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { edit(alarm) }
-                            .padding(start = 6.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            AlarmDigits(alarm.timeText, Modifier.fillMaxWidth().height(40.dp))
-                            AlarmText(if (alarm.snoozedUntil > System.currentTimeMillis()) "Snoozed · 5 min" else alarm.repeatText,
-                                10, muted, Modifier.fillMaxWidth(), align = TextAlign.Start)
-                        }
-                        Box(Modifier.size(48.dp).toggleable(active, role = Role.Switch) {
-                            persist(alarm.copy(enabled = it, snoozedUntil = 0))
-                        }.semantics { contentDescription = "Alarm ${alarm.timeText}" }, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(30.dp, 18.dp).clip(CircleShape).background(if (active) alarmPink else muted.copy(alpha = .22f))) {
-                                Box(Modifier.padding(3.dp).size(12.dp).align(if (active) Alignment.CenterEnd else Alignment.CenterStart)
-                                    .background(cream, CircleShape))
+            } else BoxWithConstraints(Modifier.fillMaxSize()) {
+                val cardHeight=(maxHeight-8.dp).coerceIn(72.dp,92.dp)
+                ScrollBody {
+                    if (!canNotify && alarms.any { it.enabled || it.snoozedUntil > 0 }) {
+                        SettingsRow("Allow notifications", onClick = onRequestNotifications)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    alarms.forEach { alarm ->
+                        val active=alarm.enabled || alarm.snoozedUntil > System.currentTimeMillis()
+                        val voice=if(alarm.sound==AlarmSound.BUNNY) "Bunny" else alarm.sound.title
+                        val schedule=if(alarm.snoozedUntil > System.currentTimeMillis()) "Snoozed · 5 min" else alarm.repeatText
+                        Box(Modifier.fillMaxWidth().height(cardHeight)
+                            .clip(RoundedCornerShape(22.dp)).clickable(role=Role.Button) { edit(alarm) }
+                            .semantics { contentDescription="Edit alarm ${alarm.timeText}" }) {
+                            AlarmCardSurface(Modifier.fillMaxSize())
+                            Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=6.dp),
+                                verticalArrangement=Arrangement.Center) {
+                                Row(Modifier.fillMaxWidth().height(40.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    AlarmDigits(alarm.timeText,Modifier.weight(1f).height(36.dp),alignStart=true)
+                                    AlarmSwitch(active,Modifier.size(40.dp).toggleable(active,role=Role.Switch) {
+                                        persist(alarm.copy(enabled=it,snoozedUntil=0))
+                                    }.semantics { contentDescription="Alarm ${alarm.timeText}" })
+                                }
+                                AlarmText("$schedule · $voice",10,muted,Modifier.fillMaxWidth(),align=TextAlign.Start)
                             }
                         }
+                        Spacer(Modifier.height(6.dp))
                     }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .16f)))
                 }
             }
         }
+
         "edit" -> RoundScreen("Alarm", onBack = { back() },
             onDelete = if (alarms.any { it.id == editingId }) ({ page = "delete" }) else null,
             footer = { PrimaryAction("Save", { persist(draft) }, Modifier.width(112.dp)) }) {

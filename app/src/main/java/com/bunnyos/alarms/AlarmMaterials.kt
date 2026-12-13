@@ -113,7 +113,7 @@ internal fun AlarmText(
 }
 
 @Composable
-internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false) {
+internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false, alignStart: Boolean = false) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style=Paint.Style.STROKE; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
     } }
@@ -129,17 +129,18 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
         val h = minOf(size.height*.66f, size.width*.88f*10f/(glyphWidth+3f))
         drawIntoCanvas {
             val c=it.nativeCanvas
+            val cx=if(alignStart) (glyphWidth/2f+1.225f)*h/10f else center.x
             if (paired) {
                 val k=h/10f
                 val leftWidth=Glyphs.width(groups[0],ClockDial.DIGIT_GAP,tabular=true)*k
                 val rightWidth=Glyphs.width(groups[1],ClockDial.DIGIT_GAP,tabular=true)*k
-                val start=center.x-glyphWidth*k/2f
+                val start=cx-glyphWidth*k/2f
                 Glyphs.path(path,groups[0],start+leftWidth/2f,center.y,h,ClockDial.DIGIT_GAP,tabular=true)
                 val colonX=start+leftWidth+(colonGap+Glyphs.COLON_W/2f)*k
                 Glyphs.path(part,groups[1],start+glyphWidth*k-rightWidth/2f,center.y,h,ClockDial.DIGIT_GAP,tabular=true)
                 path.addPath(part)
                 dots[0]=colonX; dots[1]=center.y-h*.2f; dots[2]=center.y+h*.24f
-            } else Glyphs.path(path,text,center.x,center.y,h,ClockDial.DIGIT_GAP,dots,tabular=true)
+            } else Glyphs.path(path,text,cx,center.y,h,ClockDial.DIGIT_GAP,dots,tabular=true)
             paint.strokeWidth=h*.245f
             paint.softShadow(h*.06f, 0x407F4B45)
             c.save(); c.translate(h*.015f,h*.06f); c.drawPath(path,paint); c.restore()
@@ -274,6 +275,52 @@ internal fun AlarmSetting(label: String, value: String, compact: Boolean, onClic
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
             AlarmText(label,9,muted)
             AlarmText(value,12)
+        }
+    }
+}
+
+@Composable
+internal fun AlarmCardSurface(modifier: Modifier = Modifier) {
+    val paint=remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    Canvas(modifier) {
+        drawIntoCanvas {
+            val c=it.nativeCanvas
+            val inset=4.dp.toPx(); val radius=19.dp.toPx()
+            val rect=RectF(inset,inset,size.width-inset,size.height-inset)
+            paint.softShadow(4.dp.toPx(),0x258F5A52)
+            c.save(); c.translate(0f,2.dp.toPx()); c.drawRoundRect(rect,radius,radius,paint); c.restore()
+            paint.maskFilter=null; paint.alpha=255
+            paint.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
+                IVORY,0xFFF6DFDB.toInt(),Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect,radius,radius,paint); paint.shader=null
+            paint.color=0xBBFFFFFF.toInt(); paint.style=Paint.Style.STROKE; paint.strokeWidth=1.dp.toPx()
+            c.drawRoundRect(rect,radius,radius,paint); paint.style=Paint.Style.FILL
+        }
+    }
+}
+
+@Composable
+internal fun AlarmSwitch(active: Boolean, modifier: Modifier = Modifier) {
+    val position by animateFloatAsState(if(active) 1f else 0f,spring(stiffness=500f),label="alarm-switch")
+    val paint=remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    Canvas(modifier) {
+        drawIntoCanvas {
+            val c=it.nativeCanvas
+            val w=32.dp.toPx(); val h=19.dp.toPx()
+            val rect=RectF(center.x-w/2,center.y-h/2,center.x+w/2,center.y+h/2)
+            paint.alpha=255
+            paint.shader=LinearGradient(0f,rect.top,0f,rect.bottom,
+                if(active) 0xFFF99DB7.toInt() else 0xFFE3CEC8.toInt(),
+                if(active) 0xFFDF6B8E.toInt() else 0xFFD8BEB6.toInt(),Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect,h/2,h/2,paint); paint.shader=null
+            val r=h*.38f
+            val x=rect.left+h/2+(w-h)*position
+            paint.softShadow(1.dp.toPx(),0x558D4B52)
+            c.drawCircle(x,center.y+1.dp.toPx(),r,paint)
+            paint.maskFilter=null; paint.alpha=255
+            paint.shader=RadialGradient(x-r*.4f,center.y-r*.5f,r*1.8f,
+                0xFFFFFFFF.toInt(),0xFFF4E5DE.toInt(),Shader.TileMode.CLAMP)
+            c.drawCircle(x,center.y,r,paint); paint.shader=null
         }
     }
 }
