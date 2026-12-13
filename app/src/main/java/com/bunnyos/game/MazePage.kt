@@ -1,108 +1,117 @@
 package com.bunnyos.game
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import com.bunnyos.face.rememberFrames
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import com.bunnyos.pages.PageContext
-import kotlin.math.abs
 
 internal object MazeWorld {
     val game = MazeGame()
-    val scene = MazeScene(game)
-    private var store: SharedPreferences? = null
+    var revision by mutableIntStateOf(0)
+        private set
 
-    fun init(context: Context) {
-        if (store != null) return
-        val prefs = context.applicationContext.getSharedPreferences("maze", Context.MODE_PRIVATE)
-        store = prefs
-        scene.best = prefs.getInt(BEST, 0)
-        scene.onPlay = {
-            game.start()
-            prefs.edit().putInt(BEST, scene.best).apply()
-        }
+    fun start() {
+        game.start()
+        revision++
     }
 
-    fun update(dt: Float) {
-        scene.update(dt)
-        if (game.solved > scene.best) {
-            scene.best = game.solved
-            store?.edit()?.putInt(BEST, game.solved)?.apply()
-        }
-    }
-
-    fun scroll(dir: Int) {
-        scene.step(0, -dir)
-    }
-
-    fun drag(dx: Int, dy: Int) = scene.step(dx, dy)
-
-    fun tap() = scene.tap()
-
-    /** Debug staging for screenshots: `--es maze home|play|won`. */
+    /** Stage real moves so the preview uses the same board, collisions and trail as play. */
     fun debugStage(name: String) {
         when (name) {
             "home" -> game.home()
             "play", "won" -> {
                 game.start(11L)
-                val steps = if (name == "won") 26 else 9
-                var taken = 0
-                var guard = 0
-                while (taken < steps && guard++ < 200) {
-                    val options = listOf(0 to -1, 1 to 0, 0 to 1, -1 to 0).filter { (dx, dy) ->
-                        game.unvisitedNeighbour(dx, dy) && (game.trail.none { it[0] == (game.cellX + dx).toFloat() && it[1] == (game.cellY + dy).toFloat() })
-                    }
-                    val choice = options.firstOrNull() ?: break
-                    if (game.step(choice.first, choice.second)) taken++
-                    var t = 0f
-                    while (game.moving && t < 0.5f) { game.update(0.016f); t += 0.016f }
+                val seen = mutableSetOf(game.cell)
+                while (game.phase == MazePhase.SOLVING) {
+                    val next = MazeWay.entries.filter { game.open(game.cell, it) }
+                        .map { game.cell.neighbor(it) }.firstOrNull { it !in seen }
+                        ?: game.trail.getOrNull(game.trail.lastIndex - 1) ?: break
+                    seen.add(next)
+                    game.rollTo(next)
+                    game.update(0.2f)
+                    if (name == "play" && game.trail.size >= 8) break
                 }
-                repeat(30) { scene.update(0.016f) }
             }
             else -> return
         }
+        revision++
     }
 
-    private const val BEST = "best"
+    fun rollTo(target: MazeCell): Boolean {
+        if (!game.rollTo(target)) return false
+        revision++
+        return true
+    }
 }
 
 @Composable
 internal fun MazePage(ctx: PageContext) {
     val context = LocalContext.current
     val view = LocalView.current
-    MazeWorld.init(context)
-    val scene = MazeWorld.scene
-    scene.haptic = { strong ->
-        view.performHapticFeedback(if (strong) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK)
-    }
-
-    val frame = rememberFrames(ctx.active) { dt -> MazeWorld.update(dt) }
-    Canvas(
-        Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures { pos ->
-                    val s = size.width.toFloat()
-                    val cell = 0.092f * s
-                    val left = (1f - MazeWorld.game.cols * 0.092f) / 2f * s
-                    val top = (1f - MazeWorld.game.rows * 0.092f) / 2f * s
-                    val gx = ((pos.x - left) / cell).toInt()
-                    val gy = ((pos.y - top) / cell).toInt()
-                    val dx = gx - MazeWorld.game.cellX
-                    val dy = gy - MazeWorld.game.cellY
-                    if (abs(dx) + abs(dy) == 1) MazeWorld.drag(dx, dy) else MazeWorld.tap()
+    val game = MazeWorld.game
+    val scene = remember { MazeScene(game, context) }
+    val prefs = remember { context.getSharedPreferences("maze", Context.MODE_PRIVATE) }
+    var best by remember { mutableIntStateOf(prefs.getInt("best", 0)) }
+    var frame by remember { mutableIntStateOf(0) }
+    val revision = MazeWorld.revision
+    LaunchedEffect(ctx.active, revision) {
+        if (!ctx.active) return@LaunchedEffect
+        if (game.heading == null && game.phase != MazePhase.ARRIVED) return@LaunchedEffect
+        var previous = withFrameNanos { it }
+        while (game.heading != null || game.phase == MazePhase.ARRIVED) {
+            val now = withFrameNanos { it }
+            val solved = game.solved
+            game.update(((now - previous) / 1e9f).coerceAtMost(0.1f))
+            previous = now
+            if (game.solved > solved) {
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                if (game.solved > best) {
+                    best = game.solved
+                    prefs.edit().putInt("best", best).apply()
                 }
             }
-    ) {
+            frame++
+        }
+    }
+    Canvas(Modifier.fillMaxSize()
+        .semantics {
+            contentDescription = "Maze. Tap a passage to roll the marble to the flag."
+            if (game.phase == MazePhase.HOME) onClick("Play Maze") { MazeWorld.start(); true }
+        }
+        .pointerInput(ctx.active) {
+            if (!ctx.active) return@pointerInput
+            detectTapGestures { pos ->
+                if (game.phase == MazePhase.HOME) {
+                    MazeWorld.start()
+                } else {
+                    val s = minOf(size.width, size.height)
+                    val x = (pos.x - (size.width - s) / 2f) * MazeDial.SIZE / s
+                    val y = (pos.y - (size.height - s) / 2f) * MazeDial.SIZE / s
+                    if (MazeDial.hit(x, y)?.let(MazeWorld::rollTo) == true)
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
+            }
+        }) {
         @Suppress("UNUSED_EXPRESSION") frame
-        scene.draw(this)
+        @Suppress("UNUSED_EXPRESSION") revision
+        drawIntoCanvas { scene.draw(it.nativeCanvas, size.width, size.height, best) }
     }
 }

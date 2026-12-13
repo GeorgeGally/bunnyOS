@@ -1,63 +1,80 @@
 package com.bunnyos.game
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class MazeGameTest {
-    private fun open(walls: IntArray, cols: Int, rows: Int, cx: Int, cy: Int, bit: Int) = walls[cy * cols + cx] and bit == 0
-
     @Test
-    fun everyCellIsReachedAndTheMazeIsAcyclic() {
-        for (seed in 0L..9L) {
-            val g = MazeGame()
+    fun everyGeneratedBoardConnectsAllCellsAndHasOneDoorIntoTheHub() {
+        val g = MazeGame()
+        for (seed in 0L..49L) {
             g.start(seed)
-            var open = 0
-            for (cy in 0 until g.rows) for (cx in 0 until g.cols) {
-                if (open(g.walls, g.cols, g.rows, cx, cy, Wall.N) && cy > 0) open++
-                if (open(g.walls, g.cols, g.rows, cx, cy, Wall.W) && cx > 0) open++
-            }
-            assertEquals("seed $seed openings", g.cols * g.rows - 1, open)
-            val seen = BooleanArray(g.cols * g.rows)
-            val queue = ArrayDeque<Int>()
-            queue.add((g.rows - 1) * g.cols)
-            seen[(g.rows - 1) * g.cols] = true
-            var reached = 1
+            val parents = mutableMapOf<MazeCell, MazeCell?>()
+            parents[g.cell] = null
+            val queue = ArrayDeque(listOf(g.cell))
+            var directedEdges = 0
             while (queue.isNotEmpty()) {
-                val i = queue.removeFirst()
-                val cx = i % g.cols
-                val cy = i / g.cols
-                val moves = listOf(Triple(0, -1, Wall.N), Triple(1, 0, Wall.E), Triple(0, 1, Wall.S), Triple(-1, 0, Wall.W))
-                for ((dx, dy, bit) in moves) {
-                    val nx = cx + dx
-                    val ny = cy + dy
-                    if (nx !in 0 until g.cols || ny !in 0 until g.rows) continue
-                    if (!open(g.walls, g.cols, g.rows, cx, cy, bit)) continue
-                    val n = ny * g.cols + nx
-                    if (!seen[n]) { seen[n] = true; reached++; queue.add(n) }
+                val cell = queue.removeFirst()
+                for (way in MazeWay.entries) {
+                    if (!g.open(cell, way)) continue
+                    val next = cell.neighbor(way)
+                    if (next == MazeGame.center) {
+                        assertEquals(MazeGame.gate, cell)
+                        continue
+                    }
+                    assertTrue(next.ring in 0 until MazeGame.RINGS)
+                    assertTrue(g.open(next, way.opposite))
+                    directedEdges++
+                    if (next !in parents) {
+                        parents[next] = cell
+                        queue.addLast(next)
+                    }
                 }
             }
-            assertEquals("seed $seed reachable", g.cols * g.rows, reached)
+            assertEquals(30, parents.size)
+            assertEquals(58, directedEdges)
+            val route = generateSequence(MazeGame.gate) { parents[it] }.toList().asReversed().drop(1)
+            for (cell in route + MazeGame.center) {
+                assertTrue(g.rollTo(cell))
+                g.update(0.2f)
+                assertEquals(cell, g.cell)
+            }
+            assertEquals(1, g.solved)
+            assertEquals(MazePhase.ARRIVED, g.phase)
+            g.update(1f)
+            assertEquals(MazePhase.SOLVING, g.phase)
+            assertEquals(MazeGame.startCell, g.cell)
+            assertEquals(seed + 1, g.seed)
+            assertEquals(1, g.solved)
         }
     }
 
     @Test
-    fun aClosedWallRefusesAStepAndAnOpenOneTakes() {
+    fun tapFartherAlongAClearArcAndRetraceIt() {
         val g = MazeGame()
-        g.start(4L)
-        for (cy in 0 until g.rows) for (cx in 0 until g.cols) {
-            if (g.has(cx, cy, Wall.N)) continue
+        val seed = (0L..100L).first {
+            g.start(it)
+            g.open(g.cell, MazeWay.CW) && g.open(g.cell.neighbor(MazeWay.CW), MazeWay.CW)
         }
-        val startX = g.cellX
-        val startY = g.cellY
-        val blocked = (0 to -1).takeIf { g.has(g.cellX, g.cellY, Wall.N) }
-        if (blocked != null) {
-            assertFalse(g.step(0, -1))
-            assertEquals(startX, g.cellX)
-            assertEquals(startY, g.cellY)
+        g.start(seed)
+        assertTrue(g.rollTo(MazeCell(7, 2)))
+        assertFalse(g.rollTo(MazeCell(6, 2)))
+        g.update(0.4f)
+        assertEquals(listOf(MazeCell(5, 2), MazeCell(6, 2), MazeCell(7, 2)), g.trail)
+        assertTrue(g.rollTo(MazeGame.startCell))
+        g.update(0.4f)
+        assertEquals(listOf(MazeGame.startCell), g.trail)
+        assertFalse(g.rollTo(MazeCell(4, 1)))
+        assertFalse(g.rollTo(g.cell.neighbor(MazeWay.CCW)))
+    }
+
+    @Test
+    fun touchMatchesEveryRenderedLaneIncludingTwelveOClock() {
+        for (sector in 0 until MazeGame.SECTORS) for (ring in 0 until MazeGame.RINGS) {
+            val r = MazeDial.radius(ring.toFloat(), MazeDial.HUB)
+            assertEquals(MazeCell(sector, ring), MazeDial.hit(MazeDial.x(sector.toFloat(), r), MazeDial.y(sector.toFloat(), r)))
         }
-        val openNorth = !g.has(g.cellX, g.cellY, Wall.N)
-        if (openNorth) assertTrue(g.step(0, -1))
+        assertEquals(MazeGame.center, MazeDial.hit(200f, 200f))
+        assertNull(MazeDial.hit(0f, 0f))
     }
 }
