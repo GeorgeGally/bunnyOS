@@ -36,6 +36,19 @@ internal object MazeDial {
     fun x(sector: Float, radius: Float) = MID + radius * cos(angle(sector) * PI / 180).toFloat()
     fun y(sector: Float, radius: Float) = MID + radius * sin(angle(sector) * PI / 180).toFloat()
 
+    /** Where [way] leads from [cell], as a step on screen. */
+    fun direction(cell: MazeCell, way: MazeWay): Pair<Float, Float> {
+        val next = cell.neighbor(way)
+        fun at(c: MazeCell): Pair<Float, Float> {
+            val r = radius(c.ring.toFloat(), HUB)
+            return x(c.sector.toFloat(), r) * WIDTH_SCALE to y(c.sector.toFloat(), r) * HEIGHT_SCALE
+        }
+        // the hub is one place, so the way into it points at the middle
+        val from = at(cell)
+        val to = if (next.ring < 0) MID * WIDTH_SCALE to MID * HEIGHT_SCALE else at(next)
+        return to.first - from.first to to.second - from.second
+    }
+
     fun hit(x: Float, y: Float): MazeCell? {
         val dx = (x - MID) / WIDTH_SCALE
         val dy = (y - MID) / HEIGHT_SCALE
