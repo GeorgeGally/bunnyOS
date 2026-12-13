@@ -4,8 +4,8 @@ import kotlin.random.Random
 
 enum class MemPhase { HOME, PLAYING, PAUSED, DONE }
 
-/** The three things printed on a tile. */
-enum class Sym { STAR, FLOWER, TULIP }
+/** The things hiding under the tiles. */
+enum class Sym { FLOWER, STAR, HEART, MOON, CLOVER, BERRY }
 
 sealed interface MemEvent {
     data object Dealt : MemEvent
@@ -16,20 +16,20 @@ sealed interface MemEvent {
 }
 
 object MemTuning {
-    const val PAIRS = 3
-    const val EASY_PAIRS = 2
+    const val PAIRS = 6
+    const val EASY_PAIRS = 3
     /** How long two tiles that do not match stay face up. */
     const val MISMATCH_SECONDS = 1.1f
     /** Beat between the last pair and the end card, so the celebration is seen. */
     const val FINISH_SECONDS = 1.5f
     /** A round of more than this many seconds of play counts as slow. */
-    const val SLOW_SECONDS = 50f
+    const val SLOW_SECONDS = 100f
     /** Slow rounds in a row before the next round is the easy one. */
     const val SLOW_RUN = 2
 }
 
 /**
- * Pocket Memory's rules, with no Android in it. Tiles are indexed in reading order, row by row.
+ * Peekaboo's rules, with no Android in it. Tiles are indexed in reading order, row by row.
  * Nothing is scored: a round is done when every pair is found.
  */
 class PocketMemoryGame(slowRun: Int = 0) {

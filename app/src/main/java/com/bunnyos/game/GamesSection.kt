@@ -167,7 +167,7 @@ private fun GamesHome(ctx: PageContext) {
             Spacer(Modifier.height(16.dp))
             GamePill("Star Garden", { starIcon() }) { GamesWorld.show(GamesWorld.STAR_GARDEN) }
             Spacer(Modifier.height(4.dp))
-            GamePill("Pocket Memory", { cardsIcon() }) { GamesWorld.show(GamesWorld.POCKET_MEMORY) }
+            GamePill("Peekaboo", { cardsIcon() }) { GamesWorld.show(GamesWorld.POCKET_MEMORY) }
             Spacer(Modifier.height(4.dp))
             GamePill("Moonshot", { moonIcon() }) { GamesWorld.show(GamesWorld.MOONSHOT) }
             Spacer(Modifier.height(4.dp))

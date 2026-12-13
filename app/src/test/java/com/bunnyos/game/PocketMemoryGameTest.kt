@@ -12,18 +12,18 @@ class PocketMemoryGameTest {
     private fun mateOf(g: PocketMemoryGame, i: Int) = g.symbols.indices.first { it != i && g.symbols[it] == g.symbols[i] }
     private fun stranger(g: PocketMemoryGame, i: Int) = g.symbols.indices.first { g.symbols[it] != g.symbols[i] }
 
-    @Test fun dealsThreePairsInSixTiles() {
+    @Test fun dealsSixPairsInTwelveTiles() {
         val g = round()
-        assertEquals(6, g.size)
-        assertEquals(3, g.pairs)
+        assertEquals(12, g.size)
+        assertEquals(6, g.pairs)
         for (k in Sym.entries) assertEquals(2, g.symbols.count { it == k })
     }
 
-    @Test fun easyRoundHasTwoPairs() {
+    @Test fun easyRoundHasThreePairs() {
         val g = round(easy = true)
-        assertEquals(4, g.size)
+        assertEquals(6, g.size)
         for (k in g.symbols.distinct()) assertEquals(2, g.symbols.count { it == k })
-        assertEquals(2, g.symbols.distinct().size)
+        assertEquals(3, g.symbols.distinct().size)
     }
 
     @Test fun neverTheSameLayoutTwiceInARow() {
@@ -110,10 +110,10 @@ class PocketMemoryGameTest {
     @Test fun restoreRejectsGarbage() {
         val g = PocketMemoryGame()
         assertFalse(g.restore(""))
-        assertFalse(g.restore("v1,0,3.0,012012,00000"))
-        assertFalse(g.restore("v1,0,3.0,000012,000000"))
-        assertFalse(g.restore("v1,0,3.0,012012,100000"))
-        assertFalse(g.restore("v1,0,3.0,012012,111111"))
+        assertFalse(g.restore("v1,0,3.0,012345012345,00000000000"))
+        assertFalse(g.restore("v1,0,3.0,000012345345,000000000000"))
+        assertFalse(g.restore("v1,0,3.0,012345012345,100000000000"))
+        assertFalse(g.restore("v1,0,3.0,012345012345,111111111111"))
         assertEquals(MemPhase.HOME, g.phase)
     }
 
@@ -121,9 +121,9 @@ class PocketMemoryGameTest {
         val g = round()
         g.flip(0); g.flip(mateOf(g, 0))
         var seen = mutableSetOf<Int>()
-        repeat(8) { g.stepFocus(1); seen += g.focus }
+        repeat(16) { g.stepFocus(1); seen += g.focus }
         assertTrue(seen.none { g.isMatched(it) })
-        assertEquals(4, seen.size)
+        assertEquals(10, seen.size)
     }
 
     @Test fun crownPressFlipsTheFocusedTile() {
@@ -147,18 +147,18 @@ class PocketMemoryGameTest {
             g.update(MemTuning.FINISH_SECONDS + 0.1f)
             assertEquals(MemPhase.DONE, g.phase)
         }
-        play(60f)
+        play(120f)
         assertFalse(g.nextEasy)
-        play(60f)
+        play(120f)
         assertTrue(g.nextEasy)
         play(20f)
-        assertEquals(2, g.pairs)
+        assertEquals(3, g.pairs)
         assertFalse(g.nextEasy)
     }
 
     @Test fun aQuickRoundBreaksTheSlowRun() {
         val g = PocketMemoryGame()
-        g.start(1L, false); g.update(70f)
+        g.start(1L, false); g.update(120f)
         for (k in g.symbols.distinct()) { val ix = g.symbols.indices.filter { g.symbols[it] == k }; g.flip(ix[0]); g.flip(ix[1]) }
         g.update(2f)
         assertEquals(1, g.slowRun)
