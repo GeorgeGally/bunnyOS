@@ -2,13 +2,21 @@ package com.bunnyos.face
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import com.bunnyos.pages.AppIntro
 import com.bunnyos.pages.PageContext
 import java.time.LocalTime
 
@@ -42,10 +50,20 @@ fun ClockPage(ctx: PageContext) {
         if (ctx.active) ClockWorld.context?.let { SpeakingClock.warm(it) }
         onDispose { SpeakingClock.cancel("left the clock") }
     }
+    // the timer opens on its intro each time you arrive, unless a countdown is already under way
+    var onTimer by remember { mutableStateOf(false) }
+    var started by remember { mutableStateOf(false) }
+    val eyes = remember { FaceBrain(seed = 47L).apply { hour = 12f } }
+    val face = remember { FaceRenderer(cells = 300) }
     val frame = rememberFrames(ctx.active) { dt ->
         val (h, m, s) = ClockWorld.now()
         scene.update(dt, h, m, s.toInt(), s - s.toInt())
+        onTimer = scene.mode == ClockScene.TIMER
+        if (onTimer) eyes.update(dt) else started = false
     }
+    LaunchedEffect(ctx.active) { if (!ctx.active) started = false }
+    val underWay = Chrono.timerRunning || Chrono.finishedAt != 0L || Chrono.timerLeftMs() != Chrono.timerTotalMs()
+    Box {
     Canvas(
         Modifier
             .fillMaxSize()
@@ -59,6 +77,16 @@ fun ClockPage(ctx: PageContext) {
         // a neighbour page sliding in shows the real time, not wherever the hands were last left
         if (!ctx.active) ClockWorld.now().let { (h, m, sec) -> scene.snap(h, m, sec.toInt(), scene.digital) }
         drawIntoCanvas { c -> scene.draw(c.nativeCanvas, size.minDimension) }
+    }
+    AppIntro("Timer", shown = onTimer && !started && !underWay, active = ctx.active, onStart = { started = true }) {
+        Canvas(Modifier.fillMaxSize()) {
+            @Suppress("UNUSED_EXPRESSION") frame
+            val s = size.minDimension * 1.7f
+            translate((size.width - s) / 2f, (size.height - s) / 2f) {
+                drawIntoCanvas { c -> face.draw(c.nativeCanvas, s, eyes, scale = 0.6f, eyesAt = 0f, clear = false) }
+            }
+        }
+    }
     }
 }
 
