@@ -81,7 +81,7 @@ fun ClockPage(ctx: PageContext) {
     AppIntro("Timer", shown = onTimer && !started && !underWay, active = ctx.active, onStart = { started = true }) {
         Canvas(Modifier.fillMaxSize()) {
             @Suppress("UNUSED_EXPRESSION") frame
-            val s = size.minDimension * 1.7f
+            val s = size.minDimension * 2.6f
             translate((size.width - s) / 2f, (size.height - s) / 2f) {
                 drawIntoCanvas { c -> face.draw(c.nativeCanvas, s, eyes, scale = 0.6f, eyesAt = 0f, clear = false) }
             }
