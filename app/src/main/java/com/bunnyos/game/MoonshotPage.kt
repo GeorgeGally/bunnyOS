@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -36,8 +35,7 @@ internal object MoonshotWorld {
     private var waitingHops = 0
     private var playerSpeed = 0f
     var run = MoonshotRun(); private set
-    var paused = false; private set
-    val racing get() = run.phase == RacePhase.RACING && !paused
+    val racing get() = run.phase == RacePhase.RACING
     val currentLap get() = (playerPosition.toInt() + 1).coerceAtMost(run.level.lapCount)
 
     var introTime = 0f; private set
@@ -75,7 +73,6 @@ internal object MoonshotWorld {
             if (introTime >= COUNTDOWN_SECONDS) run = run.start()
             return
         }
-        if (paused) return
         if (racing) {
             run = run.tick((dt * 1_000f).toLong())
             if (racing) {
@@ -135,9 +132,6 @@ internal object MoonshotWorld {
         }
     }
 
-    fun pause() { if (racing) paused = true }
-    fun resume() { paused = false }
-
     fun debugStage(name: String) {
         val base = MoonshotRun(seed = 7, levelIndex = when (name) {
             "fractions" -> 3
@@ -164,7 +158,6 @@ internal object MoonshotWorld {
         celebrationTime = 0f
         wrongChoice = null
         wrongReaction = 0f
-        paused = false
     }
 }
 
@@ -172,7 +165,6 @@ internal object MoonshotWorld {
 internal fun MoonshotPage(ctx: PageContext) {
     val context = LocalContext.current
     val scene = remember(context.assets) { MoonshotScene(context.assets) }
-    DisposableEffect(ctx.active) { onDispose { if (ctx.active) MoonshotWorld.pause() } }
     val frame = rememberFrames(ctx.active) { MoonshotWorld.update(it) }
     val controls = moonshotControls()
     val description = moonshotDescription()
@@ -231,18 +223,14 @@ internal data class MoonshotControl(
 
     fun activate() {
         when (id) {
-            PAUSE -> MoonshotWorld.pause()
-            RESUME -> MoonshotWorld.resume()
             NEXT -> MoonshotWorld.nextRound()
             else -> MoonshotWorld.pick(id - ANSWER)
         }
     }
 
     companion object {
-        const val PAUSE = 0
-        const val RESUME = 1
-        const val NEXT = 2
-        const val ANSWER = 3
+        const val NEXT = 0
+        const val ANSWER = 1
     }
 }
 
@@ -251,7 +239,6 @@ internal fun moonshotControls(): List<MoonshotControl> {
     val run = world.run
     return when {
         run.phase == RacePhase.READY -> emptyList()
-        world.paused -> listOf(MoonshotControl(MoonshotControl.RESUME, 0.5f, 0.603f, 0.114f, "Resume"))
         run.phase == RacePhase.RACING -> {
             val q = world.question() ?: return emptyList()
             q.choices.mapIndexed { i, answer ->
@@ -259,7 +246,7 @@ internal fun moonshotControls(): List<MoonshotControl> {
                     MoonshotControl.ANSWER + i, 0.5f + (i - 1) * 0.172f, 0.569f, 0.075f, answer,
                     run.missedChoices and (1 shl i) != 0, run.questionIndex
                 )
-            } + MoonshotControl(MoonshotControl.PAUSE, 0.5f, 0.713f, 0.034f, "Pause")
+            }
         }
         else -> {
             val action = when {
@@ -275,7 +262,6 @@ internal fun moonshotControls(): List<MoonshotControl> {
 
 internal fun moonshotDescription(): String = when {
     MoonshotWorld.run.phase == RacePhase.READY -> "$MATH_RACE_TITLE. ${MoonshotWorld.run.level.title}. Starting in ${MoonshotWorld.countdownNumber}. You are the cream bunny."
-    MoonshotWorld.paused -> "$MATH_RACE_TITLE paused"
     MoonshotWorld.run.phase == RacePhase.WON -> if (MoonshotWorld.run.finalLevel) "Race champion!" else "You win!"
     MoonshotWorld.run.phase == RacePhase.LOST -> "Computer wins"
     else -> MoonshotWorld.question()?.let { question ->
