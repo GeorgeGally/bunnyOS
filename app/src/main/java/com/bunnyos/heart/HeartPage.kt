@@ -21,6 +21,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
@@ -29,6 +32,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,6 +66,8 @@ import com.bunnyos.face.ClockDial
 import com.bunnyos.face.ClockPalette
 import com.bunnyos.steps.drawStepNumber
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val ink = Color(ClockPalette.INK)
@@ -70,7 +78,7 @@ private const val POINTS = 60
 
 /** The pulse, read from the wrist only while this screen is showing. Nothing is stored or sent. */
 @Composable
-internal fun HeartPage(active: Boolean) {
+internal fun HeartPage(active: Boolean, onPage: (Int) -> Unit = {}) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val view = LocalView.current
@@ -121,18 +129,41 @@ internal fun HeartPage(active: Boolean) {
         }
     }
 
-    HeartDial(active, allowed, missing, beats, trace) {
-        if (requested && activity?.shouldShowRequestPermissionRationale(permission) == false) {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+    // the heart, and below it the graph: swipe up and down, or turn the crown, looping
+    val pager = rememberPagerState(initialPage = 3000) { 6000 }
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    var rotary by remember { mutableFloatStateOf(0f) }
+    val page = pager.currentPage.mod(2)
+    SideEffect { if (active) onPage(page) }
+    LaunchedEffect(active) { if (active) focus.requestFocus() }
+    VerticalPager(pager, Modifier.fillMaxSize().onRotaryScrollEvent {
+        if (!active || !allowed) return@onRotaryScrollEvent false
+        rotary += it.verticalScrollPixels
+        if (abs(rotary) >= 48f) {
+            val next = (pager.targetPage + if (rotary > 0) 1 else -1).coerceIn(0, pager.pageCount - 1)
+            rotary = 0f
+            scope.launch { pager.animateScrollToPage(next) }
+        }
+        true
+    }.focusRequester(focus).focusable(active), userScrollEnabled = allowed) { virtual ->
+        if (virtual.mod(2) == 1 && allowed) {
+            PulseScreen(trace)
         } else {
-            requested = true
-            request.launch(permission)
+            HeartDial(active && page == 0, allowed, missing, beats) {
+                if (requested && activity?.shouldShowRequestPermissionRationale(permission) == false) {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                } else {
+                    requested = true
+                    request.launch(permission)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats: Int?, trace: List<Int>, onEnable: () -> Unit) {
+private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats: Int?, onEnable: () -> Unit) {
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
     val clock = remember { ClockDial() }
@@ -156,12 +187,11 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
         val dial = minOf(maxWidth, maxHeight)
         val unit = with(LocalDensity.current) { dial.toSp() } / 200
-        val reading = allowed && beats != null
         Canvas(Modifier.size(dial)) {
             val d = size.minDimension
             drawIntoCanvas { clock.drawDial(it.nativeCanvas, d, 0f, 0f) }
-            val c = Offset(d * .5f, d * if (reading) .215f else .31f)
-            val w = d * if (reading) .12f else .17f
+            val c = Offset(d * .5f, d * .31f)
+            val w = d * .17f
             // the shadow stays on the dial and tightens as the heart swells towards you
             val floor = Offset(c.x, c.y + w * 1.08f)
             scale(1f, .2f, pivot = floor) {
@@ -186,12 +216,11 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontSize = unit * size)
 
         if (allowed && beats != null) {
-            Canvas(Modifier.offset(y = dial * .355f).fillMaxWidth().height(dial * .2f)
+            Canvas(Modifier.offset(y = dial * .51f).fillMaxWidth().height(dial * .25f)
                 .semantics { contentDescription = "$beats beats a minute" }) {
-                drawStepNumber(clock, dial.toPx(), beats.toString(), .8f)
+                drawStepNumber(clock, dial.toPx(), beats.toString(), 1f)
             }
-            PulseLine(trace, Modifier.offset(y = dial * .67f).size(width = dial * .68f, height = dial * .18f))
-            BasicText("beats a minute", Modifier.offset(y = dial * .545f), style = words(12))
+            BasicText("beats a minute", Modifier.offset(y = dial * .77f), style = words(13))
         } else {
             Column(Modifier.offset(y = dial * .55f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 BasicText("Heart rate", style = words(20, bold = true))
@@ -209,11 +238,30 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
     }
 }
 
+/** Below the heart: the last minute as a line, with its lowest and highest. */
+@Composable
+private fun PulseScreen(trace: List<Int>) {
+    val context = LocalContext.current
+    val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
+    val clock = remember { ClockDial() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
+        val dial = minOf(maxWidth, maxHeight)
+        val unit = with(LocalDensity.current) { dial.toSp() } / 200
+        fun words(size: Int, bold: Boolean = false) = TextStyle(color = ink, fontFamily = font,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontSize = unit * size)
+        Canvas(Modifier.size(dial)) { drawIntoCanvas { clock.drawDial(it.nativeCanvas, size.minDimension, 0f, 0f) } }
+        BasicText("Last minute", Modifier.offset(y = dial * .15f), style = words(17, bold = true))
+        PulseLine(trace, Modifier.offset(y = dial * .33f).size(width = dial * .76f, height = dial * .34f))
+        BasicText(if (trace.isEmpty()) "Listening…" else "${trace.min()} low   ${trace.max()} high",
+            Modifier.offset(y = dial * .73f), style = words(15))
+    }
+}
+
 /** The last minute of the pulse, newest at the right. */
 @Composable
 private fun PulseLine(trace: List<Int>, modifier: Modifier) {
     Canvas(modifier.semantics { contentDescription = "Pulse over the last minute" }) {
-        val thick = size.height * .09f
+        val thick = size.height * .05f
         drawLine(ink.copy(alpha = .10f), Offset(0f, size.height), Offset(size.width, size.height), thick / 2, StrokeCap.Round)
         if (trace.isEmpty()) return@Canvas
         // at least 20 beats from top to bottom, so a steady pulse does not look like a mountain range
