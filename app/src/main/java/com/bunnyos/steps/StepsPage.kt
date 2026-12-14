@@ -179,16 +179,16 @@ private fun TodaySteps(active: Boolean, allowed: Boolean, failed: Boolean, count
         } else {
             Column(Modifier.offset(y = dial * .57f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 BasicText(if (failed && allowed) "Steps unavailable" else "Steps today",
-                    style = TextStyle(color = ink, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = unit * 17))
+                    style = TextStyle(color = ink, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = unit * 20))
                 if (allowed && !failed) {
-                    BasicText("Waiting for watch", style = TextStyle(color = ink, fontFamily = font, fontSize = unit * 11))
+                    BasicText("Waiting for watch", style = TextStyle(color = ink, fontFamily = font, fontSize = unit * 15))
                     return@Column
                 }
                 Box(Modifier.sizeIn(minHeight = 48.dp).clickable(role = Role.Button, onClick = onEnable),
                     contentAlignment = Alignment.Center) {
                     BasicText(if (allowed) "Retry" else "Allow activity", Modifier.clip(CircleShape).background(accent)
-                        .padding(horizontal = 14.dp, vertical = 5.dp),
-                        style = TextStyle(color = ink, fontFamily = font, fontSize = unit * 12, textAlign = TextAlign.Center))
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                        style = TextStyle(color = ink, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = unit * 19, textAlign = TextAlign.Center))
                 }
             }
         }
