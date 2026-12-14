@@ -5,6 +5,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -122,7 +124,7 @@ internal fun MazePage(ctx: PageContext) {
     val context = LocalContext.current
     val view = LocalView.current
     val game = MazeWorld.game
-    val scene = remember { MazeScene(game, context) }
+    val scene = remember { game.length = MazeDial::length; MazeScene(game, context) }
     val prefs = remember { context.getSharedPreferences("maze", Context.MODE_PRIVATE) }
     var best by remember { mutableIntStateOf(prefs.getInt("best", 0)) }
     var frame by remember { mutableIntStateOf(0) }
@@ -148,7 +150,9 @@ internal fun MazePage(ctx: PageContext) {
             game.update(((now - previous) / 1e9f).coerceAtMost(0.1f))
             previous = now
             if (game.solved > solved) {
-                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                // a little drum roll on the wrist: three taps and a long one
+                context.getSystemService(Vibrator::class.java)?.vibrate(
+                    VibrationEffect.createWaveform(longArrayOf(0, 60, 80, 60, 80, 60, 120, 260), -1))
                 if (game.solved > best) {
                     best = game.solved
                     prefs.edit().putInt("best", best).apply()

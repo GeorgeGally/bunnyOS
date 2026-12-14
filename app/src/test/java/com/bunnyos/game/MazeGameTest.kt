@@ -45,6 +45,8 @@ class MazeGameTest {
             assertEquals(1, g.solved)
             assertEquals(MazePhase.ARRIVED, g.phase)
             g.update(1f)
+            assertEquals("the win is still being cheered", MazePhase.ARRIVED, g.phase)
+            g.update(MazeGame.CELEBRATE)
             assertEquals(MazePhase.SOLVING, g.phase)
             assertEquals(MazeGame.startCell, g.cell)
             assertEquals(seed + 1, g.seed)
