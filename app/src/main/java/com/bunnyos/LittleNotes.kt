@@ -34,7 +34,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import kotlin.math.cos
@@ -84,7 +86,7 @@ internal fun LittleNotes() {
         Garland()
         // the words get the middle of the dial; the flowers keep to the rim
         Box(
-            Modifier.fillMaxWidth(0.68f).fillMaxHeight(0.52f),
+            Modifier.fillMaxWidth(0.72f).fillMaxHeight(0.52f),
             contentAlignment = Alignment.Center
         ) {
             BasicText(
@@ -92,10 +94,12 @@ internal fun LittleNotes() {
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = TextStyle(
                     color = ink, fontFamily = font, fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center, lineHeight = 1.0.em,
+                    // lines of similar length, so no word is left on its own
+                    lineBreak = LineBreak.Heading
                 ),
                 autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 25.sp, stepSize = 1.sp),
-                maxLines = 4
+                maxLines = 3
             )
         }
     }
