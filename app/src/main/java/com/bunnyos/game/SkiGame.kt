@@ -17,9 +17,9 @@ class TrailPoint(val x: Float, var y: Float)
  * one height while the trees come at him, and the trail streams away up the hill behind him.
  */
 object SkiTuning {
-    const val PLAYER_Y = 0.38f
+    const val PLAYER_Y = 0.53f
     /** Where the line starts: at the skier, running away up the hill behind him. */
-    const val TRAIL_Y = 0.38f
+    const val TRAIL_Y = PLAYER_Y
     const val EDGE_L = 0.11f
     const val EDGE_R = 0.89f
     const val MIN_SPEED = 0.34f
@@ -30,16 +30,14 @@ object SkiTuning {
     const val HIT_X = 0.05f
     const val HIT_D = 0.05f
     const val AHEAD = 0.85f
-    const val BEHIND = 0.30f
+    const val BEHIND = 0.64f
     const val METRES = 60f
-    /** The trail drifts up the hill slower than the trees come down, so it reads as a long line. */
-    const val TRAIL_DRIFT = 0.35f
     const val CRASH_SECONDS = 0.9f
 }
 
 /**
- * One downhill run, free of any Android type so it can be tested. The hill is an endless band of
- * rows of pines, each row leaving one gap wide enough to ski through; the run ends when a pine is
+ * One downhill run, free of any Android type so it can be tested. The hill is a staggered stand of
+ * pines with open snow on either side; the run ends when a pine is
  * hit, and the score is the distance covered.
  */
 class SkiGame(var seed: Long = System.nanoTime()) {
@@ -57,7 +55,6 @@ class SkiGame(var seed: Long = System.nanoTime()) {
 
     private var rowIndex = 0
     private var nextRowD = 0f
-    private var lastGap = 0.5f
     private var homeT = 0f
 
     val score get() = (distance * SkiTuning.METRES).toInt()
@@ -67,6 +64,7 @@ class SkiGame(var seed: Long = System.nanoTime()) {
 
     fun start(newSeed: Long = System.nanoTime()) {
         seed = newSeed
+        godMode = false
         phase = SkiPhase.PLAYING
         distance = 0f
         speed = SkiTuning.MIN_SPEED
@@ -77,8 +75,7 @@ class SkiGame(var seed: Long = System.nanoTime()) {
         trees.clear()
         trail.clear()
         rowIndex = 0
-        nextRowD = 0.95f
-        lastGap = 0.5f
+        nextRowD = 0.29f
         while (nextRowD < SkiTuning.AHEAD + 0.5f) spawnRow()
     }
 
@@ -124,8 +121,8 @@ class SkiGame(var seed: Long = System.nanoTime()) {
         x = x.coerceIn(SkiTuning.EDGE_L, SkiTuning.EDGE_R)
         lean = if (dt > 0f) ((x - before) / dt).coerceIn(-1.2f, 1.2f) else 0f
 
-        trail.add(TrailPoint(x, SkiTuning.TRAIL_Y))
         driftTrail(dt)
+        trail.add(TrailPoint(x, SkiTuning.TRAIL_Y))
         while (trail.size > 420) trail.removeAt(0)
 
         while (nextRowD < distance + SkiTuning.AHEAD) spawnRow()
@@ -140,7 +137,7 @@ class SkiGame(var seed: Long = System.nanoTime()) {
     }
 
     private fun driftTrail(dt: Float) {
-        val dy = speed * SkiTuning.TRAIL_DRIFT * dt
+        val dy = speed * dt
         val it = trail.iterator()
         while (it.hasNext()) {
             val p = it.next()
@@ -157,38 +154,13 @@ class SkiGame(var seed: Long = System.nanoTime()) {
 
     private fun spawnRow() {
         val i = rowIndex++
-        val d = nextRowD
-        val gapHalf = 0.13f + 0.05f * frac(StarGardenGame.mix(seed, i, 1))
-        val lo = SkiTuning.EDGE_L - 0.02f + gapHalf
-        val hi = SkiTuning.EDGE_R + 0.02f - gapHalf
-        // the gate swings side to side, so standing still is not a way down the hill
-        val swing = 0.17f + 0.20f * frac(StarGardenGame.mix(seed, i, 2))
-        val gap = when {
-            lastGap < 0.5f -> (lastGap + swing).coerceIn(lo, hi)
-            else -> (lastGap - swing).coerceIn(lo, hi)
-        }
-        lastGap = gap
-        val pines = 3
-        val left = gap - gapHalf
-        val right = gap + gapHalf
-        var used = 0
-        for (k in 0 until pines) {
-            val r = StarGardenGame.mix(seed, i, 10 + k)
-            val preferLeft = r % 2 == 0
-            var z0 = if (preferLeft) 0.05f else right
-            var z1 = if (preferLeft) left else 0.95f
-            if (z1 - z0 < 0.07f) {
-                z0 = if (preferLeft) right else 0.05f
-                z1 = if (preferLeft) 0.95f else left
-            }
-            if (z1 - z0 < 0.07f) continue
-            val x = z0 + (z1 - z0) * frac(StarGardenGame.mix(seed, i, 20 + k))
-            val size = 0.88f + 0.24f * frac(StarGardenGame.mix(seed, i, 30 + k))
-            trees.add(SkiTree(x, d, size))
-            used++
-        }
-        if (used == 0) trees.add(SkiTree(if (gap < 0.5f) 0.92f else 0.08f, d, 1f))
-        nextRowD += 0.26f + 0.08f * frac(StarGardenGame.mix(seed, i, 4))
+        // Each trio covers the slope, with a seeded offset and spacing within its lane.
+        val rotation = StarGardenGame.mix(seed, 0, 7) % 3
+        val lane = (i + rotation) % 3
+        val x = 0.12f + lane * 0.30f + 0.16f * frac(StarGardenGame.mix(seed, i, 20))
+        val size = 0.89f + 0.23f * frac(StarGardenGame.mix(seed, i, 30))
+        trees.add(SkiTree(x, nextRowD, size))
+        nextRowD += 0.205f + 0.085f * frac(StarGardenGame.mix(seed, i, 4))
     }
 
     companion object {

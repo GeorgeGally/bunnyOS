@@ -150,6 +150,7 @@ private object HomeFace {
 @Composable
 private fun GamesHome(ctx: PageContext) {
     val raceCar = ImageBitmap.imageResource(R.drawable.circuit_race)
+    val skiPine = ImageBitmap.imageResource(R.drawable.downhill_pine)
     val frame = rememberFrames(ctx.active) { dt -> HomeFace.brain.update(dt) }
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
@@ -170,7 +171,11 @@ private fun GamesHome(ctx: PageContext) {
             Spacer(Modifier.height(4.dp))
             GamePill("Moonshot", { moonIcon() }) { GamesWorld.show(GamesWorld.MOONSHOT) }
             Spacer(Modifier.height(4.dp))
-            GamePill("Downhill", { pineIcon() }) { GamesWorld.show(GamesWorld.SKI) }
+            GamePill("Downhill", {
+                val h = size.height.toInt()
+                val w = h * skiPine.width / skiPine.height
+                drawImage(skiPine, dstOffset = IntOffset((size.width.toInt() - w) / 2, 0), dstSize = IntSize(w, h))
+            }) { GamesWorld.show(GamesWorld.SKI) }
             Spacer(Modifier.height(4.dp))
             GamePill("Race", {
                 val h = size.height.toInt()
@@ -233,23 +238,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.cardsIcon() {
     val r = androidx.compose.ui.geometry.CornerRadius(w * 0.22f)
     drawRoundRect(CreamShade, Offset(size.width * 0.06f, size.height * 0.2f), androidx.compose.ui.geometry.Size(w, h), r)
     drawRoundRect(Brush.verticalGradient(listOf(OrangeLit, Orange)), Offset(size.width * 0.42f, size.height * 0.08f), androidx.compose.ui.geometry.Size(w, h), r)
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.pineIcon() {
-    val w = size.width
-    val h = size.height
-    for (i in 0 until 3) {
-        val top = h * (0.06f + i * 0.26f)
-        val half = w * (0.22f + i * 0.12f)
-        val p = Path().apply {
-            moveTo(w * 0.5f, top)
-            lineTo(w * 0.5f - half, top + h * 0.42f)
-            lineTo(w * 0.5f + half, top + h * 0.42f)
-            close()
-        }
-        drawPath(p, Brush.verticalGradient(listOf(OrangeLit, Orange)))
-    }
-    drawRoundRect(Orange, Offset(w * 0.45f, h * 0.88f), androidx.compose.ui.geometry.Size(w * 0.1f, h * 0.1f), androidx.compose.ui.geometry.CornerRadius(w * 0.03f))
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.moonIcon() {
