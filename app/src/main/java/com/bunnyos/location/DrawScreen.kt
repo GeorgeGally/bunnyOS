@@ -129,7 +129,7 @@ object DrawWorld {
 fun DrawScreen(active: Boolean) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(hasPermission(context)) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = hasPermission(context) }
     var t by remember { mutableFloatStateOf(0f) }
     val scene = remember { DrawScene() }
     val resumed = rememberResumed()
@@ -160,7 +160,7 @@ fun DrawScreen(active: Boolean) {
                         DrawScene.ASK -> {
                             scene.press(DrawScene.ASK)
                             when {
-                                !granted -> if (scene.asked) openAppSettings(context) else { scene.asked = true; ask.launch(Manifest.permission.ACCESS_FINE_LOCATION) }
+                                !granted -> if (scene.asked) openAppSettings(context) else { scene.asked = true; ask.launch(PRECISE_LOCATION) }
                                 else -> context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         }

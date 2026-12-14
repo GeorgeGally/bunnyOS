@@ -54,7 +54,7 @@ fun LocationScreen(active: Boolean) {
     var enabled by remember { mutableStateOf(locationOn(context)) }
     var fix by remember { mutableStateOf<Location?>(null) }
     var t by remember { mutableStateOf(0f) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = hasPermission(context) }
 
     // re-check when the watch comes back from the permission dialog or location settings
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -88,7 +88,7 @@ fun LocationScreen(active: Boolean) {
                 detectTapGestures { pos ->
                     if (!scene.buttonHit(pos.x, pos.y, size.width.toFloat())) return@detectTapGestures
                     when {
-                        !granted -> if (scene.asked) openAppSettings(context) else { scene.asked = true; ask.launch(Manifest.permission.ACCESS_FINE_LOCATION) }
+                        !granted -> if (scene.asked) openAppSettings(context) else { scene.asked = true; ask.launch(PRECISE_LOCATION) }
                         !enabled -> context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 }
@@ -108,6 +108,10 @@ fun LocationScreen(active: Boolean) {
 @Composable
 internal fun rememberResumed(): Boolean =
     LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+
+/** Android ignores a request for precise location unless approximate is asked for with it. */
+internal val PRECISE_LOCATION =
+    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
 internal fun hasPermission(context: Context) =
     context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
