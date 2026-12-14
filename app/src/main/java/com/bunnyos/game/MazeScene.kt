@@ -25,10 +25,8 @@ import kotlin.math.sin
 internal object MazeDial {
     const val SIZE = 400f
     const val MID = SIZE / 2
-    const val OUTER = 142f
+    const val OUTER = 172f
     const val HUB = 62f
-    const val WIDTH_SCALE = 1.035f
-    const val HEIGHT_SCALE = 0.915f
     const val SLICE = 360f / MazeGame.SECTORS
     fun lane(hub: Float) = (OUTER - hub) / MazeGame.RINGS
     fun radius(ring: Float, hub: Float) = if (ring < 0f) 0f else hub + (ring + 0.5f) * lane(hub)
@@ -43,7 +41,7 @@ internal object MazeDial {
             val to = radius((cell.ring + way.radial).toFloat(), HUB)
             val r = from + (to - from) * u
             val sector = cell.sector + way.turn * u
-            return x(sector, r) * WIDTH_SCALE to y(sector, r) * HEIGHT_SCALE
+            return x(sector, r) to y(sector, r)
         }
         val (ax, ay) = at(t - 0.05f)
         val (bx, by) = at(t + 0.05f)
@@ -51,8 +49,8 @@ internal object MazeDial {
     }
 
     fun hit(x: Float, y: Float): MazeCell? {
-        val dx = (x - MID) / WIDTH_SCALE
-        val dy = (y - MID) / HEIGHT_SCALE
+        val dx = x - MID
+        val dy = y - MID
         val r = hypot(dx, dy)
         if (r > OUTER + 8f) return null
         if (r < HUB) return MazeGame.center
@@ -66,7 +64,6 @@ private val cocoa = Color.rgb(94, 44, 50)
 private val vanilla = Color.rgb(255, 244, 224)
 
 internal class MazeScene(private val game: MazeGame, context: Context) {
-    private val cover = BitmapFactory.decodeResource(context.resources, R.drawable.maze_cover)
     private val flower = BitmapFactory.decodeResource(context.resources, R.drawable.maze_flower)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val font = Typeface.Builder(context.assets, "fonts/Fredoka.ttf")
@@ -79,7 +76,7 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
         val pixels = size.roundToInt()
         if (pixels <= 0) return
         val home = game.phase == MazePhase.HOME
-        if (!home && (plate?.width != pixels || plateSeed != game.seed)) {
+        if (plate?.width != pixels || plateSeed != game.seed) {
             val image = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
             Canvas(image).apply {
                 scale(pixels / MazeDial.SIZE, pixels / MazeDial.SIZE)
@@ -91,14 +88,9 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
         canvas.save()
         canvas.translate((width - size) / 2f, (height - size) / 2f)
         // The bitmap was rasterized at the viewport's physical pixel size.
-        canvas.drawBitmap(if (home) cover else requireNotNull(plate), null, Rect(0, 0, pixels, pixels), fill(Color.WHITE))
+        canvas.drawBitmap(requireNotNull(plate), null, Rect(0, 0, pixels, pixels), fill(Color.WHITE))
         canvas.scale(size / MazeDial.SIZE, size / MazeDial.SIZE)
-        if (home) {
-            canvas.button(best)
-        } else {
-            canvas.scale(MazeDial.WIDTH_SCALE, MazeDial.HEIGHT_SCALE, MazeDial.MID, MazeDial.MID)
-            canvas.play()
-        }
+        if (home) canvas.button(best) else canvas.play()
         canvas.restore()
     }
 
@@ -115,8 +107,8 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
 
     private fun Canvas.board() {
         val hub = MazeDial.HUB
-        drawBitmap(flower, null, Rect(0, 0, MazeDial.SIZE.toInt(), MazeDial.SIZE.toInt()), fill(Color.WHITE))
-        scale(MazeDial.WIDTH_SCALE, MazeDial.HEIGHT_SCALE, MazeDial.MID, MazeDial.MID)
+        // Let the flower extend past the bezel so its rim ornaments sit outside the lanes.
+        drawBitmap(flower, null, Rect(-40, -40, 440, 440), fill(Color.WHITE))
         val rails = Path()
         for (ring in 0 until MazeGame.RINGS) {
             val inner = hub + MazeDial.lane(hub) * ring
@@ -216,7 +208,7 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
         val r = from + (to - from) * t
         val x = MazeDial.x(sector, r)
         val y = MazeDial.y(sector, r)
-        if (game.phase == MazePhase.SOLVING) marble(x, y, 8.2f)
+        if (game.phase == MazePhase.SOLVING) marble(x, y, 12f)
         if (game.phase == MazePhase.ARRIVED) {
             drawRoundRect(165f, 229f, 235f, 259f, 15f, 15f, fill(vanilla))
             label("✓ " + game.solved, 251f, 20f, cocoa)

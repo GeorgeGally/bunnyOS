@@ -75,8 +75,8 @@ class MazeGameTest {
     fun touchMatchesEveryRenderedLaneIncludingTwelveOClock() {
         for (sector in 0 until MazeGame.SECTORS) for (ring in 0 until MazeGame.RINGS) {
             val r = MazeDial.radius(ring.toFloat(), MazeDial.HUB)
-            val x = MazeDial.MID + (MazeDial.x(sector.toFloat(), r) - MazeDial.MID) * MazeDial.WIDTH_SCALE
-            val y = MazeDial.MID + (MazeDial.y(sector.toFloat(), r) - MazeDial.MID) * MazeDial.HEIGHT_SCALE
+            val x = MazeDial.x(sector.toFloat(), r)
+            val y = MazeDial.y(sector.toFloat(), r)
             assertEquals(MazeCell(sector, ring), MazeDial.hit(x, y))
         }
         assertEquals(MazeGame.center, MazeDial.hit(200f, 200f))
