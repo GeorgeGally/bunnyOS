@@ -25,6 +25,7 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.exp
 import kotlin.random.Random
 
 private val Snow = Brush.linearGradient(listOf(Color(0xFFFFFCF7), Color(0xFFFCF5F2)))
@@ -60,7 +61,12 @@ internal class SkiScene(private val game: SkiGame) {
         rider = ImageBitmap.imageResource(resources, R.drawable.downhill_skier)
     }
 
-    private var time = 0f
+    private var carveHeading = 0f
+    private var glideCycle = 0f
+    private val skiShadow = Brush.radialGradient(
+        0f to Color(0x417E716A), .48f to Color(0x297E716A), 1f to Color.Transparent,
+        center = Offset.Zero, radius = 1f,
+    )
     private var spray = 0f
     private val puffs = ArrayList<Puff>()
     private val sparks = ArrayList<Spark>()
@@ -108,7 +114,16 @@ internal class SkiScene(private val game: SkiGame) {
     // ------------------------------------------------------------------ simulation
 
     fun update(dt: Float) {
-        time += dt
+        when (game.phase) {
+            SkiPhase.PLAYING -> {
+                val target = (game.lean / .51f).coerceIn(-1f, 1f)
+                val response = if (abs(target) > abs(carveHeading)) 15f else 5f
+                carveHeading += (target - carveHeading) * (1f - exp(-dt * response))
+                glideCycle = (glideCycle + dt * (.92f + .48f * game.speed)) % 1f
+            }
+            SkiPhase.HOME -> { carveHeading = 0f; glideCycle = 0f }
+            SkiPhase.CRASHED -> Unit
+        }
         if (!reduceMotion && game.phase == SkiPhase.PLAYING && abs(game.lean) > 0.45f) {
             spray -= dt
             if (spray <= 0f) {
@@ -205,10 +220,21 @@ internal class SkiScene(private val game: SkiGame) {
     private fun DrawScope.drawSkier(s: Float, home: Boolean) {
         val foot = Offset((if (home) .5f else game.x) * s, SkiTuning.PLAYER_Y * s)
         val fall = if (game.phase == SkiPhase.CRASHED && !reduceMotion) (game.crashT / .36f).coerceIn(0f, 1f) else 0f
-        val lean = if (home || reduceMotion) 0f else game.lean * -12f
-        val bounce = if (game.phase == SkiPhase.PLAYING && !reduceMotion) sin(time * 9f) * .0018f * s else 0f
-        withTransform({ rotate(lean + fall * 67f, foot) }) {
-            sprite(rider, foot.x, foot.y + bounce, s * .00151f, 32, 80)
+        val column = ((carveHeading + 1f) * 3f).roundToInt().coerceIn(0, 6)
+        val phase = if (reduceMotion) 0 else (glideCycle * 8f).toInt().coerceIn(0, 7)
+        val cell = rider.width / 7
+        val scale = s * .00132f
+        val edge = (cell * scale).roundToInt().coerceAtLeast(1)
+        withTransform({
+            translate(foot.x + s * .026f, foot.y - s * .009f)
+            rotate(-17f, Offset.Zero)
+            scale(s * .059f, s * .015f, Offset.Zero)
+        }) { drawCircle(skiShadow, 1f, Offset.Zero) }
+        withTransform({ rotate(fall * 67f, foot) }) {
+            drawImage(rider,
+                srcOffset = IntOffset(column * cell, phase * cell), srcSize = IntSize(cell, cell),
+                dstOffset = IntOffset((foot.x - 64 * scale).roundToInt(), (foot.y - 109 * scale).roundToInt()),
+                dstSize = IntSize(edge, edge))
         }
     }
 
