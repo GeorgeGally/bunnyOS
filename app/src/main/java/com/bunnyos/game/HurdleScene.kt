@@ -1,250 +1,212 @@
 package com.bunnyos.game
 
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.withTransform
-import com.bunnyos.weather.Numerals
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import com.bunnyos.R
+import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.random.Random
 
-private class Track(val field: Color, val band: Color, val line: Color, val jerseys: List<Color>, val skin: Color)
+private const val STRIDE_CYCLES_PER_TRACK_WIDTH = 1.9f
 
-private val tracks = listOf(
-    Track(Color(0xFF135F8B), Color(0xFF5EAFD8), Color(0xFFEAF3F6), listOf(Color(0xFFF3E7D0), Color(0xFF1E4F63), Color(0xFF2F7A4F)), Color(0xFFD79A72)),
-    Track(Color(0xFF8F3A10), Color(0xFFD0661F), Color(0xFFF7EFDF), listOf(Color(0xFF23303A), Color(0xFFF4E9D6), Color(0xFF3F6F4E)), Color(0xFFD9A07B)),
-    Track(Color(0xFF2E4B3A), Color(0xFF57704F), Color(0xFFF4EFE2), listOf(Color(0xFFE9C25A), Color(0xFFF2E7D6), Color(0xFF22303A)), Color(0xFFCE9670)),
-)
-
-/**
- * The hurdles, drawn from above in the flat-track style of the race poster: one washed field, thin
- * lane lines, low-poly runners with long cast shadows, and white hurdles laid across the lane.
- */
 internal class HurdleScene(private val game: HurdleGame) {
-    var reduceMotion = false
     var best = 0
     var onStart: () -> Unit = {}
     var haptic: (Boolean) -> Unit = {}
 
-    private var time = 0f
+    private val ink = 0xff203139.toInt()
+    private val chalk = 0xffffefce.toInt()
+    private val clay = 0xffef914d.toInt()
+    private val outer = 0xffc66839.toInt()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private lateinit var player: HurdleAthlete
+    private lateinit var insideRunner: HurdleAthlete
+    private lateinit var outsideRunner: HurdleAthlete
 
-    private val track get() = tracks[((game.seed ushr 5) % tracks.size).toInt()]
-
-    // ------------------------------------------------------------------ input
+    fun loadRunners(resources: Resources) {
+        player = HurdleAthlete(resources, R.drawable.hurdler_red)
+        insideRunner = HurdleAthlete(resources, R.drawable.hurdler_blue)
+        outsideRunner = HurdleAthlete(resources, R.drawable.hurdler_navy)
+    }
+    private val display = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
+    private val label = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val grain = Paint().apply {
+        val random = Random(41)
+        val pixels = IntArray(128 * 128) {
+            if (random.nextBoolean()) Color.argb(random.nextInt(14), 90, 43, 25)
+            else Color.argb(random.nextInt(21), 255, 247, 223)
+        }
+        shader = BitmapShader(Bitmap.createBitmap(pixels, 128, 128, Bitmap.Config.ARGB_8888),
+            Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }
 
     fun tap() {
         when (game.phase) {
             HurdlePhase.HOME -> onStart()
-            HurdlePhase.CRASHED -> if (game.crashT > 0.6f) onStart()
-            else -> if (!game.jumping) {
+            HurdlePhase.CRASHED -> if (game.crashT > 0.45f) onStart()
+            HurdlePhase.PLAYING -> if (!game.jumping) {
                 game.tap()
                 haptic(false)
             }
         }
     }
 
-    fun update(dt: Float) { time += dt }
-
-    fun crash() = haptic(true)
-
-    // ------------------------------------------------------------------ drawing
-
     fun draw(scope: DrawScope) = with(scope) {
-        val s = size.minDimension
-        val t = track
-        drawRect(t.field)
-        lanes(s, t)
-        when (game.phase) {
-            HurdlePhase.HOME -> {
-                hurdles(s, t, home = true)
-                runner(s, 0.5f, HurdleTrack.PLAYER_Y - 0.02f, 1f, t.jerseys[0], t.skin, 0f, 0f)
-                play(s, 0.86f, 1f)
-                if (best > 0) score(s, best, 0.05f, 0.10f, Color.White.copy(alpha = 0.5f))
+        drawIntoCanvas {
+            val c = it.nativeCanvas
+            val scale = size.minDimension / 400f
+            c.drawColor(outer)
+            c.save()
+            c.translate((size.width - 400 * scale) / 2, (size.height - 400 * scale) / 2)
+            c.scale(scale, scale)
+            val home = game.phase == HurdlePhase.HOME
+            track(c, if (home) 0f else game.distance)
+            if (home) cover(c) else race(c)
+            c.restore()
+        }
+    }
+
+    private fun track(c: Canvas, distance: Float) {
+        val laneWidth = HurdleTrack.LANE_W * 400
+        val left = lane(0) - laneWidth / 2
+        val right = 400f - left
+        rect(c, left, 0f, right, 400f, clay)
+        c.drawRect(0f, 0f, 400f, 400f, grain)
+        for (i in 0..HurdleTrack.LANES) {
+            val x = left + i * laneWidth
+            rect(c, x - 0.75f, 0f, x + 0.75f, 400f, chalk)
+        }
+        val start = 291f + distance * 400
+        if (start < 401f) {
+            rect(c, left, start, right, start + 2, chalk)
+            for (i in 0 until HurdleTrack.LANES) {
+                val x = lane(i)
+                text(c, "${i + 1}", x, start + 19, 18f, chalk, display)
+                rect(c, x - 17, start + 23, x + 17, start + 24, chalk)
             }
-            else -> {
-                hurdles(s, t, home = false)
-                rivals(s, t)
-                runner(
-                    s, 0.5f, HurdleTrack.PLAYER_Y, 1f, t.jerseys[0], t.skin,
-                    game.height, game.lean(),
-                )
-                if (game.phase == HurdlePhase.CRASHED) {
-                    val appear = (game.crashT / 0.4f).coerceIn(0f, 1f)
-                    score(s, game.cleared, 0.085f * appear, 0.18f, Color.White.copy(alpha = 0.88f))
-                    play(s, 0.86f, appear * 0.9f)
+        }
+    }
+
+    private fun cover(c: Canvas) {
+        hurdle(c, lane(1), 187f)
+        hurdle(c, lane(2), 221f)
+        hurdle(c, lane(3), 144f)
+        insideRunner.draw(c, lane(1), 176f, 0.98f, stride = 0.16f)
+        outsideRunner.draw(c, lane(3), 246f, 0.98f, stride = 0.62f)
+        player.draw(c, lane(2), 237f, 1.21f, stride = 0f, jump = 0.49f)
+        text(c, "Hurdles", 197f, 115f, 76f, ink, display)
+        if (best > 0) text(c, "Best  $best", 200f, 46f, 14f, ink)
+        button(c, "Tap to race")
+    }
+
+    private fun race(c: Canvas) {
+        val y = HurdleTrack.PLAYER_Y * 400
+        val stride = game.distance * STRIDE_CYCLES_PER_TRACK_WIDTH
+        val crashed = game.phase == HurdlePhase.CRASHED
+        // Leave the result and replay areas clear while keeping the struck bar in view.
+        val visible = if (crashed) 159f..307f else -15f..401f
+        for (bar in game.hurdles) {
+            val top = y - (bar.d - game.distance) * 400
+            if (top - 76f in visible) hurdle(c, lane(1), top - 76f)
+            if (top + 53f in visible) hurdle(c, lane(3), top + 53f)
+            if (top in visible) hurdle(c, lane(2), top)
+            if (!crashed && bar.d > game.distance && top in -130f..y) {
+                val mark = top + game.speed * HurdleTrack.TAKEOFF_SECONDS * 400
+                val active = abs(mark - y) < game.speed * 0.12f * 400
+                val colour = if (active) ink else chalk
+                for (side in -1..1 step 2) {
+                    val x = lane(2) + side * 19f
+                    line(c, x, mark, x - side * 7f, mark, 2.8f, colour)
                 }
             }
         }
-    }
-
-    private fun HurdleGame.lean() = if (phase == HurdlePhase.CRASHED) (crashT / 0.6f).coerceIn(0f, 1f) * 40f else 0f
-
-    private fun DrawScope.lanes(s: Float, t: Track) {
-        val left = game.laneCentre(0) - HurdleTrack.LANE_W / 2f
-        val right = game.laneCentre(HurdleTrack.LANES - 1) + HurdleTrack.LANE_W / 2f
-        drawRect(t.band, Offset(left * s, 0f), Size((right - left) * s, size.height))
-        val w = s * HurdleTrack.LINE
-        for (i in 0..HurdleTrack.LANES) {
-            val x = (left + i * HurdleTrack.LANE_W) * s
-            drawLine(t.line.copy(alpha = 0.95f), Offset(x, 0f), Offset(x, size.height), w)
-        }
-        // the start ladder: a band of white boxes across the track, as on a real start line
-        val y = size.height * 0.90f
-        val cell = HurdleTrack.LANE_W * s
-        for (i in 0 until HurdleTrack.LANES) {
-            drawRect(t.line.copy(alpha = 0.9f), Offset(left * s + i * cell + cell * 0.18f, y), Size(cell * 0.64f, s * 0.016f))
-            drawRect(t.line.copy(alpha = 0.9f), Offset(left * s + i * cell + cell * 0.18f, y + s * 0.026f), Size(cell * 0.64f, s * 0.016f))
-        }
-    }
-
-    private fun DrawScope.hurdles(s: Float, t: Track, home: Boolean) {
-        val ys = if (home) listOf(0.30f, 0.47f) else emptyList()
-        if (home) {
-            for (y in ys) hurdle(s, t, 0.5f, y, 1f)
-            return
-        }
-        for (h in game.hurdles) {
-            val y = HurdleTrack.PLAYER_Y - (h.d - game.distance)
-            if (y < -0.08f || y > 1.1f) continue
-            hurdle(s, t, game.laneCentre(h.lane), y, 1f)
+        rival(c, insideRunner, 1, y - 58f + sin(game.distance * 2f) * 15f, -76f, stride + 0.31f)
+        rival(c, outsideRunner, 3, y + 32f - sin(game.distance * 1.5f) * 20f, 53f, stride - 0.16f)
+        val jump = if (game.jumping) game.jumpT / HurdleTrack.JUMP_SECONDS else null
+        val brake = if (crashed) game.crashT / 0.32f else null
+        player.draw(c, lane(2), y + 5f, 1.16f, stride, jump, brake)
+        if (crashed) {
+            text(c, game.cleared.toString(), 197f, 100f, 75f, ink, display)
+            text(c, if (game.cleared == 1) "hurdle cleared" else "hurdles cleared", 200f, 122f, 16f, ink)
+            if (best > 0) text(c, "Best  $best", 200f, 146f, 14f, ink)
+            if (game.crashT > 0.45f) button(c, "Race again")
+        } else {
+            val count = game.cleared.toString()
+            val w = 33f + count.length * 12
+            paint.color = ink
+            c.drawRoundRect(200 - w / 2, 27f, 200 + w / 2, 55f, 14f, 14f, paint)
+            val x = 207 - w / 2
+            line(c, x, 38f, x + 12, 38f, 2f, chalk)
+            line(c, x + 1, 38f, x + 1, 46f, 2f, chalk)
+            line(c, x + 11, 38f, x + 11, 46f, 2f, chalk)
+            text(c, count, 208f, 47f, 18f, chalk, display)
+            if (game.cleared == 0) text(c, "Tap at the marks", 200f, 351f, 15f, ink)
         }
     }
 
-    /** A hurdle seen from above: a white bar with two legs and a long shadow behind it. */
-    private fun DrawScope.hurdle(s: Float, t: Track, xFrac: Float, yFrac: Float, k: Float) {
-        val w = s * HurdleTrack.LANE_W * 0.80f * k
-        val x = xFrac * s
-        val y = yFrac * s
-        val thick = s * 0.012f
-        drawRoundRect(
-            Color.Black.copy(alpha = 0.16f),
-            Offset(x - w / 2f + s * 0.012f, y + s * 0.004f), Size(w, thick * 1.4f), CornerRadius(thick),
-        )
-        // the shadow under the bar gives it height against a light track
-        drawRoundRect(
-            Color.Black.copy(alpha = 0.22f),
-            Offset(x - w / 2f + s * 0.008f, y + thick * 1.4f), Size(w, thick * 0.8f), CornerRadius(thick * 0.5f),
-        )
-        drawRoundRect(t.line, Offset(x - w / 2f, y), Size(w, thick * 1.6f), CornerRadius(thick))
-        drawRoundRect(Color.Black.copy(alpha = 0.10f), Offset(x - w / 2f, y + thick * 1.2f), Size(w, thick * 0.4f), CornerRadius(thick * 0.3f))
+    private fun rival(c: Canvas, runner: HurdleAthlete, laneIndex: Int, y: Float, stagger: Float, stride: Float) {
+        // The camera stops with the player. The other two athletes finish their strides and pass.
+        val progress = game.crashT * game.speed
+        val runnerY = y - progress * 400
+        val opacity = (1f - game.crashT / 0.42f).coerceIn(0f, 1f)
+        if (opacity == 0f) return
+        val playerY = HurdleTrack.PLAYER_Y * 400
+        val nearest = game.hurdles.minByOrNull { abs(playerY - (it.d - game.distance) * 400 + stagger - runnerY) }
+        val barY = nearest?.let { playerY - (it.d - game.distance) * 400 + stagger }
+        val phase = barY?.let { 0.5f + (it - runnerY) / (400 * game.speed * HurdleTrack.JUMP_SECONDS) }
+        runner.draw(c, lane(laneIndex), runnerY, 0.98f, stride + progress * STRIDE_CYCLES_PER_TRACK_WIDTH,
+            jump = phase?.takeIf { it in 0f..1f }, opacity = opacity)
     }
 
-    private fun DrawScope.rivals(s: Float, t: Track) {
-        val offsets = listOf(0.26f to 0, 0.16f to 3)
-        for ((offset, lane) in offsets) {
-            val d = game.distance + offset - 0.30f + sin(time * 0.5f + offset * 10f) * 0.03f
-            val y = HurdleTrack.PLAYER_Y - (d - game.distance)
-            runner(s, game.laneCentre(lane), y, 1f, t.jerseys[lane % t.jerseys.size], t.skin, 0f, 0f)
+    private fun hurdle(c: Canvas, x: Float, y: Float) {
+        val a = x - 21f
+        val b = x + 21f
+        val shade = 0xffad5a36.toInt()
+        for (side in -1..1 step 2) {
+            val post = x + side * 21f
+            line(c, post, y + 7, post + 12, y + 13, 1.7f, shade)
+            line(c, post, y, post, y + 8, 2.2f, ink)
+        }
+        line(c, a + 12, y + 13, b + 12, y + 13, 2f, shade)
+        rect(c, a - 1, y - 1.8f, b + 1, y + 1.8f, ink)
+        for (offset in -1..1) {
+            val mark = x + 13f * offset
+            rect(c, mark - 3.7f, y - 1.8f, mark + 3.7f, y + 1f, chalk)
         }
     }
 
-    /**
-     * A low-poly runner from above: a faceted body, a head, swinging arms and legs, and the long
-     * grey shadow the poster style wants.
-     */
-    /**
-     * A runner from directly above: shoulders wider than the waist, a head set into them, arms
-     * swinging one forward and one back, legs striding underneath, and a long shadow cast clear.
-     */
-    private fun DrawScope.runner(s: Float, xFrac: Float, yFrac: Float, k: Float, jersey: Color, skin: Color, height: Float, angle: Float) {
-        val u = s * 0.001f * k
-        val r = 26f * u
-        val cx = xFrac * s
-        val cy = yFrac * s
-        val y = cy - height * 0.07f * s
-        val stride = if (reduceMotion) 0f else sin(time * 12f)
-        val deep = blend(jersey, Color.Black, 0.32f)
-        val light = blend(jersey, Color.White, 0.26f)
-        val skinDeep = blend(skin, Color.Black, 0.26f)
-        val hair = Color(0xFF241E1A)
-
-        fun limb(x0: Float, y0: Float, x1: Float, y1: Float, w: Float, colour: Color) =
-            drawLine(colour, Offset(cx + x0, y + y0), Offset(cx + x1, y + y1), w, StrokeCap.Round)
-
-        withTransform({ rotate(angle, Offset(cx, cy)) }) {
-            // the shadow, stretched away from the light
-            withTransform({ scale(1f, 0.26f, Offset(cx, cy)) }) {
-                drawCircle(Color.Black.copy(alpha = 0.20f - height * 0.09f), 62 * u, Offset(cx - 40 * u, cy + 70 * u))
-            }
-            // legs: one driving back, one folding forward
-            limb(-0.5f * r, 0.9f * r, -0.6f * r + stride * 0.5f * r, 3.0f * r, 1.05f * r, skinDeep)
-            limb(-0.5f * r, 0.9f * r, -0.6f * r + stride * 0.5f * r, 3.0f * r, 0.8f * r, skin)
-            limb(0.5f * r, 0.9f * r, 0.6f * r - stride * 0.5f * r, 2.9f * r, 1.05f * r, skinDeep)
-            limb(0.5f * r, 0.9f * r, 0.6f * r - stride * 0.5f * r, 2.9f * r, 0.8f * r, skin)
-            // arms: opposite swing to the legs
-            limb(-1.3f * r, -0.5f * r, -1.7f * r - stride * 0.5f * r, -2.0f * r, 0.95f * r, skinDeep)
-            limb(-1.3f * r, -0.5f * r, -1.7f * r - stride * 0.5f * r, -2.0f * r, 0.7f * r, skin)
-            limb(1.3f * r, -0.5f * r, 1.7f * r + stride * 0.5f * r, 1.4f * r, 0.95f * r, skinDeep)
-            limb(1.3f * r, -0.5f * r, 1.7f * r + stride * 0.5f * r, 1.4f * r, 0.7f * r, skin)
-            // the jersey: broad shoulders narrowing to the waist
-            val torso = Path().apply {
-                moveTo(cx - 1.5f * r, y - 0.55f * r)
-                quadraticTo(cx, y - 1.15f * r, cx + 1.5f * r, y - 0.55f * r)
-                quadraticTo(cx + 1.25f * r, y + 0.5f * r, cx + 0.75f * r, y + 1.0f * r)
-                lineTo(cx - 0.75f * r, y + 1.0f * r)
-                quadraticTo(cx - 1.25f * r, y + 0.5f * r, cx - 1.5f * r, y - 0.55f * r)
-                close()
-            }
-            drawPath(
-                torso,
-                Brush.radialGradient(
-                    0f to light, 0.6f to jersey, 1f to deep,
-                    center = Offset(cx - 0.5f * r, y - 0.75f * r), radius = 2.6f * r,
-                ),
-            )
-            // shorts over the hips, and a number panel on the back
-            drawRoundRect(
-                blend(jersey, Color.Black, 0.55f),
-                Offset(cx - 1.05f * r, y + 0.62f * r), Size(2.1f * r, 0.75f * r), CornerRadius(0.28f * r),
-            )
-            drawRoundRect(
-                blend(jersey, Color.Black, 0.35f).copy(alpha = 0.55f),
-                Offset(cx - 0.5f * r, y - 0.45f * r), Size(1.0f * r, 1.05f * r), CornerRadius(0.22f * r),
-            )
-            // head set into the shoulders, hair on top, one ear catching the light
-            drawCircle(hair, 0.95f * r, Offset(cx, y - 1.55f * r))
-            drawCircle(blend(hair, Color.White, 0.22f), 0.55f * r, Offset(cx - 0.25f * r, y - 1.8f * r))
-            drawCircle(skin, 0.28f * r, Offset(cx + 0.8f * r, y - 1.45f * r))
-        }
+    private fun button(c: Canvas, title: String) {
+        paint.color = ink
+        c.drawRoundRect(143f, 327f, 257f, 358f, 15.5f, 15.5f, paint)
+        text(c, title, 200f, 348f, 16f, chalk)
     }
 
-    private fun blend(a: Color, b: Color, k: Float) = Color(
-        a.red + (b.red - a.red) * k,
-        a.green + (b.green - a.green) * k,
-        a.blue + (b.blue - a.blue) * k,
-        a.alpha,
-    )
-
-    private fun DrawScope.score(s: Float, value: Int, hFrac: Float, yFrac: Float, colour: Color) {
-        val h = s * hFrac
-        val stroke = Stroke(h * 0.15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        var x = s * 0.5f - widthOf(value.toString(), h) / 2f
-        for (ch in value.toString()) {
-            val adv = Numerals.advance(ch, h)
-            translate(x + adv / 2f, s * yFrac) { drawPath(Numerals.glyph(ch, h), colour, style = stroke) }
-            x += adv + Numerals.gap(h)
-        }
+    private fun lane(i: Int) = HurdleTrack.laneCentre(i) * 400
+    private fun rect(c: Canvas, x: Float, y: Float, right: Float, bottom: Float, colour: Int) {
+        paint.color = colour
+        c.drawRect(x, y, right, bottom, paint)
     }
 
-    private fun widthOf(text: String, h: Float): Float =
-        text.sumOf { Numerals.advance(it, h).toDouble() }.toFloat() + Numerals.gap(h) * (text.length - 1).coerceAtLeast(0)
+    private fun line(c: Canvas, x: Float, y: Float, x2: Float, y2: Float, width: Float, colour: Int) {
+        paint.color = colour
+        paint.strokeWidth = width
+        c.drawLine(x, y, x2, y2, paint)
+    }
 
-    private fun DrawScope.play(s: Float, yFrac: Float, alpha: Float) {
-        val r = s * 0.03f
-        val y = s * yFrac
-        val p = Path().apply {
-            moveTo(s * 0.5f - r * 0.5f, y - r)
-            lineTo(s * 0.5f + r, y)
-            lineTo(s * 0.5f - r * 0.5f, y + r)
-            close()
-        }
-        drawPath(p, Color.White.copy(alpha = alpha * 0.8f), style = Stroke(s * 0.013f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float, colour: Int, face: Typeface = label) {
+        paint.color = colour
+        paint.typeface = face
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size
+        c.drawText(value, x, y, paint)
     }
 }

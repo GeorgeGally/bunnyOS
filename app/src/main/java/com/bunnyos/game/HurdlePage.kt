@@ -25,6 +25,7 @@ internal object HurdleWorld {
         if (store != null) return
         val prefs = context.applicationContext.getSharedPreferences("hurdles", Context.MODE_PRIVATE)
         store = prefs
+        scene.loadRunners(context.resources)
         scene.best = prefs.getInt(BEST, 0)
         scene.onStart = { game.start() }
     }
@@ -32,14 +33,13 @@ internal object HurdleWorld {
     fun update(dt: Float) {
         game.update(dt)
         if (game.phase == HurdlePhase.CRASHED && lastPhase != HurdlePhase.CRASHED) {
-            scene.crash()
+            scene.haptic(true)
             if (game.cleared > scene.best) {
                 scene.best = game.cleared
                 store?.edit()?.putInt(BEST, game.cleared)?.apply()
             }
         }
         lastPhase = game.phase
-        scene.update(dt)
     }
 
     /** Debug staging for screenshots: `--es hurdle home|play|crash`. */
@@ -52,7 +52,6 @@ internal object HurdleWorld {
                 while (t < 5.5f) {
                     leapInTime()
                     game.update(0.016f)
-                    scene.update(0.016f)
                     t += 0.016f
                 }
             }
@@ -60,7 +59,7 @@ internal object HurdleWorld {
                 game.start(7L)
                 var t = 0f
                 while (game.phase == HurdlePhase.PLAYING && t < 20f) { game.update(0.016f); t += 0.016f }
-                repeat(40) { game.update(0.016f); scene.update(0.016f) }
+                repeat(40) { game.update(0.016f) }
             }
             else -> return
         }
@@ -69,12 +68,13 @@ internal object HurdleWorld {
 
     /** Debug only: tap at the right moment for the nearest hurdle. */
     private fun leapInTime() {
-        val next = game.hurdles.minByOrNull { kotlin.math.abs(it.d - game.distance) } ?: return
+        val next = game.hurdles.firstOrNull { it.d > game.distance } ?: return
         val gap = next.d - game.distance
-        if (!game.jumping && gap in 0f..(game.speed * 0.26f)) game.tap()
+        if (!game.jumping && gap in 0f..(game.speed * HurdleTrack.TAKEOFF_SECONDS)) game.tap()
     }
 
-    private const val BEST = "best"
+    // Earlier builds counted frames spent over a bar, so those records use a different unit.
+    private const val BEST = "best_hurdles_cleared"
 }
 
 @Composable
@@ -91,7 +91,16 @@ internal fun HurdlePage(ctx: PageContext) {
     Canvas(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures { scene.tap() } }
+            .pointerInput(scene) {
+                var jumpedOnPress = false
+                detectTapGestures(
+                    onPress = {
+                        jumpedOnPress = HurdleWorld.game.phase == HurdlePhase.PLAYING
+                        if (jumpedOnPress) scene.tap()
+                    },
+                    onTap = { if (!jumpedOnPress) scene.tap() },
+                )
+            }
     ) {
         @Suppress("UNUSED_EXPRESSION") frame
         scene.draw(this)
