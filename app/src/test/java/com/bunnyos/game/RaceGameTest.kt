@@ -8,26 +8,44 @@ import org.junit.Test
 
 class RaceGameTest {
     @Test
-    fun rowsCarryOneRivalEachAndLeaveRoomToPass() {
-        val game = RaceGame().apply { start(3L) }
-        game.ghost = true
-        val seen = LinkedHashSet<Float>()
-        repeat(600) {
-            game.update(1f / 60f)
-            for (car in game.traffic) seen.add(car.distance)
+    fun aMinuteOfDrivingHasSpacedOutMovingRivals() {
+        for (seed in 0L..11L) {
+            val game = RaceGame().apply { start(seed); ghost = true }
+            var previous = requireNotNull(game.rival)
+            var encounters = 1
+            repeat(3600) {
+                val before = previous.distance
+                game.update(1f / 60f)
+                val car = requireNotNull(game.rival)
+                if (car !== previous) {
+                    encounters++
+                    assertTrue("next car should enter from beyond the horizon", car.distance - game.distance > 1.6f)
+                    previous = car
+                } else {
+                    assertTrue("rival drives forward", car.distance > before)
+                }
+            }
+            assertTrue("seed $seed had $encounters rivals in one minute", encounters in 9..16)
         }
-        assertTrue("rows seen ${seen.size}", seen.size >= 4)
-        assertTrue("one car a row", game.traffic.groupBy { it.distance }.values.all { it.size == 1 })
-        for (car in game.traffic) {
-            val room = maxOf(car.x - 0f, 1f - car.x)
-            assertTrue("rival at ${car.x} leaves ${room} to pass", room > 0.30f)
-        }
+    }
+
+    @Test
+    fun startsBrisklyAndContinuesToBuildSpeed() {
+        val game = RaceGame().apply { start(7L); ghost = true }
+        assertEquals(61, game.speedKmh)
+        assertEquals(0.68f, game.speed, 0.001f)
+        repeat(600) { game.update(1f / 60f) }
+        assertEquals(17, game.score)
+        assertTrue(game.speedKmh in 66..70)
+        assertTrue("speed after ten seconds: ${game.speed}", game.speed in 0.74f..0.78f)
+        repeat(3000) { game.update(1f / 60f) }
+        assertTrue("speed after one minute: ${game.speed}", game.speed in 0.99f..1.07f)
     }
 
     @Test
     fun aRivalInYourLaneEndsTheRace() {
         val game = RaceGame().apply { start(1L) }
-        val rival = game.traffic.minByOrNull { it.distance } ?: error("no traffic")
+        val rival = requireNotNull(game.rival)
         game.steerTo(rival.x)
         repeat(900) { game.update(1f / 60f) }
         assertEquals("rival at ${rival.x}, player at ${game.x}", CircuitPhase.CRASHED, game.phase)
@@ -39,22 +57,26 @@ class RaceGameTest {
             val game = RaceGame().apply { start(seed); steerTo(0.5f) }
             repeat(900) { game.update(1f / 60f) }
             assertEquals("seed $seed", CircuitPhase.CRASHED, game.phase)
+            assertEquals(0, game.speedKmh)
             val score = game.score
             repeat(120) { game.update(1f / 60f) }
             assertEquals("distance freezes after the crash", score, game.score)
+            game.home()
+            assertEquals(0, game.score)
+            assertEquals(0, game.speedKmh)
         }
     }
 
     @Test
     fun theScoreIsTheDistanceAndASeedReplaysTheSameTraffic() {
         val game = RaceGame().apply { start(7L) }
-        val grid = game.traffic.map { it.copy() }
+        val openingRival = requireNotNull(game.rival).copy()
         repeat(120) { game.update(1f / 60f) }
-        assertEquals((game.distance * 60f).toInt(), game.score)
+        assertEquals(3, game.score)
         game.start(11L)
-        assertNotEquals(grid, game.traffic)
+        assertNotEquals(openingRival, game.rival)
         game.start(7L)
-        assertEquals(grid, game.traffic)
+        assertEquals(openingRival, game.rival)
         assertEquals(CircuitPhase.PLAYING, game.phase)
         assertEquals(0, game.score)
     }

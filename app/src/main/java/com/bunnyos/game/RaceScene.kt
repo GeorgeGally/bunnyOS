@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.CornerPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -25,6 +26,10 @@ private const val KERB_RED = 0xffd45443.toInt()
 private const val TRACK_WIDTH = 1000f
 private const val EDGE = RaceTrack.LEFT * TRACK_WIDTH - RaceTrack.CAR_WIDTH * TRACK_WIDTH / 2f - 6f
 private const val SEGMENT = 32f
+private const val POINTS_BEZEL_START = 229f
+private const val SPEED_BEZEL_START = 285f
+private const val BEZEL_SWEEP = 26f
+private const val SPEED_GOLD = 0xffffce62.toInt()
 
 private data class TyreMark(val x: Float, val distance: Float)
 
@@ -42,6 +47,21 @@ internal class RaceScene(private val game: RaceGame) {
     private val marks = ArrayDeque<TyreMark>()
     private val headline = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
     private val caption = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val instrumentOuterEdge = RectF(32f, 32f, 968f, 968f)
+    private val instrumentInnerEdge = RectF(145f, 145f, 855f, 855f)
+    private val speedScale = RectF(45f, 45f, 955f, 955f)
+    private val instrumentBaseline = RectF(108f, 108f, 892f, 892f)
+    private val pointsText = Path().apply { addArc(instrumentBaseline, POINTS_BEZEL_START, BEZEL_SWEEP) }
+    private val speedText = Path().apply { addArc(instrumentBaseline, SPEED_BEZEL_START, BEZEL_SWEEP) }
+    private val pointsBezel = instrumentBezel(POINTS_BEZEL_START)
+    private val speedBezel = instrumentBezel(SPEED_BEZEL_START)
+    private val bezelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xaf551c23.toInt()
+        pathEffect = CornerPathEffect(8f)
+    }
+    private val instrumentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+    }
     private val asphalt = LinearGradient(0f, 1000f, 1000f, 0f, 0xffac2728.toInt(), 0xffcf3d30.toInt(), Shader.TileMode.CLAMP)
     private val grain by lazy {
         val random = Random(68)
@@ -101,13 +121,12 @@ internal class RaceScene(private val game: RaceGame) {
                 drawCar(canvas, hero, 500f, 605f, 253f, 380f, 0f)
                 label(canvas, "RACE", 300f, 126f, headline)
                 label(canvas, "TAP TO START", 345f, 28f, caption)
-                if (best > 0) label(canvas, "BEST  $best", 184f, 28f, caption)
             } else {
                 val w = RaceTrack.CAR_WIDTH * TRACK_WIDTH
                 val h = RaceTrack.CAR_LENGTH * TRACK_WIDTH
-                for (car in game.traffic) {
+                game.rival?.let { car ->
                     val y = (RaceTrack.PLAYER_Y - (car.distance - game.distance)) * TRACK_WIDTH
-                    if (y < -h || y > TRACK_WIDTH + h) continue
+                    if (y < -h || y > TRACK_WIDTH + h) return@let
                     val nose = bend(y - h / 2f, distance)
                     val tail = bend(y + h / 2f, distance)
                     val heading = Math.toDegrees(atan2(nose - tail, h).toDouble()).toFloat()
@@ -118,10 +137,11 @@ internal class RaceScene(private val game: RaceGame) {
                 val y = RaceTrack.PLAYER_Y * TRACK_WIDTH + spin * 22f
                 drawCar(canvas, hero, game.x * TRACK_WIDTH + bend(y, distance), y, w, h, game.lean * 7f + spin * 25f)
                 if (crash) {
-                    label(canvas, "RACE OVER", 225f, 32f, caption)
-                    label(canvas, game.score.toString(), 343f, 122f, headline)
-                    label(canvas, "TAP TO RESTART", 395f, 28f, caption)
+                    if (best > 0) label(canvas, "BEST  $best", 184f, 28f, caption)
+                    label(canvas, "RACE OVER", 300f, 92f, headline)
+                    label(canvas, "TAP TO RESTART", 350f, 28f, caption)
                 }
+                drawInstruments(canvas)
             }
             canvas.restore()
         }
@@ -222,6 +242,55 @@ internal class RaceScene(private val game: RaceGame) {
         paint.alpha = 255
         canvas.drawBitmap(bitmap, null, rect, paint)
         canvas.restore()
+    }
+
+    private fun instrumentBezel(start: Float) = Path().apply {
+        arcTo(instrumentOuterEdge, start, BEZEL_SWEEP, true)
+        arcTo(instrumentInnerEdge, start + BEZEL_SWEEP, -BEZEL_SWEEP, false)
+        close()
+    }
+
+    private fun drawInstruments(canvas: Canvas) {
+        val speed = game.speedKmh
+        canvas.drawPath(pointsBezel, bezelPaint)
+        canvas.drawPath(speedBezel, bezelPaint)
+
+        instrumentPaint.style = Paint.Style.STROKE
+        instrumentPaint.strokeWidth = 3f
+        instrumentPaint.color = 0xffad6254.toInt()
+        canvas.drawArc(instrumentOuterEdge, POINTS_BEZEL_START + 1f, BEZEL_SWEEP - 2f, false, instrumentPaint)
+        canvas.drawArc(instrumentOuterEdge, SPEED_BEZEL_START + 1f, BEZEL_SWEEP - 2f, false, instrumentPaint)
+        instrumentPaint.strokeWidth = 5f
+        for (i in 0 until 12) {
+            instrumentPaint.color = if (speed >= (i + 1) * 10) SPEED_GOLD else 0xffa15a49.toInt()
+            canvas.drawArc(speedScale, SPEED_BEZEL_START + 1.4f + i * 2f, 1.4f, false, instrumentPaint)
+        }
+        instrumentPaint.style = Paint.Style.FILL
+
+        instrumentValue(canvas, pointsText, game.score, "PTS", 51f, PAPER)
+        instrumentValue(canvas, speedText, speed, "KM/H", 56f, SPEED_GOLD)
+    }
+
+    private fun instrumentValue(canvas: Canvas, baseline: Path, value: Int, unit: String, size: Float, color: Int) {
+        val text = value.toString()
+        val gap = 8f
+        instrumentPaint.typeface = caption
+        instrumentPaint.textSize = 24f
+        val unitWidth = instrumentPaint.measureText(unit)
+
+        instrumentPaint.color = color
+        instrumentPaint.typeface = headline
+        instrumentPaint.textSize = size
+        val available = 150f - unitWidth - gap
+        val numberWidth = instrumentPaint.measureText(text)
+        if (numberWidth > available) instrumentPaint.textSize *= available / numberWidth
+        val fittedWidth = instrumentPaint.measureText(text)
+        canvas.drawTextOnPath(text, baseline, -(unitWidth + gap) / 2f, 0f, instrumentPaint)
+
+        instrumentPaint.color = PAPER
+        instrumentPaint.typeface = caption
+        instrumentPaint.textSize = 24f
+        canvas.drawTextOnPath(unit, baseline, (fittedWidth + gap) / 2f, 0f, instrumentPaint)
     }
 
     private fun label(canvas: Canvas, text: String, baseline: Float, size: Float, face: Typeface) {

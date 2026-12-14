@@ -27,7 +27,8 @@ internal object RaceWorld {
         val prefs = context.applicationContext.getSharedPreferences("race", Context.MODE_PRIVATE)
         scene.loadArt(context.resources)
         store = prefs
-        scene.best = prefs.getInt(BEST, 0)
+        // Previous records used 60 points per screen. The new scale awards 2.5.
+        scene.best = prefs.getInt(BEST, prefs.getInt("best", 0) / 24)
         scene.onStart = { game.start() }
     }
 
@@ -80,7 +81,7 @@ internal object RaceWorld {
         lastPhase = game.phase
     }
 
-    private const val BEST = "best"
+    private const val BEST = "best_ten_metres"
 }
 
 @Composable
