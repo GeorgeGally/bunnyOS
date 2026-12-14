@@ -55,12 +55,11 @@ internal class MoonshotScene(assets: AssetManager) {
         drawRacers(c, w)
         when {
             w.run.phase == RacePhase.READY -> intro(c, w)
-            w.paused -> title(c, "Paused", w.run.level.title)
             w.run.phase == RacePhase.WON -> title(c, if (w.run.finalLevel) "Race champion!" else "You win!", "Round ${w.run.levelIndex + 1} of ${MoonshotLevel.entries.size}")
             w.run.phase == RacePhase.LOST -> title(c, "Computer wins", "${w.run.questionIndex} correct")
             else -> {
                 w.question()?.let { question(c, it.prompt) }
-                text(c, "Lap ${w.currentLap}/${w.run.level.lapCount}", 0.5f, 0.667f, 0.041f, 0.22f, softInk)
+                text(c, "Lap ${w.currentLap}/${w.run.level.lapCount}", 0.5f, 0.712f, 0.068f, 0.34f, ink)
             }
         }
         controls.forEach { toyControl(c, it, w.wrongReactionFor(it.id - MoonshotControl.ANSWER)) }
@@ -211,15 +210,6 @@ internal class MoonshotScene(assets: AssetManager) {
     }
 
     private fun toyControl(c: Canvas, control: MoonshotControl, reaction: Float) {
-        if (control.id == MoonshotControl.PAUSE) {
-            solid(0xFF986864.toInt())
-            paint.strokeWidth = 0.008f
-            paint.strokeCap = Paint.Cap.ROUND
-            for (dx in listOf(-0.009f, 0.009f)) {
-                c.drawLine(control.x + dx, control.y - 0.011f, control.x + dx, control.y + 0.011f, paint)
-            }
-            return
-        }
         val down = pressed == control.id
         val wobble = sin((1f - reaction) * 6f * PI).toFloat() * reaction
         val x = control.x + wobble * 0.023f

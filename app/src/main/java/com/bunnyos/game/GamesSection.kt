@@ -80,7 +80,6 @@ object GamesWorld {
     /** A game is in play: swipes and the crown belong to it, not to paging. */
     fun playing(): Boolean = when (page) {
         STAR_GARDEN -> StarGardenWorld.game.phase == Phase.PLAYING || StarGardenWorld.game.phase == Phase.READY
-        MOONSHOT -> MoonshotWorld.racing
         SKI -> SkiWorld.game.phase == SkiPhase.PLAYING
         RACE -> RaceWorld.game.phase == CircuitPhase.PLAYING
         HURDLES -> HurdleWorld.game.phase == HurdlePhase.PLAYING
@@ -95,6 +94,8 @@ object GamesWorld {
             PocketMemoryWorld.scroll(dir)
             return
         }
+        // Math Race only needs taps too: a swipe leaves it, and the race waits until you are back
+        if (!fromSwipe && page == MOONSHOT && MoonshotWorld.racing) return
         if (playing()) {
             if (fromSwipe) return
             when (page) {
