@@ -32,12 +32,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,8 +47,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.bunnyos.R
 import com.bunnyos.face.ClockDial
 import com.bunnyos.face.ClockPalette
 import com.bunnyos.steps.drawStepNumber
@@ -112,6 +116,7 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
     val clock = remember { ClockDial() }
+    val puffy = ImageBitmap.imageResource(R.drawable.heart_puffy)
     // the heart beats at the measured pace, and slowly while it is still listening
     val beatMs = 60_000 / (beats ?: 50).coerceIn(40, 200)
     val pulse = if (active) {
@@ -136,18 +141,22 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
             drawIntoCanvas { clock.drawDial(it.nativeCanvas, d, 0f, 0f) }
             val c = Offset(d * .5f, d * .31f)
             val w = d * .17f
-            val heart = Path().apply {
-                moveTo(c.x, c.y + w * .86f)
-                cubicTo(c.x - w * 1.5f, c.y - w * .05f, c.x - w * .9f, c.y - w * 1.15f, c.x, c.y - w * .38f)
-                cubicTo(c.x + w * .9f, c.y - w * 1.15f, c.x + w * 1.5f, c.y - w * .05f, c.x, c.y + w * .86f)
-                close()
+            // the shadow stays on the dial and tightens as the heart swells towards you
+            val floor = Offset(c.x, c.y + w * 1.08f)
+            scale(1f, .2f, pivot = floor) {
+                val spread = w * .95f * (2f - pulse)
+                drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .28f), Color.Transparent), floor, spread), spread, floor)
             }
             scale(pulse, pivot = c) {
-                drawPath(heart, Brush.verticalGradient(listOf(Color(0xFFFF8A75), Color(0xFFE8433B)), c.y - w, c.y + w))
+                // the picture is 420 square, with the heart's centre at (210, 205) and 168 to one w
+                val px = w / 168f
+                drawImage(puffy, dstOffset = IntOffset((c.x - 210 * px).roundToInt(), (c.y - 205 * px).roundToInt()),
+                    dstSize = IntSize((420 * px).roundToInt(), (420 * px).roundToInt()))
                 for (side in listOf(-1f, 1f)) {
-                    val eye = c + Offset(side * w * .36f, -w * .05f)
-                    drawCircle(ink, w * .09f, eye)
-                    drawCircle(Color.White, w * .03f, eye - Offset(w * .025f, w * .03f))
+                    val eye = c + Offset(side * w * .36f, w * .02f)
+                    drawCircle(Color(0xFF8E1420).copy(alpha = .35f), w * .13f, eye + Offset(0f, w * .015f))
+                    drawCircle(ink, w * .105f, eye)
+                    drawCircle(Color.White, w * .04f, eye - Offset(w * .03f, w * .035f))
                 }
             }
         }
