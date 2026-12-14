@@ -13,6 +13,11 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -43,9 +48,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.imageResource
@@ -62,9 +65,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.bunnyos.R
-import com.bunnyos.face.ClockDial
 import com.bunnyos.face.ClockPalette
-import com.bunnyos.steps.drawStepNumber
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -162,77 +163,100 @@ internal fun HeartPage(active: Boolean, onPage: (Int) -> Unit = {}) {
     }
 }
 
+private val plum = Color(0xFF6E2531)
+private val blush = Color(0xFFFFF1EC)
+private val rose = Color(0xFFF7C6C4)
+
+/** The pink clay dial both heart screens sit on: lit from the top left, with a pressed groove. */
+private fun DrawScope.blushDial() {
+    val r = size.minDimension / 2f
+    drawCircle(Brush.radialGradient(0f to blush, 0.6f to Color(0xFFFCE0DC), 1f to rose,
+        center = center - Offset(r * .35f, r * .45f), radius = r * 1.7f), r)
+    drawCircle(Brush.radialGradient(0.88f to Color.Transparent, 1f to plum.copy(alpha = .22f), radius = r), r)
+    drawCircle(plum.copy(alpha = .07f), r * .87f, style = Stroke(r * .035f))
+    drawCircle(Color.White.copy(alpha = .75f), r * .87f, center + Offset(0f, r * .022f), style = Stroke(r * .012f))
+}
+
 @Composable
 private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats: Int?, onEnable: () -> Unit) {
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
-    val clock = remember { ClockDial() }
     val puffy = ImageBitmap.imageResource(R.drawable.heart_puffy)
     // the heart beats at the measured pace, and slowly while it is still listening
     val beatMs = 60_000 / (beats ?: 50).coerceIn(40, 200)
-    val pulse = if (active) {
-        val moving by key(beatMs) {
-            rememberInfiniteTransition(label = "heart").animateFloat(1f, 1f, infiniteRepeatable(keyframes {
-                durationMillis = beatMs
-                1f at 0 using LinearEasing
-                1.14f at beatMs / 7
-                1f at beatMs * 2 / 7
-                1.07f at beatMs * 3 / 7
-                1f at beatMs * 4 / 7
-            }), label = "beat")
-        }
-        moving
-    } else 1f
+    var pulse = 1f
+    var ripple = 0f
+    if (active) key(beatMs) {
+        val moving = rememberInfiniteTransition(label = "heart")
+        val beat by moving.animateFloat(1f, 1f, infiniteRepeatable(keyframes {
+            durationMillis = beatMs
+            1f at 0 using LinearEasing
+            1.08f at beatMs / 7
+            1f at beatMs * 2 / 7
+            1.04f at beatMs * 3 / 7
+            1f at beatMs * 4 / 7
+        }), label = "beat")
+        val spread by moving.animateFloat(0f, 1f, infiniteRepeatable(tween(beatMs * 3, easing = LinearEasing)), label = "ripple")
+        pulse = beat
+        ripple = spread
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
         val dial = minOf(maxWidth, maxHeight)
         val unit = with(LocalDensity.current) { dial.toSp() } / 200
         Canvas(Modifier.size(dial)) {
             val d = size.minDimension
-            drawIntoCanvas { clock.drawDial(it.nativeCanvas, d, 0f, 0f) }
-            val c = Offset(d * .5f, d * .31f)
-            val w = d * .17f
+            blushDial()
+            val c = Offset(d * .5f, d * .435f)
+            val w = d * .27f
+            // soft rings leave the heart, one for each beat
+            if (active) repeat(3) { i ->
+                val t = (ripple + i / 3f) % 1f
+                drawCircle(Color(0xFFE8566A).copy(alpha = .22f * (1f - t)), d * (.2f + .24f * t), c, style = Stroke(d * .018f * (1f - t * .5f)))
+            }
             // the shadow stays on the dial and tightens as the heart swells towards you
-            val floor = Offset(c.x, c.y + w * 1.08f)
-            scale(1f, .2f, pivot = floor) {
-                val spread = w * .95f * (2f - pulse)
-                drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .28f), Color.Transparent), floor, spread), spread, floor)
+            val floor = Offset(c.x, c.y + w * 1.04f)
+            scale(1f, .18f, pivot = floor) {
+                val spread = w * .85f * (2f - pulse)
+                drawCircle(Brush.radialGradient(listOf(plum.copy(alpha = .34f), Color.Transparent), floor, spread), spread, floor)
             }
             scale(pulse, pivot = c) {
                 // the picture is 420 square, with the heart's centre at (210, 205) and 168 to one w
                 val px = w / 168f
                 drawImage(puffy, dstOffset = IntOffset((c.x - 210 * px).roundToInt(), (c.y - 205 * px).roundToInt()),
                     dstSize = IntSize((420 * px).roundToInt(), (420 * px).roundToInt()))
-                for (side in listOf(-1f, 1f)) {
-                    val eye = c + Offset(side * w * .36f, w * .02f)
-                    drawCircle(Color(0xFF8E1420).copy(alpha = .35f), w * .13f, eye + Offset(0f, w * .015f))
-                    drawCircle(ink, w * .105f, eye)
-                    drawCircle(Color.White, w * .04f, eye - Offset(w * .03f, w * .035f))
+                // a face while it listens; the number takes its place
+                if (beats == null) {
+                    for (side in listOf(-1f, 1f)) {
+                        val eye = c + Offset(side * w * .34f, -w * .05f)
+                        drawCircle(ink, w * .085f, eye)
+                        drawCircle(Color.White, w * .032f, eye - Offset(w * .025f, w * .028f))
+                    }
+                    drawArc(ink, 25f, 130f, false, c + Offset(-w * .13f, -w * .02f), Size(w * .26f, w * .2f),
+                        style = Stroke(w * .045f, cap = StrokeCap.Round))
                 }
             }
         }
 
-        fun words(size: Int, bold: Boolean = false) = TextStyle(color = ink, fontFamily = font,
+        fun words(size: Int, bold: Boolean = false, color: Color = plum) = TextStyle(color = color, fontFamily = font,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontSize = unit * size)
 
         if (allowed && beats != null) {
-            Canvas(Modifier.offset(y = dial * .51f).fillMaxWidth().height(dial * .25f)
-                .semantics { contentDescription = "$beats beats a minute" }) {
-                drawStepNumber(clock, dial.toPx(), beats.toString(), 1f)
+            Box(Modifier.offset(y = dial * .245f).fillMaxWidth().height(dial * .34f)
+                .graphicsLayer { scaleX = pulse; scaleY = pulse }, contentAlignment = Alignment.Center) {
+                BasicText("$beats", Modifier.semantics { contentDescription = "$beats beats a minute" },
+                    style = words(50, bold = true, color = Color.White).copy(
+                        shadow = Shadow(Color(0xFF8E1420).copy(alpha = .55f), Offset(0f, 5f), 10f)))
             }
-            BasicText("beats a minute", Modifier.offset(y = dial * .77f), style = words(13))
+            BasicText("beats a minute", Modifier.offset(y = dial * .765f), style = words(16, bold = true))
+        } else if (allowed) {
+            BasicText(if (missing) "No sensor here" else "Hold still…",
+                Modifier.offset(y = dial * .755f), style = words(19, bold = true))
         } else {
-            Column(Modifier.offset(y = dial * .55f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                BasicText("Heart rate", style = words(20, bold = true))
-                if (allowed) {
-                    BasicText(if (missing) "No sensor here" else "Hold still…", style = words(15))
-                } else {
-                    Box(Modifier.sizeIn(minHeight = 48.dp).clickable(role = Role.Button, onClick = onEnable),
-                        contentAlignment = Alignment.Center) {
-                        BasicText("Allow sensor", Modifier.clip(CircleShape).background(accent)
-                            .padding(horizontal = 18.dp, vertical = 8.dp), style = words(19, bold = true))
-                    }
-                }
+            Box(Modifier.offset(y = dial * .72f).sizeIn(minHeight = 48.dp).clickable(role = Role.Button, onClick = onEnable),
+                contentAlignment = Alignment.Center) {
+                BasicText("Allow sensor", Modifier.clip(CircleShape).background(plum)
+                    .padding(horizontal = 18.dp, vertical = 8.dp), style = words(18, bold = true, color = blush))
             }
         }
     }
@@ -243,13 +267,12 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
 private fun PulseScreen(trace: List<Int>) {
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
-    val clock = remember { ClockDial() }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
         val dial = minOf(maxWidth, maxHeight)
         val unit = with(LocalDensity.current) { dial.toSp() } / 200
-        fun words(size: Int, bold: Boolean = false) = TextStyle(color = ink, fontFamily = font,
+        fun words(size: Int, bold: Boolean = false) = TextStyle(color = plum, fontFamily = font,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontSize = unit * size)
-        Canvas(Modifier.size(dial)) { drawIntoCanvas { clock.drawDial(it.nativeCanvas, size.minDimension, 0f, 0f) } }
+        Canvas(Modifier.size(dial)) { blushDial() }
         BasicText("Last minute", Modifier.offset(y = dial * .15f), style = words(17, bold = true))
         PulseLine(trace, Modifier.offset(y = dial * .33f).size(width = dial * .76f, height = dial * .34f))
         BasicText(if (trace.isEmpty()) "Listening…" else "${trace.min()} low   ${trace.max()} high",
