@@ -33,6 +33,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
@@ -55,11 +59,14 @@ import com.bunnyos.R
 import com.bunnyos.face.ClockDial
 import com.bunnyos.face.ClockPalette
 import com.bunnyos.steps.drawStepNumber
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private val ink = Color(ClockPalette.INK)
 private val accent = Color(ClockPalette.ORANGE)
 private const val permission = Manifest.permission.BODY_SENSORS
+/** One point a second: the line shows the last minute. */
+private const val POINTS = 60
 
 /** The pulse, read from the wrist only while this screen is showing. Nothing is stored or sent. */
 @Composable
@@ -101,7 +108,20 @@ internal fun HeartPage(active: Boolean) {
         }
     }
 
-    HeartDial(active, allowed, missing, beats) {
+    // the sensor only speaks when the pulse changes, so take a point every second for an even line
+    val trace = remember { mutableStateListOf<Int>() }
+    LaunchedEffect(active) {
+        trace.clear()
+        while (active) {
+            beats?.let {
+                trace.add(it)
+                if (trace.size > POINTS) trace.removeAt(0)
+            }
+            delay(1000)
+        }
+    }
+
+    HeartDial(active, allowed, missing, beats, trace) {
         if (requested && activity?.shouldShowRequestPermissionRationale(permission) == false) {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
         } else {
@@ -112,7 +132,7 @@ internal fun HeartPage(active: Boolean) {
 }
 
 @Composable
-private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats: Int?, onEnable: () -> Unit) {
+private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats: Int?, trace: List<Int>, onEnable: () -> Unit) {
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
     val clock = remember { ClockDial() }
@@ -136,11 +156,12 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
         val dial = minOf(maxWidth, maxHeight)
         val unit = with(LocalDensity.current) { dial.toSp() } / 200
+        val reading = allowed && beats != null
         Canvas(Modifier.size(dial)) {
             val d = size.minDimension
             drawIntoCanvas { clock.drawDial(it.nativeCanvas, d, 0f, 0f) }
-            val c = Offset(d * .5f, d * .31f)
-            val w = d * .17f
+            val c = Offset(d * .5f, d * if (reading) .215f else .31f)
+            val w = d * if (reading) .12f else .17f
             // the shadow stays on the dial and tightens as the heart swells towards you
             val floor = Offset(c.x, c.y + w * 1.08f)
             scale(1f, .2f, pivot = floor) {
@@ -165,11 +186,12 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontSize = unit * size)
 
         if (allowed && beats != null) {
-            Canvas(Modifier.offset(y = dial * .51f).fillMaxWidth().height(dial * .25f)
+            Canvas(Modifier.offset(y = dial * .355f).fillMaxWidth().height(dial * .2f)
                 .semantics { contentDescription = "$beats beats a minute" }) {
-                drawStepNumber(clock, dial.toPx(), beats.toString(), 1f)
+                drawStepNumber(clock, dial.toPx(), beats.toString(), .8f)
             }
-            BasicText("beats a minute", Modifier.offset(y = dial * .77f), style = words(13))
+            PulseLine(trace, Modifier.offset(y = dial * .67f).size(width = dial * .68f, height = dial * .18f))
+            BasicText("beats a minute", Modifier.offset(y = dial * .545f), style = words(12))
         } else {
             Column(Modifier.offset(y = dial * .55f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 BasicText("Heart rate", style = words(20, bold = true))
@@ -184,5 +206,38 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
                 }
             }
         }
+    }
+}
+
+/** The last minute of the pulse, newest at the right. */
+@Composable
+private fun PulseLine(trace: List<Int>, modifier: Modifier) {
+    Canvas(modifier.semantics { contentDescription = "Pulse over the last minute" }) {
+        val thick = size.height * .09f
+        drawLine(ink.copy(alpha = .10f), Offset(0f, size.height), Offset(size.width, size.height), thick / 2, StrokeCap.Round)
+        if (trace.isEmpty()) return@Canvas
+        // at least 20 beats from top to bottom, so a steady pulse does not look like a mountain range
+        val low = trace.min()
+        val high = trace.max()
+        val span = maxOf(20, high - low + 6).toFloat()
+        val base = (low + high) / 2f - span / 2f
+        fun point(i: Int) = Offset(
+            size.width - (trace.lastIndex - i) * size.width / (POINTS - 1),
+            size.height - (trace[i] - base) / span * size.height,
+        )
+        val line = Path().apply {
+            moveTo(point(0).x, point(0).y)
+            for (i in 1..trace.lastIndex) lineTo(point(i).x, point(i).y)
+        }
+        val fill = Path().apply {
+            addPath(line)
+            lineTo(size.width, size.height)
+            lineTo(point(0).x, size.height)
+            close()
+        }
+        drawPath(fill, Brush.verticalGradient(listOf(Color(0xFFE8433B).copy(alpha = .28f), Color.Transparent)))
+        drawPath(line, Color(0xFFE8433B), style = Stroke(thick, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawCircle(Color(0xFFE8433B), thick * 1.3f, point(trace.lastIndex))
+        drawCircle(Color.White, thick * .5f, point(trace.lastIndex))
     }
 }
