@@ -44,6 +44,7 @@ internal object SkiWorld {
         if (store != null) return
         val s = SkiStore(context)
         store = s
+        scene.loadArt(context.resources)
         scene.best = s.best
         scene.onStart = { game.start() }
     }
