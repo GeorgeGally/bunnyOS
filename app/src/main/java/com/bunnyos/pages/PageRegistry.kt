@@ -14,6 +14,7 @@ import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.ClockScene
 import com.bunnyos.game.GamesSection
 import com.bunnyos.game.GamesWorld
+import com.bunnyos.heart.HeartPage
 import com.bunnyos.weather.WeatherNav
 import com.bunnyos.location.CompassStack
 import com.bunnyos.location.CompassWorld
@@ -85,6 +86,7 @@ object PageRegistry {
         BunnyPage("steps", vertical = { Vertical(3, stepsPage.intValue) }) { ctx ->
             StepsPage(ctx.active) { stepsPage.intValue = it }
         },
+        BunnyPage("heart") { ctx -> HeartPage(ctx.active) },
     )
 
     const val HOME = 0
