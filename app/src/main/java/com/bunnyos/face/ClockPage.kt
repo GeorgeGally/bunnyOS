@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
@@ -78,7 +79,13 @@ fun ClockPage(ctx: PageContext) {
         if (!ctx.active) ClockWorld.now().let { (h, m, sec) -> scene.snap(h, m, sec.toInt(), scene.digital) }
         drawIntoCanvas { c -> scene.draw(c.nativeCanvas, size.minDimension) }
     }
-    AppIntro("Timer", shown = onTimer && !started && !underWay, active = ctx.active, onStart = { started = true }) {
+    // the intro sits on the timer's own cream dial
+    val dial = remember { ClockDial() }
+    AppIntro(
+        "Timer", shown = onTimer && !started && !underWay, active = ctx.active, onStart = { started = true },
+        backdrop = { drawIntoCanvas { c -> dial.drawDial(c.nativeCanvas, size.minDimension, 0f, 0f) } },
+        ink = Color(ClockPalette.INK),
+    ) {
         Canvas(Modifier.fillMaxSize()) {
             @Suppress("UNUSED_EXPRESSION") frame
             val s = size.minDimension * 2.6f

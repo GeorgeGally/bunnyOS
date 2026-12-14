@@ -22,6 +22,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -40,19 +43,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * An app's opening screen: a black disc with its character, name and start button.
+ * An app's opening screen: a disc with its character, name and start button, black unless the app
+ * passes its own [backdrop] and [ink].
  *
  * On arrival the disc opens and the three pieces spring up one after another; on start they fall
  * away and the disc closes to nothing, uncovering the app.
  *
  * @param shown the intro has not been dismissed yet
  * @param active the page is settled and visible; the entrance plays when this turns true
- * @param coverWhenIdle keep the black disc up while the page is still sliding in
+ * @param coverWhenIdle keep the disc up while the page is still sliding in
  */
 @Composable
 fun AppIntro(
     name: String, shown: Boolean, active: Boolean, onStart: () -> Unit,
-    coverWhenIdle: Boolean = false, hero: @Composable () -> Unit,
+    coverWhenIdle: Boolean = false,
+    backdrop: DrawScope.() -> Unit = { drawRect(Color.Black) },
+    ink: Color = Color(0xFFF2ECE1),
+    hero: @Composable () -> Unit,
 ) {
     val disc = remember { Animatable(if (coverWhenIdle) 1f else 0f) }
     val parts = remember { List(3) { Animatable(0f) } }
@@ -107,11 +114,14 @@ fun AppIntro(
         contentAlignment = Alignment.Center,
     ) {
         val heroSize = maxWidth * 0.36f
-        Canvas(Modifier.fillMaxSize()) { drawCircle(Color.Black, size.maxDimension * 0.72f * disc.value) }
+        Canvas(Modifier.fillMaxSize()) {
+            val radius = size.maxDimension * 0.72f * disc.value
+            clipPath(Path().apply { addOval(Rect(center, radius)) }) { backdrop() }
+        }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box(piece(0).size(heroSize), contentAlignment = Alignment.Center) { hero() }
             Spacer(Modifier.height(6.dp))
-            BasicText(name, piece(1), style = TextStyle(color = Color(0xFFF2ECE1), fontSize = 18.sp, fontWeight = FontWeight.Bold))
+            BasicText(name, piece(1), style = TextStyle(color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold))
             Spacer(Modifier.height(10.dp))
             Canvas(piece(2).size(48.dp)) {
                 val r = size.minDimension / 2f
