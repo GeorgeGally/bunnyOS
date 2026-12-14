@@ -26,6 +26,12 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -43,7 +49,6 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -51,7 +56,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -60,15 +64,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.bunnyos.R
 import com.bunnyos.face.ClockPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 private val ink = Color(ClockPalette.INK)
@@ -76,6 +79,7 @@ private val accent = Color(ClockPalette.ORANGE)
 private const val permission = Manifest.permission.BODY_SENSORS
 /** One point a second: the line shows the last minute. */
 private const val POINTS = 60
+private const val TURN = 6.2831855f
 
 /** The pulse, read from the wrist only while this screen is showing. Nothing is stored or sent. */
 @Composable
@@ -181,7 +185,30 @@ private fun DrawScope.blushDial() {
 private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats: Int?, onEnable: () -> Unit) {
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
-    val puffy = ImageBitmap.imageResource(R.drawable.heart_puffy)
+    val heart = remember { Heart3d() }
+    // a flick sets it spinning; it runs down and settles facing you
+    var angle by remember { mutableFloatStateOf(0f) }
+    var speed by remember { mutableFloatStateOf(0f) }
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        angle = 0f
+        speed = 0f
+        var last = withFrameNanos { it }
+        while (active) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1e9f).coerceAtMost(.05f)
+            last = now
+            if (held) continue
+            if (abs(speed) > 2.5f) {
+                angle += speed * dt
+                speed *= exp(-1.1f * dt)
+            } else {
+                val front = round(angle / TURN) * TURN
+                speed += ((front - angle) * 40f - speed * 9f) * dt
+                angle += speed * dt
+            }
+        }
+    }
     // the heart beats at the measured pace, and slowly while it is still listening
     val beatMs = 60_000 / (beats ?: 50).coerceIn(40, 200)
     var pulse = 1f
@@ -221,29 +248,58 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
                 drawCircle(Brush.radialGradient(listOf(plum.copy(alpha = .34f), Color.Transparent), floor, spread), spread, floor)
             }
             scale(pulse, pivot = c) {
-                // the picture is 420 square, with the heart's centre at (210, 205) and 168 to one w
-                val px = w / 168f
-                drawImage(puffy, dstOffset = IntOffset((c.x - 210 * px).roundToInt(), (c.y - 205 * px).roundToInt()),
-                    dstSize = IntSize((420 * px).roundToInt(), (420 * px).roundToInt()))
+                drawIntoCanvas { heart.draw(it.nativeCanvas, c.x, c.y, w, angle) }
                 // a face while it listens; the number takes its place
                 if (beats == null) {
                     for (side in listOf(-1f, 1f)) {
-                        val eye = c + Offset(side * w * .34f, -w * .05f)
-                        drawCircle(ink, w * .085f, eye)
-                        drawCircle(Color.White, w * .032f, eye - Offset(w * .025f, w * .028f))
+                        val (x, y, facing) = heart.onFront(side * .34f, -.05f, angle)
+                        if (facing < .2f) continue
+                        val eye = c + Offset(x * w, y * w)
+                        scale(facing, 1f, pivot = eye) {
+                            drawCircle(ink, w * .085f, eye)
+                            drawCircle(Color.White, w * .032f, eye - Offset(w * .025f, w * .028f))
+                        }
                     }
-                    drawArc(ink, 25f, 130f, false, c + Offset(-w * .13f, -w * .02f), Size(w * .26f, w * .2f),
-                        style = Stroke(w * .045f, cap = StrokeCap.Round))
+                    val (x, y, facing) = heart.onFront(0f, .08f, angle)
+                    if (facing >= .2f) {
+                        val mouth = c + Offset(x * w, y * w)
+                        scale(facing, 1f, pivot = mouth) {
+                            drawArc(ink, 25f, 130f, false, mouth - Offset(w * .13f, w * .1f), Size(w * .26f, w * .2f),
+                                style = Stroke(w * .045f, cap = StrokeCap.Round))
+                        }
+                    }
                 }
             }
         }
+
+        // only the heart itself takes the finger: swipes that start outside it still change screen
+        Box(Modifier.offset(y = dial * .22f).size(width = dial * .52f, height = dial * .44f)
+            .pointerInput(Unit) {
+                val tracker = VelocityTracker()
+                val perPixel = TURN / (size.width * 1.6f)
+                detectHorizontalDragGestures(
+                    onDragStart = { held = true; speed = 0f; tracker.resetTracking() },
+                    onDragEnd = { speed = (tracker.calculateVelocity().x * perPixel).coerceIn(-30f, 30f); held = false },
+                    onDragCancel = { held = false },
+                ) { change, dx ->
+                    change.consume()
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    angle += dx * perPixel
+                }
+            })
 
         fun words(size: Int, bold: Boolean = false, color: Color = plum) = TextStyle(color = color, fontFamily = font,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontSize = unit * size)
 
         if (allowed && beats != null) {
             Box(Modifier.offset(y = dial * .245f).fillMaxWidth().height(dial * .34f)
-                .graphicsLayer { scaleX = pulse; scaleY = pulse }, contentAlignment = Alignment.Center) {
+                .graphicsLayer {
+                    val (x, _, facing) = heart.onFront(0f, 0f, angle)
+                    scaleX = pulse * facing.coerceAtLeast(0f)
+                    scaleY = pulse
+                    translationX = x * dial.toPx() * .27f
+                    alpha = ((facing - .15f) * 3f).coerceIn(0f, 1f)
+                }, contentAlignment = Alignment.Center) {
                 BasicText("$beats", Modifier.semantics { contentDescription = "$beats beats a minute" },
                     style = words(50, bold = true, color = Color.White).copy(
                         shadow = Shadow(Color(0xFF8E1420).copy(alpha = .55f), Offset(0f, 5f), 10f)))
