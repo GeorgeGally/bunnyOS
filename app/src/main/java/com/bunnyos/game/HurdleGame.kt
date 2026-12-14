@@ -1,48 +1,45 @@
 package com.bunnyos.game
 
+import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.random.Random
 
 internal enum class HurdlePhase { HOME, PLAYING, CRASHED }
 
 internal object HurdleTrack {
-    const val PLAYER_Y = 0.72f
-    const val LANES = 4
-    const val LANE_W = 0.175f
-    const val LINE = 0.0022f
+    const val PLAYER_Y = 0.68f
+    const val LANES = 5
+    const val LANE_W = 0.135f
     const val JUMP_SECONDS = 0.52f
-    /** How close the hurdle has to be for a tap to be a leap rather than a stumble. */
-    const val REACH = 0.22f
     const val CLEAR_HEIGHT = 0.45f
+    const val TAKEOFF_SECONDS = JUMP_SECONDS * 0.5f
+    fun laneCentre(lane: Int) = 0.5f + (lane - LANES / 2) * LANE_W
 }
 
-/** One hurdle standing on the track, [d] screen-widths from the start. */
-internal class Hurdle(val d: Float, val lane: Int)
+internal class Hurdle(val d: Float)
 
-/**
- * One race over the hurdles: the runner holds the middle lane, the hurdles come at him, and a tap
- * lifts him over the one in reach. A hurdle that reaches him while he is down ends the race.
- */
+/** The bar crosses the runner at distance d. Judge the leap at that instant, once per bar. */
 internal class HurdleGame {
-    var phase = HurdlePhase.HOME; private set
-    var seed = 0L; private set
-    var distance = 0f; private set
-    var speed = 0.46f; private set
-    var jumpT = -1f; private set
-    var crashT = 0f; private set
-    var cleared = 0; private set
+    var phase = HurdlePhase.HOME
+        private set
+    var distance = 0f
+        private set
+    var speed = START_SPEED
+        private set
+    var jumpT = -1f
+        private set
+    var crashT = 0f
+        private set
+    var cleared = 0
+        private set
     val hurdles = ArrayList<Hurdle>()
 
     private var nextHurdle = 0f
-    private var random = kotlin.random.Random(seed)
+    private var random: Random = Random.Default
 
     val jumping get() = jumpT >= 0f
-    /** 0 on the track, 1 at the top of the leap. */
-    val height get() = if (jumpT < 0f) 0f else sin(kotlin.math.PI.toFloat() * (jumpT / HurdleTrack.JUMP_SECONDS).coerceIn(0f, 1f))
-    val score get() = cleared
-
-    fun laneCentre(lane: Int) = 0.5f + (lane - (HurdleTrack.LANES - 1) / 2f) * HurdleTrack.LANE_W
-    val playerLane get() = (HurdleTrack.LANES - 1) / 2
+    val height get() = heightAt(jumpT)
 
     fun home() {
         phase = HurdlePhase.HOME
@@ -50,23 +47,20 @@ internal class HurdleGame {
     }
 
     fun start(runSeed: Long = System.nanoTime()) {
-        seed = runSeed
-        random = kotlin.random.Random(runSeed)
+        random = Random(runSeed)
         phase = HurdlePhase.PLAYING
         distance = 0f
-        speed = 0.46f
+        speed = START_SPEED
         jumpT = -1f
         crashT = 0f
         cleared = 0
         hurdles.clear()
-        nextHurdle = 0.95f
+        nextHurdle = 0.69f
         fill()
     }
 
-    /** A tap: leap if a hurdle is within reach, otherwise nothing happens. */
     fun tap() {
-        if (phase != HurdlePhase.PLAYING || jumping) return
-        jumpT = 0f
+        if (phase == HurdlePhase.PLAYING && !jumping) jumpT = 0f
     }
 
     fun update(elapsed: Float) {
@@ -77,32 +71,43 @@ internal class HurdleGame {
         }
         if (phase != HurdlePhase.PLAYING || dt == 0f) return
 
-        speed = 0.46f + 0.78f * (1f - exp(-distance / 14f))
-        distance += speed * dt
+        speed = pace(distance)
+        val end = distance + speed * dt
+        for (bar in hurdles) {
+            if (bar.d <= distance || bar.d > end) continue
+            val crossingTime = (bar.d - distance) / speed
+            if (!jumping || heightAt(jumpT + crossingTime) < HurdleTrack.CLEAR_HEIGHT) {
+                distance = bar.d
+                if (jumping) jumpT += crossingTime
+                phase = HurdlePhase.CRASHED
+                return
+            }
+            cleared++
+        }
+        distance = end
         if (jumping) {
             jumpT += dt
             if (jumpT >= HurdleTrack.JUMP_SECONDS) jumpT = -1f
         }
-        hurdles.removeAll { it.d < distance - 0.3f }
+        while (hurdles.isNotEmpty() && hurdles.first().d < distance - 0.6f) hurdles.removeAt(0)
         fill()
-        for (h in hurdles) {
-            if (kotlin.math.abs(h.d - distance) < 0.02f && h.lane == playerLane) {
-                if (height < HurdleTrack.CLEAR_HEIGHT) {
-                    phase = HurdlePhase.CRASHED
-                    return
-                }
-                cleared++
-            }
-        }
     }
 
     private fun fill() {
-        while (nextHurdle < distance + 1.1f) {
-            hurdles.add(Hurdle(nextHurdle, playerLane))
-            // the gap is a steady beat, tightening a little as the race goes on
-            val beat = 0.92f - 0.30f * (distance / (distance + 18f))
-            nextHurdle += speed * beat
-            if (random.nextFloat() < 0.001f) nextHurdle += 0f
+        while (nextHurdle < distance + 1.3f) {
+            hurdles.add(Hurdle(nextHurdle))
+            val beat = 1.12f - 0.30f * (nextHurdle / (nextHurdle + 12f))
+            nextHurdle += pace(nextHurdle) * (beat + 0.14f * random.nextFloat())
         }
+    }
+
+    private fun heightAt(t: Float) = if (t in 0f..HurdleTrack.JUMP_SECONDS) {
+        sin(PI.toFloat() * t / HurdleTrack.JUMP_SECONDS)
+    } else 0f
+
+    private fun pace(d: Float) = START_SPEED + 0.48f * (1f - exp(-d / 14f))
+
+    private companion object {
+        const val START_SPEED = 0.41f
     }
 }
