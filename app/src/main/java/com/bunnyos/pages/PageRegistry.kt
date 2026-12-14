@@ -59,6 +59,7 @@ class BunnyPage(
  */
 object PageRegistry {
     private val stepsPage = mutableIntStateOf(0)
+    private val heartPage = mutableIntStateOf(0)
     val pages: List<BunnyPage> = listOf(
         BunnyPage("face", scroll = { FaceWorld.brain.stepExpression(it) }) { ctx -> FacePage(ctx) },
         BunnyPage(
@@ -86,7 +87,9 @@ object PageRegistry {
         BunnyPage("steps", vertical = { Vertical(3, stepsPage.intValue) }) { ctx ->
             StepsPage(ctx.active) { stepsPage.intValue = it }
         },
-        BunnyPage("heart") { ctx -> HeartPage(ctx.active) },
+        BunnyPage("heart", vertical = { Vertical(2, heartPage.intValue) }) { ctx ->
+            HeartPage(ctx.active) { heartPage.intValue = it }
+        },
     )
 
     const val HOME = 0
