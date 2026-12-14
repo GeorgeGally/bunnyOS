@@ -34,6 +34,12 @@ internal object MazeDial {
     fun x(sector: Float, radius: Float) = MID + radius * cos(angle(sector) * PI / 180).toFloat()
     fun y(sector: Float, radius: Float) = MID + radius * sin(angle(sector) * PI / 180).toFloat()
 
+    /** How far [way] runs from [cell], against a typical stretch of 70 dial units. */
+    fun length(cell: MazeCell, way: MazeWay): Float {
+        val units = if (way.turn == 0) lane(HUB) else radius(cell.ring.toFloat(), HUB) * (SLICE * PI / 180).toFloat()
+        return units / 70f
+    }
+
     /** Which way [way] points on screen, [t] of the way along it from [cell]. */
     fun direction(cell: MazeCell, way: MazeWay, t: Float): Pair<Float, Float> {
         fun at(u: Float): Pair<Float, Float> {
@@ -62,6 +68,7 @@ internal object MazeDial {
 
 private val cocoa = Color.rgb(94, 44, 50)
 private val vanilla = Color.rgb(255, 244, 224)
+private val confetti = intArrayOf(0xFFE476A1.toInt(), 0xFFFFC94A.toInt(), 0xFF45B8CC.toInt(), 0xFF8CCB5E.toInt(), 0xFFFF7A45.toInt(), 0xFFFFF4E0.toInt())
 
 internal class MazeScene(private val game: MazeGame, context: Context) {
     private val flower = BitmapFactory.decodeResource(context.resources, R.drawable.maze_flower)
@@ -209,10 +216,44 @@ internal class MazeScene(private val game: MazeGame, context: Context) {
         val x = MazeDial.x(sector, r)
         val y = MazeDial.y(sector, r)
         if (game.phase == MazePhase.SOLVING) marble(x, y, 12f)
-        if (game.phase == MazePhase.ARRIVED) {
-            drawRoundRect(165f, 229f, 235f, 259f, 15f, 15f, fill(vanilla))
-            label("✓ " + game.solved, 251f, 20f, cocoa)
+        if (game.phase == MazePhase.ARRIVED) cheer(game.celebrated)
+    }
+
+    /** Rings and confetti burst from the middle, then the praise pops up. */
+    private fun Canvas.cheer(t: Float) {
+        for (i in 0..2) {
+            val wave = (t - i * 0.18f) / 0.8f
+            if (wave <= 0f || wave >= 1f) continue
+            val p = fill(vanilla)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 12f * (1f - wave) + 1f
+            p.alpha = ((1f - wave) * 255).toInt()
+            drawCircle(200f, 200f, 30f + 170f * wave, p)
         }
+        for (i in 0 until 70) {
+            // each piece flies out, slows, then drifts down
+            val angle = i * 2.39996f
+            val reach = 70f + (i * 37 % 130)
+            val out = 1f - (1f - (t / 0.7f).coerceAtMost(1f)).let { it * it * it }
+            val x = 200f + cos(angle) * reach * out + sin(t * 5f + i) * 5f
+            val y = 200f + sin(angle) * reach * out + 45f * t * t
+            val fade = ((MazeGame.CELEBRATE - t) / 0.6f).coerceIn(0f, 1f)
+            val p = fill(confetti[i % confetti.size])
+            p.alpha = (fade * 255).toInt()
+            save()
+            rotate(t * (200f + i * 7 % 300) + i * 40f, x, y)
+            drawRoundRect(x - 6f, y - 3.5f, x + 6f, y + 3.5f, 2f, 2f, p)
+            restore()
+        }
+        val pop = (t / 0.35f).coerceAtMost(1f)
+        val size = pop + sin(pop * PI.toFloat()) * 0.25f
+        save()
+        scale(size, size, 200f, 200f)
+        drawRoundRect(98f, 163f, 302f, 243f, 40f, 40f, fill(0x66662133))
+        drawRoundRect(98f, 158f, 302f, 238f, 40f, 40f, fill(vanilla))
+        label("You did it!", 196f, 34f, cocoa)
+        label(if (game.solved == 1) "1 maze" else "${game.solved} mazes", 224f, 19f, 0xFFA53C5E.toInt())
+        restore()
     }
 
     private fun Canvas.marble(x: Float, y: Float, r: Float) {

@@ -32,6 +32,8 @@ internal class MazeGame {
         const val DRAG = 3.5f
         const val TOP_SPEED = 7f
         const val COAST = 1f
+        /** How long a win is cheered before the next maze. */
+        const val CELEBRATE = 2.6f
     }
 
     var phase = MazePhase.HOME
@@ -43,11 +45,15 @@ internal class MazeGame {
     var cell = startCell
         private set
     val trail = mutableListOf(startCell)
+    /** How long each way is as drawn, so the marble keeps one pace on long curves and short ones. */
+    var length: (MazeCell, MazeWay) -> Float = { _, _ -> 1f }
     private val doors = IntArray(SECTORS * RINGS)
     private val moves = ArrayDeque<MazeWay>()
     var progress = 0f
         private set
     val heading get() = moves.firstOrNull()
+    /** Seconds since the marble reached the middle. */
+    val celebrated get() = CELEBRATE - rest
     private var rest = 0f
     private var rolling = false
     private var speed = 0f
@@ -176,9 +182,11 @@ internal class MazeGame {
         speed += (fit(way, progress) * pull * GRIP - speed * DRAG) * dt
         speed = speed.coerceIn(-TOP_SPEED, TOP_SPEED)
         val before = progress
-        progress += speed * dt
+        val long = length(cell, way)
+        progress += speed * dt / long
         if (progress >= 1f) {
-            val over = progress - 1f
+            // what is left over, as a distance, carries into the next way
+            val over = (progress - 1f) * long
             arrive(moves.removeFirst())
             progress = 0f
             if (phase != MazePhase.SOLVING) return true
@@ -189,7 +197,7 @@ internal class MazeGame {
             else {
                 if (next == way.opposite) speed = 0f
                 moves.addLast(next)
-                progress = over.coerceAtMost(0.9f)
+                progress = (over / length(cell, next)).coerceAtMost(0.9f)
             }
         } else if (progress <= 0f && speed <= 0f) {
             // rolled back to where this way began
@@ -213,7 +221,7 @@ internal class MazeGame {
         if (cell == center) {
             solved++
             phase = MazePhase.ARRIVED
-            rest = 0.8f
+            rest = CELEBRATE
             moves.clear()
             speed = 0f
         }
