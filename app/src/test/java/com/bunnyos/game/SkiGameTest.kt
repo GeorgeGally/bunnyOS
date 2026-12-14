@@ -169,4 +169,15 @@ class SkiGameTest {
         assertTrue("trail stays bounded", g.trail.size < 421)
         assertTrue("trail trails up the hill behind the skier", g.trail.all { it.y <= SkiTuning.PLAYER_Y + 0.001f })
     }
+
+    @Test fun leaningTheWatchSteersAndASmallWobbleDoesNot() {
+        val game = SkiGame()
+        game.start(7L)
+        game.tilt(0.2f, 0.05f)
+        assertTrue(game.targetX == 0.5f)
+        game.tilt(3f, 0.05f)
+        assertTrue(game.targetX > 0.5f)
+        repeat(40) { game.tilt(-3f, 0.05f) }
+        assertTrue(game.targetX < 0.3f)
+    }
 }

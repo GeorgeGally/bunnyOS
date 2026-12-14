@@ -97,6 +97,9 @@ class SkiGame(var seed: Long = System.nanoTime()) {
         targetX = (targetX + dir * 0.06f).coerceIn(SkiTuning.EDGE_L, SkiTuning.EDGE_R)
     }
 
+    /** A sideways lean of the watch, held for [dt] seconds. */
+    fun tilt(pull: Float, dt: Float) = steerTo(targetX + tiltSteer(pull, dt))
+
     // ------------------------------------------------------------------ simulation
 
     fun update(rawDt: Float) {

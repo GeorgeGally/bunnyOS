@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         foreground = true
+        lastInFrontAt = Long.MAX_VALUE
         setImmersive()
         interactive = hasWindowFocus()
     }
@@ -145,6 +146,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         interactive = false
+        lastInFrontAt = SystemClock.uptimeMillis()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -291,6 +293,11 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** When bunnyOS was last on screen ([Long.MAX_VALUE] while it is): the side button is only ours then. */
+        @Volatile
+        var lastInFrontAt = 0L
+            private set
+
         internal const val OPEN_LITTLE_NOTES = "com.bunnyos.OPEN_LITTLE_NOTES"
         internal const val OPEN_CLOCK = "com.bunnyos.OPEN_CLOCK"
         private const val TAG = "bunnyOS.nav"

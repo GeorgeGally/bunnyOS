@@ -73,6 +73,9 @@ internal class RaceGame {
 
     fun nudge(direction: Int) = steerTo(targetX + direction * 0.05f)
 
+    /** A sideways lean of the watch, held for [dt] seconds. */
+    fun tilt(pull: Float, dt: Float) = steerTo(targetX + tiltSteer(pull, dt))
+
     fun update(elapsed: Float) {
         val dt = elapsed.coerceIn(0f, 0.05f)
         if (phase == CircuitPhase.CRASHED) {
