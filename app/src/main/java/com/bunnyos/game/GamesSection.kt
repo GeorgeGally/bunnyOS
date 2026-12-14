@@ -80,7 +80,6 @@ object GamesWorld {
     /** A game is in play: swipes and the crown belong to it, not to paging. */
     fun playing(): Boolean = when (page) {
         STAR_GARDEN -> StarGardenWorld.game.phase == Phase.PLAYING || StarGardenWorld.game.phase == Phase.READY
-        POCKET_MEMORY -> PocketMemoryWorld.game.phase == MemPhase.PLAYING
         MOONSHOT -> MoonshotWorld.racing
         SKI -> SkiWorld.game.phase == SkiPhase.PLAYING
         RACE -> RaceWorld.game.phase == CircuitPhase.PLAYING
@@ -91,11 +90,15 @@ object GamesWorld {
 
     /** Crown detent or vertical swipe. In play the crown steers the game; otherwise it pages, looping. */
     fun scroll(dir: Int, fromSwipe: Boolean) {
+        // Peekaboo only needs taps, so swipes always leave it; the crown still moves its focus ring
+        if (!fromSwipe && page == POCKET_MEMORY && PocketMemoryWorld.game.phase == MemPhase.PLAYING) {
+            PocketMemoryWorld.scroll(dir)
+            return
+        }
         if (playing()) {
             if (fromSwipe) return
             when (page) {
                 STAR_GARDEN -> StarGardenWorld.scroll(dir)
-                POCKET_MEMORY -> PocketMemoryWorld.scroll(dir)
                 SKI -> SkiWorld.scroll(dir)
                 RACE -> RaceWorld.scroll(dir)
             }

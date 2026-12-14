@@ -1,10 +1,6 @@
 package com.bunnyos.game
 
 import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.HapticFeedbackConstants
@@ -75,50 +71,6 @@ internal object MazeWorld {
     }
 }
 
-/** The pull across the screen since the watch was first held still for this round. */
-private class Tilt {
-    var x = 0f
-    var y = 0f
-}
-
-/**
- * Reads gravity while the page is showing. The first reading of a round is "level", so the maze
- * starts at rest however the watch is being held.
- */
-@Composable
-private fun rememberTilt(active: Boolean): Tilt {
-    val context = LocalContext.current
-    val tilt = remember { Tilt() }
-    LifecycleResumeEffect(active) {
-        val sensors = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val sensor = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        var level: FloatArray? = null
-        var seen = MazeWorld.rounds
-        var since = 0L
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) {
-                if (seen != MazeWorld.rounds) { seen = MazeWorld.rounds; level = null; since = 0L }
-                // the tap that starts a round knocks the watch, so wait for it to settle
-                if (since == 0L) since = e.timestamp
-                if (level == null && e.timestamp - since < 350_000_000L) return
-                val base = level ?: floatArrayOf(e.values[0], e.values[1]).also { level = it }
-                // the sensor reads the push back against gravity: downhill is -x, and +y on screen
-                tilt.x = -(e.values[0] - base[0])
-                tilt.y = e.values[1] - base[1]
-            }
-            override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
-        }
-        if (active && sensor != null) sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
-        onPauseOrDispose {
-            sensors.unregisterListener(listener)
-            tilt.x = 0f
-            tilt.y = 0f
-        }
-    }
-    return tilt
-}
-
 @Composable
 internal fun MazePage(ctx: PageContext) {
     val context = LocalContext.current
@@ -130,7 +82,7 @@ internal fun MazePage(ctx: PageContext) {
     var frame by remember { mutableIntStateOf(0) }
     val revision = MazeWorld.revision
     val playing = ctx.active && game.phase != MazePhase.HOME
-    val tilt = rememberTilt(ctx.active)
+    val tilt = rememberTilt(ctx.active) { MazeWorld.rounds.toLong() }
     DisposableEffect(playing) {
         // tilting never touches the screen, so it must not go to sleep mid-maze
         view.keepScreenOn = playing

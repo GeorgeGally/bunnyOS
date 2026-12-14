@@ -27,7 +27,7 @@ The emulator exposes one hardware key device, `gpio-keys`, with only `KEY_POWER`
 
 ## The safe prototype: watch Recents, never touch a key
 
-`SideButtonService` (debug builds only, **off by default**) asks for no key events at all. It only listens for window changes. When the system's short-press action opens Recents, it sends bunnyOS to the next app. Every key, and every long press, still goes to the system untouched.
+`SideButtonService` (debug builds only, **off by default**) asks for no key events at all. It only listens for window changes. When the system's short-press action opens Recents while bunnyOS was on screen, it sends bunnyOS to the next app (the same as swiping left). Pressed over any other app or screen, the button does what the watch normally does. Every key, and every long press, still goes to the system untouched.
 
 Emulator results with the service enabled:
 

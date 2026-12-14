@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -94,7 +95,16 @@ internal fun RacePage(ctx: PageContext) {
         view.performHapticFeedback(if (strong) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK)
     }
 
-    val frame = rememberFrames(ctx.active) { dt -> RaceWorld.update(dt) }
+    val tilt = rememberTilt(ctx.active) { RaceWorld.game.seed }
+    DisposableEffect(ctx.active) {
+        onDispose { view.keepScreenOn = false }
+    }
+    val frame = rememberFrames(ctx.active) { dt ->
+        RaceWorld.game.tilt(tilt.x, dt)
+        RaceWorld.update(dt)
+        // tilting never touches the screen, so it must not go to sleep mid-run
+        view.keepScreenOn = RaceWorld.game.phase == CircuitPhase.PLAYING
+    }
     Canvas(
         Modifier
             .fillMaxSize()

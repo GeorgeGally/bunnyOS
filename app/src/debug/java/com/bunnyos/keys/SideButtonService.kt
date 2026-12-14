@@ -22,6 +22,8 @@ class SideButtonService : AccessibilityService() {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (event.packageName != WEAR_SYSUI || event.className != RECENTS) return
         val now = SystemClock.uptimeMillis()
+        // pressed over anything else, the button stays the watch's own, so nothing gets locked away
+        if (now - MainActivity.lastInFrontAt > JUST_LEFT_MS) return
         if (now - lastAt < DEBOUNCE_MS) return
         lastAt = now
         Log.i(TAG, "recents opened by the side button: next app")
@@ -39,5 +41,6 @@ class SideButtonService : AccessibilityService() {
         const val WEAR_SYSUI = "com.google.android.wearable.sysui"
         const val RECENTS = "com.google.android.clockwork.sysui.experiences.globallauncher.RecentsActivity"
         const val DEBOUNCE_MS = 400L
+        const val JUST_LEFT_MS = 1500L
     }
 }

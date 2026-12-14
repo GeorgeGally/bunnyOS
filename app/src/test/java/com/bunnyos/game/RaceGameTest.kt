@@ -96,4 +96,15 @@ class RaceGameTest {
         assertEquals(RaceTrack.RIGHT, game.targetX, 0f)
         assertTrue(abs(game.targetX - RaceTrack.RIGHT) < 0.001f)
     }
+
+    @Test fun leaningTheWatchSteersAndASmallWobbleDoesNot() {
+        val game = RaceGame()
+        game.start(7L)
+        game.tilt(0.2f, 0.05f)
+        assertTrue(game.targetX == 0.5f)
+        game.tilt(3f, 0.05f)
+        assertTrue(game.targetX > 0.5f)
+        repeat(40) { game.tilt(-3f, 0.05f) }
+        assertTrue(game.targetX < 0.3f)
+    }
 }
