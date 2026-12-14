@@ -3,7 +3,9 @@ package com.bunnyos.location
 import android.Manifest
 import android.content.Intent
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,9 +31,14 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import com.bunnyos.face.Bouncy
 import com.bunnyos.face.ClockDial
+import com.bunnyos.face.ClockPalette
 import com.bunnyos.face.Glyphs
+import com.bunnyos.music.MusicType
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -131,7 +139,11 @@ fun DrawScreen(active: Boolean) {
     var granted by remember { mutableStateOf(hasPermission(context)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = hasPermission(context) }
     var t by remember { mutableFloatStateOf(0f) }
-    val scene = remember { DrawScene() }
+    var introAge by remember { mutableFloatStateOf(0f) }
+    val showingIntro by remember { derivedStateOf { introAge < DrawIntro.DURATION } }
+    val dial = remember { ClockDial() }
+    val intro = remember { DrawIntro(dial) }
+    val scene = remember { DrawScene(dial) }
     val resumed = rememberResumed()
     val on = locationOn(context)
 
@@ -144,16 +156,28 @@ fun DrawScreen(active: Boolean) {
         onDispose { if (listening) manager.removeUpdates(listener) }
     }
     LaunchedEffect(active) {
-        var last = withFrameNanos { it }
-        while (active) withFrameNanos { now ->
-            scene.step((now - last) / 1e9f); t += (now - last) / 1e9f; last = now
+        if (!active) return@LaunchedEffect
+        introAge = 0f
+        val entered = withFrameNanos { it }
+        var last = entered
+        while (true) withFrameNanos { now ->
+            val dt = (now - last) / 1e9f
+            if (introAge < DrawIntro.DURATION) introAge = (now - entered) / 1e9f
+            scene.step(dt)
+            t += dt
+            last = now
         }
     }
 
     Canvas(
         Modifier
             .fillMaxSize()
-            .pointerInput(granted, on) {
+            .then(if (active && showingIntro) Modifier.semantics {
+                contentDescription = DrawIntro.TITLE
+                heading()
+            } else Modifier)
+            .pointerInput(active, showingIntro, granted, on) {
+                if (!active || showingIntro) return@pointerInput
                 detectTapGestures { pos ->
                     val ready = granted && on
                     when (scene.hit(pos.x, pos.y, size.width.toFloat(), ready)) {
@@ -170,14 +194,75 @@ fun DrawScreen(active: Boolean) {
                 }
             }
     ) {
-        @Suppress("UNUSED_EXPRESSION") DrawWorld.version
-        drawIntoCanvas { scene.draw(it.nativeCanvas, size.minDimension, t, granted && on) }
+        val introAlpha = ((DrawIntro.DURATION - introAge) / DrawIntro.FADE).coerceIn(0f, 1f)
+        drawIntoCanvas {
+            val canvas = it.nativeCanvas
+            val diameter = size.minDimension
+            if (introAlpha < 1f) {
+                @Suppress("UNUSED_EXPRESSION") DrawWorld.version
+                scene.draw(canvas, diameter, t, granted && on)
+            }
+            if (introAlpha > 0f) intro.draw(canvas, diameter, introAge, introAlpha)
+        }
+    }
+}
+
+private class DrawIntro(private val dial: ClockDial) {
+    private val outline = PathMeasure()
+    private val trail = Path()
+    private val tip = FloatArray(2)
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ClockPalette.INK }
+    private var diameter = 0f
+
+    fun draw(canvas: Canvas, size: Float, age: Float, alpha: Float) {
+        if (size <= 0f) return
+        if (diameter != size) {
+            diameter = size
+            val bunny = Path().apply {
+                moveTo(size * .53f, size * .515f)
+                cubicTo(size * .425f, size * .529f, size * .348f, size * .496f, size * .345f, size * .431f)
+                cubicTo(size * .34f, size * .389f, size * .366f, size * .363f, size * .399f, size * .351f)
+                cubicTo(size * .370f, size * .307f, size * .357f, size * .219f, size * .388f, size * .202f)
+                cubicTo(size * .419f, size * .187f, size * .450f, size * .259f, size * .455f, size * .337f)
+                cubicTo(size * .483f, size * .331f, size * .514f, size * .331f, size * .542f, size * .337f)
+                cubicTo(size * .553f, size * .258f, size * .594f, size * .191f, size * .625f, size * .213f)
+                cubicTo(size * .650f, size * .231f, size * .635f, size * .307f, size * .603f, size * .354f)
+                cubicTo(size * .679f, size * .393f, size * .680f, size * .496f, size * .573f, size * .513f)
+            }
+            outline.setPath(bunny, false)
+        }
+
+        val layer = canvas.saveCount
+        if (alpha < 1f) canvas.saveLayerAlpha(0f, 0f, size, size, (alpha * 255).toInt())
+        dial.drawDial(canvas, size, analog = 0f, night = 0f)
+        val progress = (age / TRACE_SECONDS).coerceIn(.015f, 1f)
+        val distance = outline.length * progress
+        trail.reset()
+        outline.getSegment(0f, distance, trail, true)
+        outline.getPosTan(distance, tip, null)
+        dial.drawTrail(canvas, size, trail, size * .022f)
+        dial.drawBead(canvas, size, tip[0], tip[1], size * .019f)
+
+        val faceAlpha = ((progress - .78f) / .22f).coerceIn(0f, 1f)
+        ink.alpha = (255 * faceAlpha).toInt()
+        canvas.drawCircle(size * .449f, size * .423f, size * .012f, ink)
+        canvas.drawCircle(size * .551f, size * .423f, size * .012f, ink)
+        canvas.drawOval(size * .489f, size * .445f, size * .511f, size * .459f, ink)
+
+        MusicType.draw(canvas, TITLE, size * .5f, size * .646f, size * .12f, MusicType.Tone.INK, 1f)
+        canvas.restoreToCount(layer)
+    }
+
+    companion object {
+        const val TITLE = "Walk and Draw"
+        const val DURATION = 2.6f
+        const val FADE = .24f
+        private const val TRACE_SECONDS = 1.05f
     }
 }
 
 /** The drawing page's pixels: the line fitted to the dial, the bead, distance and buttons. */
-class DrawScene {
-    private val dial = ClockDial()
+private class DrawScene(private val dial: ClockDial) {
     private val path = Path()
     private val squash = Bouncy(420f, 0.28f)
     private val pop = Bouncy(260f, 0.32f)
