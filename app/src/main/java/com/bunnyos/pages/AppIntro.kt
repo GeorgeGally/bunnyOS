@@ -25,7 +25,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,16 +42,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * An app's opening screen: a disc with its character, name and start button, black unless the app
- * passes its own [backdrop] and [ink].
+ * An app's opening screen: a disc with its character and name, black unless the app passes its
+ * own [backdrop] and [ink].
  *
- * On arrival the disc opens and the three pieces spring up one after another; on start they fall
- * away and the disc closes to nothing, uncovering the app.
+ * On arrival the disc opens and the two pieces spring up one after another; after a beat (or a tap)
+ * they fall away and the disc closes to nothing, uncovering the app.
  *
  * @param shown the intro has not been dismissed yet
  * @param active the page is settled and visible; the entrance plays when this turns true
  * @param coverWhenIdle keep the disc up while the page is still sliding in
  */
+/** How long the opening screen stays before moving on by itself. */
+private const val HOLD_MS = 1300L
+
 @Composable
 fun AppIntro(
     name: String, shown: Boolean, active: Boolean, onStart: () -> Unit,
@@ -62,7 +64,7 @@ fun AppIntro(
     hero: @Composable () -> Unit,
 ) {
     val disc = remember { Animatable(if (coverWhenIdle) 1f else 0f) }
-    val parts = remember { List(3) { Animatable(0f) } }
+    val parts = remember { List(2) { Animatable(0f) } }
     val start by rememberUpdatedState(onStart)
 
     LaunchedEffect(shown, active) {
@@ -89,6 +91,13 @@ fun AppIntro(
         }
     }
 
+    LaunchedEffect(shown, active) {
+        if (shown && active) {
+            delay(HOLD_MS)
+            start()
+        }
+    }
+
     if (!shown && disc.value == 0f) return
 
     fun piece(i: Int) = Modifier.graphicsLayer {
@@ -106,7 +115,7 @@ fun AppIntro(
                 if (!shown) Modifier else Modifier
                     .pointerInput(Unit) { detectTapGestures { start() } }
                     .semantics {
-                        contentDescription = "Start $name"
+                        contentDescription = "Open $name"
                         role = Role.Button
                         onClick { start(); true }
                     }
@@ -122,17 +131,6 @@ fun AppIntro(
             Box(piece(0).size(heroSize), contentAlignment = Alignment.Center) { hero() }
             Spacer(Modifier.height(6.dp))
             BasicText(name, piece(1), style = TextStyle(color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(10.dp))
-            Canvas(piece(2).size(48.dp)) {
-                val r = size.minDimension / 2f
-                drawCircle(Brush.verticalGradient(listOf(Color(0xFFFF8A52), Color(0xFFE0480F))), r)
-                drawPath(Path().apply {
-                    moveTo(center.x - r * 0.24f, center.y - r * 0.36f)
-                    lineTo(center.x + r * 0.42f, center.y)
-                    lineTo(center.x - r * 0.24f, center.y + r * 0.36f)
-                    close()
-                }, Color.White)
-            }
         }
     }
 }
