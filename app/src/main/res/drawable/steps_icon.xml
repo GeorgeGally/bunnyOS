@@ -1,0 +1,10 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <size android:width="48dp" android:height="48dp" />
+            <solid android:color="#F2ECE1" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/steps_bunny" android:gravity="center"
+        android:width="39dp" android:height="39dp" />
+</layer-list>
