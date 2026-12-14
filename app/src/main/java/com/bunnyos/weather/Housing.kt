@@ -15,8 +15,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -61,7 +59,6 @@ internal fun tempColor(celsius: Float): Color {
     return lerp(c0, c1, (celsius - t0) / (t1 - t0))
 }
 
-private fun clayOf(c: Color) = ClayColor(lerp(c, Color.White, 0.45f), c, lerp(c, Color.Black, 0.22f))
 
 /**
  * The gauge for one page, in Celsius. The ring's scale runs from [min] at six o'clock,
@@ -182,8 +179,11 @@ internal fun DrawScope.drawGaugeMarks(ring: Ring?) {
 
 private val markerClay = ClayColor(Color(0xFFFFFFFF), Color(0xFFF6F1E8), Color(0xFFCFC6B6))
 
-internal const val CHIP_W = 0.26f
-internal const val CHIP_H = 0.135f
+private val lowClay = ClayColor(Color(0xFF9CCBFA), Color(0xFF4F9BE8), Color(0xFF2E6DB5))
+private val highClay = ClayColor(Color(0xFFFFB08A), Color(0xFFFF6A26), Color(0xFFCB430D))
+
+internal const val CHIP_W = 0.28f
+internal const val CHIP_H = 0.145f
 
 /** Where the inside edge of the ring sits, as a fraction of the screen radius. */
 internal const val RING_INNER = RING - 0.095f / 2f
@@ -195,12 +195,11 @@ internal fun chipWidth(value: Int, r: Float): Float {
     return maxOf(r * CHIP_W, content + h * 0.8f)
 }
 
-/** A little inflated pill holding the low or high, in that temperature's colour, with an arrow. */
+/** A little inflated pill holding the low or high, in blue or orange, with an arrow. */
 internal fun DrawScope.chip(at: Offset, r: Float, value: Int, up: Boolean) {
     val h = r * CHIP_H
     val w = chipWidth(value, r)
-    val hue = tempColor(value.toFloat())
-    piece("chip:${r.toInt()}:${w.toInt()}:${hue.toArgb()}", at, clayOf(hue), lift = 0.08f, shadowAlpha = 0.3f) {
+    piece("chip:${r.toInt()}:${w.toInt()}:$up", at, if (up) highClay else lowClay, lift = 0.08f, shadowAlpha = 0.35f) {
         Path().apply { addRoundRect(RoundRect(Rect(-w / 2, -h / 2, w / 2, h / 2), CornerRadius(h / 2))) }
     }
     val text = h * 0.55f
@@ -216,8 +215,7 @@ internal fun DrawScope.chip(at: Offset, r: Float, value: Int, up: Boolean) {
         lineTo(ax + arrow, at.y - d * arrow * 0.5f)
         close()
     }
-    // Dark ink on the light yellows, white on the deeper colours.
-    val ink = if (hue.luminance() > 0.5f) Toy.ink else Color.White
+    val ink = Color.White
     drawPath(tri, ink, style = Stroke(arrow * 0.5f, join = StrokeJoin.Round))
     drawPath(tri, ink)
     temperature(value, Offset(at.x + total / 2f - dw / 2f, at.y), text, ink, null)
