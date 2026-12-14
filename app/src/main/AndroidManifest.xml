@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.type.watch" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -8,6 +9,7 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Package visibility: see whether YouTube Music is installed and open it. -->
     <queries>
+        <package android:name="com.google.android.wearable.healthservices" />
         <package android:name="com.google.android.apps.youtube.music" />
         <intent>
             <action android:name="com.android.settings.panel.action.MEDIA_OUTPUT" />
@@ -45,6 +47,26 @@
             android:exported="true"
             android:label="Compass"
             android:screenOrientation="portrait" />
+        <service android:name=".steps.StepHistoryService" android:exported="true"
+            android:permission="com.google.android.wearable.healthservices.permission.PASSIVE_DATA_BINDING" />
+        <receiver android:name=".steps.StepHistoryBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".steps.StepsActivity" android:exported="true"
+            android:label="@string/bunny_steps" android:icon="@drawable/steps_icon">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="vnd.google.fitness.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.google.fitness.data_type/com.google.step_count.cumulative" />
+            </intent-filter>
+        </activity>
         <activity android:name=".alarms.AlarmsActivity" android:exported="true"
             android:label="Alarms" android:icon="@drawable/alarm_icon">
             <intent-filter>

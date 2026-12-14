@@ -1,5 +1,6 @@
 package com.bunnyos.pages
 
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import com.bunnyos.LITTLE_NOTES_PAGE_ID
 import com.bunnyos.LittleNotes
@@ -18,6 +19,7 @@ import com.bunnyos.location.CompassStack
 import com.bunnyos.location.CompassWorld
 import com.bunnyos.music.MusicPage
 import com.bunnyos.music.MusicWorld
+import com.bunnyos.steps.StepsPage
 import com.bunnyos.weather.WeatherModule
 
 /** What the pager tells a page about its situation. */
@@ -55,6 +57,7 @@ class BunnyPage(
  * pages, the music queue, the games).
  */
 object PageRegistry {
+    private val stepsPage = mutableIntStateOf(0)
     val pages: List<BunnyPage> = listOf(
         BunnyPage("face", scroll = { FaceWorld.brain.stepExpression(it) }) { ctx -> FacePage(ctx) },
         BunnyPage(
@@ -79,6 +82,9 @@ object PageRegistry {
         BunnyPage("orbit") { ctx -> com.bunnyos.orbit.OrbitPage(ctx) },
         BunnyPage(LITTLE_NOTES_PAGE_ID, scroll = LittleNotesDeck::step) { LittleNotes() },
         BunnyPage("magic-eight-ball") { ctx -> MagicEightBall(ctx.active) },
+        BunnyPage("steps", vertical = { Vertical(3, stepsPage.intValue) }) { ctx ->
+            StepsPage(ctx.active) { stepsPage.intValue = it }
+        },
     )
 
     const val HOME = 0
