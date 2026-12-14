@@ -5,12 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
@@ -18,15 +15,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -41,17 +35,15 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val plate = Color(0xFFF2ECE1)
 private val plateLit = Color(0xFFFBF8F2)
 private val plateShade = Color(0xFFDCD3C4)
 private val ink = Color(0xFF1E1B19)
-private val orange = Color(0xFFFF5A1F)
-private val orangeLit = Color(0xFFFF8247)
-private val orangeShade = Color(0xFFD9430E)
 internal const val LITTLE_NOTES_PAGE_ID = "little-notes"
 
 internal object LittleNotesDeck {
@@ -89,33 +81,22 @@ internal fun LittleNotes() {
         contentAlignment = Alignment.Center
     ) {
         ClayDial()
-        val compact = maxHeight < 180.dp
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = if (compact) 22.dp else 25.dp, vertical = 0.dp)
-                .padding(top = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Garland()
+        // the words get the middle of the dial; the flowers keep to the rim
+        Box(
+            Modifier.fillMaxWidth(0.68f).fillMaxHeight(0.52f),
+            contentAlignment = Alignment.Center
         ) {
-            ClayEnvelope(
-                Modifier.size(
-                    width = if (compact) 59.dp else 74.dp,
-                    height = if (compact) 46.dp else 57.dp
-                )
+            BasicText(
+                LittleNotesDeck.current.words,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = TextStyle(
+                    color = ink, fontFamily = font, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                ),
+                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 25.sp, stepSize = 1.sp),
+                maxLines = 4
             )
-            Box(
-                Modifier.fillMaxWidth().height(if (compact) 66.dp else 75.dp).padding(vertical = 5.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                BasicText(
-                    LittleNotesDeck.current.words,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = TextStyle(
-                        color = ink, fontFamily = font, fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center
-                    ),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 23.sp, stepSize = 1.sp),
-                    maxLines = 3
-                )
-            }
         }
     }
 }
@@ -139,46 +120,80 @@ private fun ClayDial() {
     }
 }
 
+/** One bloom on the rim: [at] is degrees clockwise from twelve, [out] and [big] are fractions of the radius. */
+private class Bloom(val at: Float, val out: Float, val big: Float, val petal: Color, val heart: Color, val petals: Int = 5)
+
+private val pink = Color(0xFFF58FAE)
+private val coral = Color(0xFFFF7A52)
+private val butter = Color(0xFFFFC94D)
+private val lilac = Color(0xFFB99AE0)
+private val sky = Color(0xFF86C3DA)
+private val leafGreen = Color(0xFF7DAA6A)
+private val leafDeep = Color(0xFF5E8C54)
+
+// the bottom arc stays open, where the page dots sit
+private val blooms = listOf(
+    Bloom(326f, 0.82f, 0.175f, pink, butter),
+    Bloom(354f, 0.86f, 0.095f, butter, coral),
+    Bloom(27f, 0.84f, 0.135f, lilac, butter, 6),
+    Bloom(63f, 0.88f, 0.09f, coral, butter),
+    Bloom(103f, 0.89f, 0.125f, butter, coral, 6),
+    Bloom(137f, 0.83f, 0.15f, pink, plateLit),
+    Bloom(222f, 0.83f, 0.165f, coral, butter, 6),
+    Bloom(257f, 0.89f, 0.11f, sky, butter),
+    Bloom(292f, 0.87f, 0.115f, lilac, plateLit),
+)
+
+/** Angles of the little leaves and berries that join the blooms into a wreath. */
+private val leaves = listOf(311f, 341f, 11f, 46f, 80f, 121f, 153f, 207f, 241f, 274f, 307f)
+private val berries = listOf(3f, 72f, 118f, 160f, 200f, 249f, 312f)
+
 @Composable
-private fun ClayEnvelope(modifier: Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val paperTop = Offset(w * 0.22f, h * 0.06f)
-        val paperSize = Size(w * 0.56f, h * 0.52f)
-        drawRoundRect(
-            Brush.verticalGradient(listOf(plateLit, plateShade), endY = h * 0.56f),
-            paperTop, paperSize, CornerRadius(h * 0.1f)
-        )
-        drawLine(plateShade, Offset(w * 0.34f, h * 0.22f), Offset(w * 0.66f, h * 0.22f), h * 0.033f, StrokeCap.Round)
-        val shadowCenter = Offset(w * 0.52f, h * 0.86f)
-        val shadowRadius = w * 0.44f
-        scale(scaleX = 1f, scaleY = 0.22f, pivot = shadowCenter) {
-            drawCircle(
-                Brush.radialGradient(listOf(ink.copy(alpha = 0.28f), Color.Transparent), shadowCenter, shadowRadius),
-                shadowRadius, shadowCenter
-            )
+private fun Garland() {
+    Canvas(Modifier.fillMaxSize()) {
+        val r = size.minDimension / 2f
+        fun spot(at: Float, out: Float): Offset {
+            val a = Math.toRadians(at.toDouble())
+            return center + Offset((sin(a) * out * r).toFloat(), (-cos(a) * out * r).toFloat())
         }
-        drawRoundRect(
-            Brush.linearGradient(listOf(orangeLit, orange, orangeShade), Offset(w * 0.13f, h * 0.26f), Offset(w * 0.89f, h)),
-            Offset(w * 0.06f, h * 0.30f), Size(w * 0.88f, h * 0.57f), CornerRadius(h * 0.13f)
-        )
-        val fold = Path().apply {
-            moveTo(w * 0.14f, h * 0.38f)
-            lineTo(w * 0.42f, h * 0.57f)
-            quadraticTo(w * 0.5f, h * 0.63f, w * 0.58f, h * 0.57f)
-            lineTo(w * 0.86f, h * 0.38f)
+        leaves.forEachIndexed { i, at ->
+            val base = spot(at, 0.90f)
+            // alternate the two leaves of a sprig inward and outward
+            for ((turn, color) in listOf(at + 55f + (i % 2) * 20f to leafGreen, at + 125f to leafDeep)) {
+                rotate(turn, base) {
+                    val long = r * 0.14f
+                    val wide = r * 0.042f
+                    val leaf = Path().apply {
+                        moveTo(base.x, base.y)
+                        quadraticTo(base.x + wide * 1.5f, base.y - long * 0.55f, base.x, base.y - long)
+                        quadraticTo(base.x - wide * 1.5f, base.y - long * 0.55f, base.x, base.y)
+                    }
+                    drawPath(leaf, color)
+                }
+            }
         }
-        drawPath(fold, orangeShade.copy(alpha = 0.83f), style = Stroke(h * 0.032f, cap = StrokeCap.Round))
-        for (x in listOf(0.34f, 0.66f)) {
-            val eyeCenter = Offset(w * x, h * 0.62f)
-            drawCircle(ink, h * 0.039f, eyeCenter)
-            drawCircle(plateLit, h * 0.013f, eyeCenter - Offset(h * 0.01f, h * 0.012f))
+        berries.forEachIndexed { i, at ->
+            val here = spot(at, if (i % 2 == 0) 0.82f else 0.93f)
+            drawCircle(if (i % 2 == 0) coral else pink, r * 0.024f, here)
         }
-        val smile = Path().apply {
-            moveTo(w * 0.45f, h * 0.66f)
-            quadraticTo(w * 0.50f, h * 0.77f, w * 0.55f, h * 0.66f)
+        blooms.forEach { bloom ->
+            val c = spot(bloom.at, bloom.out)
+            val big = bloom.big * r
+            drawCircle(ink.copy(alpha = 0.10f), big * 0.82f, c + Offset(big * 0.08f, big * 0.16f))
+            repeat(bloom.petals) { i ->
+                rotate(bloom.at + i * 360f / bloom.petals, c) {
+                    val petal = c - Offset(0f, big * 0.52f)
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(lerp(bloom.petal, plateLit, 0.45f), bloom.petal),
+                            center = petal - Offset(big * 0.15f, big * 0.15f), radius = big * 0.75f
+                        ),
+                        big * 0.46f, petal
+                    )
+                }
+            }
+            drawCircle(bloom.heart, big * 0.36f, c)
+            drawCircle(plateLit.copy(alpha = 0.7f), big * 0.1f, c - Offset(big * 0.1f, big * 0.11f))
         }
-        drawPath(smile, ink, style = Stroke(h * 0.028f, cap = StrokeCap.Round))
     }
 }
