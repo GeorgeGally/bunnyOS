@@ -1,4 +1,3 @@
-// Ported from codex/alarms (app/src/main/java/com/bunnyos/games/Moonshot.kt); the rules are unchanged.
 package com.bunnyos.game
 
 import kotlin.random.Random
@@ -12,8 +11,8 @@ internal data class MoonshotRun(
     val phase: RacePhase = RacePhase.READY
 ) {
     val level get() = MoonshotLevel.entries[levelIndex]
-    val playerProgress get() = questionIndex.toFloat() / QUESTIONS_PER_LEVEL
-    val computerProgress get() = elapsedMillis.toFloat() / level.computerLapMillis
+    val playerLaps get() = questionIndex.coerceAtMost(level.questionCount).toFloat() / QUESTIONS_PER_LAP
+    val computerLaps get() = elapsedMillis.toFloat() / level.computerLapMillis
     val finalLevel get() = levelIndex == MoonshotLevel.entries.lastIndex
 
     fun start(): MoonshotRun = when (phase) {
@@ -29,8 +28,8 @@ internal data class MoonshotRun(
 
     fun tick(deltaMillis: Long): MoonshotRun {
         if (phase != RacePhase.RACING || deltaMillis <= 0) return this
-        val elapsed = (elapsedMillis + deltaMillis).coerceAtMost(level.computerLapMillis)
-        return copy(elapsedMillis = elapsed, phase = if (elapsed == level.computerLapMillis) RacePhase.LOST else phase)
+        val elapsed = (elapsedMillis + deltaMillis).coerceAtMost(level.computerRaceMillis)
+        return copy(elapsedMillis = elapsed, phase = if (elapsed == level.computerRaceMillis) RacePhase.LOST else phase)
     }
 
     fun pick(questionNumber: Int, choice: Int, question: MoonshotQuestion): MoonshotRun {
@@ -38,38 +37,51 @@ internal data class MoonshotRun(
         if (question.choices[choice] != question.answer) {
             return copy(missedChoices = missedChoices or (1 shl choice))
         }
-        val next = questionIndex + 1
-        return copy(questionIndex = next, missedChoices = 0, phase = if (next == QUESTIONS_PER_LEVEL) RacePhase.WON else phase)
+        return copy(questionIndex = questionIndex + 1, missedChoices = 0)
+    }
+
+    fun finish(): MoonshotRun = if (phase == RacePhase.RACING && questionIndex >= level.questionCount) {
+        copy(phase = RacePhase.WON)
+    } else {
+        this
     }
 
     companion object {
-        const val QUESTIONS_PER_LEVEL = 4
+        const val QUESTIONS_PER_LAP = 6
     }
 }
 
 internal enum class RacePhase { READY, RACING, WON, LOST }
 
 internal enum class MoonshotLevel(val title: String, val computerLapMillis: Long) {
-    ADD("Addition", 48_000),
-    SUBTRACT("Subtraction", 44_000),
-    MULTIPLY("Multiplication", 40_000),
-    FRACTIONS("Fractions", 36_000),
-    MIXED("Mixed practice", 32_000),
-    CHALLENGE("Final approach", 28_000);
+    ADD("Addition", 72_000),
+    SUBTRACT("Subtraction", 66_000),
+    MULTIPLY("Multiplication", 60_000),
+    FRACTIONS("Fractions", 54_000),
+    MIXED("Mixed practice", 48_000),
+    CHALLENGE("Final approach", 42_000);
+
+    val lapCount get() = ordinal + 1
+    val questionCount get() = lapCount * MoonshotRun.QUESTIONS_PER_LAP
+    val computerRaceMillis get() = lapCount * computerLapMillis
 
     fun questions(seed: Int): List<MoonshotQuestion> {
         val random = Random(seed xor (ordinal shl 16))
         val operations = when (this) {
-            ADD -> List(MoonshotRun.QUESTIONS_PER_LEVEL) { Operation.ADD }
-            SUBTRACT -> List(MoonshotRun.QUESTIONS_PER_LEVEL) { Operation.SUBTRACT }
-            MULTIPLY -> List(MoonshotRun.QUESTIONS_PER_LEVEL) { Operation.MULTIPLY }
-            FRACTIONS -> List(MoonshotRun.QUESTIONS_PER_LEVEL) { Operation.SHADED }
-            MIXED -> listOf(Operation.ADD, Operation.SUBTRACT, Operation.MULTIPLY, Operation.FRACTION_OF)
-            CHALLENGE -> listOf(Operation.ADD, Operation.SUBTRACT, Operation.MULTIPLY, Operation.ADD_FRACTIONS)
+            ADD -> List(MoonshotRun.QUESTIONS_PER_LAP) { Operation.ADD }
+            SUBTRACT -> List(MoonshotRun.QUESTIONS_PER_LAP) { Operation.SUBTRACT }
+            MULTIPLY -> List(MoonshotRun.QUESTIONS_PER_LAP) { Operation.MULTIPLY }
+            FRACTIONS -> List(MoonshotRun.QUESTIONS_PER_LAP) { Operation.SHADED }
+            MIXED -> listOf(Operation.ADD, Operation.SUBTRACT, Operation.MULTIPLY, Operation.FRACTION_OF, Operation.MULTIPLY, Operation.FRACTION_OF)
+            CHALLENGE -> listOf(Operation.ADD, Operation.SUBTRACT, Operation.MULTIPLY, Operation.ADD_FRACTIONS, Operation.FRACTION_OF, Operation.ADD_FRACTIONS)
         }
         val used = mutableSetOf<MoonshotPrompt>()
-        return operations.shuffled(random).map { operation ->
-            generateSequence { operation.question(this, random) }.first { used.add(it.prompt) }
+        return buildList {
+            repeat(lapCount) {
+                for (operation in operations.shuffled(random)) {
+                    add(generateSequence { operation.question(this@MoonshotLevel, random) }.first { used.add(it.prompt) })
+                }
+            }
         }
     }
 }
@@ -110,7 +122,7 @@ private enum class Operation {
             val range = when (level) {
                 MoonshotLevel.MIXED -> 3..8
                 MoonshotLevel.CHALLENGE -> 6..12
-                else -> 2..5
+                else -> 2..6
             }
             val left = range.random(random)
             val right = range.random(random)

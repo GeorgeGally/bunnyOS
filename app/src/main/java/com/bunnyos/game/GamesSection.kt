@@ -55,8 +55,8 @@ import kotlin.math.sin
 
 /**
  * The Games section: a home page listing the games, then each game, as one vertical stack that
- * loops (swipe up and down, or turn the crown). Every game opens on its own home screen with a
- * Play button, so arriving never starts a game; while a game is in play the swipes are its own.
+ * loops (swipe up and down, or turn the crown). While a game is in play, swipes and crown
+ * turns belong to it.
  */
 object GamesWorld {
     const val HOME = 0
@@ -125,7 +125,7 @@ fun GamesSection(ctx: PageContext) {
         layer(GamesWorld.HOME) { GamesHome(it) }
         layer(GamesWorld.STAR_GARDEN) { StarGardenPage(it) }
         layer(GamesWorld.POCKET_MEMORY) { PocketMemoryPage(it) }
-        layer(GamesWorld.MOONSHOT) { MoonshotPage(it, onHome = { GamesWorld.show(GamesWorld.HOME) }) }
+        layer(GamesWorld.MOONSHOT) { MoonshotPage(it) }
         layer(GamesWorld.SKI) { SkiPage(it) }
         layer(GamesWorld.RACE) { RacePage(it) }
         layer(GamesWorld.HURDLES) { HurdlePage(it) }
@@ -169,7 +169,7 @@ private fun GamesHome(ctx: PageContext) {
             Spacer(Modifier.height(4.dp))
             GamePill("Peekaboo", { cardsIcon() }) { GamesWorld.show(GamesWorld.POCKET_MEMORY) }
             Spacer(Modifier.height(4.dp))
-            GamePill("Moonshot", { moonIcon() }) { GamesWorld.show(GamesWorld.MOONSHOT) }
+            GamePill(MATH_RACE_TITLE, { moonIcon() }) { GamesWorld.show(GamesWorld.MOONSHOT) }
             Spacer(Modifier.height(4.dp))
             GamePill("Downhill", {
                 val h = size.height.toInt()

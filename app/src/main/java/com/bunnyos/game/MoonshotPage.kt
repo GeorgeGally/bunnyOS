@@ -1,314 +1,293 @@
 package com.bunnyos.game
 
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import com.bunnyos.face.ClockDial
-import com.bunnyos.face.ClockPalette
-import com.bunnyos.face.Expression
-import com.bunnyos.face.FaceBrain
-import com.bunnyos.face.FaceRenderer
-import com.bunnyos.face.Glyphs
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import com.bunnyos.face.rememberFrames
 import com.bunnyos.pages.PageContext
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.min
-import kotlin.math.sin
+import kotlin.math.sqrt
 
-/**
- * Moonshot, the maths race: answer four sums before the computer's bunny finishes its lap.
- * The rules ([MoonshotRun]) are unchanged from the original; this is its page in the games
- * family: black housing, the companion's eyes reacting, cream puffy numbers, moulded buttons, and
- * the race as two rings round the edge (orange is you, cream is the computer).
- */
+internal const val MATH_RACE_TITLE = "Math Race"
+
 internal object MoonshotWorld {
+    private const val COUNTDOWN_SECONDS = 3
+    private const val CRUISE_SPEED = 0.034f
+    private const val FINISH_BOOST_SPEED = 0.045f
+    private const val FINISH_BOOST_SECONDS = 1.65f
+    private var finishBoostTime = 0f
+    private const val ACCELERATION = 0.17f
+    private const val HOP_SECONDS = 0.36f
+    const val CELEBRATION_SECONDS = 1.6f
+    private var hopElapsed = HOP_SECONDS
+    private var waitingHops = 0
+    private var playerSpeed = 0f
     var run = MoonshotRun(); private set
-    /** Paused from the page (or by leaving it): the race clock stops; the rules know nothing of it. */
     var paused = false; private set
-    val brain = FaceBrain(seed = 23L).apply { autonomous = false; hour = 12f }
-    internal val face = FaceRenderer(cells = 300)
-
-    /** In a race: swipes must not leave the page by accident. */
     val racing get() = run.phase == RacePhase.RACING && !paused
+    val currentLap get() = (playerPosition.toInt() + 1).coerceAtMost(run.level.lapCount)
 
+    var introTime = 0f; private set
+    val countdownNumber get() = (COUNTDOWN_SECONDS - introTime.toInt()).coerceAtLeast(1)
+    var playerPosition = 0f; private set
+    var celebrationTime = 0f; private set
+    val playerLean get() = 4f * playerSpeed / CRUISE_SPEED
+    val playerHop: Float
+        get() {
+            val t = hopElapsed / HOP_SECONDS
+            return 4f * t * (1f - t)
+        }
+    private var wrongChoice: Int? = null
+    private var wrongReaction = 0f
+
+    fun wrongReactionFor(choice: Int): Float = if (choice == wrongChoice) wrongReaction else 0f
     private var questions: List<MoonshotQuestion> = emptyList()
     private var questionsFor = -1 to 0
-    /** A wrong choice flashes; a right one pops the chips. */
-    internal var flash = 0f; internal var pop = 0f
 
     fun question(): MoonshotQuestion? {
         if (run.phase != RacePhase.RACING) return null
-        val key = run.levelIndex to run.seed
-        if (key != questionsFor) { questions = run.level.questions(run.seed); questionsFor = key }
-        return questions[run.questionIndex]
+        val bank = run.questionIndex / run.level.questionCount
+        val seed = run.seed xor (bank * 0x9E3779B9.toInt())
+        val key = run.levelIndex to seed
+        if (key != questionsFor) {
+            questions = run.level.questions(seed)
+            questionsFor = key
+        }
+        return questions[run.questionIndex % run.level.questionCount]
     }
 
     fun update(dt: Float) {
-        if (racing) {
-            val before = run.phase
-            run = run.tick((dt * 1000f).toLong())
-            if (before == RacePhase.RACING && run.phase == RacePhase.LOST) brain.show(Expression.SAD, 2.4f, false)
+        if (run.phase == RacePhase.READY) {
+            introTime += dt
+            if (introTime >= COUNTDOWN_SECONDS) run = run.start()
+            return
         }
-        flash = (flash - dt * 3f).coerceAtLeast(0f)
-        pop = (pop - dt * 4f).coerceAtLeast(0f)
-        brain.update(dt)
+        if (paused) return
+        if (racing) {
+            run = run.tick((dt * 1_000f).toLong())
+            if (racing) {
+                updatePlayer(dt)
+                if (playerPosition >= run.level.lapCount) {
+                    run = run.finish()
+                    waitingHops += 2
+                }
+            } else {
+                playerSpeed = 0f
+            }
+        }
+        hopElapsed = (hopElapsed + dt).coerceAtMost(HOP_SECONDS)
+        if (hopElapsed == HOP_SECONDS && waitingHops > 0) {
+            waitingHops--
+            hopElapsed = 0f
+        }
+        if (run.phase == RacePhase.WON) {
+            celebrationTime = (celebrationTime + dt).coerceAtMost(CELEBRATION_SECONDS)
+        }
+        wrongReaction = (wrongReaction - dt * 2.5f).coerceAtLeast(0f)
     }
 
-    fun start() {
-        run = run.start()
-        paused = false
-        brain.show(Expression.EXCITED, 1.0f, false)
+    private fun updatePlayer(dt: Float) {
+        val destination = run.playerLaps
+        val remaining = destination - playerPosition
+        // Only ease off when nearing the end of the distance earned by correct answers.
+        val speedLimit = if (finishBoostTime > 0f) FINISH_BOOST_SPEED else CRUISE_SPEED
+        val targetSpeed = minOf(speedLimit, sqrt(2f * ACCELERATION * remaining))
+        finishBoostTime = (finishBoostTime - dt).coerceAtLeast(0f)
+        val speedChange = ACCELERATION * dt
+        val nextSpeed = playerSpeed + (targetSpeed - playerSpeed).coerceIn(-speedChange, speedChange)
+        val travelled = (playerSpeed + nextSpeed) * dt / 2f
+        playerPosition = (playerPosition + travelled).coerceAtMost(destination)
+        playerSpeed = if (playerPosition == destination) 0f else nextSpeed
+    }
+
+    fun nextRound() {
+        if (run.phase != RacePhase.WON && run.phase != RacePhase.LOST) return
+        stage(run.start().copy(phase = RacePhase.READY))
     }
 
     fun pick(choice: Int) {
+        if (!racing) return
         val q = question() ?: return
+        if (choice !in q.choices.indices) return
         val before = run
         run = run.pick(run.questionIndex, choice, q)
-        when {
-            run.phase == RacePhase.WON -> brain.show(if (run.finalLevel) Expression.LAUGH else Expression.LOVE, 2.4f, false)
-            run.questionIndex > before.questionIndex -> { brain.show(Expression.HAPPY, 0.6f, false); pop = 1f }
-            run.missedChoices != before.missedChoices -> { brain.show(Expression.SURPRISED, 0.6f, false); flash = 1f }
+        if (run.questionIndex > before.questionIndex) {
+            wrongChoice = null
+            wrongReaction = 0f
+            if (hopElapsed == HOP_SECONDS) hopElapsed = 0f else waitingHops++
+            if (before.questionIndex >= run.level.questionCount) finishBoostTime = FINISH_BOOST_SECONDS
+        } else {
+            wrongChoice = choice
+            wrongReaction = 1f
         }
     }
 
-    fun pause() { if (run.phase == RacePhase.RACING) { paused = true; brain.show(Expression.SLEEPY, 0f, false) } }
-    fun resume() { paused = false; brain.show(Expression.HAPPY, 0.6f, false) }
+    fun pause() { if (racing) paused = true }
+    fun resume() { paused = false }
 
-    /** Leaving the page, the app or the screen holds the race. */
-    fun leave() = pause()
-
-    /**
-     * Debug staging for screenshots: `--es moonshot ready|racing|won|lost`.
-     */
     fun debugStage(name: String) {
-        val base = MoonshotRun(seed = 7, levelIndex = 1)
-        run = when (name) {
-            "racing" -> base.start().copy(questionIndex = 2, elapsedMillis = 21_000)
-            "won" -> base.start().copy(questionIndex = MoonshotRun.QUESTIONS_PER_LEVEL, elapsedMillis = 30_000, phase = RacePhase.WON)
-            "lost" -> base.start().copy(questionIndex = 2, elapsedMillis = base.level.computerLapMillis, phase = RacePhase.LOST)
+        val base = MoonshotRun(seed = 7, levelIndex = when (name) {
+            "fractions" -> 3
+            "racing", "won", "lost" -> 1
+            else -> 0
+        })
+        stage(when (name) {
+            "racing" -> base.start().copy(questionIndex = base.level.questionCount - 2, elapsedMillis = 12_000)
+            "fractions" -> base.start().copy(elapsedMillis = 7_000)
+            "won" -> base.start().copy(questionIndex = base.level.questionCount, elapsedMillis = 30_000, phase = RacePhase.WON)
+            "lost" -> base.start().copy(questionIndex = 2, elapsedMillis = base.level.computerRaceMillis, phase = RacePhase.LOST)
             else -> base
-        }
+        })
+    }
+
+    private fun stage(next: MoonshotRun) {
+        run = next
+        introTime = 0f
+        playerPosition = next.playerLaps
+        playerSpeed = 0f
+        finishBoostTime = 0f
+        hopElapsed = HOP_SECONDS
+        waitingHops = if (next.phase == RacePhase.WON) 2 else 0
+        celebrationTime = 0f
+        wrongChoice = null
+        wrongReaction = 0f
         paused = false
-        when (run.phase) {
-            RacePhase.WON -> brain.show(Expression.LOVE, 0f, false)
-            RacePhase.LOST -> brain.show(Expression.SAD, 0f, false)
-            else -> brain.show(Expression.NEUTRAL, 0f, false)
-        }
     }
 }
 
 @Composable
-internal fun MoonshotPage(ctx: PageContext, onHome: () -> Unit) {
-    DisposableEffect(ctx.active) { onDispose { if (ctx.active) MoonshotWorld.leave() } }
-    val frame = rememberFrames(ctx.active) { dt -> MoonshotWorld.update(dt) }
-    androidx.compose.foundation.Canvas(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTapGestures { pos -> MoonshotScene.tap(pos.x / size.width, pos.y / size.height, onHome) }
-        }
+internal fun MoonshotPage(ctx: PageContext) {
+    val context = LocalContext.current
+    val scene = remember(context.assets) { MoonshotScene(context.assets) }
+    DisposableEffect(ctx.active) { onDispose { if (ctx.active) MoonshotWorld.pause() } }
+    val frame = rememberFrames(ctx.active) { MoonshotWorld.update(it) }
+    val controls = moonshotControls()
+    val description = moonshotDescription()
+    Canvas(
+        Modifier.fillMaxSize()
+            .semantics {
+                contentDescription = description
+                customActions = controls.map { control ->
+                    CustomAccessibilityAction(control.label) { control.activate(); true }
+                }
+            }
+            .pointerInput(ctx.active) {
+                if (!ctx.active) return@pointerInput
+                detectTapGestures(onPress = { pos ->
+                    val s = minOf(size.width, size.height).toFloat()
+                    val x = (pos.x - (size.width - s) / 2f) / s
+                    val y = (pos.y - (size.height - s) / 2f) / s
+                    val control = moonshotControls().firstOrNull {
+                        hypot(x - it.x, y - it.y) <= it.hitRadius
+                    }
+                    scene.pressed = control?.id
+                    try {
+                        if (tryAwaitRelease() && control != null) {
+                            // Check that the race still has the same controls after a held press.
+                            val current = moonshotControls().firstOrNull { it.id == control.id }
+                            if (current == control) control.activate()
+                        }
+                    } finally {
+                        scene.pressed = null
+                    }
+                })
+            }
     ) {
         @Suppress("UNUSED_EXPRESSION") frame
-        drawIntoCanvas { c -> MoonshotScene.draw(c.nativeCanvas, size.minDimension) }
+        val s = size.minDimension
+        drawIntoCanvas { c ->
+            val canvas = c.nativeCanvas
+            canvas.save()
+            canvas.translate((size.width - s) / 2f, (size.height - s) / 2f)
+            scene.draw(canvas, s, controls)
+            canvas.restore()
+        }
     }
 }
 
-/** Drawing and hit-testing for [MoonshotWorld]; positions are fractions of the screen. */
-internal object MoonshotScene {
-    private val dial = ClockDial()
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
-    private val oval = RectF()
+internal data class MoonshotControl(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val label: String,
+    val missed: Boolean = false,
+    val question: Int? = null,
+) {
+    val hitRadius get() = maxOf(radius, if (question == null) 0.105f else 0.085f)
 
-    private const val EYES_Y = 0.27f
-    private const val PROMPT_Y = 0.5f
-    private const val CHIP_Y = 0.71f
-    private const val CHIP_R = 0.095f
-    private const val CHIP_DX = 0.22f
-    private const val PAUSE_Y = 0.88f
-    private const val PAUSE_R = 0.055f
-    private const val MAIN_Y = 0.7f
-    private const val MAIN_R = 0.11f
-    private const val SIDE_X = 0.18f
-
-    private class Btn(val id: Int, val x: Float, val y: Float, val r: Float)
-    private const val PLAY = 0
-    private const val PAUSE = 1
-    private const val RESUME = 2
-    private const val HOME = 3
-    private const val CHIP = 10
-
-    private fun buttons(): List<Btn> {
-        val w = MoonshotWorld
-        return when {
-            w.run.phase == RacePhase.READY -> listOf(Btn(PLAY, 0.5f, MAIN_Y, MAIN_R))
-            w.run.phase == RacePhase.RACING && w.paused -> listOf(Btn(HOME, 0.5f - SIDE_X, MAIN_Y, CHIP_R), Btn(RESUME, 0.5f + SIDE_X * 0.6f, MAIN_Y, MAIN_R))
-            w.run.phase == RacePhase.RACING -> (0 until 3).map { Btn(CHIP + it, 0.5f + (it - 1) * CHIP_DX, CHIP_Y, CHIP_R) } + Btn(PAUSE, 0.5f, PAUSE_Y, PAUSE_R)
-            else -> listOf(Btn(HOME, 0.5f - SIDE_X, MAIN_Y, CHIP_R), Btn(PLAY, 0.5f + SIDE_X * 0.6f, MAIN_Y, MAIN_R))
-        }
-    }
-
-    fun tap(x: Float, y: Float, onHome: () -> Unit) {
-        val hit = buttons().firstOrNull { hypot(x - it.x, y - it.y) <= it.r * 1.3f } ?: return
-        when (hit.id) {
-            PLAY -> MoonshotWorld.start()
+    fun activate() {
+        when (id) {
             PAUSE -> MoonshotWorld.pause()
             RESUME -> MoonshotWorld.resume()
-            HOME -> { MoonshotWorld.pause(); onHome() }
-            else -> {
-                val choice = hit.id - CHIP
-                if (MoonshotWorld.run.missedChoices and (1 shl choice) == 0) MoonshotWorld.pick(choice)
+            NEXT -> MoonshotWorld.nextRound()
+            else -> MoonshotWorld.pick(id - ANSWER)
+        }
+    }
+
+    companion object {
+        const val PAUSE = 0
+        const val RESUME = 1
+        const val NEXT = 2
+        const val ANSWER = 3
+    }
+}
+
+internal fun moonshotControls(): List<MoonshotControl> {
+    val world = MoonshotWorld
+    val run = world.run
+    return when {
+        run.phase == RacePhase.READY -> emptyList()
+        world.paused -> listOf(MoonshotControl(MoonshotControl.RESUME, 0.5f, 0.603f, 0.114f, "Resume"))
+        run.phase == RacePhase.RACING -> {
+            val q = world.question() ?: return emptyList()
+            q.choices.mapIndexed { i, answer ->
+                MoonshotControl(
+                    MoonshotControl.ANSWER + i, 0.5f + (i - 1) * 0.172f, 0.569f, 0.075f, answer,
+                    run.missedChoices and (1 shl i) != 0, run.questionIndex
+                )
+            } + MoonshotControl(MoonshotControl.PAUSE, 0.5f, 0.713f, 0.034f, "Pause")
+        }
+        else -> {
+            val action = when {
+                run.phase == RacePhase.LOST -> "Try again"
+                run.finalLevel -> "Race again"
+                else -> "Next round"
             }
+            val y = if (run.phase == RacePhase.LOST) 0.67f else 0.603f
+            listOf(MoonshotControl(MoonshotControl.NEXT, 0.5f, y, 0.114f, action))
         }
     }
+}
 
-    fun draw(c: Canvas, s: Float) {
-        val w = MoonshotWorld
-        c.drawColor(android.graphics.Color.BLACK)
-        dotRing(c, s)
-        rings(c, s)
-        // the companion watches from the top; the eyes carry every reaction
-        val u = 60f / s
-        w.face.draw(c, s, w.brain, scale = 0.42f, eyesAt = (EYES_Y - 0.5f) * s * u, clear = false)
+internal fun moonshotDescription(): String = when {
+    MoonshotWorld.run.phase == RacePhase.READY -> "$MATH_RACE_TITLE. ${MoonshotWorld.run.level.title}. Starting in ${MoonshotWorld.countdownNumber}. You are the cream bunny."
+    MoonshotWorld.paused -> "$MATH_RACE_TITLE paused"
+    MoonshotWorld.run.phase == RacePhase.WON -> if (MoonshotWorld.run.finalLevel) "Race champion!" else "You win!"
+    MoonshotWorld.run.phase == RacePhase.LOST -> "Computer wins"
+    else -> MoonshotWorld.question()?.let { question ->
+        val p = question.prompt
+        val prompt = if (p is MoonshotPrompt.Shaded) "${p.shaded} of ${p.total} parts are shaded" else p.equation()
+        "Lap ${MoonshotWorld.currentLap} of ${MoonshotWorld.run.level.lapCount}. $prompt. Answers ${question.choices.joinToString(", ")}"
+    }.orEmpty()
+}
 
-        val run = w.run
-        when {
-            run.phase == RacePhase.READY -> {
-                level(c, s, 0.47f)
-                dial.drawButton(c, s, s * 0.5f, s * MAIN_Y, s * MAIN_R, true, ClockDial.ICON_PLAY, 1f)
-            }
-            run.phase == RacePhase.RACING && w.paused -> {
-                level(c, s, 0.47f)
-                homeButton(c, s, 0.5f - SIDE_X)
-                dial.drawButton(c, s, s * (0.5f + SIDE_X * 0.6f), s * MAIN_Y, s * MAIN_R, true, ClockDial.ICON_PLAY, 1f)
-            }
-            run.phase == RacePhase.RACING -> {
-                val q = w.question() ?: return
-                prompt(c, s, q.prompt)
-                q.choices.forEachIndexed { i, label ->
-                    val missed = run.missedChoices and (1 shl i) != 0
-                    val shake = if (missed) sin(w.flash * 30f) * w.flash * s * 0.012f else 0f
-                    val grow = 1f + 0.08f * w.pop
-                    chip(c, s, s * (0.5f + (i - 1) * CHIP_DX) + shake, s * CHIP_Y, s * CHIP_R * grow, label, if (missed) 0.35f else 1f)
-                }
-                dial.drawButton(c, s, s * 0.5f, s * PAUSE_Y, s * PAUSE_R, false, ClockDial.ICON_PAUSE, 0.9f)
-            }
-            else -> {
-                // the end card: the level reached, then home or go again
-                val won = run.phase == RacePhase.WON
-                val shown = if (won) "${run.levelIndex + 1}/${MoonshotLevel.entries.size}" else "${run.questionIndex}/${MoonshotRun.QUESTIONS_PER_LEVEL}"
-                dial.drawPuffyText(c, s, shown, s * 0.5f, s * 0.48f, 0.42f, 1f, orange = won, cream = !won, tabular = false)
-                homeButton(c, s, 0.5f - SIDE_X)
-                dial.drawButton(c, s, s * (0.5f + SIDE_X * 0.6f), s * MAIN_Y, s * MAIN_R, true,
-                    if (won && !run.finalLevel) ClockDial.ICON_PLAY else ClockDial.ICON_RESET, 1f)
-            }
-        }
-    }
-
-    /** "2/6": which race of the six. */
-    private fun level(c: Canvas, s: Float, y: Float) {
-        val run = MoonshotWorld.run
-        dial.drawPuffyText(c, s, "${run.levelIndex + 1}/${MoonshotLevel.entries.size}", s * 0.5f, s * y, 0.3f, 1f, cream = true, tabular = false)
-    }
-
-    /** The race: the computer's lap as a thin cream ring, yours as the orange one inside it. */
-    private fun rings(c: Canvas, s: Float) {
-        val run = MoonshotWorld.run
-        val ctr = s / 2f
-        fun arc(radius: Float, width: Float, color: Int, alpha: Int, frac: Float) {
-            ink.color = color; ink.alpha = alpha; ink.strokeWidth = width
-            oval.set(ctr - radius, ctr - radius, ctr + radius, ctr + radius)
-            c.drawArc(oval, -90f, 360f * frac.coerceIn(0f, 1f), false, ink)
-        }
-        val cpuR = s * 0.47f
-        val youR = s * 0.425f
-        arc(cpuR, s * 0.012f, ClockPalette.DIAL, 50, 1f)
-        arc(youR, s * 0.028f, ClockPalette.ORANGE, 45, 1f)
-        if (run.phase == RacePhase.READY) return
-        arc(cpuR, s * 0.012f, ClockPalette.DIAL, 230, run.computerProgress)
-        arc(youR, s * 0.028f, ClockPalette.ORANGE, 255, run.playerProgress)
-        // runners: a bead at the head of each lap
-        fun head(radius: Float, frac: Float) = (ctr + radius * sin(2 * PI * frac).toFloat()) to (ctr - radius * cos(2 * PI * frac).toFloat())
-        head(youR, run.playerProgress).let { (x, y) -> dial.drawBead(c, s, x, y, s * 0.026f) }
-        head(cpuR, run.computerProgress).let { (x, y) ->
-            fill.color = ClockPalette.DIAL_LIT; fill.alpha = 255
-            c.drawCircle(x, y, s * 0.016f, fill)
-        }
-    }
-
-    /** The question, in cream puffy figures; fractions shaded as a row of little tiles. */
-    private fun prompt(c: Canvas, s: Float, p: MoonshotPrompt) {
-        val text = when (p) {
-            is MoonshotPrompt.Equation -> "${p.left} ${p.sign} ${p.right} = ?"
-            is MoonshotPrompt.FractionOf -> "${p.numerator}/${p.denominator} of ${p.total}"
-            is MoonshotPrompt.FractionSum -> "${p.left}/${p.denominator} + ${p.right}/${p.denominator}"
-            is MoonshotPrompt.Shaded -> { shaded(c, s, p); return }
-        }
-        // fit the width of the screen's middle
-        val gap = 1.6f
-        val units = Glyphs.width(text, gap)
-        val maxH = s * 0.5f * ClockDial.DIGIT_H * 0.42f
-        val h = min(maxH, s * 0.66f / units * 10f)
-        dial.drawPuffyText(c, s, text, s * 0.5f, s * PROMPT_Y, h / (s * 0.5f * ClockDial.DIGIT_H), 1f, cream = true, tabular = false)
-    }
-
-    private fun shaded(c: Canvas, s: Float, p: MoonshotPrompt.Shaded) {
-        val n = p.total
-        val tw = s * 0.06f; val th = s * 0.08f; val gap = s * 0.014f
-        val total = n * tw + (n - 1) * gap
-        var x = s * 0.5f - total / 2f
-        for (i in 0 until n) {
-            val on = i < p.shaded
-            fill.color = if (on) ClockPalette.ORANGE else ClockPalette.DIAL_SHADE
-            fill.alpha = if (on) 255 else 90
-            oval.set(x, s * PROMPT_Y - th / 2f, x + tw, s * PROMPT_Y + th / 2f)
-            c.drawRoundRect(oval, tw * 0.3f, tw * 0.3f, fill)
-            x += tw + gap
-        }
-    }
-
-    /** A moulded cream answer chip with its label in ink, scaled to fit. */
-    private fun chip(c: Canvas, s: Float, cx: Float, cy: Float, r: Float, label: String, alpha: Float) {
-        dial.drawButton(c, s, cx, cy, r, false, -1, alpha)
-        val gap = 1.6f
-        val units = Glyphs.width(label, gap)
-        val h = min(r * 0.8f, r * 1.3f / units * 10f)
-        Glyphs.path(path, label, cx, cy, h, gap)
-        ink.color = ClockPalette.INK; ink.alpha = (255 * alpha).toInt(); ink.strokeWidth = h * 0.2f
-        c.drawPath(path, ink)
-    }
-
-    /** A cream button with a little house: back to the games home. */
-    private fun homeButton(c: Canvas, s: Float, x: Float) {
-        val cx = s * x; val cy = s * MAIN_Y; val r = s * CHIP_R
-        dial.drawButton(c, s, cx, cy, r, false, -1, 1f)
-        val k = r * 0.42f
-        path.reset()
-        path.moveTo(cx - k, cy - k * 0.05f); path.lineTo(cx, cy - k * 0.95f); path.lineTo(cx + k, cy - k * 0.05f)
-        path.moveTo(cx - k * 0.7f, cy - k * 0.25f); path.lineTo(cx - k * 0.7f, cy + k * 0.8f); path.lineTo(cx + k * 0.7f, cy + k * 0.8f); path.lineTo(cx + k * 0.7f, cy - k * 0.25f)
-        ink.color = ClockPalette.INK; ink.alpha = 255; ink.strokeWidth = r * 0.16f
-        c.drawPath(path, ink)
-    }
-
-    /** The compass's ring of tiny dots, like the other games. */
-    private fun dotRing(c: Canvas, s: Float) {
-        val ctr = s / 2f
-        val r = s * 0.39f
-        for (i in 0 until 60) {
-            val a = i * 6.0 * PI / 180.0
-            val hour = i % 5 == 0
-            fill.color = ClockPalette.DIAL; fill.alpha = if (hour) 70 else 34
-            c.drawCircle(ctr + r * sin(a).toFloat(), ctr - r * cos(a).toFloat(), s * if (hour) 0.0048f else 0.0028f, fill)
-        }
-    }
+internal fun MoonshotPrompt.equation(): String = when (this) {
+    is MoonshotPrompt.Equation -> "$left $sign $right = ?"
+    is MoonshotPrompt.FractionOf -> "$numerator/$denominator of $total = ?"
+    is MoonshotPrompt.FractionSum -> "$left/$denominator + $right/$denominator = ?"
+    is MoonshotPrompt.Shaded -> "What fraction is shaded?"
 }
