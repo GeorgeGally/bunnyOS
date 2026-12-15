@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,11 +62,15 @@ fun AppIntro(
     coverWhenIdle: Boolean = false,
     backdrop: DrawScope.() -> Unit = { drawRect(Color.Black) },
     ink: Color = Color(0xFFF2ECE1),
+    holdMillis: Long = HOLD_MS,
+    onTap: () -> Unit = onStart,
+    instruction: String? = null,
     hero: @Composable () -> Unit,
 ) {
     val disc = remember { Animatable(if (coverWhenIdle) 1f else 0f) }
     val parts = remember { List(2) { Animatable(0f) } }
     val start by rememberUpdatedState(onStart)
+    val tap by rememberUpdatedState(onTap)
 
     LaunchedEffect(shown, active) {
         when {
@@ -93,7 +98,7 @@ fun AppIntro(
 
     LaunchedEffect(shown, active) {
         if (shown && active) {
-            delay(HOLD_MS)
+            delay(holdMillis)
             start()
         }
     }
@@ -113,11 +118,11 @@ fun AppIntro(
             .fillMaxSize()
             .then(
                 if (!shown) Modifier else Modifier
-                    .pointerInput(Unit) { detectTapGestures { start() } }
+                    .pointerInput(Unit) { detectTapGestures { tap() } }
                     .semantics {
                         contentDescription = "Open $name"
                         role = Role.Button
-                        onClick { start(); true }
+                        onClick { tap(); true }
                     }
             ),
         contentAlignment = Alignment.Center,
@@ -127,10 +132,22 @@ fun AppIntro(
             val radius = size.maxDimension * 0.72f * disc.value
             clipPath(Path().apply { addOval(Rect(center, radius)) }) { backdrop() }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Column(
+            modifier = Modifier.padding(bottom = if (instruction == null) 0.dp else 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             Box(piece(0).size(heroSize), contentAlignment = Alignment.Center) { hero() }
             Spacer(Modifier.height(6.dp))
-            BasicText(name, piece(1), style = TextStyle(color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold))
+            Column(piece(1), horizontalAlignment = Alignment.CenterHorizontally) {
+                BasicText(name, style = TextStyle(color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold))
+                if (instruction != null) {
+                    Spacer(Modifier.height(3.dp))
+                    BasicText(instruction, style = TextStyle(
+                        color = Color(0xFFFF915B), fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                    ))
+                }
+            }
         }
     }
 }
