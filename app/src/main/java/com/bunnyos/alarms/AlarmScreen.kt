@@ -159,7 +159,7 @@ private fun ScrollBody(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun AlarmScreen(
-    canNotify: Boolean, accessRevision: Int, onRequestNotifications: () -> Unit,
+    canNotify: Boolean, accessRevision: Int, startNew: Boolean, onRequestNotifications: () -> Unit,
     onRequestExact: () -> Unit, onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -205,6 +205,7 @@ internal fun AlarmScreen(
         if (alarm.enabled && !store.canSchedule()) { error = "Allow alarms in Settings."; onRequestExact(); return }
         commit(alarm)
     }
+    LaunchedEffect(startNew) { if (startNew) edit(Alarm(UUID.randomUUID().toString())) }
     LaunchedEffect(canNotify, accessRevision) {
         pendingSave?.let { if (canNotify && store.canSchedule()) commit(it) }
     }

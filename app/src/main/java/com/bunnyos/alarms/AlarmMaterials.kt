@@ -238,24 +238,13 @@ internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false, 
 }
 
 @Composable
-internal fun AlarmWelcome(onStart: () -> Unit) {
+internal fun AlarmWelcome() {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
         AlarmPlate(Modifier.fillMaxSize(), rings = true)
         val heroSize=maxWidth*.35f
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
             AlarmBunny(Modifier.size(heroSize))
             AlarmText("Alarms",21)
-            Spacer(Modifier.height(7.dp))
-            MouldedPress("Open alarms",onStart,Modifier.size(48.dp)) {
-                MouldedSurface(true,Modifier.fillMaxSize(),round=true)
-                Canvas(Modifier.size(18.dp)) {
-                    drawPath(androidx.compose.ui.graphics.Path().apply {
-                        moveTo(size.width*.25f,size.height*.14f)
-                        lineTo(size.width*.82f,size.height*.5f)
-                        lineTo(size.width*.25f,size.height*.86f); close()
-                    },Color.White)
-                }
-            }
         }
     }
 }
