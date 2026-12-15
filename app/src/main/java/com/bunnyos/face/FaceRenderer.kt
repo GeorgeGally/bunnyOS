@@ -57,15 +57,26 @@ class FaceRenderer(cells: Int = 300) {
         val spark = fine.spark
         val depth = fine.depth
         val cell = fine.cell
-        // bevel profile: a quarter circle over BEVEL units from the edge
-        for (i in 0 until n * n) {
-            val t = min(depth[i] / BEVEL, 1f)
-            height[i] = sqrt(max(0f, 1f - (1f - t) * (1f - t)))
+        // only the cells this frame or the last one stamped can be lit or need blanking
+        val x0 = min(fine.minI, fine.prevMinI)
+        val x1 = max(fine.maxI, fine.prevMaxI)
+        val y0 = min(fine.minJ, fine.prevMinJ)
+        val y1 = max(fine.maxJ, fine.prevMaxJ)
+        if (x1 < x0 || y1 < y0) return
+        // bevel profile: a quarter circle over BEVEL units from the edge (one cell wider all round, for the slope)
+        val hx0 = max(0, x0 - 1); val hx1 = min(n - 1, x1 + 1)
+        val hy0 = max(0, y0 - 1); val hy1 = min(n - 1, y1 + 1)
+        for (y in hy0..hy1) {
+            val row = y * n
+            for (i in row + hx0..row + hx1) {
+                val t = min(depth[i] / BEVEL, 1f)
+                height[i] = sqrt(max(0f, 1f - (1f - t) * (1f - t)))
+            }
         }
         val slope = BEVEL * 0.85f / (2f * cell)
-        for (y in 0 until n) {
+        for (y in y0..y1) {
             val row = y * n
-            for (x in 0 until n) {
+            for (x in x0..x1) {
                 val i = row + x
                 val l = light[i]; val b = blush[i]; val ni = night[i]
                 val cov = max(l, max(b, ni))
@@ -104,7 +115,7 @@ class FaceRenderer(cells: Int = 300) {
                 pixels[i] = Color.argb((cov * 255f).roundToInt(), r.roundToInt(), g.roundToInt(), bl.roundToInt())
             }
         }
-        bitmap.setPixels(pixels, 0, n, 0, 0, n, n)
+        bitmap.setPixels(pixels, y0 * n + x0, n, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
     }
 
     companion object {

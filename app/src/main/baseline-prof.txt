@@ -1,0 +1,6 @@
+# Baseline profile (hand-written rules): AOT-compile all of bunnyOS's own code at install, so the
+# first launch and the first swipe to each page run compiled code instead of interpreting it.
+# Compose / AndroidX ship their own profiles, installed by androidx.profileinstaller.
+HSPLcom/bunnyos/**->**(**)**
+HSPLcom/bunnyos/**-><init>(**)V
+Lcom/bunnyos/**;

@@ -67,6 +67,7 @@ import com.bunnyos.face.ReelRecorder
 import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.PageRegistry
 import com.bunnyos.pages.Vertical
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
@@ -367,12 +368,14 @@ private fun Home(
         }
     }
 
-    // the settled section's lock (a game in play) and vertical stack, polled each frame: they live
-    // in the pages' own worlds, which are not all snapshot state
+    // the settled section's lock (a game in play) and vertical stack, polled: they live in the
+    // pages' own worlds, which are not all snapshot state. A few times a frame is plenty for an
+    // indicator, and it keeps the UI thread asleep between frames when a page is still.
     var locked by remember { mutableStateOf(false) }
     var stack by remember { mutableStateOf<Vertical?>(null) }
     LaunchedEffect(Unit) {
-        while (true) withFrameNanos {
+        while (true) {
+            delay(POLL_MS)
             val page = pages[pager.settledPage.mod(n)]
             val l = page.locked()
             if (l != locked) locked = l
@@ -573,6 +576,8 @@ private const val EDGE_FRACTION = 0.1f
 private const val EDGE_SWIPE_PX = 48f
 /** Length of the button and back slide. */
 private const val SLIDE_MS = 320
+/** How often the settled page's lock and vertical stack are re-read. */
+private const val POLL_MS = 50L
 
 /** A request to slide to app [app]; [seq] makes a repeated request for the same app count. */
 private data class PageRequest(val seq: Long, val app: Int)
