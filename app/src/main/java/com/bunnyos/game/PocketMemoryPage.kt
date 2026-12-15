@@ -53,6 +53,9 @@ object PocketMemoryWorld {
 
     fun scroll(dir: Int) = scene.scroll(dir)
 
+    /** The splash was tapped: deal a round. */
+    fun start() = act(MemAction.PLAY)
+
     /** Set by the page: the activity's current intent, for debug staging only. */
     var intentSource: () -> Intent? = { null }
     private var seenIntent: Intent? = null
