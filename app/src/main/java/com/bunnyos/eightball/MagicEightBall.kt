@@ -21,7 +21,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import com.bunnyos.location.rememberResumed
 import kotlin.random.Random
-import kotlinx.coroutines.delay
+import androidx.compose.animation.core.LinearEasing
 
 private val answers = listOf(
     "It is\ncertain", "It is so", "Yes,\nindeed", "Definitely", "Count\non it",
@@ -33,14 +33,15 @@ private val answers = listOf(
 @Composable
 internal fun MagicEightBall(active: Boolean) {
     val awake = rememberResumed() && active
-    val assets = LocalContext.current.assets
-    val scene = remember(assets) { EightBallScene(assets) }
+    val resources = LocalContext.current.resources
+    val scene = remember(resources) { EightBallScene(resources) }
     var opening by remember(active) { mutableStateOf(true) }
     val intro = remember(active) { Animatable(1f) }
+    val greeting = remember(active) { Animatable(0f) }
     LaunchedEffect(awake, opening) {
         if (!awake) return@LaunchedEffect
         if (opening) {
-            delay(2_650)
+            greeting.animateTo(1f, tween(2_650, easing = LinearEasing))
             opening = false
         } else {
             intro.animateTo(0f, tween(400))
@@ -83,7 +84,7 @@ internal fun MagicEightBall(active: Boolean) {
     ) {
         drawIntoCanvas {
             scene.draw(it.nativeCanvas, size.width, size.height,
-                answers.getOrNull(answer), answers.getOrNull(pending), turn.value, intro.value)
+                answers.getOrNull(answer), answers.getOrNull(pending), turn.value, intro.value, greeting.value)
         }
     }
 }
