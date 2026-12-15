@@ -22,7 +22,12 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import com.bunnyos.location.rememberResumed
 import kotlin.random.Random
-import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.drawscope.translate
+import com.bunnyos.face.Expression
+import com.bunnyos.face.FaceBrain
+import com.bunnyos.face.FaceRenderer
+import com.bunnyos.pages.AppIntro
 
 private val answers = listOf(
     "It is\ncertain", "It is so", "Yes,\nindeed", "Definitely", "Count\non it",
@@ -34,23 +39,15 @@ private val answers = listOf(
 @Composable
 internal fun MagicEightBall(active: Boolean) {
     val awake = rememberResumed() && active
-    val context = LocalContext.current
-    val scene = remember(context) { EightBallScene(context.assets) }
-    val intro = remember { Animatable(1f) }
-    val opening = intro.value > 0f
-    LaunchedEffect(awake) {
-        intro.snapTo(1f)
-        if (awake) {
-            delay(3_000)
-            intro.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
-        }
-    }
+    val scene = remember { EightBallScene() }
+    var opening by remember(active) { mutableStateOf(true) }
     val turn = remember { Animatable(0f) }
     var answer by rememberSaveable { mutableIntStateOf(-1) }
     var pending by remember { mutableIntStateOf(-1) }
     val view = LocalView.current
     val ask = {
-        if (awake && !opening && pending < 0) {
+        if (awake && pending < 0) {
+            opening = false
             pending = if (answer < 0) answers.indices.random() else
                 (answer + Random.nextInt(1, answers.size)) % answers.size
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -64,30 +61,47 @@ internal fun MagicEightBall(active: Boolean) {
             turn.snapTo(0f)
         }
     }
-    if (awake && !opening) ListenForShake(ask)
-    val description = if (opening) {
-        "Ask a yes/no question. Shake or tap for an answer."
-    } else {
-        answers.getOrNull(answer)?.replace('\n', ' ') ?: "Shake or tap to ask"
-    }
-    Canvas(
-        Modifier.fillMaxSize()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null, enabled = awake && !opening, role = Role.Button,
-                onClickLabel = "Ask the Magic 8-Ball", onClick = ask,
-            )
-            .semantics {
-                contentDescription = "Magic 8-Ball"
-                stateDescription = description
-                liveRegion = LiveRegionMode.Polite
+    if (awake) ListenForShake(ask)
+    Box(Modifier.fillMaxSize()) {
+        Canvas(
+            Modifier.fillMaxSize()
+                .then(if (opening) Modifier else Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null, enabled = awake, role = Role.Button,
+                        onClickLabel = "Ask the Magic 8-Ball", onClick = ask,
+                    )
+                    .semantics {
+                        contentDescription = "Magic 8-Ball"
+                        stateDescription = answers.getOrNull(answer)?.replace('\n', ' ') ?: "Shake or tap to ask"
+                        liveRegion = LiveRegionMode.Polite
+                    })
+        ) {
+            drawIntoCanvas {
+                scene.draw(it.nativeCanvas, size.width, size.height,
+                    answers.getOrNull(answer), answers.getOrNull(pending), turn.value)
             }
-    ) {
-        drawIntoCanvas {
-            scene.draw(it.nativeCanvas, size.width, size.height,
-                if (opening) null else answers.getOrNull(answer),
-                if (opening) null else answers.getOrNull(pending),
-                if (opening) 0f else turn.value, intro.value)
+        }
+        AppIntro(
+            "Magic 8-Ball", shown = opening, active = awake,
+            holdMillis = 3_000L, instruction = "Shake or tap",
+            onStart = { opening = false }, onTap = ask,
+        ) {
+            val face = remember { FaceRenderer() }
+            val eyes = remember {
+                FaceBrain(seed = 8L).apply {
+                    hour = 12f
+                    snap(Expression.WINK)
+                }
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val dial = size.minDimension * 3.15f
+                translate((size.width - dial) / 2f, (size.height - dial) / 2f) {
+                    drawIntoCanvas {
+                        face.draw(it.nativeCanvas, dial, eyes, scale = 0.6f, eyesAt = -1f, clear = false)
+                    }
+                }
+            }
         }
     }
 }
