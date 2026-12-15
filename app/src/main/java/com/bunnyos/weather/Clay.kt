@@ -65,7 +65,7 @@ private fun DrawScope.blurred(path: Path, color: Color, blur: Float, dx: Float =
  * light from the top left, shade pooling along the lower rim, and a soft sheen near the top.
  * [lift] is how far the piece floats above the surface behind it, as a fraction of its size.
  */
-internal fun DrawScope.clay(path: Path, color: ClayColor, lift: Float = 0.06f, shadowAlpha: Float = 0.22f) {
+internal fun DrawScope.clay(path: Path, color: ClayColor, lift: Float = 0.06f, shadowAlpha: Float = 0.22f, grain: Boolean = true) {
     val b = path.getBounds()
     val s = maxOf(b.width, b.height)
     if (s <= 0f) return
@@ -89,7 +89,7 @@ internal fun DrawScope.clay(path: Path, color: ClayColor, lift: Float = 0.06f, s
         // Fine matte grain, like fingertip-pressed plasticine.
         val random = java.util.Random(path.getBounds().width.toLong() * 31 + color.body.toArgb())
         val dot = maxOf(0.6f, s * 0.006f)
-        repeat((b.width * b.height / (dot * dot * 40f)).toInt().coerceAtMost(1400)) {
+        if (grain) repeat((b.width * b.height / (dot * dot * 40f)).toInt().coerceAtMost(1400)) {
             val light = random.nextBoolean()
             drawCircle(
                 if (light) Color.White.copy(alpha = 0.10f) else Color(0xFF3A2A1A).copy(alpha = 0.05f),
@@ -271,6 +271,7 @@ internal fun DrawScope.piece(
     lift: Float = 0.06f,
     shadowAlpha: Float = 0.22f,
     alpha: Float = 1f,
+    grain: Boolean = true,
     shape: () -> Path,
 ) {
     val sprite = sprites.getOrPut(key) {
@@ -281,7 +282,7 @@ internal fun DrawScope.piece(
         val h = (b.height + pad * 2).toInt().coerceAtLeast(1)
         val image = ImageBitmap(w, h)
         CanvasDrawScope().draw(this, layoutDirection, Canvas(image), Size(w.toFloat(), h.toFloat())) {
-            translate(pad - b.left, pad - b.top) { clay(path, color, lift, shadowAlpha) }
+            translate(pad - b.left, pad - b.top) { clay(path, color, lift, shadowAlpha, grain) }
         }
         Sprite(image, Offset(b.left - pad, b.top - pad))
     }

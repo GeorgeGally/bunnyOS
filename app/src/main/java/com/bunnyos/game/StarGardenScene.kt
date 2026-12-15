@@ -22,14 +22,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import com.bunnyos.face.Bouncy
 import com.bunnyos.face.Expression
 import com.bunnyos.face.FaceBrain
-import com.bunnyos.face.FaceRenderer
-import com.bunnyos.weather.Clay
 import com.bunnyos.weather.ClayColor
 import com.bunnyos.weather.Numerals
-import com.bunnyos.weather.beadFace
 import com.bunnyos.weather.circlePath
-import com.bunnyos.weather.cloudPath
 import com.bunnyos.weather.dropPath
+import com.bunnyos.weather.cloudPath
 import com.bunnyos.weather.piece
 import com.bunnyos.weather.starPath
 import kotlin.math.PI
@@ -43,23 +40,31 @@ import kotlin.math.sqrt
 
 enum class Action { PLAY, REPLAY, HOME, RESUME, END, PAUSE }
 
-private val Cream = Color(0xFFF2ECE1)
-private val OrangeC = Color(0xFFFF5A1F)
-private val creamClay = ClayColor(Color(0xFFFBF8F2), Color(0xFFF2ECE1), Color(0xFFC9BFAE))
-private val orangeClay = ClayColor(Color(0xFFFF9A66), Color(0xFFFF5A1F), Color(0xFFC93A0A))
-private val charcoalClay = ClayColor(Color(0xFF5E5650), Color(0xFF2C2826), Color(0xFF0F0D0C))
-private val leafClay = ClayColor(Color(0xFFE3FA86), Color(0xFFC5F23C), Color(0xFF8FB61F))
-private val pinkClay = ClayColor(Color(0xFFFFC4CF), Color(0xFFFF8FA3), Color(0xFFD9607A))
-private val butterClay = ClayColor(Color(0xFFFFEFB8), Color(0xFFFFD96A), Color(0xFFE5A92A))
-private val soilClay = ClayColor(Color(0xFF6B5240), Color(0xFF45362B), Color(0xFF241A13))
-private val seedClay = ClayColor(Color(0xFFEFFFA6), Color(0xFFC5F23C), Color(0xFF86AE1B))
-private val cloudClay = ClayColor(Color(0xFFF3EEE5), Color(0xFFD6CEC1), Color(0xFFA39A8D))
+private val Ink = Color(0xFF5B4A7A)
+private val Butter = Color(0xFFFFD66E)
+private val GrooveOuter = Color(0xFFCDBDF2)
+private val GrooveInner = Color(0xFFE2D8FA)
+private val starClay = ClayColor(Color(0xFFFFF6C4), Color(0xFFFFD66E), Color(0xFFEFA93C))
+private val seedClay = ClayColor(Color(0xFFF2FFEA), Color(0xFFB4EDA6), Color(0xFF6FC68A))
+private val pinkClay = ClayColor(Color(0xFFFFE0E8), Color(0xFFFFA9C2), Color(0xFFE27D9F))
+private val periClay = ClayColor(Color(0xFFE3EBFF), Color(0xFFA9C0F5), Color(0xFF7C95D8))
+private val cloudClay = ClayColor(Color(0xFFFFFFFF), Color(0xFFEAE3F9), Color(0xFFB5A8D8))
+private val bunnyClay = ClayColor(Color(0xFFFFFFF8), Color(0xFFFFEBE5), Color(0xFFEBB4A6))
+private val basketClay = ClayColor(Color(0xFFFFE3B8), Color(0xFFFFC98A), Color(0xFFEB9C54))
+private val whiteClay = ClayColor(Color(0xFFFFFFFF), Color(0xFFFBF7FF), Color(0xFFD3C8EC))
+private val inkClay = ClayColor(Color(0xFF9382C0), Color(0xFF5B4A7A), Color(0xFF3F3159))
+private val leafClay = ClayColor(Color(0xFFE2FAD2), Color(0xFFA8E293), Color(0xFF5FB873))
+private val hillClay = ClayColor(Color(0xFFF1FCE8), Color(0xFFCBEEBB), Color(0xFF8ECF98))
+private val soilClay = ClayColor(Color(0xFFDDBEA8), Color(0xFFBC937C), Color(0xFF8E6753))
 private val Origin = Offset.Zero
 private fun Offset.plus(dx: Float, dy: Float) = Offset(x + dx, y + dy)
 
 /** Petal colours and the matching core colour, one per colour turn of the garden. */
-private val petals = listOf(orangeClay, pinkClay, butterClay)
-private val cores = listOf(creamClay, creamClay, orangeClay)
+private val petals = listOf(pinkClay, starClay, periClay)
+private val cores = listOf(starClay, pinkClay, starClay)
+
+/** Debris colours for the confetti that bursts out of a catch. */
+private val confetti = listOf(Color(0xFFFFD66E), Color(0xFFFFA9C2), Color(0xFFB4EDA6), Color(0xFFFFFFFF), Color(0xFFA9C0F5))
 
 private class Burst(val x: Float, val y: Float, val big: Boolean, var t: Float = 0f)
 
@@ -70,7 +75,6 @@ private class Burst(val x: Float, val y: Float, val big: Boolean, var t: Float =
  */
 class StarGardenScene(private val game: StarGardenGame) {
     val brain = FaceBrain(seed = 11L).apply { autonomous = false; hour = 12f }
-    private val face = FaceRenderer(cells = 360)
 
     var reduceMotion = false
     /** Debug only: holds the companion in one expression for review shots. */
@@ -94,7 +98,9 @@ class StarGardenScene(private val game: StarGardenGame) {
     // companion pose glides between the home, play and end layouts
     private var poseX = 0.5f
     private var poseY = 0.36f
-    private var poseK = 0.5f
+    private var poseK = 0.14f
+    private var gazeX = 0f
+    private var blinkAt = 2.5f
 
     private val squash = Bouncy(420f, 0.32f)
     private val pop = Bouncy(480f, 0.30f)
@@ -119,9 +125,9 @@ class StarGardenScene(private val game: StarGardenGame) {
     private class Btn(val action: Action, val cx: Float, val cy: Float, val w: Float, val h: Float)
 
     private fun buttons(): List<Btn> = when (game.phase) {
-        Phase.HOME -> listOf(Btn(Action.PLAY, 0.5f, 0.57f, 0.34f, 0.14f))
-        Phase.DONE -> listOf(Btn(Action.HOME, 0.34f, 0.585f, 0.14f, 0.14f), Btn(Action.REPLAY, 0.625f, 0.585f, 0.26f, 0.14f))
-        Phase.PAUSED -> listOf(Btn(Action.RESUME, 0.5f, 0.58f, 0.34f, 0.14f), Btn(Action.END, 0.5f, 0.79f, 0.12f, 0.12f))
+        Phase.HOME -> listOf(Btn(Action.PLAY, 0.5f, 0.6f, 0.38f, 0.17f))
+        Phase.DONE -> listOf(Btn(Action.HOME, 0.31f, 0.6f, 0.17f, 0.17f), Btn(Action.REPLAY, 0.61f, 0.6f, 0.3f, 0.17f))
+        Phase.PAUSED -> listOf(Btn(Action.RESUME, 0.5f, 0.6f, 0.38f, 0.17f), Btn(Action.END, 0.5f, 0.82f, 0.14f, 0.14f))
         else -> emptyList()
     }
 
@@ -154,7 +160,7 @@ class StarGardenScene(private val game: StarGardenGame) {
         if (focusVisible) buttons().getOrNull(focusIndex)?.let { onAction(it.action); return }
         // a tap on the companion itself is a tickle
         val resting = game.phase == Phase.HOME || game.phase == Phase.DONE || game.phase == Phase.PAUSED
-        if (resting && abs(x - 0.5f) < 0.22f && abs(y - poseY) < 0.17f) {
+        if (resting && abs(x - 0.5f) < 0.22f && abs(y - poseY) < 0.2f) {
             val pick = listOf(Expression.LAUGH, Expression.LOVE, Expression.WINK, Expression.EXCITED)[tickles++ % 4]
             brain.show(pick, 1.5f, true)
             if (!reduceMotion) bounce.kick(-0.03f)
@@ -207,22 +213,21 @@ class StarGardenScene(private val game: StarGardenGame) {
 
         // companion pose
         val (tx, ty, tk) = when (game.phase) {
-            Phase.HOME, Phase.PAUSED -> Triple(0.5f, 0.36f, 0.5f)
-            Phase.DONE -> Triple(0.5f, 0.365f, 0.4f)
+            Phase.HOME, Phase.PAUSED -> Triple(0.5f, 0.35f, 0.14f)
+            Phase.DONE -> Triple(0.5f, 0.355f, 0.125f)
             else -> Triple(game.basketX, EYE_Y_PLAY, K_PLAY)
         }
-        poseX = if (play && abs(poseK - K_PLAY) < 0.012f) tx else poseX + (tx - poseX) * ease
+        poseX = if (play && abs(poseK - K_PLAY) < 0.004f) tx else poseX + (tx - poseX) * ease
         poseY += (ty - poseY) * ease
         poseK += (tk - poseK) * ease
 
         // eyes follow the next thing to fall
         if (game.phase == Phase.PLAYING) {
             val next = game.items.filter { it.fate == Fate.FALLING }.maxByOrNull { it.y }
-            if (next != null) {
-                val gx = ((Tuning.laneX(next.lane) - game.basketX) / Tuning.LANE_W).coerceIn(-1f, 1f)
-                brain.attend(gx, -0.7f)
-            }
-        }
+            val want = if (next == null) 0f else ((Tuning.laneX(next.lane) - game.basketX) / Tuning.LANE_W).coerceIn(-1f, 1f)
+            gazeX += (want - gazeX) * (1f - exp(-8f * dt))
+        } else gazeX += (0f - gazeX) * ease
+        if (time > blinkAt + 0.14f) blinkAt = time + 2.4f + 2.6f * ((sin(time * 12.9898f) + 1f) / 2f)
         // the end card keeps a smile once the laugh has passed
         if (game.phase == Phase.DONE && phaseT > 2.6f && brain.expression != Expression.CONTENT) brain.show(Expression.CONTENT, 0f, false)
         pinnedPose?.let { if (brain.expression != it) brain.show(it, 0f, false) }
@@ -295,14 +300,22 @@ class StarGardenScene(private val game: StarGardenGame) {
 
     // ------------------------------------------------------------------ drawing
 
+    private var bgBrush: Brush? = null
+    private var bgSize = 0f
+    private val heart = Path().apply {
+        moveTo(0f, 0.85f)
+        cubicTo(-1.25f, -0.05f, -0.8f, -1.0f, 0f, -0.35f)
+        cubicTo(0.8f, -1.0f, 1.25f, -0.05f, 0f, 0.85f)
+        close()
+    }
+
     fun draw(scope: DrawScope) = with(scope) {
         val s = size.minDimension
-        drawRect(Color.Black)
-
-        dotRing(s)
+        backdrop(s)
+        sparkles(s)
         faded(blend) { lanes(s); pads(s) }
-        if (game.phase != Phase.PAUSED) faded(blend) { items(s) }
         faded(gardenA) { garden(s) }
+        if (game.phase != Phase.PAUSED) faded(blend) { items(s) }
         companion(s)
         faded(blend) { drawBursts(s) }
 
@@ -334,83 +347,120 @@ class StarGardenScene(private val game: StarGardenGame) {
         withTransform({
             if (rot != 0f) rotate(rot, at)
             if (scale != 1f) scale(scale, scale, at)
-        }) { piece(key, at, clay, lift, shadow, alpha, shape) }
+        }) { piece(key, at, clay, lift, shadow, alpha, grain = false, shape = shape) }
+    }
+
+    private fun roundRectPath(w: Float, h: Float) = Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(-w / 2f, -h / 2f, w / 2f, h / 2f), CornerRadius(min(w, h) / 2f)))
+    }
+
+    /** The splash's own world: pale lilac with the two grooves running round the bezel. */
+    private fun DrawScope.backdrop(s: Float) {
+        if (bgBrush == null || bgSize != s) {
+            bgSize = s
+            bgBrush = Brush.radialGradient(
+                0f to Color(0xFFFBF9FF), 0.6f to Color(0xFFF1ECFF), 1f to Color(0xFFE6DEFB),
+                center = Offset(s * 0.4f, s * 0.3f), radius = s * 0.95f,
+            )
+        }
+        drawRect(bgBrush!!)
+        val c = Offset(s / 2f, s / 2f)
+        // each groove is pressed in: a lit lip along its lower edge
+        drawCircle(Color.White.copy(alpha = 0.8f), s * 0.49f, c.plus(0f, s * 0.005f), style = Stroke(s * 0.04f))
+        drawCircle(GrooveOuter, s * 0.49f, c, style = Stroke(s * 0.04f))
+        drawCircle(Color.White.copy(alpha = 0.8f), s * 0.435f, c.plus(0f, s * 0.004f), style = Stroke(s * 0.04f))
+        drawCircle(GrooveInner, s * 0.435f, c, style = Stroke(s * 0.04f))
+    }
+
+    private fun DrawScope.sparkle(at: Offset, r: Float, a: Float, turn: Float) {
+        if (a <= 0.01f) return
+        sprite("sg.sparkle.${r.toInt()}", at, whiteClay, 1f, turn, a, 0.05f, 0.14f) { sparklePath(r) }
+    }
+
+    private fun sparklePath(r: Float) = Path().apply {
+        for (i in 0 until 8) {
+            val a = -PI.toFloat() / 2f + i * PI.toFloat() / 4f
+            val rr = if (i % 2 == 0) r else r * 0.34f
+            val x = cos(a) * rr; val y = sin(a) * rr
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+
+    /** A few twinkles round the edge of the world, as on the splash. */
+    private fun DrawScope.sparkles(s: Float) {
+        val a = gardenA.coerceIn(0f, 1f)
+        val tw = { i: Int -> if (reduceMotion) 0.9f else 0.55f + 0.45f * sin(time * 1.8f + i * 2.1f) }
+        sparkle(Offset(s * 0.2f, s * 0.2f), s * 0.034f, a * tw(0), 0.2f)
+        sparkle(Offset(s * 0.81f, s * 0.19f), s * 0.026f, a * tw(1), -0.3f)
+        sparkle(Offset(s * 0.86f, s * 0.43f), s * 0.03f, a * tw(2), 0.1f)
+        sparkle(Offset(s * 0.14f, s * 0.46f), s * 0.022f, a * tw(3), 0.4f)
+        val b = blend.coerceIn(0f, 1f)
+        if (b > 0.01f) {
+            sparkle(Offset(s * 0.17f, s * 0.215f), s * 0.026f, b * tw(4), 0.3f)
+            sparkle(Offset(s * 0.83f, s * 0.215f), s * 0.026f, b * tw(5), -0.2f)
+        }
     }
 
     // ---- playfield
 
     private fun DrawScope.lanes(s: Float) {
-        val w = s * 0.21f
-        val top = s * 0.215f
-        val h = s * 0.655f
-        val lip = s * 0.0045f
+        val w = s * 0.2f
+        val top = s * 0.25f
+        val h = s * 0.62f
+        val lip = s * 0.005f
         for (l in 0 until Tuning.LANES) {
-            val a = if (game.phase == Phase.READY) 0.6f else 1f
+            val a = if (game.phase == Phase.READY) 0.7f else 1f
             val x0 = Tuning.laneX(l) * s - w / 2f
             val r = CornerRadius(w / 2f)
-            // an inset channel in the black housing: lit lip on the lower right, shadowed wall on the upper left
-            drawRoundRect(Color(0xFF3A3530).copy(alpha = a), Offset(x0 + lip, top + lip), Size(w, h), r)
-            drawRoundRect(Color(0xFF0A0908).copy(alpha = a), Offset(x0, top), Size(w, h), r)
+            // a soft channel pressed into the lilac: a lit lip below, a shaded wall above
+            drawRoundRect(Color.White.copy(alpha = 0.85f * a), Offset(x0 + lip * 0.4f, top + lip), Size(w, h), r)
+            drawRoundRect(Color(0xFFCFC0F0).copy(alpha = a), Offset(x0, top), Size(w, h), r)
             drawRoundRect(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF191614).copy(alpha = a), Color(0xFF110F0D).copy(alpha = a)), startY = top, endY = top + h,
-                ),
-                Offset(x0 + lip * 0.6f, top + lip * 0.6f), Size(w - lip * 0.6f, h - lip * 0.6f), r,
+                if (l == game.lane) Color(0xFFF7F2FF).copy(alpha = a) else Color(0xFFE9E1FC).copy(alpha = a),
+                Offset(x0 + lip * 1.1f, top + lip * 1.3f), Size(w - lip * 1.6f, h - lip * 1.6f), r,
             )
-            if (l == game.lane) {
-                drawRoundRect(Color(0xFFFF5A1F).copy(alpha = 0.05f * a), Offset(x0, top), Size(w, h), r)
-            }
-            // a column of tiny dots down the middle, the same dot detail as the compass ring
-            val cx = x0 + w / 2f
-            val dotA = (if (l == game.lane) 0.2f else 0.1f) * a
-            var y = top + w * 0.62f
-            while (y < top + h - s * 0.1f) {
-                drawCircle(Cream.copy(alpha = dotA), s * 0.0032f, Offset(cx, y))
-                y += s * 0.048f
-            }
         }
     }
 
     private fun DrawScope.pads(s: Float) {
-        val pw = s * 0.105f
-        val ph = s * 0.032f
-        val padY = s * 0.835f
+        val pw = s * 0.12f
+        val ph = s * 0.04f
+        val padY = s * 0.86f
         val focusShown = game.focusPending || time - lastCrownAt < 2f
         for (l in 0 until Tuning.LANES) {
             val x = Tuning.laneX(l) * s
             val on = l == game.lane
             if (on) {
-                sprite("sg.pad.${s.toInt()}", Offset(x, padY), orangeClay, lift = 0.1f, shadow = 0.1f) {
-                    Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(-pw / 2f, -ph / 2f, pw / 2f, ph / 2f), CornerRadius(ph / 2f))) }
-                }
+                sprite("sg.pad.${s.toInt()}", Offset(x, padY), starClay, lift = 0.1f, shadow = 0.12f) { roundRectPath(pw, ph) }
             } else {
-                drawRoundRect(Color(0xFF2C2825), Offset(x - pw / 2f, padY - ph / 2f), Size(pw, ph), CornerRadius(ph / 2f))
-                drawRoundRect(Cream.copy(alpha = 0.28f), Offset(x - pw / 2f, padY - ph / 2f), Size(pw, ph), CornerRadius(ph / 2f), style = Stroke(s * 0.003f))
+                drawRoundRect(Color(0xFFD8CBF3), Offset(x - pw / 2f, padY - ph / 2f), Size(pw, ph), CornerRadius(ph / 2f))
+                drawRoundRect(Color.White.copy(alpha = 0.7f), Offset(x - pw / 2f + s * 0.004f, padY - ph / 2f + s * 0.006f), Size(pw - s * 0.008f, ph - s * 0.008f), CornerRadius(ph / 2f))
             }
             if (focusShown && l == game.focus) {
                 drawRoundRect(
-                    Cream.copy(alpha = 0.9f), Offset(x - pw / 2f - s * 0.012f, padY - ph / 2f - s * 0.012f),
-                    Size(pw + s * 0.024f, ph + s * 0.024f), CornerRadius(ph / 2f + s * 0.012f), style = Stroke(s * 0.006f),
+                    Ink.copy(alpha = 0.8f), Offset(x - pw / 2f - s * 0.013f, padY - ph / 2f - s * 0.013f),
+                    Size(pw + s * 0.026f, ph + s * 0.026f), CornerRadius(ph / 2f + s * 0.013f), style = Stroke(s * 0.006f),
                 )
             }
         }
     }
 
     private fun DrawScope.items(s: Float) {
-        val seedH = s * 0.115f
-        val starR = s * 0.066f
-        val cloudW = s * 0.18f
+        val seedH = s * 0.15f
+        val starR = s * 0.082f
+        val cloudW = s * 0.2f
         for (item in game.items) {
             var x = Tuning.laneX(item.lane) * s
             var y = item.y * s
-            val twinkle = if (reduceMotion) 1f else 0.82f + 0.18f * sin(time * 4f + item.id * 1.7f)
+            val twinkle = if (reduceMotion) 1f else 0.85f + 0.15f * sin(time * 4f + item.id * 1.7f)
             var scale = 1f
             var alpha = (((item.y - (Tuning.SPAWN_Y - 0.015f)) / 0.07f)).coerceIn(0f, 1f)
             var rot = 0f
             var sx = 1f
             when (item.fate) {
                 Fate.FALLING -> {
-                    if (!reduceMotion) { x += sin(time * 1.6f + item.id) * s * 0.004f; if (item.kind == Kind.STAR) rot = sin(time * 1.3f + item.id) * 9f }
+                    if (!reduceMotion) { x += sin(time * 1.6f + item.id) * s * 0.004f; rot = sin(time * 1.9f + item.id) * if (item.kind == Kind.STAR) 11f else 5f }
                 }
                 Fate.CAUGHT -> {
                     val u = (item.t / 0.34f).coerceIn(0f, 1f)
@@ -432,38 +482,49 @@ class StarGardenScene(private val game: StarGardenGame) {
                     scale = 1f - 0.25f * u
                 }
             }
-            val trailA = if (item.fate == Fate.FALLING) alpha else 0f
             val at = Offset(x, y)
             withTransform({ if (sx != 1f) scale(sx, 1f, at) }) {
                 when (item.kind) {
                     Kind.SEED -> {
-                        trail(at, s * 0.012f, s * 0.085f, Color(0xFFC5F23C), 0.3f * trailA)
-                        glow(at, s * 0.075f, 0.34f * twinkle * alpha, Color(0xFFC5F23C))
-                        sprite("sg.seed.${s.toInt()}", at, seedClay, scale, rot, alpha, 0.05f, 0.1f) {
-                            seedPath(seedH)
-                        }
+                        glow(at, s * 0.1f, 0.6f * twinkle * alpha, Color(0xFFD4F8C8))
+                        sprite("sg.seed.${s.toInt()}", at, seedClay, scale, rot, alpha, 0.05f, 0.16f) { seedPath(seedH) }
+                        if (alpha > 0.3f) withTransform({ rotate(rot, at); scale(scale, scale, at) }) { miniFace(at.plus(0f, seedH * 0.12f), seedH * 0.3f, Mood.GLAD, alpha) }
                     }
                     Kind.STAR -> {
-                        trail(at, s * 0.016f, s * 0.12f, Color(0xFFFFB347), 0.34f * trailA)
-                        glow(at, s * 0.1f, 0.42f * twinkle * alpha, Color(0xFFFFB347))
-                        sprite("sg.star.${s.toInt()}", at, Clay.star, scale * (0.97f + 0.05f * twinkle), rot, alpha, 0.05f, 0.1f) {
-                            starPath(Origin, starR)
-                        }
+                        glow(at, s * 0.13f, 0.75f * twinkle * alpha, Color(0xFFFFEFA8))
+                        sprite("sg.star.${s.toInt()}", at, starClay, scale * (0.97f + 0.05f * twinkle), rot, alpha, 0.05f, 0.16f) { starPath(Origin, starR) }
+                        if (alpha > 0.3f) withTransform({ rotate(rot, at); scale(scale, scale, at) }) { miniFace(at.plus(0f, starR * 0.1f), starR * 0.62f, Mood.GLAD, alpha) }
                     }
                     Kind.CLOUD -> {
-                        sprite("sg.cloud.${s.toInt()}", at, cloudClay, scale, 0f, alpha, 0.08f, 0.1f) { cloudPath(Origin, cloudW) }
-                        if (alpha > 0.3f) withTransform({ scale(scale, scale, at) }) {
-                            beadFace(at.plus(-cloudW * 0.02f, cloudW * 0.17f), cloudW * 0.42f, 0f, sleepy = true)
-                        }
+                        sprite("sg.cloud.${s.toInt()}", at, cloudClay, scale, 0f, alpha, 0.08f, 0.14f) { cloudPath(Origin, cloudW) }
+                        if (alpha > 0.3f) withTransform({ scale(scale, scale, at) }) { miniFace(at.plus(0f, cloudW * 0.1f), cloudW * 0.3f, Mood.DOZE, alpha) }
                     }
                 }
             }
         }
     }
 
+    private enum class Mood { GLAD, DOZE }
+
+    /** A tiny pressed-in face for the things that fall: dot eyes and a smile, or closed eyes. */
+    private fun DrawScope.miniFace(c: Offset, u: Float, mood: Mood, alpha: Float) {
+        val ink = Ink.copy(alpha = alpha)
+        for (side in intArrayOf(-1, 1)) {
+            val ex = c.x + side * u * 0.38f
+            if (mood == Mood.GLAD) {
+                drawOval(ink, Offset(ex - u * 0.1f, c.y - u * 0.2f), Size(u * 0.2f, u * 0.27f))
+                drawCircle(Color.White.copy(alpha = alpha), u * 0.045f, Offset(ex - u * 0.025f, c.y - u * 0.13f))
+            } else {
+                drawArc(ink, 10f, 160f, false, Offset(ex - u * 0.12f, c.y - u * 0.22f), Size(u * 0.24f, u * 0.2f), style = Stroke(u * 0.09f, cap = StrokeCap.Round))
+            }
+            drawCircle(Color(0xFFFF8FB0).copy(alpha = 0.5f * alpha), u * 0.16f, Offset(c.x + side * u * 0.7f, c.y + u * 0.2f))
+        }
+        drawArc(ink, 25f, 130f, false, Offset(c.x - u * 0.15f, c.y - u * 0.06f), Size(u * 0.3f, u * 0.26f), style = Stroke(u * 0.09f, cap = StrokeCap.Round))
+    }
+
     /** A plump seed with a soft point at the top, centred on the origin. */
     private fun seedPath(h: Float) = Path().apply {
-        val w = h * 0.38f
+        val w = h * 0.4f
         moveTo(0f, -h * 0.5f)
         cubicTo(w * 0.35f, -h * 0.3f, w, -h * 0.05f, w, h * 0.17f)
         cubicTo(w, h * 0.38f, w * 0.55f, h * 0.5f, 0f, h * 0.5f)
@@ -472,84 +533,83 @@ class StarGardenScene(private val game: StarGardenGame) {
         close()
     }
 
-    /** A short soft tail above a falling light. Only the fall itself leaves one. */
-    private fun DrawScope.trail(at: Offset, w: Float, h: Float, c: Color, a: Float) {
-        if (a <= 0.01f) return
-        drawRoundRect(
-            Brush.verticalGradient(listOf(c.copy(alpha = 0f), c.copy(alpha = a)), startY = at.y - h, endY = at.y),
-            Offset(at.x - w / 2f, at.y - h), Size(w, h), CornerRadius(w / 2f),
-        )
-    }
-
     private fun DrawScope.glow(at: Offset, r: Float, a: Float, c: Color) {
         if (a <= 0.01f) return
         drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = 0f)), at, r), r, at)
     }
 
+    /** A soft ring and a spray of pastel confetti that drifts up and settles as it fades. */
     private fun DrawScope.drawBursts(s: Float) {
         for (b in bursts) {
             val u = (b.t / 0.6f).coerceIn(0f, 1f)
             val e = 1f - (1f - u) * (1f - u)
             val a = 1f - u
             val c = Offset(b.x * s, b.y * s)
-            val r = s * (if (b.big) 0.16f else 0.1f) * e + s * 0.03f
-            drawCircle((if (b.big) OrangeC else Cream).copy(alpha = a * 0.9f), r, c, style = Stroke(s * 0.012f * (1f - u * 0.7f)))
-            val n = if (b.big) 7 else 5
+            val r = s * (if (b.big) 0.15f else 0.1f) * e + s * 0.03f
+            drawCircle((if (b.big) Butter else Color(0xFFB4EDA6)).copy(alpha = a * 0.8f), r, c, style = Stroke(s * 0.014f * (1f - u * 0.7f)))
+            val n = if (b.big) 9 else 6
             for (i in 0 until n) {
                 val ang = i * 2f * PI.toFloat() / n + 0.4f
-                val d = r * 1.25f
-                drawCircle(
-                    (if (b.big) Color(0xFFFFD96A) else Cream).copy(alpha = a), s * 0.008f * (1f - u * 0.5f),
-                    Offset(c.x + cos(ang) * d, c.y + sin(ang) * d),
-                )
+                val speed = 1f + 0.35f * ((i * 7) % 3)
+                val d = r * 1.3f * speed * 0.85f
+                val px = c.x + cos(ang) * d
+                val py = c.y + sin(ang) * d - s * 0.05f * u + s * 0.05f * u * u
+                val col = (if (b.big) confetti[i % confetti.size] else confetti[(i + 2) % 3 + 0]).copy(alpha = a)
+                val dot = s * (if (i % 2 == 0) 0.011f else 0.0075f) * (1f - u * 0.4f)
+                drawCircle(col, dot, Offset(px, py))
             }
         }
     }
 
     // ---- the companion
 
+    /**
+     * The little lop-eared bunny wearing a basket for a hat. Everything is measured in [u], the head's
+     * radius, and shaded once at its biggest size then scaled down while playing.
+     */
     private fun DrawScope.companion(s: Float) {
-        val k = poseK
         val still = reduceMotion
         val wob = if (still || game.wobble <= 0f) 0f else sin(time * 20f) * 0.2f * (game.wobble / Tuning.WOBBLE_SECONDS)
         val sq = if (still) 0f else squash.x
         val x = poseX * s
         val dy = (if (still) 0f else bounce.x) + 0.012f * sq
-        val eyeY = (poseY + dy) * s
+        val u = poseK * s
+        val cy = (poseY + dy) * s
         val angle = tilt.x + wob
-        val basketH = 0.225f * k * s
-        val bottom = eyeY - 0.1f * k * s
-        val top = bottom - basketH
-        val pivot = Offset(x, eyeY)
-        val u = 60f / s
-        // the face, then the basket over it like a hat
-        drawIntoCanvas { c ->
-            face.draw(
-                c.nativeCanvas, s, brain, scale = k, eyesAt = (eyeY - s / 2f) * u, eyesAtX = (x - s / 2f) * u,
-                tiltAdd = angle, clear = false,
-            )
-        }
-        // the basket is shaded once at its biggest and scaled down while playing
-        val refW = 0.58f * K_REF * s
-        val refH = 0.225f * K_REF * s
-        val fit = k / K_REF
-        withTransform({ rotate(angle * 180f / PI.toFloat(), pivot); scale(1f + 0.10f * sq, 1f - 0.12f * sq, Offset(x, bottom)) }) {
-            val at = Offset(x, top)
-            sprite("sg.basket.${s.toInt()}", at, orangeClay, fit, lift = 0.08f, shadow = 0.1f) { basketPath(refW, refH) }
-            // woven grooves down the bowl
-            withTransform({ scale(fit, fit, at) }) {
-                val g = Color(0xFFC93A0A).copy(alpha = 0.55f)
-                for (i in -1..1) {
-                    val gx = at.x + i * refW * 0.22f
-                    drawLine(g, Offset(gx, at.y + refH * 0.2f), Offset(gx + i * refW * 0.03f, at.y + refH * (0.86f - 0.1f * abs(i))), refW * 0.014f, StrokeCap.Round)
+        val ref = U_REF * s
+        val fit = u / ref
+        val c = Offset(x, cy)
+        val feet = Offset(x, cy + u)
+        withTransform({
+            rotate(angle * 180f / PI.toFloat(), feet)
+            scale(1f + 0.10f * sq, 1f - 0.12f * sq, feet)
+        }) {
+            // lop ears hang from under the basket
+            for (side in intArrayOf(-1, 1)) {
+                val at = c.plus(side * u * 1.02f, u * 0.38f)
+                sprite("sg.ear.${s.toInt()}", at, bunnyClay, fit, -side * 13f, lift = 0.05f, shadow = 0.12f) { earPath(ref) }
+                withTransform({ rotate(-side * 13f, at); scale(fit, fit, at) }) {
+                    drawOval(Color(0xFFFFB3C6).copy(alpha = 0.85f), Offset(at.x - ref * 0.16f, at.y - ref * 0.45f), Size(ref * 0.32f, ref * 0.78f))
                 }
             }
-            sprite("sg.rim.${s.toInt()}", at, creamClay, fit, lift = 0.04f, shadow = 0.1f) {
-                val rw = refW * 1.08f
-                val rh = refH * 0.26f
-                Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(-rw / 2f, -rh * 0.5f, rw / 2f, rh * 0.5f), CornerRadius(rh / 2f))) }
+            sprite("sg.head.${s.toInt()}", c, bunnyClay, fit, lift = 0.07f, shadow = 0.18f) { circlePath(Origin, ref) }
+            face(c, u)
+            // the basket, with its woven grooves and a cream rim
+            val bowlTop = c.plus(0f, -u * 0.98f)
+            sprite("sg.basket.${s.toInt()}", bowlTop, basketClay, fit, lift = 0.08f, shadow = 0.12f) { basketPath(ref * 2.5f, ref * 0.9f) }
+            withTransform({ scale(fit, fit, bowlTop) }) {
+                val g = Color(0xFFD98440).copy(alpha = 0.5f)
+                for (i in -1..1) {
+                    val gx = bowlTop.x + i * ref * 0.55f
+                    drawLine(g, Offset(gx, bowlTop.y + ref * 0.2f), Offset(gx + i * ref * 0.08f, bowlTop.y + ref * (0.74f - 0.12f * abs(i))), ref * 0.07f, StrokeCap.Round)
+                }
             }
+            sprite("sg.rim.${s.toInt()}", bowlTop, whiteClay, fit, lift = 0.05f, shadow = 0.12f) { roundRectPath(ref * 2.72f, ref * 0.3f) }
         }
+    }
+
+    private fun earPath(ref: Float) = Path().apply {
+        addOval(Rect(-ref * 0.27f, -ref * 0.62f, ref * 0.27f, ref * 0.62f))
     }
 
     /** A chubby bowl hanging from the origin (its rim line) down to [h]. */
@@ -562,39 +622,71 @@ class StarGardenScene(private val game: StarGardenGame) {
         close()
     }
 
-    // ---- the garden
-
-    /** The compass's ring of tiny dots, inside the gauge: every 6 degrees, a bigger one on the hours, open at six for the page dots. */
-    private fun DrawScope.dotRing(s: Float) {
-        val c = Offset(s / 2f, s / 2f)
-        val r = s * 0.443f
-        for (i in 0 until 60) {
-            val deg = i * 6f
-            if (abs(deg - 180f) < 16f) continue
-            val a = Math.toRadians((deg - 90f).toDouble())
-            val hour = i % 5 == 0
-            drawCircle(Cream.copy(alpha = if (hour) 0.34f else 0.16f), s * (if (hour) 0.0048f else 0.0028f), Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat()))
+    /** The bunny's face, set by whichever expression the brain is holding. */
+    private fun DrawScope.face(c: Offset, u: Float) {
+        val e = brain.expression
+        val joy = e == Expression.HAPPY || e == Expression.LAUGH || e == Expression.WINK
+        val sleepy = e == Expression.SLEEPY || e == Expression.BORED
+        val loving = e == Expression.LOVE
+        val wide = e == Expression.EXCITED || e == Expression.SURPRISED
+        val blinking = !reduceMotion && time > blinkAt && time < blinkAt + 0.14f
+        val ey = c.y + u * 0.18f
+        val ink = Ink
+        val stroke = Stroke(u * 0.075f, cap = StrokeCap.Round)
+        for (side in intArrayOf(-1, 1)) {
+            val ex = c.x + side * u * 0.4f
+            when {
+                loving -> withTransform({ translate(ex, ey); scale(u * 0.2f, u * 0.2f, Offset.Zero) }) { drawPath(heart, Color(0xFFFF6F9C)) }
+                joy && !(e == Expression.WINK && side < 0) ->
+                    drawArc(ink, 190f, 160f, false, Offset(ex - u * 0.14f, ey - u * 0.12f), Size(u * 0.28f, u * 0.24f), style = stroke)
+                sleepy || blinking ->
+                    drawArc(ink, 10f, 160f, false, Offset(ex - u * 0.14f, ey - u * 0.14f), Size(u * 0.28f, u * 0.24f), style = stroke)
+                else -> {
+                    val k = if (wide) 1.18f else 1f
+                    val rx = u * 0.115f * k
+                    val ry = u * 0.16f * k
+                    val px = ex + gazeX * u * 0.035f
+                    drawOval(ink, Offset(px - rx, ey - ry), Size(rx * 2f, ry * 2f))
+                    drawCircle(Color.White, rx * 0.4f, Offset(px - rx * 0.28f, ey - ry * 0.34f))
+                }
+            }
+            drawCircle(Color(0xFFFF9FB6).copy(alpha = 0.6f), u * 0.15f, Offset(c.x + side * u * 0.7f, ey + u * 0.32f))
         }
+        val my = ey + u * 0.3f
+        when {
+            e == Expression.LAUGH || wide -> {
+                drawOval(ink, Offset(c.x - u * 0.15f, my - u * 0.02f), Size(u * 0.3f, u * 0.3f))
+                drawOval(Color(0xFFFF8FA8), Offset(c.x - u * 0.09f, my + u * 0.12f), Size(u * 0.18f, u * 0.14f))
+            }
+            sleepy -> drawOval(ink, Offset(c.x - u * 0.06f, my + u * 0.02f), Size(u * 0.12f, u * 0.1f))
+            else -> {
+                val w = if (joy || loving) 0.18f else 0.14f
+                drawArc(ink, 25f, 130f, false, Offset(c.x - u * w, my - u * 0.1f), Size(u * w * 2f, u * 0.24f), style = stroke)
+            }
+        }
+        // a tiny nose where the smile starts
+        drawOval(Color(0xFFFFA3B8), Offset(c.x - u * 0.045f, ey + u * 0.1f), Size(u * 0.09f, u * 0.065f))
     }
 
-    /** The garden bed: a convex cream plate rising from the bottom, lit from the top left like the clock dial. */
+    // ---- the garden
+
+    /** The garden bed: a soft mint hill rising from the bottom, in front of the grooves. */
     private fun DrawScope.plate(s: Float) {
         val c = Offset(s * 0.5f, s * 1.27f)
         val r = s * 0.56f
-        val clip = Path().apply { addOval(Rect(Offset(s / 2f, s / 2f), s * 0.452f)) }
+        val clip = Path().apply { addOval(Rect(Offset(s / 2f, s / 2f), s * 0.5f)) }
         clipPath(clip) {
-            drawCircle(Color(0xFFB9AE9C), r + s * 0.006f, c.plus(0f, s * 0.004f))
+            drawCircle(Color(0xFFA9D9A5), r + s * 0.008f, c.plus(0f, s * 0.006f))
             drawCircle(
                 Brush.radialGradient(
-                    0f to Color(0xFFFBF8F2), 0.55f to Color(0xFFF2ECE1), 1f to Color(0xFFDCD3C4),
+                    0f to Color(0xFFF1FCE8), 0.55f to Color(0xFFCBEEBB), 1f to Color(0xFFA6DDA6),
                     center = Offset(s * 0.36f, s * 0.8f), radius = r * 1.25f,
                 ),
                 r, c,
             )
-            // a thin lit line along the top-left rim, and a soft shade pooling at the bottom
             drawArc(
-                Color.White.copy(alpha = 0.7f), 215f, 70f, false, Offset(c.x - r + s * 0.008f, c.y - r + s * 0.008f),
-                Size((r - s * 0.008f) * 2f, (r - s * 0.008f) * 2f), style = Stroke(s * 0.004f, cap = StrokeCap.Round),
+                Color.White.copy(alpha = 0.8f), 215f, 70f, false, Offset(c.x - r + s * 0.01f, c.y - r + s * 0.01f),
+                Size((r - s * 0.01f) * 2f, (r - s * 0.01f) * 2f), style = Stroke(s * 0.006f, cap = StrokeCap.Round),
             )
         }
     }
@@ -611,53 +703,50 @@ class StarGardenScene(private val game: StarGardenGame) {
     }
 
     private fun DrawScope.plant(s: Float, base: Offset, g: Float, colour: Int, index: Int) {
-        val moundW = s * 0.046f
-        val moundH = s * 0.017f
-        sprite("sg.mound.${s.toInt()}", base, soilClay, lift = 0.04f, shadow = 0.05f) {
+        val moundW = s * 0.05f
+        val moundH = s * 0.02f
+        sprite("sg.mound.${s.toInt()}", base, soilClay, lift = 0.04f, shadow = 0.08f) {
             Path().apply { addOval(Rect(-moundW / 2f, -moundH * 0.6f, moundW / 2f, moundH * 0.6f)) }
         }
         if (g <= 0.001f) {
-            drawCircle(Color(0xFF45362B), s * 0.0068f, base.plus(0f, -s * 0.002f))
-            drawCircle(Color(0xFFC5F23C), s * 0.0048f, base.plus(0f, -s * 0.002f))
+            drawCircle(Color(0xFF8E6753), s * 0.0075f, base.plus(0f, -s * 0.002f))
+            drawCircle(Color(0xFFB4EDA6), s * 0.0055f, base.plus(0f, -s * 0.002f))
         }
         if (g <= 0.001f) return
         val sway = if (reduceMotion) 0f else sin(time * 1.3f + index * 0.9f) * s * 0.0035f
         val growing = if (reduceMotion) 0f else (gardenKick * (0.5f + 0.5f * sin(time * 9f + index))).coerceIn(0f, 1f)
         val growsNow = !reduceMotion && game.phase == Phase.DONE && g > 0f && g < 1f
-        val full = s * 0.1f
+        val full = s * 0.105f
         val stemH = full * (0.28f + 0.72f * min(1f, g / 0.68f))
         val top = Offset(base.x + sway, base.y - stemH)
-        // stem, with a lit edge
-        drawLine(leafClay.shade, base.plus(0f, -s * 0.004f), top, s * 0.013f, StrokeCap.Round)
-        drawLine(leafClay.body, base.plus(-s * 0.001f, -s * 0.004f), top.plus(-s * 0.001f, 0f), s * 0.009f, StrokeCap.Round)
-        // leaves
+        drawLine(leafClay.shade, base.plus(0f, -s * 0.004f), top, s * 0.015f, StrokeCap.Round)
+        drawLine(leafClay.body, base.plus(-s * 0.001f, -s * 0.004f), top.plus(-s * 0.001f, 0f), s * 0.011f, StrokeCap.Round)
         val leafS = 0.45f + 0.55f * min(1f, g * 2.2f)
         val leafAt = Offset(base.x + sway * 0.5f, base.y - stemH * 0.5f)
-        val lw = s * 0.04f
+        val lw = s * 0.045f
         sprite("sg.leaf.${s.toInt()}", leafAt.plus(-s * 0.012f, 0f), leafClay, leafS, -38f, lift = 0.04f, shadow = 0.1f) { leafPath(lw) }
-        sprite("sg.leaf.${s.toInt()}", leafAt.plus(s * 0.012f, -s * 0.008f), leafClay, leafS, 38f + 180f * 0f, lift = 0.04f, shadow = 0.1f) { leafPath(lw) }
+        sprite("sg.leaf.${s.toInt()}", leafAt.plus(s * 0.012f, -s * 0.008f), leafClay, leafS, 38f, lift = 0.04f, shadow = 0.1f) { leafPath(lw) }
         if (growsNow) {
             for (i in 0 until 3) {
                 val ph = (time * 0.9f + i / 3f + index * 0.17f) % 1f
                 drawCircle(
-                    Color(0xFFC5F23C).copy(alpha = (1f - ph) * 0.9f), s * 0.0055f * (1f - ph * 0.4f),
+                    Color.White.copy(alpha = (1f - ph) * 0.95f), s * 0.006f * (1f - ph * 0.4f),
                     Offset(top.x + sin((i * 2.1f + index).toFloat()) * s * 0.02f, top.y - ph * s * 0.05f - s * 0.012f),
                 )
             }
         }
-        // bud, then bloom
         val c = colour.coerceIn(0, Garden.COLOURS - 1)
         when {
             g >= 0.68f -> {
                 val b = ((g - 0.68f) / 0.14f).coerceIn(0f, 1f)
                 val sc = (0.35f + 0.65f * b) * (1f + 0.1f * growing)
-                val d = s * 0.025f
+                val d = s * 0.03f
                 sprite("sg.flower.$c.${s.toInt()}", top, petals[c], sc, sway * 40f / s, lift = 0.05f, shadow = 0.1f) { flowerPath(d) }
-                sprite("sg.core.$c.${s.toInt()}", top, cores[c], sc, lift = 0.03f, shadow = 0.08f) { circlePath(Origin, s * 0.0148f) }
+                sprite("sg.core.$c.${s.toInt()}", top, cores[c], sc, lift = 0.03f, shadow = 0.08f) { circlePath(Origin, s * 0.0175f) }
             }
             g >= 0.34f -> {
                 val b = ((g - 0.34f) / 0.12f).coerceIn(0f, 1f)
-                val bh = s * 0.044f
+                val bh = s * 0.05f
                 sprite("sg.bud.$c.${s.toInt()}", top.plus(0f, -bh * 0.1f), petals[c], (0.3f + 0.7f * b) * (1f + 0.1f * growing), lift = 0.05f, shadow = 0.1f) {
                     dropPath(Offset(0f, bh * 0.14f), bh)
                 }
@@ -722,14 +811,14 @@ class StarGardenScene(private val game: StarGardenGame) {
 
     private fun DrawScope.scoreNumber(s: Float) {
         val sc = if (reduceMotion) 1f else 1f + pop.x
-        number(game.points.toString(), Offset(s * 0.5f, s * 0.123f), s * 0.078f, creamClay, sc)
+        number(game.points.toString(), Offset(s * 0.5f, s * 0.138f), s * 0.078f, inkClay, sc)
     }
 
     private fun DrawScope.readyNumber(s: Float) {
         if (countShown <= 0) return
         val sc = if (reduceMotion) 1f else 1f + 0.5f * exp(-countT * 9f) * cos(countT * 14f)
         val a = (1f - ((countT - 0.7f) / 0.3f).coerceIn(0f, 1f))
-        number(countShown.toString(), Offset(s * 0.5f, s * 0.3f), s * 0.2f, creamClay, sc, a.coerceAtLeast(0.2f))
+        number(countShown.toString(), Offset(s * 0.5f, s * 0.36f), s * 0.24f, inkClay, sc, a.coerceAtLeast(0.2f))
     }
 
     private fun DrawScope.endNumber(s: Float) {
@@ -746,39 +835,38 @@ class StarGardenScene(private val game: StarGardenGame) {
         val gap = Numerals.gap(h)
         val total = plusW + gap + widthOf(digits, h)
         val left = s * 0.5f - total / 2f
-        val y = s * 0.125f
-        number("+", Offset(left + plusW / 2f, y), h, orangeClay, e)
-        number(digits, Offset(left + plusW + gap + widthOf(digits, h) / 2f, y), h, creamClay, e)
+        val y = s * 0.14f
+        number("+", Offset(left + plusW / 2f, y), h, starClay, e)
+        number(digits, Offset(left + plusW + gap + widthOf(digits, h) / 2f, y), h, inkClay, e)
     }
 
     // ---- ring
 
     private fun DrawScope.ring(s: Float) {
-        val width = s * 0.02f * (1f + (if (reduceMotion) 0f else 0.6f * goFlash))
-        val radius = s * 0.5f - s * 0.01f - s * 0.011f - width * 0.5f
+        val width = s * 0.03f * (1f + (if (reduceMotion) 0f else 0.5f * goFlash))
+        val radius = s * 0.49f
         val c = Offset(s / 2f, s / 2f)
         val tl = Offset(c.x - radius, c.y - radius)
         val sz = Size(radius * 2f, radius * 2f)
         // the gauge leaves a gap at six o'clock for the page dots, like the weather ring
         val start0 = 90f + RING_GAP / 2f
         val full = 360f - RING_GAP
-        drawArc(Cream.copy(alpha = 0.10f), start0, full, false, tl, sz, style = Stroke(width, cap = StrokeCap.Round))
         val frac = ringShown.coerceIn(0f, 1f)
         val draining = game.phase == Phase.PLAYING || game.phase == Phase.PAUSED
         val sweep = full * frac
         if (sweep < 0.5f) {
             if (!draining) {
                 val a = Math.toRadians(start0.toDouble())
-                drawCircle(OrangeC, width / 2f, Offset(c.x + radius * cos(a).toFloat(), c.y + radius * sin(a).toFloat()))
+                drawCircle(Butter, width / 2f, Offset(c.x + radius * cos(a).toFloat(), c.y + radius * sin(a).toFloat()))
             }
             return
         }
         val start = if (draining) start0 + full - sweep else start0
-        drawArc(OrangeC, start, sweep, false, tl, sz, style = Stroke(width, cap = StrokeCap.Round))
+        drawArc(Color(0xFFFFC94D), start, sweep, false, tl, sz, style = Stroke(width, cap = StrokeCap.Round))
         // the moulded highlight along the lit inner edge
         val hr = radius - width * 0.28f
         drawArc(
-            Color(0xFFFF9A66).copy(alpha = 0.55f), start, sweep, false,
+            Color(0xFFFFF3BF).copy(alpha = 0.85f), start, sweep, false,
             Offset(c.x - hr, c.y - hr), Size(hr * 2f, hr * 2f), style = Stroke(width * 0.22f, cap = StrokeCap.Round),
         )
     }
@@ -796,15 +884,15 @@ class StarGardenScene(private val game: StarGardenGame) {
             val w = b.w * s
             val h = b.h * s
             val primary = b.action == Action.PLAY || b.action == Action.REPLAY || b.action == Action.RESUME
-            val clay = if (primary) orangeClay else creamClay
+            val clay = if (primary) starClay else whiteClay
             sprite("sg.btn.${b.action.name}.${s.toInt()}", at, clay, sc, 0f, min(1f, e * 1.4f), 0.1f, 0.2f) {
                 Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(-w / 2f, -h / 2f, w / 2f, h / 2f), CornerRadius(min(w, h) / 2f))) }
             }
             withTransform({ scale(sc, sc, at) }) {
-                glyphFor(b.action, at, h, if (primary) Cream else Color(0xFF1E1B19))
+                glyphFor(b.action, at, h, Ink)
                 if (focusVisible && i == focusIndex) {
                     drawRoundRect(
-                        Cream.copy(alpha = 0.95f), Offset(at.x - w / 2f - s * 0.014f, at.y - h / 2f - s * 0.014f),
+                        Ink.copy(alpha = 0.8f), Offset(at.x - w / 2f - s * 0.014f, at.y - h / 2f - s * 0.014f),
                         Size(w + s * 0.028f, h + s * 0.028f), CornerRadius(min(w, h) / 2f + s * 0.014f), style = Stroke(s * 0.006f),
                     )
                 }
@@ -850,11 +938,12 @@ class StarGardenScene(private val game: StarGardenGame) {
     }
 
     private companion object {
-        /** The companion's eye line and size while playing, tuned so the basket rim sits on the catch line. */
-        const val K_PLAY = 0.44f
-        const val K_REF = 0.5f
+        /** The head's centre and radius while playing, tuned so the basket rim sits on the catch line. */
+        const val K_PLAY = 0.125f
+        /** The biggest the head ever is, which every shaded piece of the companion is built at. */
+        const val U_REF = 0.14f
         /** Degrees left open at the bottom of the ring for the page dots. */
         const val RING_GAP = 30f
-        const val EYE_Y_PLAY = Tuning.CATCH_Y + 0.225f * K_PLAY + 0.1f * K_PLAY
+        const val EYE_Y_PLAY = Tuning.CATCH_Y + 0.98f * K_PLAY
     }
 }
