@@ -8,11 +8,9 @@ import kotlin.random.Random
 internal enum class HurdlePhase { HOME, PLAYING, CRASHED }
 
 internal object HurdleTrack {
-    const val PLAYER_Y = 0.68f
-    const val LANES = 5
-    const val LANE_W = 0.2f
-    /** Sprite and bar scale against the lane width the art was first drawn for. */
-    const val ART_SCALE = LANE_W / 0.135f
+    const val PLAYER_Y = 0.63f
+    const val LANES = 3
+    const val LANE_W = 0.23f
     const val JUMP_SECONDS = 0.52f
     const val CLEAR_HEIGHT = 0.45f
     const val TAKEOFF_SECONDS = JUMP_SECONDS * 0.5f
