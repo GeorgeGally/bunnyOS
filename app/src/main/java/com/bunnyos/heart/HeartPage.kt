@@ -15,9 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -49,11 +47,20 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -66,13 +73,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.bunnyos.R
 import com.bunnyos.face.ClockPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.round
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val ink = Color(ClockPalette.INK)
 private val accent = Color(ClockPalette.ORANGE)
@@ -170,6 +180,8 @@ internal fun HeartPage(active: Boolean, onPage: (Int) -> Unit = {}) {
 private val plum = Color(0xFF6E2531)
 private val blush = Color(0xFFFFF1EC)
 private val rose = Color(0xFFF7C6C4)
+private val face = Color(0xFF3A1219)
+private val cheekPink = Color(0xFFFF9FB4)
 
 /** The pink clay dial both heart screens sit on: lit from the top left, with a pressed groove. */
 private fun DrawScope.blushDial() {
@@ -186,6 +198,21 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
     val heart = remember { Heart3d() }
+    val bunny = ImageBitmap.imageResource(R.drawable.steps_bunny)
+    val digits = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.Builder(context.assets, "fonts/Fredoka.ttf")
+                .setFontVariationSettings("'wght' 700").build()
+            textAlign = android.graphics.Paint.Align.CENTER
+            color = android.graphics.Color.WHITE
+        }
+    }
+    val small = remember {
+        Path().apply {
+            Heart3d.OUTLINE.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x, y) else lineTo(x, y) }
+            close()
+        }
+    }
     // a flick sets it spinning; it runs down and settles facing you
     var angle by remember { mutableFloatStateOf(0f) }
     var speed by remember { mutableFloatStateOf(0f) }
@@ -211,69 +238,103 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
     }
     // the heart beats at the measured pace, and slowly while it is still listening
     val beatMs = 60_000 / (beats ?: 50).coerceIn(40, 200)
-    var pulse = 1f
-    var ripple = 0f
-    if (active) key(beatMs) {
-        val moving = rememberInfiniteTransition(label = "heart")
-        val beat by moving.animateFloat(1f, 1f, infiniteRepeatable(keyframes {
-            durationMillis = beatMs
-            1f at 0 using LinearEasing
-            1.08f at beatMs / 7
-            1f at beatMs * 2 / 7
-            1.04f at beatMs * 3 / 7
-            1f at beatMs * 4 / 7
-        }), label = "beat")
-        val spread by moving.animateFloat(0f, 1f, infiniteRepeatable(tween(beatMs * 3, easing = LinearEasing)), label = "ripple")
-        pulse = beat
-        ripple = spread
+    // above nought it is squashed wide, below nought stretched tall and off the ground
+    var squash = 0f
+    var drift = 0f
+    var blink = 1f
+    if (active) {
+        key(beatMs) {
+            val beat by rememberInfiniteTransition(label = "heart").animateFloat(0f, 0f, infiniteRepeatable(keyframes {
+                durationMillis = beatMs
+                0f at 0
+                .09f at beatMs / 8
+                -.07f at beatMs / 4
+                .035f at beatMs * 3 / 8
+                0f at beatMs / 2
+            }), label = "beat")
+            squash = beat
+        }
+        val idle = rememberInfiniteTransition(label = "idle")
+        val round by idle.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "drift")
+        val lids by idle.animateFloat(1f, 1f, infiniteRepeatable(keyframes {
+            durationMillis = 3600
+            1f at 3300
+            .1f at 3400
+            1f at 3500
+        }), label = "blink")
+        drift = round
+        blink = lids
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
         val dial = minOf(maxWidth, maxHeight)
         val unit = with(LocalDensity.current) { dial.toSp() } / 200
-        Canvas(Modifier.size(dial)) {
+        val reading = allowed && beats != null
+        Canvas(Modifier.size(dial).semantics { if (reading) contentDescription = "$beats beats a minute" }) {
             val d = size.minDimension
             blushDial()
-            val c = Offset(d * .5f, d * .435f)
-            val w = d * .27f
-            // soft rings leave the heart, one for each beat
-            if (active) repeat(3) { i ->
-                val t = (ripple + i / 3f) % 1f
-                drawCircle(Color(0xFFE8566A).copy(alpha = .22f * (1f - t)), d * (.2f + .24f * t), c, style = Stroke(d * .018f * (1f - t * .5f)))
+            val c = Offset(d * .48f, d * .47f)
+            val w = d * .255f
+            floatingHearts(small, drift, squash)
+
+            // the shadow stays on the dial and spreads as the heart squashes onto it
+            val floor = Offset(c.x + d * .03f, c.y + w * .99f)
+            scale(1f, .16f, pivot = floor) {
+                val spread = w * .95f * (1f + squash * 1.5f)
+                drawCircle(Brush.radialGradient(listOf(plum.copy(alpha = .30f), Color.Transparent), floor, spread), spread, floor)
             }
-            // the shadow stays on the dial and tightens as the heart swells towards you
-            val floor = Offset(c.x, c.y + w * 1.04f)
-            scale(1f, .18f, pivot = floor) {
-                val spread = w * .85f * (2f - pulse)
-                drawCircle(Brush.radialGradient(listOf(plum.copy(alpha = .34f), Color.Transparent), floor, spread), spread, floor)
-            }
-            scale(pulse, pivot = c) {
-                drawIntoCanvas { heart.draw(it.nativeCanvas, c.x, c.y, w, angle) }
-                // a face while it listens; the number takes its place
-                if (beats == null) {
+
+            val feet = c + Offset(0f, w * .86f)
+            translate(top = minOf(squash, 0f) * w * .7f) {
+                scale(1f + squash, 1f - squash, pivot = feet) {
+                    peekingBunny(bunny, squash)
+                    drawIntoCanvas { heart.draw(it.nativeCanvas, c.x, c.y, w, angle) }
+
+                    /** A piece of the face at ([x], [y]) on the heart, narrowing as it turns away. */
+                    fun on(x: Float, y: Float, draw: DrawScope.(Offset) -> Unit) {
+                        val (px, py, facing) = heart.onFront(x, y, angle)
+                        if (facing < .2f) return
+                        val at = c + Offset(px * w, py * w)
+                        scale(facing, 1f, pivot = at) { draw(at) }
+                    }
+                    val eyes = if (reading) -.36f else -.19f
                     for (side in listOf(-1f, 1f)) {
-                        val (x, y, facing) = heart.onFront(side * .34f, -.05f, angle)
-                        if (facing < .2f) continue
-                        val eye = c + Offset(x * w, y * w)
-                        scale(facing, 1f, pivot = eye) {
-                            drawCircle(ink, w * .085f, eye)
-                            drawCircle(Color.White, w * .032f, eye - Offset(w * .025f, w * .028f))
+                        on(side * .35f, eyes) { eye ->
+                            if (reading) {
+                                // smiling shut, to leave the middle to the number
+                                drawArc(face, 200f, 140f, false, eye - Offset(w * .1f, w * .04f), Size(w * .2f, w * .16f),
+                                    style = Stroke(w * .05f, cap = StrokeCap.Round))
+                            } else scale(1f, blink, pivot = eye) {
+                                drawOval(face, eye - Offset(w * .11f, w * .13f), Size(w * .22f, w * .26f))
+                                drawCircle(Color.White, w * .048f, eye - Offset(w * .03f, w * .05f))
+                                drawCircle(Color.White, w * .022f, eye + Offset(w * .04f, w * .055f))
+                            }
+                        }
+                        on(side * .6f, eyes + .21f) { cheek ->
+                            scale(1f, .62f, pivot = cheek) {
+                                drawCircle(Brush.radialGradient(0f to cheekPink, .55f to cheekPink.copy(alpha = .8f),
+                                    1f to Color.Transparent, center = cheek, radius = w * .17f), w * .17f, cheek)
+                            }
                         }
                     }
-                    val (x, y, facing) = heart.onFront(0f, .08f, angle)
-                    if (facing >= .2f) {
-                        val mouth = c + Offset(x * w, y * w)
-                        scale(facing, 1f, pivot = mouth) {
-                            drawArc(ink, 25f, 130f, false, mouth - Offset(w * .13f, w * .1f), Size(w * .26f, w * .2f),
-                                style = Stroke(w * .045f, cap = StrokeCap.Round))
-                        }
+                    if (!reading) on(0f, .02f) { mouth ->
+                        val box = Offset(mouth.x - w * .12f, mouth.y - w * .12f)
+                        drawArc(face, 0f, 180f, true, box, Size(w * .24f, w * .24f))
+                        drawArc(cheekPink, 30f, 120f, false, mouth - Offset(w * .065f, w * .03f), Size(w * .13f, w * .11f))
                     }
+                    if (reading && heart.onFront(0f, 0f, angle).third > .15f) {
+                        val (x, _, facing) = heart.onFront(0f, .2f, angle)
+                        digits.textSize = w * .74f
+                        digits.textScaleX = facing
+                        drawIntoCanvas { it.nativeCanvas.drawText("$beats", c.x + x * w, c.y + w * .46f, digits) }
+                    }
+                    bunnyPaws()
                 }
             }
         }
 
         // only the heart itself takes the finger: swipes that start outside it still change screen
-        Box(Modifier.offset(y = dial * .22f).size(width = dial * .52f, height = dial * .44f)
+        Box(Modifier.offset(x = -dial * .03f, y = dial * .25f).size(width = dial * .52f, height = dial * .44f)
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
                 val perPixel = TURN / (size.width * 1.6f)
@@ -288,35 +349,93 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
                 }
             })
 
-        fun words(size: Int, bold: Boolean = false, color: Color = plum) = TextStyle(color = color, fontFamily = font,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontSize = unit * size)
+        fun words(size: Int, color: Color = plum) = TextStyle(color = color, fontFamily = font,
+            fontWeight = FontWeight.Bold, fontSize = unit * size)
 
-        if (allowed && beats != null) {
-            Box(Modifier.offset(y = dial * .245f).fillMaxWidth().height(dial * .34f)
-                .graphicsLayer {
-                    val (x, _, facing) = heart.onFront(0f, 0f, angle)
-                    scaleX = pulse * facing.coerceAtLeast(0f)
-                    scaleY = pulse
-                    translationX = x * dial.toPx() * .27f
-                    alpha = ((facing - .15f) * 3f).coerceIn(0f, 1f)
-                }, contentAlignment = Alignment.Center) {
-                BasicText("$beats", Modifier.semantics { contentDescription = "$beats beats a minute" },
-                    style = words(50, bold = true, color = Color.White).copy(
-                        shadow = Shadow(Color(0xFF8E1420).copy(alpha = .55f), Offset(0f, 5f), 10f)))
-            }
-            BasicText("beats a minute", Modifier.offset(y = dial * .765f), style = words(16, bold = true))
+        if (reading) {
+            BasicText("beats a minute", Modifier.offset(y = dial * .765f), style = words(16))
         } else if (allowed) {
             BasicText(if (missing) "No sensor here" else "Hold still…",
-                Modifier.offset(y = dial * .755f), style = words(19, bold = true))
+                Modifier.offset(y = dial * .755f), style = words(19))
         } else {
-            Box(Modifier.offset(y = dial * .72f).sizeIn(minHeight = 48.dp).clickable(role = Role.Button, onClick = onEnable),
+            Box(Modifier.offset(y = dial * .705f).sizeIn(minHeight = 48.dp).clickable(role = Role.Button, onClick = onEnable),
                 contentAlignment = Alignment.Center) {
                 BasicText("Allow sensor", Modifier.clip(CircleShape).background(plum)
-                    .padding(horizontal = 18.dp, vertical = 8.dp), style = words(18, bold = true, color = blush))
+                    .padding(horizontal = 16.dp, vertical = 6.dp), style = words(15, color = blush))
             }
         }
     }
 }
+
+/** Brings the bunny's shaded cream up to the light of this dial. */
+private val lift = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    1.1f, 0f, 0f, 0f, 10f,
+    0f, 1.09f, 0f, 0f, 8f,
+    0f, 0f, 1.08f, 0f, 8f,
+    0f, 0f, 0f, 1f, 0f,
+)))
+
+/** The bunny's head, looking over the heart's right shoulder; the heart hides the rest. */
+private fun DrawScope.peekingBunny(bunny: ImageBitmap, squash: Float) {
+    val d = size.minDimension
+    // the head and ears, cut out of the walking bunny's picture
+    val from = IntOffset(bunny.width * 105 / 420, bunny.height * 10 / 420)
+    val cut = IntSize(bunny.width * 215 / 420, bunny.height * 262 / 420)
+    val px = d * .19f / 190f * 420f / bunny.width
+    val head = Offset(d * .65f, d * (.215f - squash * .12f))
+    rotate(15f - squash * 50f, pivot = head) {
+        // (215, 190) in the picture is the middle of the head
+        val corner = head - Offset(110f, 180f) * (px * bunny.width / 420f)
+        drawImage(bunny, from, cut, IntOffset(corner.x.roundToInt(), corner.y.roundToInt()),
+            IntSize((cut.width * px).roundToInt(), (cut.height * px).roundToInt()),
+            colorFilter = lift, filterQuality = FilterQuality.High)
+    }
+}
+
+/** Its two paws, holding on over the top of the heart. */
+private fun DrawScope.bunnyPaws() {
+    val d = size.minDimension
+    for ((x, y, lean) in PAWS) {
+        val at = Offset(d * x, d * y)
+        rotate(lean, pivot = at) {
+            val box = Size(d * .048f, d * .062f)
+            drawOval(face.copy(alpha = .16f), at - Offset(box.width / 2f, box.height / 2f - d * .007f), box)
+            drawOval(Brush.radialGradient(0f to Color(0xFFF6F0E8), 1f to Color(0xFFC9BFB4),
+                center = at - Offset(box.width * .2f, box.height * .25f), radius = box.height * .85f),
+                at - Offset(box.width / 2f, box.height / 2f), box)
+        }
+    }
+}
+
+private val PAWS = listOf(Triple(.588f, .283f, -8f), Triple(.705f, .3f, 34f))
+
+/** Little clay hearts bobbing round the big one, each puffing up on the beat. */
+private fun DrawScope.floatingHearts(shape: Path, drift: Float, squash: Float) {
+    val d = size.minDimension
+    for ((i, spot) in FLOATERS.withIndex()) {
+        val (x, y, big) = spot
+        val phase = (drift + i * .27f) * TURN
+        val at = Offset(d * x, d * (y + .014f * sin(phase)))
+        val half = d * big * (1f + abs(squash) * 2f)
+        translate(at.x, at.y) {
+            rotate((if (x < .5f) -16f else 16f) + 5f * cos(phase), pivot = Offset.Zero) {
+                scale(half, pivot = Offset.Zero) {
+                    drawPath(shape, Brush.radialGradient(0f to Color(0xFFFFB9BE), 1f to Color(0xFFF07C8C),
+                        center = Offset(-.45f, -.5f), radius = 1.7f))
+                    drawCircle(Color.White.copy(alpha = .65f), .16f, Offset(-.55f, -.42f))
+                }
+            }
+        }
+    }
+}
+
+/** Where the little hearts sit, and their half-widths, as parts of the dial. */
+private val FLOATERS = listOf(
+    Triple(.13f, .41f, .048f),
+    Triple(.22f, .66f, .03f),
+    Triple(.28f, .17f, .036f),
+    Triple(.835f, .59f, .04f),
+)
 
 /** Below the heart: the last minute as a line, with its lowest and highest. */
 @Composable
