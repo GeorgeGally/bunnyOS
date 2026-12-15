@@ -15,7 +15,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -138,9 +140,12 @@ private fun GameLayer(
     val context = LocalContext.current
     remember { init(context) }
     var showSplash by remember { mutableStateOf(idle()) }
+    val visible by rememberUpdatedState(ctx.active)
     LaunchedEffect(Unit) {
         while (true) {
-            withFrameNanos { }
+            // frame-accurate while on screen (a tap swaps splash and game at once); a slow check
+            // for a game parked on a neighbouring page, so it never wakes the UI thread every frame
+            if (visible) withFrameNanos { } else delay(150)
             val now = idle()
             if (now != showSplash) showSplash = now
         }
