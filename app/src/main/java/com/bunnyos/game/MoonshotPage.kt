@@ -5,6 +5,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -110,6 +112,22 @@ internal object MoonshotWorld {
         playerSpeed = if (playerPosition == destination) 0f else nextSpeed
     }
 
+    /** The splash is showing; the race stays put until it is tapped. */
+    var atSplash by mutableStateOf(true); private set
+
+    /** The splash was tapped: the countdown begins. */
+    fun begin() {
+        atSplash = false
+        introTime = 0f
+    }
+
+    /** Off the page with no race under way: the next visit opens on the splash again. */
+    fun leave() {
+        if (racing || atSplash) return
+        stage(MoonshotRun(levelIndex = run.levelIndex))
+        atSplash = true
+    }
+
     fun nextRound() {
         if (run.phase != RacePhase.WON && run.phase != RacePhase.LOST) return
         stage(run.start().copy(phase = RacePhase.READY))
@@ -133,6 +151,7 @@ internal object MoonshotWorld {
     }
 
     fun debugStage(name: String) {
+        atSplash = false
         val base = MoonshotRun(seed = 7, levelIndex = when (name) {
             "fractions" -> 3
             "racing", "won", "lost" -> 1

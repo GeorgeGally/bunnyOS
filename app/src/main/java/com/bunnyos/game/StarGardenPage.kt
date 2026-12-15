@@ -56,6 +56,9 @@ object StarGardenWorld {
 
     fun scroll(dir: Int) = scene.scroll(dir)
 
+    /** The splash was tapped: start a round. */
+    fun start() = act(Action.PLAY)
+
     /** Debug only: a plausible bot plays so the round can be recorded. */
     var autoplay = false
 
