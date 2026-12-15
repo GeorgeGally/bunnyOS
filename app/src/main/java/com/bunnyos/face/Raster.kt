@@ -25,8 +25,26 @@ class Raster(val n: Int) {
     /** Anti-alias width in layout units. */
     var aa = cell
 
+    /**
+     * Cells touched since the last [clear] (inclusive, empty when max < min), and the same for the
+     * frame before. Everything outside the current box is zero, so clearing and shading only
+     * have to visit the cells the shapes can reach, not the whole field.
+     */
+    var minI = n; var maxI = -1; var minJ = n; var maxJ = -1
+    var prevMinI = n; var prevMaxI = -1; var prevMinJ = n; var prevMaxJ = -1
+
+    /** Zero what the last frame stamped (the rest is already zero) and start an empty box. */
     fun clear() {
-        light.fill(0f); blush.fill(0f); night.fill(0f); pupil.fill(0f); spark.fill(0f); depth.fill(0f)
+        if (maxI >= minI && maxJ >= minJ) {
+            val len = maxI - minI + 1
+            for (j in minJ..maxJ) {
+                val from = j * n + minI
+                light.fill(0f, from, from + len); blush.fill(0f, from, from + len); night.fill(0f, from, from + len)
+                pupil.fill(0f, from, from + len); spark.fill(0f, from, from + len); depth.fill(0f, from, from + len)
+            }
+        }
+        prevMinI = minI; prevMaxI = maxI; prevMinJ = minJ; prevMaxJ = maxJ
+        minI = n; maxI = -1; minJ = n; maxJ = -1
     }
 
     fun cx(i: Int) = (i + 0.5f) * cell - half
@@ -47,6 +65,10 @@ class Raster(val n: Int) {
         val j0 = max(0, floor((y0 - pad + half) / cell).toInt())
         val j1 = min(n - 1, ceil((y1 + pad + half) / cell).toInt())
         if (i0 > i1 || j0 > j1) return
+        if (i0 < minI) minI = i0
+        if (i1 > maxI) maxI = i1
+        if (j0 < minJ) minJ = j0
+        if (j1 > maxJ) maxJ = j1
         val inv = 1f / aa
         for (j in j0..j1) {
             val y = (j + 0.5f) * cell - half

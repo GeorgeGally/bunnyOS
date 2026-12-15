@@ -26,6 +26,17 @@ android {
         buildConfig = true
     }
 
+    buildTypes {
+        // Release-like build for the watch: R8 + resource shrinking, signed with the debug key so it
+        // installs with `adb install`. `:app:assembleRelease`; debug builds are unchanged.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
 }
 
 dependencies {
@@ -39,6 +50,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("androidx.health:health-services-client:1.0.0")
     implementation("androidx.wear:wear:1.3.0")
+    // installs the baseline profile (this app's and Compose's) so first launch is not interpreted
+    implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     implementation("com.google.code.gson:gson:2.13.2")
     implementation("androidx.wear.watchface:watchface-complications-data-source:1.2.1")
     testImplementation("junit:junit:4.13")
