@@ -17,6 +17,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 private const val STRIDE_CYCLES_PER_TRACK_WIDTH = 1.9f
+private const val RUNNER = 3.3f
 
 internal class HurdleScene(private val game: HurdleGame) {
     var best = 0
@@ -31,9 +32,6 @@ internal class HurdleScene(private val game: HurdleGame) {
     private lateinit var player: HurdleAthlete
     private lateinit var insideRunner: HurdleAthlete
     private lateinit var outsideRunner: HurdleAthlete
-
-    private val runnerScale = HurdleTrack.ART_SCALE * 1.45f
-    private val barScale = HurdleTrack.ART_SCALE * 1.15f
 
     fun loadRunners(resources: Resources) {
         player = HurdleAthlete(resources, R.drawable.hurdler_red)
@@ -88,24 +86,24 @@ internal class HurdleScene(private val game: HurdleGame) {
             val x = left + i * laneWidth
             rect(c, x - 0.75f, 0f, x + 0.75f, 400f, chalk)
         }
-        val start = 291f + distance * 400
+        val start = 330f + distance * 400
         if (start < 401f) {
             rect(c, left, start, right, start + 2, chalk)
             for (i in 0 until HurdleTrack.LANES) {
                 val x = lane(i)
-                text(c, "${i + 1}", x, start + 19, 18f, chalk, display)
-                rect(c, x - 17, start + 23, x + 17, start + 24, chalk)
+                text(c, "${i + 1}", x, start + 26, 24f, chalk, display)
+                rect(c, x - 24, start + 31, x + 24, start + 32.5f, chalk)
             }
         }
     }
 
     private fun cover(c: Canvas) {
-        hurdle(c, lane(1), 187f)
-        hurdle(c, lane(2), 221f)
-        hurdle(c, lane(3), 144f)
-        insideRunner.draw(c, lane(1), 176f, 0.98f * runnerScale, stride = 0.16f)
-        outsideRunner.draw(c, lane(3), 246f, 0.98f * runnerScale, stride = 0.62f)
-        player.draw(c, lane(2), 237f, 1.21f * runnerScale, stride = 0f, jump = 0.49f)
+        hurdle(c, lane(0), 215f)
+        hurdle(c, lane(1), 245f)
+        hurdle(c, lane(2), 190f)
+        insideRunner.draw(c, lane(0), 215f, 1.9f, stride = 0.16f)
+        outsideRunner.draw(c, lane(2), 262f, 1.9f, stride = 0.62f)
+        player.draw(c, lane(1), 255f, 2.3f, stride = 0f, jump = 0.49f)
         text(c, "Hurdles", 197f, 115f, 76f, ink, display)
         if (best > 0) text(c, "Best  $best", 200f, 46f, 14f, ink)
         button(c, "Tap to race")
@@ -116,27 +114,27 @@ internal class HurdleScene(private val game: HurdleGame) {
         val stride = game.distance * STRIDE_CYCLES_PER_TRACK_WIDTH
         val crashed = game.phase == HurdlePhase.CRASHED
         // Leave the result and replay areas clear while keeping the struck bar in view.
-        val visible = if (crashed) 159f..307f else -15f..401f
+        val visible = if (crashed) 159f..321f else -15f..401f
         for (bar in game.hurdles) {
             val top = y - (bar.d - game.distance) * 400
-            if (top - 76f * runnerScale in visible) hurdle(c, lane(1), top - 76f * runnerScale)
-            if (top + 53f * runnerScale in visible) hurdle(c, lane(3), top + 53f * runnerScale)
-            if (top in visible) hurdle(c, lane(2), top)
-            if (!crashed && bar.d > game.distance && top in -130f * runnerScale..y) {
+            if (top - 76f in visible) hurdle(c, lane(0), top - 76f)
+            if (top + 53f in visible) hurdle(c, lane(2), top + 53f)
+            if (top in visible) hurdle(c, lane(1), top)
+            if (!crashed && bar.d > game.distance && top in -130f..y) {
                 val mark = top + game.speed * HurdleTrack.TAKEOFF_SECONDS * 400
                 val active = abs(mark - y) < game.speed * 0.12f * 400
                 val colour = if (active) ink else chalk
                 for (side in -1..1 step 2) {
-                    val x = lane(2) + side * 19f * barScale
-                    line(c, x, mark, x - side * 7f * barScale, mark, 2.8f * barScale, colour)
+                    val x = lane(1) + side * 40f
+                    line(c, x, mark, x - side * 12f, mark, 4.5f, colour)
                 }
             }
         }
-        rival(c, insideRunner, 1, y - 58f * runnerScale + sin(game.distance * 2f) * 15f * runnerScale, -76f * runnerScale, stride + 0.31f)
-        rival(c, outsideRunner, 3, y + 32f * runnerScale - sin(game.distance * 1.5f) * 20f * runnerScale, 53f * runnerScale, stride - 0.16f)
+        rival(c, insideRunner, 0, y - 58f + sin(game.distance * 2f) * 15f, -76f, stride + 0.31f)
+        rival(c, outsideRunner, 2, y + 32f - sin(game.distance * 1.5f) * 20f, 53f, stride - 0.16f)
         val jump = if (game.jumping) game.jumpT / HurdleTrack.JUMP_SECONDS else null
         val brake = if (crashed) game.crashT / 0.32f else null
-        player.draw(c, lane(2), y + 5f * runnerScale, 1.16f * runnerScale, stride, jump, brake)
+        player.draw(c, lane(1), y + 5f, RUNNER, stride, jump, brake)
         if (crashed) {
             text(c, game.cleared.toString(), 197f, 100f, 75f, ink, display)
             text(c, if (game.cleared == 1) "hurdle cleared" else "hurdles cleared", 200f, 122f, 16f, ink)
@@ -152,7 +150,7 @@ internal class HurdleScene(private val game: HurdleGame) {
             line(c, x + 1, 38f, x + 1, 46f, 2f, chalk)
             line(c, x + 11, 38f, x + 11, 46f, 2f, chalk)
             text(c, count, 208f, 47f, 18f, chalk, display)
-            if (game.cleared == 0) text(c, "Tap at the marks", 200f, 351f, 15f, ink)
+            if (game.cleared == 0) text(c, "Tap at the marks", 200f, 356f, 15f, ink)
         }
     }
 
@@ -166,33 +164,30 @@ internal class HurdleScene(private val game: HurdleGame) {
         val nearest = game.hurdles.minByOrNull { abs(playerY - (it.d - game.distance) * 400 + stagger - runnerY) }
         val barY = nearest?.let { playerY - (it.d - game.distance) * 400 + stagger }
         val phase = barY?.let { 0.5f + (it - runnerY) / (400 * game.speed * HurdleTrack.JUMP_SECONDS) }
-        runner.draw(c, lane(laneIndex), runnerY, 0.98f * runnerScale, stride + progress * STRIDE_CYCLES_PER_TRACK_WIDTH,
+        runner.draw(c, lane(laneIndex), runnerY, RUNNER * 0.85f, stride + progress * STRIDE_CYCLES_PER_TRACK_WIDTH,
             jump = phase?.takeIf { it in 0f..1f }, opacity = opacity)
     }
 
     private fun hurdle(c: Canvas, x: Float, y: Float) {
+        val half = 38f
         val shade = 0xffad5a36.toInt()
-        c.save()
-        c.translate(x, y)
-        c.scale(barScale, barScale)
         for (side in -1..1 step 2) {
-            val post = side * 21f
-            line(c, post, 7f, post + 12, 13f, 1.7f, shade)
-            line(c, post, 0f, post, 8f, 2.2f, ink)
+            val post = x + side * (half - 3f)
+            line(c, post, y + 12, post + 14, y + 22, 3f, shade)
+            line(c, post, y, post, y + 14, 4.5f, ink)
         }
-        line(c, -9f, 13f, 33f, 13f, 2f, shade)
-        rect(c, -22f, -1.8f, 22f, 1.8f, ink)
+        line(c, x - half + 17, y + 22, x + half + 11, y + 22, 3f, shade)
+        rect(c, x - half, y - 5f, x + half, y + 5f, ink)
         for (offset in -1..1) {
-            val mark = 13f * offset
-            rect(c, mark - 3.7f, -1.8f, mark + 3.7f, 1f, chalk)
+            val mark = x + 24f * offset
+            rect(c, mark - 8f, y - 5f, mark + 8f, y + 2f, chalk)
         }
-        c.restore()
     }
 
     private fun button(c: Canvas, title: String) {
         paint.color = ink
-        c.drawRoundRect(143f, 327f, 257f, 358f, 15.5f, 15.5f, paint)
-        text(c, title, 200f, 348f, 16f, chalk)
+        c.drawRoundRect(143f, 334f, 257f, 365f, 15.5f, 15.5f, paint)
+        text(c, title, 200f, 355f, 16f, chalk)
     }
 
     private fun lane(i: Int) = HurdleTrack.laneCentre(i) * 400
