@@ -47,7 +47,7 @@ internal enum class Splash(val title: String) {
     DOWNHILL("Downhill"),
     RACE("Race"),
     HURDLES("Hurdles"),
-    MAZE("Maze"),
+    MAZE("A-Maze-zing"),
 }
 
 /** A full-screen splash; tapping it starts the game. */
@@ -123,7 +123,7 @@ private object SplashArt {
 
     fun draw(c: Canvas, s: Float, splash: Splash, t: Float) {
         when (splash) {
-            Splash.STAR_GARDEN -> { c.drawColor(Color.BLACK); dotRing(c, s) }
+            Splash.STAR_GARDEN -> ringBackdrop(c, s, 0xFFF1ECFF.toInt(), 0xFFCDBDF2.toInt(), 0xFFE2D8FA.toInt())
             Splash.PEEKABOO -> c.drawColor(PLATE)
             Splash.MATH_RACE -> mathRaceBackdrop(c, s)
             Splash.DOWNHILL -> c.drawColor(SNOW)
@@ -145,12 +145,13 @@ private object SplashArt {
         }
         c.restore()
         when (splash) {
-            Splash.STAR_GARDEN, Splash.RACE -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
+            Splash.RACE -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
+            Splash.STAR_GARDEN -> name(c, s, splash.title, 0xFF5B4A7A.toInt(), 0xFF5B4A7A.toInt(), false)
             Splash.PEEKABOO -> name(c, s, splash.title, COCOA, COCOA, false)
             Splash.MATH_RACE -> name(c, s, splash.title, MATH_INK, MATH_INK, false)
             Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
             Splash.HURDLES -> name(c, s, splash.title, 0xff203139.toInt(), 0xff203139.toInt(), false)
-            Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true)
+            Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.505f, 0.075f, 0.27f, 0.078f)
         }
     }
 
@@ -181,23 +182,29 @@ private object SplashArt {
     }
 
     /** The game's name in the soft round type, on one line that always fits the dial. */
-    private fun name(c: Canvas, s: Float, title: String, lit: Int, dark: Int, onDark: Boolean) {
+    private fun name(
+        c: Canvas, s: Float, title: String, lit: Int, dark: Int, onDark: Boolean,
+        lines: String = title, baseline: Float = 0.73f, size: Float = 0.115f, width: Float = 0.72f, leading: Float = 0f,
+    ) {
         text.typeface = type
-        text.textSize = s * 0.115f
-        val room = s * 0.72f
-        val w = text.measureText(title)
-        if (w > room) text.textSize *= room / w
-        val y = s * 0.8f
-        text.shader = null
-        text.color = if (onDark) Color.BLACK else Color.WHITE
-        text.alpha = if (onDark) 120 else 200
-        text.maskFilter = BlurMaskFilter(s * 0.012f, BlurMaskFilter.Blur.NORMAL)
-        c.drawText(title, s / 2f + s * 0.004f, y + s * 0.012f, text)
-        text.maskFilter = null
-        text.alpha = 255
-        text.shader = LinearGradient(0f, y - text.textSize * 0.7f, 0f, y + text.textSize * 0.1f, lit, dark, Shader.TileMode.CLAMP)
-        c.drawText(title, s / 2f, y, text)
-        text.shader = null
+        text.textSize = s * size
+        val parts = lines.split('\n')
+        val widest = parts.maxOf { text.measureText(it) }
+        val room = s * width
+        if (widest > room) text.textSize *= room / widest
+        parts.forEachIndexed { i, part ->
+            val y = s * (baseline + i * leading)
+            text.shader = null
+            text.color = if (onDark) Color.BLACK else Color.WHITE
+            text.alpha = if (onDark) 120 else 200
+            text.maskFilter = BlurMaskFilter(s * 0.012f, BlurMaskFilter.Blur.NORMAL)
+            c.drawText(part, s / 2f + s * 0.004f, y + s * 0.012f, text)
+            text.maskFilter = null
+            text.alpha = 255
+            text.shader = LinearGradient(0f, y - text.textSize * 0.7f, 0f, y + text.textSize * 0.1f, lit, dark, Shader.TileMode.CLAMP)
+            c.drawText(part, s / 2f, y, text)
+            text.shader = null
+        }
     }
 
     /** A moulded shape: soft shadow below, a lit-to-shaded body, and a small highlight. */
@@ -296,13 +303,22 @@ private object SplashArt {
     // ------------------------------------------------------------------ the games
 
     private fun starGarden(c: Canvas, s: Float, t: Float) {
-        star(path, s * 0.17f, s * 0.2f, s * 0.05f, 0.5f, 0.2f)
-        clay(c, path, CREAM_LIT, CREAM_SHADE, s, s * 0.008f, false)
-        star(path, s * 0.83f, s * 0.5f, s * 0.04f, 0.5f, -0.3f)
-        clay(c, path, CREAM_LIT, CREAM_SHADE, s, s * 0.006f, false)
-        star(path, s * 0.5f, s * 0.4f, s * 0.24f, 0.56f, sin(t * 0.8f) * 0.06f)
-        clay(c, path, ORANGE_LIT, ORANGE_SHADE, s, s * 0.04f, false)
-        face(c, s * 0.5f, s * 0.415f, s * 0.026f)
+        sparkle(c, s * 0.24f, s * 0.24f, s * 0.04f, 0.2f)
+        sparkle(c, s * 0.78f, s * 0.2f, s * 0.03f, -0.3f)
+        sparkle(c, s * 0.82f, s * 0.5f, s * 0.035f, 0.1f)
+        sparkle(c, s * 0.2f, s * 0.5f, s * 0.025f, 0.4f)
+        star(path, s * 0.5f, s * 0.38f, s * 0.22f, 0.6f, sin(t * 0.8f) * 0.06f)
+        clay(c, path, 0xFFFFF6C4.toInt(), 0xFFFFD66E.toInt(), s, s * 0.05f)
+        face(c, s * 0.5f, s * 0.4f, s * 0.026f, 0xFF5B4A7A.toInt())
+        body.color = 0xFFFFA9C2.toInt(); body.alpha = 150
+        c.drawCircle(s * 0.42f, s * 0.435f, s * 0.019f, body)
+        c.drawCircle(s * 0.58f, s * 0.435f, s * 0.019f, body)
+        body.alpha = 255
+    }
+
+    private fun sparkle(c: Canvas, cx: Float, cy: Float, r: Float, turn: Float) {
+        star(path, cx, cy, r, 0.45f, turn)
+        clay(c, path, 0xFFFFFFFF.toInt(), 0xFFE8DDFB.toInt(), r * 12f, r * 0.2f, false)
     }
 
     private fun peekaboo(c: Canvas, s: Float) {
@@ -313,11 +329,13 @@ private object SplashArt {
         picture(c, heart, s * 0.625f, s * 0.5f, s * 0.15f, 6f)
     }
 
-    private fun mathRaceBackdrop(c: Canvas, s: Float) {
-        c.drawColor(0xFFFFEBEF.toInt())
+    private fun mathRaceBackdrop(c: Canvas, s: Float) = ringBackdrop(c, s, 0xFFFFEBEF.toInt(), 0xFFF8ACCA.toInt(), 0xFFFFD2E1.toInt())
+
+    private fun ringBackdrop(c: Canvas, s: Float, fill: Int, outer: Int, inner: Int) {
+        c.drawColor(fill)
         // the track's grooves, ring on ring
         line.strokeCap = Paint.Cap.BUTT
-        for ((r, color) in listOf(0.49f to 0xFFF8ACCA.toInt(), 0.435f to 0xFFFFD2E1.toInt())) {
+        for ((r, color) in listOf(0.49f to outer, 0.435f to inner)) {
             line.color = color
             line.strokeWidth = s * 0.04f
             c.drawCircle(s * 0.5f, s * 0.5f, s * r, line)
@@ -388,7 +406,7 @@ private object SplashArt {
         line.strokeWidth = s * 0.008f
         for (x in floatArrayOf(0.2f, 0.8f)) c.drawLine(s * x, 0f, s * x, s, line)
         line.alpha = 255
-        roundRect(path, s * 0.5f, s * 0.58f, s * 0.46f, s * 0.04f, s * 0.02f)
+        roundRect(path, s * 0.5f, s * 0.555f, s * 0.46f, s * 0.04f, s * 0.02f)
         clay(c, path, 0xffffefce.toInt(), 0xffe8c9a0.toInt(), s, 0f, false)
         val cell = hurdler.width / 5
         src.set(cell * 2, cell * 2, cell * 3, cell * 3)
@@ -396,15 +414,15 @@ private object SplashArt {
     }
 
     private fun maze(c: Canvas, s: Float, t: Float) {
-        // the round maze: cream lanes with a gap each, and the little star in the middle
+        // the round maze: cream lanes with a gap each, the little star and the name in the middle
         line.color = 0xFFFFF4E0.toInt()
         line.strokeWidth = s * 0.05f
-        for ((r, gap) in listOf(0.14f to 200f, 0.21f to 40f, 0.28f to 280f)) {
-            box.set(s * 0.5f - s * r, s * 0.4f - s * r, s * 0.5f + s * r, s * 0.4f + s * r)
+        for ((r, gap) in listOf(0.17f to 200f, 0.245f to 40f, 0.32f to 280f)) {
+            box.set(s * 0.5f - s * r, s * 0.5f - s * r, s * 0.5f + s * r, s * 0.5f + s * r)
             c.drawArc(box, gap + 28f, 304f, false, line)
         }
-        star(path, s * 0.5f, s * 0.4f, s * 0.085f, 0.55f, sin(t * 0.9f) * 0.08f)
-        clay(c, path, 0xFFFFE27A.toInt(), 0xFFFFB92E.toInt(), s, s * 0.02f, false)
-        face(c, s * 0.5f, s * 0.405f, s * 0.013f, 0xFF5E2C32.toInt())
+        star(path, s * 0.5f, s * 0.36f, s * 0.05f, 0.55f, sin(t * 0.9f) * 0.08f)
+        clay(c, path, 0xFFFFE27A.toInt(), 0xFFFFB92E.toInt(), s, s * 0.012f, false)
+        face(c, s * 0.5f, s * 0.363f, s * 0.008f, 0xFF5E2C32.toInt())
     }
 }
