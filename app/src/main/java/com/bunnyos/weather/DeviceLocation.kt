@@ -47,9 +47,10 @@ sealed interface Fix {
  *
  * Every enabled provider (fused, GPS, network) is asked for a fresh fix at the same time and
  * the first answer wins; an emulator or a cold watch often has no last-known fix until
- * something asks. Only then does it fall back to the newest last-known fix.
+ * something asks. Only then does it fall back to the newest last-known fix. A watch's own GPS
+ * can take a minute or more to get its first fix, so it waits that long before giving up.
  */
-class DeviceLocation(context: Context, private val timeoutMs: Long = 20_000) {
+class DeviceLocation(context: Context, private val timeoutMs: Long = 60_000) {
     private val context = context.applicationContext
     private val manager = this.context.getSystemService(LocationManager::class.java)
 

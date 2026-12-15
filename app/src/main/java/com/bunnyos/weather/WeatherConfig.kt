@@ -17,6 +17,7 @@ object WeatherConfig {
         Town("sydney", "Sydney", Coordinates(-33.87, 151.21)),
         Town("new-york", "New York", Coordinates(40.71, -74.01)),
         Town("tokyo", "Tokyo", Coordinates(35.68, 139.69)),
+        Town("cape-town", "Cape Town", Coordinates(-33.92, 18.42)),
     )
 
     const val FORECAST_DAYS = 7
