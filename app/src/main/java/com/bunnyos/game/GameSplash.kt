@@ -151,7 +151,7 @@ private object SplashArt {
             Splash.MATH_RACE -> name(c, s, splash.title, MATH_INK, MATH_INK, false)
             Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
             Splash.HURDLES -> name(c, s, splash.title, 0xff203139.toInt(), 0xff203139.toInt(), false)
-            Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.51f, 0.1f, 0.33f, 0.1f)
+            Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.57f, 0.17f, 0.56f, 0.155f)
         }
     }
 
@@ -416,13 +416,13 @@ private object SplashArt {
     private fun maze(c: Canvas, s: Float, t: Float) {
         // the round maze: cream lanes with a gap each, the little star and the name in the middle
         line.color = 0xFFFFF4E0.toInt()
-        line.strokeWidth = s * 0.05f
-        for ((r, gap) in listOf(0.21f to 200f, 0.28f to 40f, 0.35f to 280f)) {
+        line.strokeWidth = s * 0.06f
+        for ((r, gap) in listOf(0.32f to 200f, 0.41f to 40f, 0.5f to 280f)) {
             box.set(s * 0.5f - s * r, s * 0.5f - s * r, s * 0.5f + s * r, s * 0.5f + s * r)
             c.drawArc(box, gap + 28f, 304f, false, line)
         }
-        star(path, s * 0.5f, s * 0.335f, s * 0.052f, 0.55f, sin(t * 0.9f) * 0.08f)
+        star(path, s * 0.5f, s * 0.31f, s * 0.066f, 0.55f, sin(t * 0.9f) * 0.08f)
         clay(c, path, 0xFFFFE27A.toInt(), 0xFFFFB92E.toInt(), s, s * 0.012f, false)
-        face(c, s * 0.5f, s * 0.338f, s * 0.008f, 0xFF5E2C32.toInt())
+        face(c, s * 0.5f, s * 0.314f, s * 0.0102f, 0xFF5E2C32.toInt())
     }
 }
