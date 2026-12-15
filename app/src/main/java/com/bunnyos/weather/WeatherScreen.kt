@@ -125,7 +125,8 @@ fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
                 state = repository.refresh()
                 searching = false
             }
-            delay(WeatherConfig.REFRESH_AFTER_MS)
+            // no fix yet (a cold GPS can be slow): look again soon instead of in half an hour
+            delay(if (state.where == Where.NO_FIX) 60_000L else WeatherConfig.REFRESH_AFTER_MS)
         }
     }
     Box(modifier.fillMaxSize()) {
