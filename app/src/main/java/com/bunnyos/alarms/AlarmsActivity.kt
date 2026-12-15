@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import com.bunnyos.pages.PageContext
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun AlarmsPage(ctx: PageContext) {
@@ -65,11 +66,14 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
         if (ringing != null) AlarmRingingScreen(ringing,
             { answerAlarm(activity, ringing, true) }, { answerAlarm(activity, ringing, false) })
         else {
-        // the intro greets every arrival; leaving the page brings it back
+        // the intro greets every arrival, then opens a new alarm by itself; leaving the page brings it back
         var started by remember { mutableStateOf(false) }
-        LaunchedEffect(active) { if (!active) started = false }
+        LaunchedEffect(active) {
+            if (!active) started = false
+            else if (!started) { delay(1600); started = true }
+        }
         Box {
-        AlarmScreen(canNotify, accessRevision,
+        AlarmScreen(canNotify, accessRevision, startNew = started,
             onRequestNotifications = {
                 if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     if (prefs.getBoolean("asked", false) && !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -82,7 +86,7 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
             },
             onRequestExact = { openAccess(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) },
             onClose = onClose)
-        if (!started) AlarmWelcome { started = true }
+        if (!started) AlarmWelcome()
         }
         }
     }
