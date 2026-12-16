@@ -12,6 +12,8 @@ import com.bunnyos.face.ClockWorld
 import com.bunnyos.face.FacePage
 import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.ClockScene
+import com.bunnyos.friends.FriendsNav
+import com.bunnyos.friends.FriendsPage
 import com.bunnyos.game.GamesSection
 import com.bunnyos.game.GamesWorld
 import com.bunnyos.heart.HeartPage
@@ -89,6 +91,7 @@ object PageRegistry {
         BunnyPage("heart", vertical = { Vertical(2, heartPage.intValue) }) { ctx ->
             HeartPage(ctx.active) { heartPage.intValue = it }
         },
+        BunnyPage("friends", scroll = { FriendsNav.step?.invoke(it) }) { ctx -> FriendsPage(ctx.active) },
     )
 
     const val HOME = 0
