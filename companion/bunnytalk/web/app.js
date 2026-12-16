@@ -34,7 +34,7 @@ function showNotes(notes,expected){
   });$('notes').replaceChildren(...cards);
 }
 async function reconcile(){
-  if(!member||busy)return;const who=member,expected=epoch;busy=true;$('send').disabled=true;$('logout').disabled=true;
+  if(!member||busy)return;const who=member,expected=epoch;let rejected=null;busy=true;$('send').disabled=true;$('logout').disabled=true;
   try{
     const pending=(await list()).filter(x=>x.member===who);
     for(const item of pending){
@@ -44,16 +44,17 @@ async function reconcile(){
         const blob=await(await api('fixture')).blob();if(expected!==epoch)return;
         await api('messages',{method:'POST',headers:{'Content-Type':'audio/wav','X-Client-Id':item.id,'X-Recipients':'child'},body:blob});
         await del(item.id);
-      }catch(e){if([400,403,409,410,422].includes(e.status)){status('Test note rejected; remove it before retrying: '+e.message);break;}throw e;}
+      }catch(e){if([400,403,409,410,422].includes(e.status)){rejected=e.message;break;}throw e;}
     }
     const result=await(await api('messages')).json();showNotes(result.messages,expected);
-    if(expected===epoch)status('Inbox updated');
+    if(expected===epoch)status(rejected?'Queued test note rejected: '+rejected+'; discard it or reconnect.':'Inbox updated');
   }catch(e){if(expected===epoch){if(e.status===401)signedOut();status(e.status===401?'Session expired. Reconnect.':'Offline or unavailable. Pending notes stay queued. '+e.message);}}
   finally{busy=false;$('send').disabled=false;$('logout').disabled=false;try{if(member)$('pending').textContent=(await list()).filter(x=>x.member===member).length+' queued';}catch{status('Local storage unavailable');}}
 }
 $('login').querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const token=$('token').value;$('token').value='';try{await api('login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});await enter();}catch(e){status('Connection failed: '+e.message);}});
 $('send').addEventListener('click',async()=>{if(!member||busy)return;try{await put({id:crypto.randomUUID(),member,created:Date.now()});await reconcile();}catch(e){status('Unable to save pending note: '+e.message);}});
 $('refresh').addEventListener('click',reconcile);
+$('discard').addEventListener('click',async()=>{if(!member||busy)return;const who=member;try{for(const x of await list())if(x.member===who)await del(x.id);status('Queued test notes discarded');await reconcile();}catch(e){status('Discard failed: '+e.message);}});
 $('logout').addEventListener('click',async()=>{const who=member;try{await api('logout',{method:'POST'});for(const x of await list())if(x.member===who)await del(x.id);signedOut();status('Disconnected');}catch(e){status('Disconnect failed; retry online. '+e.message);}});
 window.addEventListener('online',reconcile);document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcile();});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>status('Offline shell unavailable'));
