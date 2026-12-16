@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import com.bunnyos.R
 import com.bunnyos.face.ClockPalette
 import com.bunnyos.face.rememberFrames
+import com.bunnyos.ootd.OotdArt
 import com.bunnyos.pages.PageContext
 import kotlin.math.PI
 import kotlin.math.cos
@@ -48,6 +49,7 @@ internal enum class Splash(val title: String) {
     RACE("Race"),
     HURDLES("Hurdles"),
     MAZE("A-Maze-zing"),
+    OOTD("OOTD"),
 }
 
 /** A full-screen splash; tapping it starts the game. */
@@ -130,6 +132,7 @@ private object SplashArt {
             Splash.RACE -> flat(c, s, 0xffcf3d30.toInt(), 0xffac2728.toInt())
             Splash.HURDLES -> flat(c, s, 0xfff09a58.toInt(), 0xffc66839.toInt())
             Splash.MAZE -> flat(c, s, 0xfff48aab.toInt(), 0xffe0587f.toInt())
+            Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
         }
         val bob = sin(t * 1.7f) * s * 0.008f
         c.save()
@@ -142,6 +145,7 @@ private object SplashArt {
             Splash.RACE -> race(c, s)
             Splash.HURDLES -> hurdles(c, s)
             Splash.MAZE -> maze(c, s, t)
+            Splash.OOTD -> ootd(c, s)
         }
         c.restore()
         when (splash) {
@@ -152,6 +156,7 @@ private object SplashArt {
             Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
             Splash.HURDLES -> name(c, s, splash.title, 0xff203139.toInt(), 0xff203139.toInt(), false)
             Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.55f, 0.135f, 0.38f, 0.12f)
+            Splash.OOTD -> name(c, s, splash.title, 0xFFB0305F.toInt(), 0xFF8E2349.toInt(), false, baseline = 0.87f, size = 0.13f, width = 0.5f)
         }
     }
 
@@ -411,6 +416,12 @@ private object SplashArt {
         val cell = hurdler.width / 5
         src.set(cell * 2, cell * 2, cell * 3, cell * 3)
         picture(c, hurdler, src, s * 0.5f, s * 0.36f, s * 0.64f, 0f, 255)
+    }
+
+    private fun ootd(c: Canvas, s: Float) {
+        val pim = OotdArt.splash ?: return
+        box.set(s * 0.255f, s * 0.06f, s * 0.745f, s * 0.06f + s * 0.49f * pim.height / pim.width)
+        c.drawBitmap(pim, null, box, body)
     }
 
     private fun maze(c: Canvas, s: Float, t: Float) {

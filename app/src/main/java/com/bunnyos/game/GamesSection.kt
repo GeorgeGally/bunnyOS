@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import com.bunnyos.ootd.DressUp
+import com.bunnyos.ootd.OotdArt
+import com.bunnyos.ootd.OotdWorld
 import com.bunnyos.pages.Loop
 import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.Vertical
@@ -40,7 +43,8 @@ object GamesWorld {
     const val RACE = 4
     const val HURDLES = 5
     const val MAZE = 6
-    const val PAGES = 7
+    const val OOTD = 7
+    const val PAGES = 8
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
     var goal by mutableIntStateOf(STAR_GARDEN)
@@ -57,6 +61,7 @@ object GamesWorld {
         RACE -> RaceWorld.game.phase == CircuitPhase.PLAYING
         HURDLES -> HurdleWorld.game.phase == HurdlePhase.PLAYING
         MAZE -> false
+        OOTD -> OotdWorld.playing
         else -> false
     }
 
@@ -75,6 +80,7 @@ object GamesWorld {
                 STAR_GARDEN -> StarGardenWorld.scroll(dir)
                 SKI -> SkiWorld.scroll(dir)
                 RACE -> RaceWorld.scroll(dir)
+                OOTD -> OotdWorld.crown(dir)
             }
             return
         }
@@ -119,6 +125,9 @@ fun GamesSection(ctx: PageContext) {
         }
         layer(GamesWorld.MAZE) {
             GameLayer(it, Splash.MAZE, init = {}, idle = { MazeWorld.game.phase == MazePhase.HOME }, start = MazeWorld::start) { MazePage(it) }
+        }
+        layer(GamesWorld.OOTD) {
+            GameLayer(it, Splash.OOTD, init = OotdArt::refresh, idle = { !OotdWorld.playing }, start = OotdWorld::start, onLeave = OotdWorld::leave) { DressUp(it.active) }
         }
     }
 }
