@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.CancellationException
@@ -92,6 +94,22 @@ private class TalkAudio(private val context:Context){
             r.setAudioEncodingBitRate(48000);r.setOutputFile(f.absolutePath);r.prepare();r.start();startAt=SystemClock.elapsedRealtime();true
         }catch(_:Exception){cancel();false}
     }
+    private var viz:android.media.audiofx.Visualizer?=null
+    private var vizBroken=false
+    private val wave=ByteArray(1024)
+    /** Loudness of what is playing right now in 0..1, or null when the platform will not say. */
+    fun playLevel():Float?{
+        val p=player?:return null
+        if(vizBroken)return null
+        if(viz==null)try{viz=android.media.audiofx.Visualizer(p.audioSessionId).apply{captureSize=android.media.audiofx.Visualizer.getCaptureSizeRange()[0].coerceAtMost(wave.size);enabled=true}}catch(_:Throwable){vizBroken=true;return null}
+        val v=viz?:return null
+        return try{
+            val n=captureSizeOf(v);if(v.getWaveForm(wave)!=android.media.audiofx.Visualizer.SUCCESS)return null
+            var lo=255;var hi=0;for(i in 0 until n){val b=wave[i].toInt() and 0xFF;if(b<lo)lo=b;if(b>hi)hi=b}
+            Grille.levelOfWave(hi-lo)
+        }catch(_:Throwable){vizBroken=true;null}
+    }
+    private fun captureSizeOf(v:android.media.audiofx.Visualizer)=v.captureSize.coerceAtMost(wave.size)
     fun level():Float=runCatching{(recorder?.maxAmplitude?:0)/16000f}.getOrDefault(0f).coerceIn(0f,1f)
     fun finish():ByteArray?{
         val r=recorder?:return null;val f=raw;recorder=null;raw=null
@@ -99,7 +117,7 @@ private class TalkAudio(private val context:Context){
         catch(_:Exception){null}finally{runCatching{r.release()};f?.delete();releaseFocus()}
     }
     fun cancel(){recorder?.let{runCatching{it.stop()};runCatching{it.release()}};recorder=null;raw?.delete();raw=null;stopPlayer()}
-    fun stopPlayer(){player?.let{runCatching{it.release()}};player=null;playedFile?.delete();playedFile=null;releaseFocus()}
+    fun stopPlayer(){viz?.let{runCatching{it.release()}};viz=null;vizBroken=false;player?.let{runCatching{it.release()}};player=null;playedFile?.delete();playedFile=null;releaseFocus()}
     fun play(bytes:ByteArray,ended:()->Unit,failed:()->Unit){
         cancel()
         if(!acquireFocus{stopPlayer();failed()}){failed();return}
@@ -125,6 +143,11 @@ private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
     }
 }.getOrDefault(emptyList())
 private fun name(id:String)=when(id){"parent-a"->"Dad";"parent-b"->"Mum";else->"You"}
+/** The crown and vertical swipes: one detent moves the recipient one place along the arc. */
+internal object TalkWorld{
+    var handler:((Int)->Unit)?=null
+    fun scroll(dir:Int){handler?.invoke(dir)}
+}
 @Composable
 internal fun TalkPage(ctx:PageContext){
     val activity=LocalActivity.current as ComponentActivity
@@ -269,17 +292,26 @@ internal fun TalkPage(ctx:PageContext){
         }catch(_:Exception){status="Unable to play offline"}finally{busy=false}}
     }
     val unread=notes.firstOrNull{it.sender!="child"&&!it.listened}
+    val unreadCount=notes.count{it.sender!="child"&&!it.listened}
     val demo by produceState<String?>(null){if(BuildConfig.DEBUG)while(true){value=runCatching{File(context.filesDir,"talk-demo").readText().trim()}.getOrNull();delay(400)}}
-    val animate=available&&(recording||undoId!=null||unread!=null)||demo!=null
+    val animate=available&&(recording||undoId!=null||unread!=null||playingId!=null)||demo!=null
     LaunchedEffect(animate){while(animate){withFrameNanos{t=it/1e9f}}}
-    LaunchedEffect(recording){levels=emptyList();while(recording){levels=(levels+audio.level()).takeLast(30);delay(70)}}
+    LaunchedEffect(recording,playingId!=null,available){levels=emptyList();while(available&&(recording||playingId!=null)){val v=if(recording)audio.level() else audio.playLevel()?:Grille.playbackLevel(SystemClock.elapsedRealtime()/1000f);levels=(levels+v).takeLast(30);delay(70)}}
     LaunchedEffect(status){if(status.isNotBlank()){delay(3500);status=""}}
     val awayPx=with(LocalDensity.current){48.dp.toPx()}
     val beginNow by rememberUpdatedState<(Boolean)->Boolean>({begin(it)})
     val stopNow by rememberUpdatedState<(Boolean)->Unit>({stopCapture(it)})
     val cancelNow by rememberUpdatedState<()->Unit>({cancel()})
+    val waitingNow by rememberUpdatedState<()->Boolean>({unread!=null||playingId!=null})
+    val playNow by rememberUpdatedState<()->Unit>({(notes.firstOrNull{it.id==playingId}?:unread)?.let(::play)})
     val gesture=Modifier.pointerInput(Unit){awaitEachGesture{
         val down=awaitFirstDown(requireUnconsumed=false)
+        if(waitingNow()){
+            var result=0
+            withTimeoutOrNull(260){result=if(waitForUpOrCancellation()!=null)1 else 2}
+            if(result==1){playNow();return@awaitEachGesture}
+            if(result==2)return@awaitEachGesture
+        }
         if(!beginNow(true))return@awaitEachGesture
         var away=false;var released=false
         try{
@@ -295,13 +327,15 @@ internal fun TalkPage(ctx:PageContext){
     }}
     val sentAgo=if(undoId!=null)((SystemClock.elapsedRealtime()-sentAt)/1000f).coerceAtLeast(0f) else -1f
     val problem=listOf("Offline","Could not","unavailable","not allowed","Unable","Ask a parent","Too many","Try again","not sent").any{status.contains(it)}
+    val stepBy by rememberUpdatedState<(Int)->Unit>{dir->if(available&&!recording&&!inbox&&identity!=null){val to=Recipient.step(Recipient.of(toMum,toDad),dir);if(to.mum!=toMum||to.dad!=toDad){toMum=to.mum;toDad=to.dad;view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)}}}
+    DisposableEffect(Unit){TalkWorld.handler={stepBy(it)};onDispose{TalkWorld.handler=null}}
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;identity==null->if(challenge==null)TalkMode.PAIR else TalkMode.CODE;inbox->TalkMode.INBOX;else->TalkMode.HOME},
         mum=toMum,dad=toDad,recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
-        unread=unread,hasNotes=notes.isNotEmpty(),playing=playingId!=null,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
+        unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),playing=playingId!=null,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
-        pickMum={if(!recording&&(toDad||!toMum)){toMum=!toMum}},pickDad={if(!recording&&(toMum||!toDad)){toDad=!toDad}},
+        pick={r->if(!recording&&!(r.mum==toMum&&r.dad==toDad)){toMum=r.mum;toDad=r.dad;view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)}},
         undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},
         playUnread={unread?.let(::play)},openInbox={inbox=true;refresh()},closeInbox={inbox=false;audio.cancel();playingId=null},
         discardFailed={store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Discarded"},

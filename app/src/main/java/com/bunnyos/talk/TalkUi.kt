@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -67,10 +70,13 @@ internal data class TalkUi(
     val deleteNote: String? = null,
     val busy: Boolean = false,
     val error: Boolean = false,
+    val unreadCount: Int = 0,
+    /** Always-on display: dim, no orange, the grille still. */
+    val ambient: Boolean = false,
 )
 
 internal class TalkActions(
-    val pickMum: () -> Unit = {}, val pickDad: () -> Unit = {}, val undo: () -> Unit = {},
+    val pick: (Recipient) -> Unit = {}, val undo: () -> Unit = {},
     val playUnread: () -> Unit = {}, val openInbox: () -> Unit = {}, val closeInbox: () -> Unit = {},
     val discardFailed: () -> Unit = {}, val pair: () -> Unit = {}, val cancelPair: () -> Unit = {},
     val playNote: (TalkNote) -> Unit = {}, val askDelete: (TalkNote) -> Unit = {}, val confirmDelete: (TalkNote) -> Unit = {},
@@ -135,72 +141,6 @@ private fun DrawScope.undoGlyph(c: Offset, r: Float, color: Color) {
 }
 
 @Composable
-private fun Face(mum: Boolean, selected: Boolean, size: Dp, label: String, onClick: () -> Unit) {
-    val scale by animateFloatAsState(if (selected) 1f else .8f, label = "FaceScale")
-    val glow by animateFloatAsState(if (selected) 1f else 0f, label = "FaceGlow")
-    Canvas(Modifier.size(size).semantics { contentDescription = label + if (selected) ", selected" else "" }
-        .clickable(remember { MutableInteractionSource() }, null, role = Role.Checkbox, onClick = onClick)) {
-        val c = center; val r = this.size.width * .34f * scale
-        if (glow > 0f) drawCircle(Brush.radialGradient(listOf((if (mum) mumPink else dadBlue).copy(alpha = .85f * glow), Color.Transparent), c, this.size.width * .5f), this.size.width * .5f, c)
-        person(mum, c, r)
-    }
-}
-
-@Composable
-private fun Ring(size: Dp, modifier: Modifier = Modifier, label: String, onClick: () -> Unit, art: DrawScope.() -> Unit) {
-    ToyButton(modifier.size(size), label, onClick, art)
-}
-
-@Composable
-private fun RecordButton(ui: TalkUi, t: Float, size: Dp, gesture: Modifier) {
-    val sent = ui.sentAgo >= 0f && !ui.recording
-    val press by animateFloatAsState(if (ui.recording) 1.08f else 1f, label = "RecordScale")
-    Canvas(Modifier.size(size).semantics { contentDescription = "Hold to record, release to send, slide away to cancel" }.then(gesture)) {
-        val w = this.size.width; val c = center; val r = w * .31f * press
-        if (ui.recording) {
-            val n = 30; val levels = ui.levels
-            for (i in 0 until n) {
-                val a = (i / n.toFloat()) * 2 * PI.toFloat() - PI.toFloat() / 2
-                val lv = (levels.getOrElse(levels.size - 1 - (i % maxOf(1, levels.size)).coerceAtMost(maxOf(0, levels.size - 1))) { 0f }).coerceIn(0f, 1f)
-                val len = r * (.08f + .34f * lv) + r * .03f * sin(t * 6f + i)
-                val from = c + Offset(cos(a), sin(a)) * (r * 1.16f)
-                val to = c + Offset(cos(a), sin(a)) * (r * 1.16f + len)
-                drawLine((if (ui.away) soft else recordDeep).copy(alpha = .9f), from, to, r * .09f, StrokeCap.Round)
-            }
-            drawArc(Color(0x33E56F91), -90f, 360f, false, c - Offset(r * 1.08f, r * 1.08f), Size(r * 2.16f, r * 2.16f), style = Stroke(r * .05f))
-            drawArc(recordDeep, -90f, 360f * (ui.elapsed / 30f).coerceIn(0f, 1f), false, c - Offset(r * 1.08f, r * 1.08f), Size(r * 2.16f, r * 2.16f), style = Stroke(r * .05f, cap = StrokeCap.Round))
-        }
-        if (sent) {
-            val p = (ui.sentAgo / .9f).coerceIn(0f, 1f)
-            if (p < 1f) drawCircle(mint.copy(alpha = .7f * (1f - p)), r * (1.1f + .7f * p), c, style = Stroke(r * .1f * (1f - p)))
-        }
-        val tone = when { ui.away -> Triple(Color(0xFFF2EEEC), Color(0xFFD9D0CD), Color(0xFFB9ADA9)); sent -> Triple(Color.White, mint, Color(0xFF93BE9C)); ui.recording -> Triple(Color(0xFFFFD3DF), recordDeep, Color(0xFFBC4A6B)); else -> Triple(Color(0xFFFFE3EB), record, Color(0xFFD9779A)) }
-        val pop = if (sent) 1f + .08f * sin((ui.sentAgo * 5f).coerceAtMost(PI.toFloat())) else 1f
-        ball(c, r * pop, tone.first, tone.second, tone.third)
-        if (sent) check(c, r * .8f, Color.White) else if (!ui.recording) mic(c, r * .9f, Color.White)
-        else drawRoundRect(Color.White, c - Offset(r * .24f, r * .24f), Size(r * .48f, r * .48f), androidx.compose.ui.geometry.CornerRadius(r * .14f))
-        if (ui.pending > 0 && !sent && !ui.recording) drawCircle(Color(0xFFF6C24F), r * .13f, c + Offset(r * .72f, -r * .72f))
-    }
-}
-
-@Composable
-private fun BubbleButton(modifier: Modifier, unread: TalkNote?, playing: Boolean, t: Float, size: Dp, onClick: () -> Unit) {
-    val pulse = if (unread != null) 1f + .06f * sin(t * 4f) else 1f
-    val label = if (unread != null) "Play new message" else "Voice notes"
-    Canvas(modifier.size(size).semantics { contentDescription = label }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick)) {
-        val c = center + Offset(0f, -this.size.height * .04f); val r = this.size.width * .36f * pulse
-        val body = if (unread == null) Color(0xFFE6DACB) else if (unread.sender == "parent-b") mumPink else dadBlue
-        val rim = if (unread == null) Color(0xFFC9B9A5) else if (unread.sender == "parent-b") Color(0xFFD998B3) else Color(0xFF8CB3CE)
-        val tail = androidx.compose.ui.graphics.Path().apply { moveTo(c.x - r * .5f, c.y + r * .62f); lineTo(c.x - r * .72f, c.y + r * 1.12f); lineTo(c.x - r * .05f, c.y + r * .9f); close() }
-        drawPath(tail, rim)
-        ball(c, r, Color.White, body, rim)
-        if (unread != null) { person(unread.sender == "parent-b", c + Offset(0f, r * .02f), r * .62f) }
-        else for (k in -1..1) drawCircle(Color.White, r * .1f, c + Offset(k * r * .34f, 0f))
-        if (playing) drawArc(Color(0xFF7BBF8B), -90f, 360f, false, c - Offset(r * 1.2f, r * 1.2f), Size(r * 2.4f, r * 2.4f), style = Stroke(r * .08f, cap = StrokeCap.Round))
-    }
-}
-
-@Composable
 private fun StatusNote(text: String, error: Boolean, modifier: Modifier) {
     if (text.isBlank()) return
     Box(modifier.background(if (error) Color(0xFFFFE3E3) else Color(0xFFFFF9EF), androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp)) { Soft(text, 11, if (error) Color(0xFFB4455F) else ink) }
@@ -230,29 +170,21 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFFFFF8EE), cream, creamDeep)))) {
         val s = minOf(maxWidth, maxHeight)
         fun place(cx: Float, cy: Float, size: Dp) = Modifier.offset(maxWidth * cx - size / 2, maxHeight * cy - size / 2)
-        val hit = maxOf(48.dp, s * .26f)
+        val centred = Modifier.size(s).align(Alignment.Center)
         when (ui.mode) {
             TalkMode.SETUP_NEEDED -> {
-                Canvas(Modifier.size(s * .5f).then(place(.5f, .45f, s * .5f))) { person(true, center, size.width * .36f) }
-                Box(Modifier.fillMaxWidth().offset(y = maxHeight * .7f), contentAlignment = Alignment.Center) { Soft("Ask a parent", 14, soft) }
+                GrilleFace(ui.copy(error = true), t, centred)
+                Box(Modifier.fillMaxWidth().offset(y = maxHeight * .8f), contentAlignment = Alignment.Center) { Soft("Ask a parent", 14, soft) }
             }
             TalkMode.PAIR -> {
-                val bs = s * .42f
-                ToyButton(Modifier.size(bs).then(place(.5f, .5f, bs)), "Pair with family", a.pair) { drawLinkGlyph() }
+                GrilleFace(ui, t, centred, extras = { _, _ -> pairButton(ui.busy, t) })
+                val hit = s * .46f
+                Box(place(.5f, .5f, hit).size(hit).semantics { contentDescription = "Pair with family" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.pair))
             }
             TalkMode.CODE -> {
-                Canvas(Modifier.fillMaxSize()) {
-                    val c = center; val rr = size.minDimension / 2 - 7.dp.toPx()
-                    drawArc(Color(0x22674557), -90f, 360f, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
-                    drawArc(mumPink, -90f, 360f * ui.codeLeft, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
-                    if (ui.code.length == 6) drawIntoCanvas { cv ->
-                        val big = size.minDimension * .2f
-                        MusicType.draw(cv.nativeCanvas, ui.code.substring(0, 3), c.x, c.y - big * .95f, big, MusicType.Tone.INK, 1f)
-                        MusicType.draw(cv.nativeCanvas, ui.code.substring(3), c.x, c.y + big * .5f, big, MusicType.Tone.INK, 1f)
-                    }
-                }
-                val cs = maxOf(48.dp, s * .2f)
-                ToyButton(Modifier.size(cs).then(place(.5f, .81f, cs)), "Cancel", a.cancelPair) { backArrow() }
+                GrilleFace(ui, t, centred, extras = { _, _ -> codeNumerals(ui.code, ui.codeLeft) })
+                val cs = maxOf(48.dp, s * .15f)
+                ToyButton(Modifier.size(cs).then(place(.5f, .865f, cs)), "Cancel", a.cancelPair) { backArrow() }
             }
             TalkMode.INBOX -> {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = s * .16f, bottom = s * .2f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -273,27 +205,28 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
                 }
             }
             TalkMode.HOME -> {
-                val faceBox = s * .33f
-                Box(place(.3f, .265f, faceBox).size(faceBox)) { Face(true, ui.mum, faceBox, "Mum", a.pickMum) }
-                Box(place(.7f, .265f, faceBox).size(faceBox)) { Face(false, ui.dad, faceBox, "Dad", a.pickDad) }
-                val rs = s * .5f
-                Box(place(.5f, .555f, rs).size(rs)) { RecordButton(ui, t, rs, gesture) }
-                val slot = maxOf(48.dp, s * .21f)
-                val bottom = place(.5f, .845f, slot)
+                GrilleFace(ui, t, centred)
+                val arcR = s * .45f
+                val strip = s * .2f
+                Box(Modifier.offset(maxWidth / 2 + s * .3f, maxHeight / 2 - s * .3f).size(strip, s * .6f)
+                    .semantics { contentDescription = "Who to send to" }
+                    .pointerInput(Unit) { detectTapGestures { o -> a.pick(Recipient.atHeight((o.y - size.height / 2f) / arcR.toPx())) } })
+                val area = s * .72f
+                Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
+                val slot = maxOf(48.dp, s * .14f)
+                val bottom = place(.5f, .87f, slot)
                 if (ui.sentAgo >= 0f && !ui.recording) {
                     val left = (1f - ui.sentAgo / 5f).coerceIn(0f, 1f)
-                    Box(bottom.size(slot)) {
-                        Canvas(Modifier.fillMaxSize()) { drawArc(mint, -90f, 360f * left, false, Offset(2f, 2f), Size(size.width - 4f, size.height - 4f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round)) }
-                        ToyButton(Modifier.fillMaxSize(), "Undo send", a.undo) { undoGlyph(Offset.Zero, 1f, plum) }
+                    Canvas(bottom.size(slot).semantics { contentDescription = "Undo send" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.undo)) {
+                        drawArc(toyOrange, -90f, 360f * left, false, Offset(2f, 2f), Size(size.width - 4f, size.height - 4f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+                        withTransform({ translate(center.x, center.y); scale(size.width * .25f, size.width * .25f, Offset.Zero) }) { undoGlyph(Offset.Zero, 1f, toyOrange) }
                     }
                 } else if (!ui.recording) {
-                    if (ui.failed > 0) ToyButton(bottom.size(slot), "Discard unsent notes", a.discardFailed) { drawCircle(Color(0xFFE56F91), .3f); drawLine(Color.White, Offset(0f, -.16f), Offset(0f, .04f), .1f, StrokeCap.Round); drawCircle(Color.White, .05f, Offset(0f, .17f)) }
-                    else if (ui.unread != null) BubbleButton(bottom, ui.unread, ui.playing, t, slot, a.playUnread)
-                    else if (ui.hasNotes) BubbleButton(bottom, null, ui.playing, t, slot, a.openInbox)
+                    if (ui.failed > 0) ToyButton(bottom.size(slot), "Discard unsent notes", a.discardFailed) { drawCircle(toyOrange, .36f); drawLine(Color.White, Offset(0f, -.18f), Offset(0f, .05f), .12f, StrokeCap.Round); drawCircle(Color.White, .065f, Offset(0f, .2f)) }
+                    else if (ui.hasNotes && ui.unread == null) ToyButton(bottom.size(slot * .8f).offset(slot * .1f, slot * .1f), "Voice notes", a.openInbox) { for (k in -1..1) drawCircle(Color(0xFFB9ADA3), .09f, Offset(k * .3f, 0f)) }
                 }
             }
         }
-        StatusNote(ui.status, ui.error, Modifier.align(Alignment.TopCenter).padding(top = s * .02f))
     }
 }
 
@@ -303,12 +236,14 @@ internal fun demoUi(name: String, t: Float): TalkUi {
     val wave = List(30) { (.35f + .35f * sin(it * .7f + t * 5f)).coerceIn(0f, 1f) }
     return when (name) {
         "mum" -> TalkUi(mum = true, dad = false)
+        "ambient" -> TalkUi(ambient = true)
         "both" -> TalkUi(mum = true, dad = true)
         "recording" -> TalkUi(recording = true, levels = wave, elapsed = 7f)
         "away" -> TalkUi(recording = true, away = true, levels = wave, elapsed = 3f, status = "Release to cancel")
         "sent" -> TalkUi(sentAgo = 1.4f + (t % 3f), hasNotes = true)
-        "incoming" -> TalkUi(unread = notes[0], hasNotes = true)
-        "incoming-mum" -> TalkUi(mum = true, dad = false, unread = notes[0].copy(sender = "parent-b"), hasNotes = true)
+        "sent-pulse" -> TalkUi(sentAgo = .5f, hasNotes = true)
+        "incoming" -> TalkUi(unread = notes[0], unreadCount = 2, hasNotes = true)
+        "playing" -> TalkUi(unread = notes[0], unreadCount = 2, playing = true, levels = wave, hasNotes = true)
         "pair" -> TalkUi(mode = TalkMode.PAIR)
         "code" -> TalkUi(mode = TalkMode.CODE, code = "042917", codeLeft = .62f)
         "setup" -> TalkUi(mode = TalkMode.SETUP_NEEDED)
