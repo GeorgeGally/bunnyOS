@@ -20,8 +20,15 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import org.json.JSONObject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.TimeUnit
 
+internal object TalkSignals {
+    val revision=MutableStateFlow(0L)
+    val focused=MutableStateFlow(false)
+    fun changed(){revision.update{it+1}}
+}
 internal object TalkJobs {
     const val TAG="bunnytalk-send"
     private val network=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -118,5 +125,6 @@ class TalkPushService:FirebaseMessagingService(){
             .setContentTitle("BunnyTalk").setContentText("New family voice note").setContentIntent(action)
             .setAutoCancel(true).setLocalOnly(true).setVisibility(Notification.VISIBILITY_PRIVATE).build()
         manager.notify("bunnytalk",id.hashCode(),n)
+        TalkSignals.changed()
     }
 }
