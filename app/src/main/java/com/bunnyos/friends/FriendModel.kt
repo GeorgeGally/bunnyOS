@@ -1,0 +1,422 @@
+package com.bunnyos.friends
+
+import com.bunnyos.friends.ToyMesh.Point
+import kotlin.math.*
+
+/** Original vinyl figures. The face, ears, feet and accessories all share the same depth buffer. */
+internal class FriendModel(private val look: Look) : ToyParts() {
+    private val hasHat = look.hat != Hat.NONE
+    private val bunny = look.animal == Animal.BUNNY
+    private val cat = look.animal == Animal.CAT
+    private val calico = look.animal == Animal.CALICO
+    private val fox = look.animal == Animal.FOX
+    private val wolf = look.animal == Animal.WOLF
+    private val cub = look.animal == Animal.CUB
+    private val sprout = look.animal == Animal.SPROUT
+    private val pear = look.animal == Animal.PEAR
+
+    private fun fur(x: Float, y: Float): Int {
+        if (look.coat != Coat.SORBET) return look.coat.rgb
+        val aqua = mix(0x95efc5, 0x81caff, .48f + .58f * x)
+        return mix(aqua, 0xc897fb, .45f * y + .32f * x)
+    }
+
+    private fun head() {
+        // A broad, slightly flattened chin and a narrower forehead.
+        val patterned = cat || wolf || calico || fox
+        mesh.sweep(if (patterned) 64 else 40, if (patterned) 112 else 72) { t, a, b ->
+            val v = -cos(t * PI_F)
+            val radius = sin(t * PI_F).pow(.81f)
+            val cheek = if (wolf) {
+                val tuft = max(0f, 1f - abs(v - .25f) * 4f) + max(0f, 1f - abs(v - .57f) * 6f)
+                .095f * tuft * a.pow(6)
+            } else 0f
+            val x = a * radius * (1f + .13f * v + cheek)
+            val y = .79f * v
+            val z = .735f * b * radius
+            var color = fur(x, y)
+            if ((cat || fox) && b > 0) {
+                val dx = (abs(x) - .36f) / .38f
+                val dy = (y - .13f) / .48f
+                val bib = min(dx * dx + dy * dy, (x / .7f).pow(2) + ((y - .32f) / .26f).pow(2))
+                val accent = when {
+                    fox -> mix(0xffe4a7, CREAM, y * 2.1f + .24f)
+                    look.coat == Coat.ROSE -> 0xb7edda
+                    else -> mix(color, CREAM, .67f)
+                }
+                color = mix(color, accent, (1.17f - bib) * 3f)
+            }
+            if (calico) {
+                val patch = ((abs(x) - .71f) / .57f).pow(2) + ((y + .52f) / (if (x < 0) .64f else .49f)).pow(2)
+                color = mix(CREAM, if (x < 0) 0x734736 else color, (1.05f - patch) * 8f)
+            }
+            if (wolf && b > 0) {
+                val mask = ((abs(x) - .355f) / .359f).pow(2) + ((y - .128f) / .52f).pow(2)
+                color = mix(color, CREAM, max((1.1f - mask) * 5f, (v - .18f) * 10f))
+            }
+            if (!bunny && b > 0) color = blush(color, x, y)
+            Point(x, y, z, color)
+        }
+        if (bunny) {
+            mesh.sweep(32, 60) { t, a, b ->
+                val v = -cos(t * PI_F)
+                val r = sin(t * PI_F).pow(.81f)
+                val x = .77f * a * r * (1f + .12f * v)
+                val y = .105f + .54f * v
+                Point(x, y, .35f + .47f * r * b, blush(CREAM, x, y))
+            }
+        } else if (!sprout) {
+            oval(0f, .225f, .692f, .292f, .224f, if (wolf) .237f else .161f, CREAM, rings = 18)
+        }
+    }
+
+    private fun blush(color: Int, x: Float, y: Float): Int {
+        val r = ((abs(x) - .54f) / .184f).pow(2) + ((y - .225f) / .128f).pow(2)
+        return mix(color, 0xff718e, .55f * exp(-r))
+    }
+
+    private fun ear(side: Float) {
+        val outer = if (bunny && side < 0 && look.coat == Coat.SORBET) 0xffaac4 else fur(side * .63f, -.8f)
+        val inner = if (cat && look.coat == Coat.ROSE) 0x8ce4ce else 0xffa6b5
+        when (look.animal) {
+            Animal.BUNNY -> {
+                // Roll the rim into the recessed pink part of the ear.
+                mesh.sweep(38, 60) { t, a, b ->
+                    val v = -cos(PI_F * t)
+                    val r = sin(PI_F * t).pow(.84f)
+                    val u = .213f * a * r * (1f - .08f * v)
+                    val inset = if (b > 0) (1f - (u / .134f).pow(2) - (v / .81f).pow(2)).coerceAtLeast(0f) else 0f
+                    Point(side * (.392f - .105f * v) + u, -.85f + .33f * v, .169f * r * b + .055f - .061f * inset,
+                        mix(outer, mix(0xe37e9b, inner, inset * 1.7f), inset * 5f))
+                }
+            }
+            Animal.CAT, Animal.CALICO, Animal.WOLF, Animal.FOX -> {
+                for (inside in listOf(false, true)) mesh.sweep(18, 24) { t, a, b ->
+                    val v = -cos(PI_F * t)
+                    val r = sin(PI_F * t).pow(if (wolf) 1.15f else .85f) * (1f + (if (wolf) .63f else .41f) * v)
+                    val w = if (inside) .197f else .322f
+                    Point(side * (.66f - .072f * v) + w * r * a,
+                        -.742f + (if (inside) .309f else .438f) * v,
+                        if (inside) .133f + .148f * r * b else .249f * r * b,
+                        if (inside) inner else if (calico && side < 0) 0x734736 else outer)
+                }
+            }
+            Animal.BEAR, Animal.CUB, Animal.PEAR -> {
+                val radius = when {
+                    cub -> .324f
+                    pear -> .295f
+                    else -> .375f
+                }
+                val x = side * when {
+                    cub -> .526f
+                    pear -> .608f
+                    else -> .701f
+                }
+                val y = -1.18f + radius
+                oval(x, y, -.045f, radius, radius, .214f, outer, rings = 18)
+                oval(x, y, .101f, radius * .65f, radius * .65f, .096f,
+                    if (cub) CREAM else 0xffb2ae, rings = 14)
+            }
+            Animal.SPROUT -> Unit
+        }
+    }
+
+    private fun face() {
+        val eyeZ = if (bunny) .763f else .686f
+        val noseZ = when {
+            bunny -> .824f
+            wolf -> .93f
+            else -> .853f
+        }
+        for (side in listOf(-1f, 1f)) {
+            val x = side * .365f
+            oval(x, .073f, eyeZ, .108f, .132f, .074f, INK, rings = 14)
+            oval(x - .033f, .018f, eyeZ + .063f, .024f, .026f, .012f, 0xffffff)
+            if (pear) oval(side * .462f, -.014f, eyeZ + .014f, .016f, .048f, .016f, INK, side * .78f)
+            if (cat || calico) for (i in -1..1) {
+                cord(INK, .016f, rows = 8) { t ->
+                    val u = if (side > 0f) t else 1f - t
+                    Bend(side * (.674f + .212f * u), .24f + i * (.066f + .049f * u),
+                        .547f - .091f * u, -PI_F / 2, min(1f, sin(PI_F * t) * 6f))
+                }
+            }
+            if (wolf) for (i in 0..1) {
+                oval(side * (.527f + .058f * i), .217f + .039f * i, .625f - .031f * i,
+                    .018f, .013f, .014f, 0x9c5c53)
+            }
+            if (!sprout) cord(INK, .0195f) { t ->
+                val a = .12f + (PI_F - .38f) * t
+                val u = .061f * (1f - cos(a))
+                Bend(side * u, .242f + .052f * sin(a),
+                    noseZ - .009f - (if (bunny) .2f else .67f) * u * u, -side * a)
+            }
+        }
+        if (sprout) {
+            smile(.257f, .707f, .127f, .05f)
+            return
+        }
+        oval(0f, .209f, noseZ - .007f, .018f, .063f, .021f, INK)
+        val noseColor = if (bunny || cat || calico || fox) PINK else INK
+        mesh.sweep(12, 20) { t, a, b ->
+            val v = -cos(t * PI_F)
+            val r = sin(t * PI_F)
+            Point(a * r * .092f * (1f - .25f * v), .149f + v * .062f, noseZ + b * r * .058f, noseColor)
+        }
+    }
+
+    private fun body() {
+        mesh.sweep(32, 52) { t, a, b ->
+            val v = -cos(t * PI_F)
+            val r = sin(t * PI_F) * (1f + .175f * v)
+            val x = .55f * r * a
+            val y = 1.107f + .586f * v
+            val coat = if (calico) 0x548b78 else fur(x, y)
+            val shadow = ((1.11f - y) * .56f).coerceIn(0f, .26f)
+            Point(x, y, .46f * b * r, mix(coat, 0x613452, shadow))
+        }
+        if (!calico) oval(0f, 1.177f, .271f, .355f, .426f, .235f, CREAM, rings = 28)
+        for (side in listOf(-1f, 1f)) {
+            val sleeve = if (calico) CREAM else fur(.59f * side, 1.18f)
+            when {
+                fox && side < 0f -> {
+                    oval(-.559f, 1.015f, .142f, .181f, .341f, .186f, sleeve, 1.31f, 14)
+                    oval(-.813f, 1.076f, .211f, .154f, .155f, .153f, CREAM)
+                }
+                sprout && side > 0f -> {
+                    oval(.634f, .931f, .11f, .176f, .354f, .18f, sleeve, .998f, 14)
+                    oval(.91f, .741f, .166f, .157f, .174f, .16f, CREAM)
+                    oval(.798f, .689f, .21f, .068f, .097f, .081f, CREAM, -.34f)
+                }
+                else -> {
+                    oval(side * .553f, 1.081f, 0f, .175f, .438f, .191f, sleeve, -side * .443f, 14)
+                    oval(side * .705f, 1.37f, .032f, .158f, .18f, .177f, CREAM, -side * .32f)
+                }
+            }
+            val boot = if (calico) CREAM else fur(.41f * side, 1.78f)
+            oval(side * .269f, 1.621f, 0f, .231f, .323f, .25f, boot, rings = 14)
+            oval(side * .274f, 1.827f, .067f, .248f, .196f, .321f, boot, rings = 14)
+        }
+    }
+
+    private fun tail() {
+        if (sprout) return
+        if (!(cat || calico || wolf || fox)) {
+            val r = if (bunny) .235f else .16f
+            oval(0f, 1.37f, -.446f, r, r, r, if (bunny) CREAM else fur(0f, 1.37f), rings = 14)
+            return
+        }
+        mesh.sweep(32, 22) { t, a, b ->
+            val u = 1f - t
+            val angle = 1.43f * u
+            val width = if (wolf || fox) .268f else .204f
+            val radius = width * sin(PI_F * t).pow(if (wolf) .86f else .5f) * (.72f + u * .64f)
+            val base = fur(.6f, 1.48f)
+            val color = when {
+                calico -> mix(mix(CREAM, base, (u - .31f) * 20f), 0x734736, (u - .68f) * 14f)
+                fox -> mix(base, 0xa2e5fa, (u - .55f) * 8f)
+                else -> mix(base, CREAM, (u - .61f) * 9f)
+            }
+            Point(.135f + (.806f + radius * a) * sin(angle), .741f + (.759f + radius * a) * cos(angle),
+                -.42f + b * radius, color)
+        }
+    }
+
+    private fun smile(y: Float, z: Float, width: Float, rise: Float, depth: Float = .01f) {
+        cord(INK, .018f) { t ->
+            val v = t * 2f - 1f
+            Bend(width * v, y - rise * v * v, z - depth * v * v,
+                -PI_F / 2f - atan(2f * rise * v / width), min(1f, sin(PI_F * t) * 7f))
+        }
+    }
+
+    private fun pendant() {
+        // Enamel pendant seated on the belly patch.
+        oval(0f, 1.066f, .499f, .156f, .188f, .051f, 0xc58c46)
+        oval(0f, 1.066f, .543f, .108f, .142f, .058f, 0x00a799)
+        oval(-.029f, 1.024f, .596f, .02f, .039f, .01f, CREAM, .54f)
+    }
+
+    private fun starFox(portrait: Boolean) {
+        // Five tapered points and a puffed centre, pinned to the wand and forehead.
+        fun star(x: Float, y: Float, z: Float, r: Float) {
+            for (i in 0..4) {
+                val a = i * 2f * PI_F / 5f
+                oval(x + .449f * r * sin(a), y - .449f * r * cos(a), z,
+                    .229f * r, .587f * r, .19f * r, GOLD, a)
+            }
+            oval(x, y, z, .489f * r, .489f * r, .289f * r, 0xffce4e)
+        }
+        star(0f, -.468f, .647f, .155f)
+        if (portrait) return
+        oval(-.866f, .915f, .327f, .037f, .527f, .037f, 0x905039, -.24f)
+        star(-.982f, .454f, .338f, .237f)
+    }
+
+    private fun apron() {
+        for (s in listOf(-1f, 1f)) {
+            oval(.251f * s, .916f, .355f, .048f, .201f, .056f, 0x244732, .09f * s)
+            oval(.25f * s, .965f, .402f, .031f, .031f, .025f, GOLD)
+        }
+        // A tiny cup on the apron.
+        oval(.116f, 1.219f, .446f, .073f, .067f, .022f, CREAM)
+        oval(.116f, 1.219f, .461f, .042f, .041f, .019f, 0x386548)
+        oval(-.023f, 1.23f, .47f, .131f, .118f, .028f, CREAM)
+        oval(-.023f, 1.172f, .488f, .123f, .029f, .018f, 0x704331)
+    }
+
+    private fun curl() {
+        if (hasHat) return
+        cord(fur(.155f, -.87f), .204f, rows = 26, sides = 20) { t ->
+            val a = -.45f + t * 2.94f
+            Bend(.112f - .322f * cos(a), -.63f - .366f * sin(a), .043f,
+                a - PI_F, sin(PI_F * t).pow(.52f))
+        }
+    }
+
+    private fun headphones() {
+        val aqua = 0x30cfc7
+        cord(aqua, .076f, rows = 38, sides = 12) { t ->
+            val angle = PI_F * t
+            Bend(-1.024f * cos(angle), .087f - .94f * sin(angle), .175f + .155f * sin(angle), angle - PI_F)
+        }
+        for (s in listOf(-1f, 1f)) {
+            oval(.968f * s, .116f, .148f, .156f, .297f, .255f, 0x30385a, rings = 14)
+            oval(1.077f * s, .116f, .148f, .147f, .265f, .253f, aqua, rings = 14)
+            oval(1.196f * s, .116f, .148f, .049f, .152f, .141f, 0xa4f6e6)
+        }
+    }
+
+    private fun cherries() {
+        for (s in listOf(-1f, 1f)) {
+            cord(0x30734e, .022f) { t ->
+                Bend(.64f + s * .152f * t * t, -.736f + .323f * t, .504f - s * .064f * t, -s * t)
+            }
+            val x = .64f + s * .152f
+            val z = .504f - s * .064f
+            oval(x, -.412f, z, .157f, .16f, .148f, 0xee2848, rings = 14)
+            oval(x - .048f, -.468f, z + .128f, .027f, .04f, .009f, 0xffb7ae, .6f)
+        }
+        oval(.514f, -.771f, .501f, .073f, .166f, .058f, 0x57b968, -1.22f)
+    }
+
+    private fun bowTie() {
+        for (s in listOf(-1f, 1f)) {
+            mesh.sweep(18, 22) { t, a, b ->
+                val r = sin(t * PI_F).pow(.57f) * (.52f + .71f * t)
+                Point(s * (.018f + .373f * t), .876f - s * a * r * .213f, .484f + b * r * .107f, 0x34bba2)
+            }
+        }
+        oval(0f, .876f, .529f, .122f, .119f, .122f, 0xffc34e)
+    }
+
+    private fun camera(icon: Boolean) {
+        val navy = 0x333356
+        if (!icon) for (s in listOf(-1f, 1f)) {
+            cord(navy, .033f, rows = 10) { t ->
+                Bend(s * (.375f - .173f * t), .684f + .436f * t, .215f + .357f * t, s * .376f)
+            }
+        }
+        // A rounded case, lens barrel, viewfinder and shutter button.
+        mesh.sweep(24, 36) { t, a, b ->
+            val r = sin(PI_F * t).pow(.38f)
+            Point(.37f * r * sign(a) * abs(a).pow(.48f), 1.263f - .239f * cos(t * PI_F),
+                .502f + .137f * r * sign(b) * abs(b).pow(.48f), 0xffbd51)
+        }
+        oval(0f, 1.266f, .64f, .178f, .178f, .069f, CREAM, rings = 16)
+        oval(0f, 1.266f, .692f, .136f, .136f, .061f, navy, rings = 14)
+        oval(-.034f, 1.227f, .747f, .042f, .042f, .019f, 0x9cdcfb)
+        oval(-.245f, 1.142f, .635f, .07f, .044f, .026f, CREAM)
+        oval(.212f, 1.036f, .506f, .088f, .06f, .072f, navy)
+    }
+
+    private fun accessory(icon: Boolean = false) {
+        val x = .658f
+        val y = -.543f
+        val z = .383f
+        when (look.accessory) {
+            Accessory.NONE -> Unit
+            Accessory.BOW -> {
+                for (s in listOf(-1f, 1f)) {
+                    oval(x + s * .151f, y + s * .05f, z - s * .052f, .149f, .178f, .113f, CHERRY, .32f)
+                    oval(x + s * .081f, y + .141f, z - .025f, .084f, .174f, .071f, 0xdf2f5a, -s * .46f)
+                }
+                oval(x, y, z + .089f, .104f, .101f, .095f, 0xff6780)
+            }
+            Accessory.DAISY -> {
+                for (i in 0..7) {
+                    val angle = PI_F * i / 4
+                    oval(x - .176f * sin(angle), y + .176f * cos(angle), z,
+                        .091f, .139f, .095f, 0xfff8e9, angle)
+                }
+                oval(x, y, z + .068f, .131f, .131f, .111f, GOLD)
+            }
+            Accessory.HEADPHONES -> headphones()
+            Accessory.CHERRIES -> cherries()
+            Accessory.BOW_TIE -> bowTie()
+            Accessory.CAMERA -> camera(icon)
+            Accessory.WINGS -> wings(icon)
+            Accessory.BELL -> bell()
+            Accessory.RAINBOW -> rainbow()
+            Accessory.SATCHEL -> satchel(icon)
+            Accessory.SCARF -> {
+                val neck = .805f
+                val width = .574f
+                val depth = width * .876f
+                mesh.sweep(18, 48) { t, a, b ->
+                    val v = -cos(t * PI_F)
+                    val r = sin(t * PI_F).pow(.52f)
+                    Point(a * width * r, neck + .157f * v - .031f * a * r, b * depth * r, CHERRY)
+                }
+                oval(.358f, neck + .301f, depth - .046f, .121f, .33f, .091f, CHERRY, -.29f)
+                oval(.24f, neck + .037f, depth - .041f, .151f, .153f, .129f, 0xff5e70)
+            }
+        }
+    }
+
+    private fun portrait() {
+        head()
+        ear(-1f)
+        ear(1f)
+        face()
+        when (look.animal) {
+            Animal.SPROUT -> curl()
+            Animal.CUB -> if (!hasHat) {
+                oval(-.019f, -.794f, .104f, .074f, .15f, .075f, fur(0f, -.82f), .84f)
+            }
+            else -> Unit
+        }
+    }
+
+    // The ring uses the same sculpted heads and accessories as the large preview.
+    fun iconMesh(): ToyMesh {
+        when {
+            hasHat -> hat(look.hat)
+            look.glasses != Glasses.NONE -> eyewear(look.glasses, wolf, icon = true)
+            look.accessory != Accessory.NONE -> accessory(icon = true)
+            else -> {
+                portrait()
+                if (calico) hat(Hat.BEANIE)
+                if (fox) starFox(portrait = true)
+            }
+        }
+        mesh.shadeContacts()
+        return mesh
+    }
+
+    fun build(): ToyMesh {
+        portrait()
+        body()
+        tail()
+        when (look.animal) {
+            Animal.WOLF -> if (look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL)) pendant()
+            Animal.FOX -> starFox(portrait = false)
+            Animal.CALICO -> if (look.accessory != Accessory.SATCHEL) apron()
+            else -> Unit
+        }
+        hat(look.hat)
+        eyewear(look.glasses, wolf)
+        accessory()
+        mesh.shadeContacts()
+        return mesh
+    }
+}
