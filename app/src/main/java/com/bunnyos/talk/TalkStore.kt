@@ -1,0 +1,105 @@
+package com.bunnyos.talk
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import android.util.Base64
+import com.bunnyos.BuildConfig
+import org.json.JSONObject
+import java.io.File
+import java.net.URL
+import java.net.HttpURLConnection
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+internal data class TalkIdentity(val id: String, val token: String)
+internal data class PendingTalk(val id: String,val device: String,val recipients: String,val created: Long,val bytes: ByteArray)
+
+internal class TalkStore(context: Context) {
+    private val dir = File(context.noBackupFilesDir,"bunnytalk").apply { mkdirs() }
+    private val outbox = File(dir,"outbox").apply { mkdirs() }
+    companion object { private val lock = Any(); private const val KEY = "bunnytalk-v1"; private val idPattern=Regex("^[a-f0-9-]{36}$") }
+    private fun key(): SecretKey {
+        val ks=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEY,null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(KEY,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+        }.generateKey()
+    }
+    private fun write(file: File,data: ByteArray) = synchronized(lock) {
+        val c=Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key()); updateAAD(file.name.toByteArray()) }
+        val atomic=AtomicFile(file); val stream=atomic.startWrite()
+        try { stream.write(c.iv);stream.write(c.doFinal(data));atomic.finishWrite(stream) }
+        catch(e:Exception){atomic.failWrite(stream);throw e}
+    }
+    private fun read(file: File): ByteArray? = synchronized(lock) {
+        if(!file.exists()&&!File(file.path+".bak").exists())return@synchronized null
+        val b=AtomicFile(file).readFully();require(b.size>=28)
+        Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,b.copyOfRange(0,12)));updateAAD(file.name.toByteArray())
+        }.doFinal(b.copyOfRange(12,b.size))
+    }
+    fun identity(): TalkIdentity? = runCatching {
+        read(File(dir,"identity"))?.let { val j=JSONObject(String(it,Charsets.UTF_8));TalkIdentity(j.getString("id"),j.getString("token")) }
+    }.getOrNull()
+    fun setIdentity(i:TalkIdentity) = synchronized(lock) {
+        clear();write(File(dir,"identity"),JSONObject().put("id",i.id).put("token",i.token).toString().toByteArray())
+    }
+    fun clear() = synchronized(lock) { dir.listFiles()?.forEach { if(it==outbox)it.listFiles()?.forEach { f->f.delete() } else it.delete() }; Unit }
+    fun save(bytes:ByteArray,recipients:String):String = synchronized(lock) {
+        val identity=identity()?:error("Pair watch first");require(bytes.isNotEmpty()&&bytes.size<=2*1024*1024)
+        require(recipients in listOf("parent-a","parent-b","parent-a,parent-b"))
+        val id=UUID.randomUUID().toString()
+        val j=JSONObject().put("id",id).put("device",identity.id).put("recipients",recipients)
+            .put("created",System.currentTimeMillis()).put("bytes",Base64.encodeToString(bytes,Base64.NO_WRAP))
+        write(File(outbox,id),j.toString().toByteArray());id
+    }
+    fun pending(id:String): PendingTalk? {
+        require(idPattern.matches(id))
+        return read(File(outbox,id))?.let {
+            val j=JSONObject(String(it,Charsets.UTF_8))
+            PendingTalk(j.getString("id"),j.getString("device"),j.getString("recipients"),j.getLong("created"),Base64.decode(j.getString("bytes"),Base64.NO_WRAP))
+        }
+    }
+    fun ids():List<String> = synchronized(lock) { outbox.listFiles()?.map { it.name.removeSuffix(".bak") }?.filter(idPattern::matches)?.distinct()?:emptyList() }
+    fun failed(id:String):Boolean = File(outbox,id+".failed").exists()
+    fun markFailed(id:String){require(idPattern.matches(id));File(outbox,id+".failed").writeText("failed")}
+    fun remove(id:String) = synchronized(lock) { require(idPattern.matches(id));AtomicFile(File(outbox,id)).delete();File(outbox,id+".failed").delete();Unit }
+    fun snapshot():String? = runCatching { read(File(dir,"inbox"))?.let {String(it,Charsets.UTF_8)} }.getOrNull()
+    fun snapshot(value:String,device:String) = synchronized(lock) {
+        if(identity()?.id==device)write(File(dir,"inbox"),value.toByteArray())
+    }
+}
+
+internal class TalkHttp(val status:Int):Exception("HTTP $status")
+internal object TalkApi {
+    fun configured():Boolean = runCatching {
+        val u=URL(BuildConfig.BUNNYTALK_ORIGIN);u.protocol=="https"&&u.host.isNotBlank()&&u.userInfo==null&&u.path.isEmpty()&&u.query==null&&u.ref==null
+    }.getOrDefault(false)
+    fun request(path:String,token:String?=null,method:String="GET",data:ByteArray?=null,type:String="application/json",headers:Map<String,String> = emptyMap()):ByteArray {
+        check(configured()){"Family server not configured"}
+        val c=URL(BuildConfig.BUNNYTALK_ORIGIN+"/api/v1/"+path).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod=method;c.instanceFollowRedirects=false;c.connectTimeout=10000;c.readTimeout=45000;c.useCaches=false
+            if(token!=null)c.setRequestProperty("Authorization","Bearer $token")
+            headers.forEach{(k,v)->c.setRequestProperty(k,v)}
+            if(data!=null){c.doOutput=true;c.setRequestProperty("Content-Type",type);c.setFixedLengthStreamingMode(data.size);c.outputStream.use{it.write(data)}}
+            val status=c.responseCode;if(status !in 200..299)throw TalkHttp(status)
+            return c.inputStream.use { input ->
+                val out=java.io.ByteArrayOutputStream();val b=ByteArray(8192)
+                while(true){val n=input.read(b);if(n<0)break;if(out.size()+n>2*1024*1024)error("Response too large");out.write(b,0,n)}
+                out.toByteArray()
+            }
+        }finally{c.disconnect()}
+    }
+    fun pair(code:String):TalkIdentity {
+        val j=JSONObject(String(request("enroll",method="POST",data=JSONObject().put("code",code).put("kind","watch").toString().toByteArray()),Charsets.UTF_8))
+        check(j.getString("member")=="child");return TalkIdentity(j.getString("id"),j.getString("token"))
+    }
+}
