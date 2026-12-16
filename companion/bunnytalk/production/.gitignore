@@ -1,0 +1,6 @@
+.production-data/
+.env
+production.env
+*.sqlite*
+*service-account*.json
+node_modules/
