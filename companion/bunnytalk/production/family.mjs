@@ -1,0 +1,147 @@
+import {createServer} from 'node:http';
+import {DatabaseSync} from 'node:sqlite';
+import {randomBytes,randomUUID,createHash,createCipheriv,createDecipheriv} from 'node:crypto';
+import {readFileSync,mkdirSync,chmodSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024;
+const hash=x=>createHash('sha256').update(x).digest('hex');
+const secret=()=>randomBytes(32).toString('hex');
+const err=(status,code)=>Object.assign(new Error(code),{status,code});
+const allowed=m=>m==='child'?MEMBERS.slice(1):['child'];
+const parent=m=>m!=='child';
+const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const web=fileURLToPath(new URL('./web/',import.meta.url));
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/manifest.webmanifest','manifest.webmanifest'],['/icon.svg','icon.svg'],['/icon-192.png','icon-192.png'],['/icon-512.png','icon-512.png']]);
+const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
+export function validateSubscription(s){
+  if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');
+  let u;try{u=new URL(s.endpoint);}catch{throw err(400,'invalid_subscription');}
+  // Fixed provider origins, not a user-supplied fetch target. No redirects; outbound firewall recommended.
+  const apple=u.hostname==='web.push.apple.com'||/^[a-z0-9-]+\.push\.apple\.com$/.test(u.hostname);
+  const google=u.hostname==='fcm.googleapis.com';
+  const mozilla=u.hostname==='updates.push.services.mozilla.com';
+  if(u.protocol!=='https:'||u.port||u.username||u.password||u.hash||!(apple||google||mozilla))throw err(400,'invalid_subscription');
+  if(!/^\/[A-Za-z0-9_~.%:/+=-]+$/.test(u.pathname)||u.search)throw err(400,'invalid_subscription');
+  for(const [k,n] of [['p256dh',65],['auth',16]])if(typeof s.keys?.[k]!=='string'||! /^[A-Za-z0-9_-]+={0,2}$/.test(s.keys[k])||Buffer.from(s.keys[k],'base64url').length!==n)throw err(400,'invalid_subscription');
+  return {endpoint:u.href,keys:{p256dh:s.keys.p256dh,auth:s.keys.auth}};
+}
+export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vapidPublic='',now=Date.now,autoWorker=true}={}){
+  if(!Buffer.isBuffer(key)||key.length!==32)throw Error('32-byte encryption key required');
+  const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin||site.username||site.password)throw Error('HTTPS origin required');
+  if(typeof normalize!=='function'||typeof deliver!=='function')throw Error('explicit audio and push adapters required');
+  const db=new DatabaseSync(dbPath);db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;');
+  db.exec('CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, member TEXT NOT NULL,expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,member TEXT NOT NULL,kind TEXT NOT NULL,hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,revoked INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS subscriptions(device TEXT PRIMARY KEY REFERENCES devices(id),kind TEXT NOT NULL,endpoint_hash TEXT UNIQUE NOT NULL,encrypted BLOB NOT NULL); CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,sender TEXT NOT NULL,client_id TEXT NOT NULL,recipients TEXT NOT NULL,digest TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,duration INTEGER NOT NULL,audio BLOB,deleted INTEGER,UNIQUE(sender,client_id)); CREATE TABLE IF NOT EXISTS receipts(note TEXT REFERENCES notes(id),recipient TEXT,received INTEGER,listened INTEGER,PRIMARY KEY(note,recipient)); CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,note TEXT REFERENCES notes(id),device TEXT REFERENCES devices(id),attempts INTEGER DEFAULT 0,due INTEGER NOT NULL,UNIQUE(note,device)); CREATE INDEX IF NOT EXISTS jobs_due ON jobs(due);');
+  const q=s=>db.prepare(s);
+  function tx(fn){db.exec('BEGIN IMMEDIATE');try{const x=fn();db.exec('COMMIT');return x;}catch(e){db.exec('ROLLBACK');throw e;}}
+  function seal(value,aad){const nonce=randomBytes(12),c=createCipheriv('aes-256-gcm',key,nonce);c.setAAD(Buffer.from(aad));return Buffer.concat([nonce,c.update(value),c.final(),c.getAuthTag()]);}
+  function open(value,aad){const b=Buffer.from(value),c=createDecipheriv('aes-256-gcm',key,b.subarray(0,12));c.setAAD(Buffer.from(aad));c.setAuthTag(b.subarray(-16));return Buffer.concat([c.update(b.subarray(12,-16)),c.final()]);}
+  const aad=n=>JSON.stringify([n.id,n.sender,n.client_id,n.recipients,n.digest,n.duration]);
+  function invite(member){if(!MEMBERS.includes(member))throw err(400,'invalid_member');const code=randomBytes(16).toString('hex');tx(()=>{q('DELETE FROM invites WHERE member=?').run(member);q('INSERT INTO invites VALUES(?,?,?)').run(hash(code),member,now()+15*60000);});return code;}
+  function redeem(code,kind){
+    if(typeof code!=='string'||!/^[a-f0-9]{32}$/.test(code)||!['watch','pwa'].includes(kind))throw err(401,'invalid_invite');
+    return tx(()=>{const i=q('SELECT * FROM invites WHERE hash=? AND expires>?').get(hash(code),now());if(!i||(i.member==='child')!==(kind==='watch'))throw err(401,'invalid_invite');
+      const token=secret(),id=randomUUID();q('DELETE FROM invites WHERE hash=?').run(hash(code));q('INSERT INTO devices VALUES(?,?,?,?,?,NULL,?)').run(id,i.member,kind,hash(token),now()+90*DAY,now());return {id,member:i.member,token};});
+  }
+  function cleanup(){
+    const t=now();tx(()=>{q('DELETE FROM invites WHERE expires<=?').run(t);q('UPDATE notes SET audio=NULL WHERE expires<=? AND audio IS NOT NULL').run(t);q('DELETE FROM jobs WHERE note IN (SELECT id FROM notes WHERE audio IS NULL) OR device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM subscriptions WHERE device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM receipts WHERE note IN (SELECT id FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL)').run(t-7*DAY,t-7*DAY);q('DELETE FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL').run(t-7*DAY,t-7*DAY);});
+  }
+  const cookies=req=>(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-bunny='))?.slice(13);
+  function auth(req){
+    const bearer=req.headers.authorization;const token=bearer?.startsWith('Bearer ')?bearer.slice(7):cookies(req);
+    if(!token||! /^[a-f0-9]{64}$/.test(token))throw err(401,'unauthorized');
+    const d=q('SELECT * FROM devices WHERE hash=? AND expires>? AND revoked IS NULL').get(hash(token),now());
+    if(!d||(bearer?d.kind!=='watch':d.kind!=='pwa'))throw err(401,'unauthorized');return d;
+  }
+  function revoke(id){tx(()=>{q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(now(),id);q('DELETE FROM subscriptions WHERE device=?').run(id);q('DELETE FROM jobs WHERE device=?').run(id);});}
+  const cookie=(token,max=7776000)=>'__Host-bunny='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+max;
+  function write(res,status,data,headers={}){const b=Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Strict-Transport-Security':'max-age=31536000','Content-Security-Policy':"default-src 'self'; media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'Content-Length':b.length,...headers});res.end(b);}
+  async function body(req,limit){if(Number(req.headers['content-length']||0)>limit)throw err(413,'too_large');let n=0;const c=[];for await(const b of req){n+=b.length;if(n>limit)throw err(413,'too_large');c.push(b);}return Buffer.concat(c);}
+  async function json(req){try{return JSON.parse((await body(req,8192)).toString());}catch(e){if(e.status)throw e;throw err(400,'invalid_json');}}
+  function visible(id,m){const n=q('SELECT * FROM notes WHERE id=? AND expires>? AND audio IS NOT NULL AND deleted IS NULL').get(id,now());if(!n||!(n.sender===m||JSON.parse(n.recipients).includes(m)))throw err(404,'not_found');return n;}
+  function dto(n,m){return {id:n.id,clientId:n.client_id,sender:n.sender,recipients:JSON.parse(n.recipients),created:n.created,expires:n.expires,durationMs:n.duration,receipts:q('SELECT recipient,received,listened FROM receipts WHERE note=? ORDER BY recipient').all(n.id).filter(x=>n.sender===m||x.recipient===m)};}
+  const attempts=new Map();function limit(k,n,ms){const t=now(),a=attempts.get(k);if(!a||a.until<=t){attempts.set(k,{n:1,until:t+ms});return;}if(a.n>=n)throw err(429,'rate_limit');a.n++;}
+  let working=false,closed=false;
+  async function drain(){
+    if(working||closed)return;working=true;
+    try{
+      for(const j of q('SELECT j.*,d.member,d.revoked,d.expires AS device_expiry,s.kind,s.encrypted,n.expires,n.deleted FROM jobs j JOIN devices d ON d.id=j.device JOIN notes n ON n.id=j.note LEFT JOIN subscriptions s ON s.device=j.device WHERE j.due<=? ORDER BY j.due LIMIT 20').all(now())){
+        if(closed)break;
+        if(!j.encrypted||j.revoked||j.deleted||j.expires<=now()||j.device_expiry<=now()||j.attempts>=8){q('DELETE FROM jobs WHERE id=?').run(j.id);continue;}
+        try{const sub=JSON.parse(open(j.encrypted,j.device).toString());await deliver(j.kind,sub,{id:j.note});if(!closed)q('DELETE FROM jobs WHERE id=?').run(j.id);}
+        catch(e){if(closed)break;if(e.permanent){q('DELETE FROM subscriptions WHERE device=? AND encrypted=?').run(j.device,j.encrypted);q('DELETE FROM jobs WHERE id=?').run(j.id);}else q('UPDATE jobs SET attempts=attempts+1,due=? WHERE id=?').run(now()+Math.min(3600000,10000*2**j.attempts)+Math.floor(Math.random()*1000),j.id);}
+      }
+    }finally{working=false;}
+  }
+  function pushJobs(id,ids){for(const m of ids)for(const d of q('SELECT d.id FROM devices d JOIN subscriptions s ON d.id=s.device WHERE member=? AND revoked IS NULL AND expires>?').all(m,now()))q('INSERT OR IGNORE INTO jobs(id,note,device,due) VALUES(?,?,?,?)').run(randomUUID(),id,d.id,now());}
+  async function route(req,res){
+    if(req.headers.host!==site.host)throw err(403,'wrong_host');
+    const u=new URL(req.url,origin),p=u.pathname,method=req.method;if(u.origin!==origin)throw err(403,'wrong_origin');
+    const mutation=!['GET','HEAD'].includes(method);if(mutation&&req.headers.origin&&req.headers.origin!==origin)throw err(403,'wrong_origin');
+    if(method==='GET'&&assets.has(p)){const f=assets.get(p);return write(res,200,readFileSync(resolve(web,f)),{'Content-Type':mime[f.split('.').pop()]});}
+    if(method==='GET'&&p==='/healthz')return write(res,200,{ok:true});
+    if(method==='GET'&&p==='/api/v1/config')return write(res,200,{vapidPublic});
+    if(method==='POST'&&p==='/api/v1/enroll'){
+      limit('enroll',20,15*60000);const {code,kind}=await json(req);if(kind==='pwa'&&req.headers.origin!==origin)throw err(403,'wrong_origin');
+      const d=redeem(code,kind);return write(res,201,{id:d.id,member:d.member,...(kind==='watch'?{token:d.token}:{})},kind==='pwa'?{'Set-Cookie':cookie(d.token)}:{});
+    }
+    const d=auth(req),m=d.member;if(mutation&&d.kind==='pwa'&&req.headers.origin!==origin)throw err(403,'wrong_origin');
+    if(method==='GET'&&p==='/api/v1/me')return write(res,200,{id:d.id,member:m,label:label(m),recipients:allowed(m),expires:d.expires,push:!!q('SELECT 1 FROM subscriptions WHERE device=?').get(d.id)});
+    if(method==='POST'&&p==='/api/v1/invites'){if(!parent(m))throw err(403,'parent_only');limit('invite:'+d.id,10,DAY);const {member}=await json(req);return write(res,201,{code:invite(member),expires:now()+15*60000});}
+    if(method==='GET'&&p==='/api/v1/devices'){if(!parent(m))throw err(403,'parent_only');return write(res,200,{devices:q('SELECT id,member,kind,expires,created,revoked FROM devices ORDER BY created DESC').all()});}
+    if(method==='DELETE'&&p==='/api/v1/session'){revoke(d.id);return write(res,200,{ok:true},{'Set-Cookie':cookie('',0)});}
+    const dev=p.match(/^\/api\/v1\/devices\/([a-f0-9-]+)$/);
+    if(method==='DELETE'&&dev){if(!parent(m))throw err(403,'parent_only');revoke(dev[1]);return write(res,200,{ok:true});}
+    if(p==='/api/v1/devices/me/push'){
+      if(method==='DELETE'){q('DELETE FROM subscriptions WHERE device=?').run(d.id);return write(res,200,{ok:true});}
+      if(method==='PUT'){const data=await json(req);let kind,sub,endpoint;
+        if(d.kind==='watch'){kind='fcm';if(typeof data.token!=='string'||! /^[A-Za-z0-9_:-]{20,4096}$/.test(data.token))throw err(400,'invalid_token');sub={token:data.token};endpoint=data.token;}
+        else{kind='web';sub=validateSubscription(data);endpoint=sub.endpoint;}
+        tx(()=>{q('DELETE FROM subscriptions WHERE endpoint_hash=? AND device<>?').run(hash(endpoint),d.id);q('INSERT INTO subscriptions VALUES(?,?,?,?) ON CONFLICT(device) DO UPDATE SET kind=excluded.kind,endpoint_hash=excluded.endpoint_hash,encrypted=excluded.encrypted').run(d.id,kind,hash(endpoint),seal(Buffer.from(JSON.stringify(sub)),d.id));});return write(res,200,{ok:true});
+      }
+    }
+    if(method==='GET'&&p==='/api/v1/messages'){
+      const rows=q('SELECT id,sender,client_id,recipients,digest,created,expires,duration,deleted FROM notes WHERE audio IS NOT NULL AND deleted IS NULL AND expires>? ORDER BY created DESC,id DESC').all(now()).filter(n=>n.sender===m||JSON.parse(n.recipients).includes(m));
+      if(rows.length>1000)throw err(507,'inbox_capacity');return write(res,200,{messages:rows.map(n=>dto(n,m))});
+    }
+    if(method==='POST'&&p==='/api/v1/messages'){
+      const clientId=req.headers['x-client-id'],raw=req.headers['x-recipients'],type=(req.headers['content-type']||'').split(';')[0].toLowerCase();
+      if(!uuid.test(clientId||'')||typeof raw!=='string'||!['audio/mp4','audio/webm','audio/aac','audio/ogg','audio/wav'].includes(type))throw err(400,'invalid_metadata');
+      const ids=raw.split(',').sort();if(!ids.length||new Set(ids).size!==ids.length||ids.some(x=>!allowed(m).includes(x)))throw err(403,'invalid_recipient');
+      const bytes=await body(req,MAX),digest=hash(bytes),recipients=JSON.stringify(ids);
+      const existing=()=>q('SELECT * FROM notes WHERE sender=? AND client_id=?').get(m,clientId);
+      const duplicate=n=>{if(n.digest!==digest||n.recipients!==recipients)throw err(409,'idempotency_conflict');if(n.expires<=now()||n.deleted||!n.audio)throw err(410,'expired');return dto(n,m);};
+      const prior=existing();if(prior)return write(res,200,duplicate(prior));
+      limit('upload:'+d.id,120,DAY);
+      if(q('SELECT COUNT(*) n FROM notes WHERE sender=? AND created>?').get(m,now()-DAY).n>=100)throw err(429,'daily_limit');
+      if(q('SELECT COUNT(*) n FROM notes WHERE audio IS NOT NULL').get().n>=1000)throw err(507,'inbox_capacity');
+      const a=await normalize(bytes,type);if(!a||!Buffer.isBuffer(a.bytes)||a.bytes.length>512*1024||a.durationMs<300||a.durationMs>32000)throw err(422,'invalid_audio');
+      const result=tx(()=>{if(!q('SELECT 1 FROM devices WHERE id=? AND revoked IS NULL AND expires>?').get(d.id,now()))throw err(401,'unauthorized');const again=existing();if(again)return {status:200,note:duplicate(again)};
+        const totals=q('SELECT COUNT(*) n,COALESCE(SUM(length(audio)),0) bytes FROM notes WHERE audio IS NOT NULL').get();
+        if(totals.n>=1000||totals.bytes+a.bytes.length>100*1024*1024)throw err(507,'inbox_capacity');
+        if(q('SELECT COUNT(*) n FROM notes WHERE sender=? AND created>?').get(m,now()-DAY).n>=100)throw err(429,'daily_limit');
+        const n={id:randomUUID(),sender:m,client_id:clientId,recipients,digest,created:now(),expires:now()+30*DAY,duration:a.durationMs};q('INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?,NULL)').run(n.id,m,clientId,recipients,digest,n.created,n.expires,n.duration,seal(a.bytes,aad(n)));
+        for(const id of ids)q('INSERT INTO receipts(note,recipient) VALUES(?,?)').run(n.id,id);pushJobs(n.id,ids);return {status:201,note:dto(n,m)};});
+      write(res,result.status,result.note);if(autoWorker)void drain().catch(()=>{});return;
+    }
+    const note=p.match(/^\/api\/v1\/messages\/([a-f0-9-]+)(?:\/(audio|receipt))?$/);
+    if(note){
+      const n=visible(note[1],m);
+      if(method==='GET'&&note[2]==='audio'){
+        const bytes=open(n.audio,aad(n)),range=req.headers.range;
+        if(range){const a=/^bytes=(\d+)-(\d*)$/.exec(range);if(!a)return write(res,416,{error:'invalid_range'},{'Content-Range':'bytes */'+bytes.length});const start=Number(a[1]),end=a[2]?Math.min(Number(a[2]),bytes.length-1):bytes.length-1;if(start>end||start>=bytes.length)return write(res,416,{error:'invalid_range'},{'Content-Range':'bytes */'+bytes.length});return write(res,206,bytes.subarray(start,end+1),{'Content-Type':'audio/mp4','Accept-Ranges':'bytes','Content-Range':'bytes '+start+'-'+end+'/'+bytes.length});}
+        return write(res,200,bytes,{'Content-Type':'audio/mp4','Accept-Ranges':'bytes'});
+      }
+      if(method==='PUT'&&note[2]==='receipt'){if(!JSON.parse(n.recipients).includes(m))throw err(403,'recipient_only');const {state}=await json(req);if(!['received','listened'].includes(state))throw err(400,'invalid_state');const t=now();if(state==='listened')q('UPDATE receipts SET received=COALESCE(received,?),listened=COALESCE(listened,?) WHERE note=? AND recipient=?').run(t,t,n.id,m);else q('UPDATE receipts SET received=COALESCE(received,?) WHERE note=? AND recipient=?').run(t,n.id,m);return write(res,200,dto(n,m));}
+      if(method==='DELETE'&&!note[2]){if(n.sender!==m)throw err(403,'sender_only');tx(()=>{q('UPDATE notes SET audio=NULL,deleted=? WHERE id=?').run(now(),n.id);q('DELETE FROM jobs WHERE note=?').run(n.id);});return write(res,200,{ok:true});}
+    }
+    throw err(404,'not_found');
+  }
+  cleanup();
+  const timer=autoWorker?setInterval(()=>{try{cleanup();for(const [k,a] of attempts)if(a.until<=now())attempts.delete(k);void drain().catch(()=>{});}catch{}},15000):null;
+  timer?.unref();
+  const server=createServer({requestTimeout:45000,headersTimeout:10000,maxHeaderSize:8192},(req,res)=>Promise.resolve().then(()=>route(req,res)).catch(e=>{if(!res.headersSent)write(res,e.status||500,{error:e.status?e.code:'internal_error'});else res.destroy();}));
+  server.on('close',()=>{closed=true;clearInterval(timer);db.close();});
+  return {server,invite,drain,cleanup};
+}
