@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,7 +41,6 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -49,24 +51,53 @@ private val ink = Color(0xFF1E1B19)
 internal const val LITTLE_NOTES_PAGE_ID = "little-notes"
 
 internal object LittleNotesDeck {
-    private val offset = mutableIntStateOf(0)
+    /** Opening the page after this long away shows a fresh note. */
+    private const val AWAY_MS = 30_000L
 
-    val current: Affirmation
-        get() = Affirmations.forDay(LocalDate.now(), offset.intValue)
+    private val shown = mutableIntStateOf(0)
+    private var store: AffirmationStore? = null
+    private var leftAt = 0L
 
-    fun step(direction: Int) {
-        offset.intValue = (offset.intValue + direction).mod(Affirmations.size)
+    fun attach(context: Context) {
+        if (store == null) store = AffirmationStore(context)
     }
 
+    val current: Affirmation
+        get() {
+            shown.intValue
+            return store!!.current
+        }
+
+    fun step(direction: Int) {
+        if (direction >= 0) store?.next() else store?.previous()
+        shown.intValue++
+    }
+
+    fun entered(now: Long) {
+        if (leftAt != 0L && now - leftAt > AWAY_MS) step(1)
+        leftAt = 0L
+    }
+
+    fun left(now: Long) {
+        leftAt = now
+    }
+
+    /** Opened from the watch face note: keep the one it showed. */
     fun reset() {
-        offset.intValue = 0
+        leftAt = 0L
     }
 }
 
 @Composable
 @OptIn(ExperimentalTextApi::class)
 internal fun LittleNotes() {
-    val assets = LocalContext.current.assets
+    val context = LocalContext.current
+    val assets = context.assets
+    remember(context) { LittleNotesDeck.attach(context) }
+    DisposableEffect(Unit) {
+        LittleNotesDeck.entered(SystemClock.elapsedRealtime())
+        onDispose { LittleNotesDeck.left(SystemClock.elapsedRealtime()) }
+    }
     val font = remember(assets) {
         FontFamily(
             Font(

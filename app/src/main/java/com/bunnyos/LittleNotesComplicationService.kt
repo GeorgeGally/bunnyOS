@@ -8,7 +8,6 @@ import androidx.wear.watchface.complications.data.LongTextComplicationData
 import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceService
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
-import java.time.LocalDate
 
 class LittleNotesComplicationService : ComplicationDataSourceService() {
     override fun getPreviewData(type: ComplicationType): ComplicationData? {
@@ -24,7 +23,7 @@ class LittleNotesComplicationService : ComplicationDataSourceService() {
         val openNotes = Intent(this, MainActivity::class.java).setAction(MainActivity.OPEN_LITTLE_NOTES)
         val tapAction = PendingIntent.getActivity(this, 0, openNotes, PendingIntent.FLAG_IMMUTABLE)
         listener.onComplicationData(
-            noteData(Affirmations.forDay(LocalDate.now())).setTapAction(tapAction).build()
+            noteData(AffirmationStore(this).current).setTapAction(tapAction).build()
         )
     }
 
