@@ -1,6 +1,9 @@
 # BunnyTalk — technical specification v1
 **Date:** 2026-12-16 · **Status:** proposed, not implemented · [Product plan](../plans/2026-12-16-bunnytalk-pwa.md)
 
+## R2 implementation contract and precedence
+See the R2 review in the product plan. Pilot paths are explicitly /pilot/v1 rather than falsely advertising the complete production /api/v1 contract. Pilot fixed family (child, parent-a, parent-b), independent random per-device developer tokens supplied by environment (hash in process; never commit), bound sessions for PWA; localhost only, synthetic audio only, real push adapters and physical watch verification separate. Production requires enrollment, expiry, revocation, verified TLS/Origin/CSRF, persistent notifications, codec sandbox, deletion/retention and security review. Encrypted BLOB transaction and bounded snapshot replace split-file persistence and cursor complexity initially. Do not remove the production contract below; it describes the remaining work, not what the prototype proves. No real child audio in pilot.
+
 ## 1. Repository baseline and architecture
 Reviewed main at 2e9106486dfe35eb6ca38b22ec42acaf2dcfbee0. Existing Android app is app/ (com.bunnyos, minSdk 30, target/compile 35, Java 17, Compose BOM, Gson, WorkManager 2.10.1). Device inventory reports Wear OS 6/API 35, 384px/192dp. Manifest already declares standalone, INTERNET, VIBRATE, POST_NOTIFICATIONS and allowBackup=false; RECORD_AUDIO is new. PageRegistry.kt defines BunnyPage, PageContext.active and hardware pager semantics; MainActivity uses PageRequest, ambient lifecycle, singleTask onNewIntent and existing alarm overlay. Keep these contracts; inspect latest head before implementing. Existing hardware key behavior stays unchanged. No existing backend or Firebase config is established by this review.
 
