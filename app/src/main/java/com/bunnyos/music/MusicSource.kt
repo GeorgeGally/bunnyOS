@@ -22,6 +22,8 @@ enum class SourceStatus {
     NO_PERMISSION,
     /** The music app is not installed (or disabled) on this watch. */
     NOT_INSTALLED,
+    /** My music has no audio files in its folder yet. */
+    NO_FILES,
 }
 
 /** A snapshot of what the source is doing. Position is extrapolated by [positionNow]. */
@@ -73,4 +75,6 @@ interface MusicSource {
      * Also used by the no-permission state to open the access settings.
      */
     fun openMusic(context: Context)
+    /** Pause our own playback when the person switches to another source; a no-op for a remote. */
+    fun pauseIfPlaying() = Unit
 }

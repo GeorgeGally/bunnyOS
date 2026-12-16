@@ -137,6 +137,8 @@ class DemoSource : MusicSource {
 
     override fun playQueueItem(index: Int) = switchTo(index.coerceIn(0, tunes.size - 1), true)
 
+    override fun pauseIfPlaying() { if (playing) playPause() }
+
     override fun openMusic(context: Context) {
         silent = false
         if (!playing) playPause()

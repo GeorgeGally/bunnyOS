@@ -1,0 +1,364 @@
+package com.bunnyos.music
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import java.io.File
+
+/**
+ * "My music": audio files stored on the watch, in the app's own Music folder
+ * (`/sdcard/Android/data/<package>/files/Music`, reachable with `adb push`, no permission needed).
+ * Titles and artists come from the tags (file name as a fallback), cover art from the file or a
+ * generated cover. Playback is a [MediaPlayer] that keeps going when the page is left, published
+ * as a [MediaSession]; the last song and position are remembered.
+ */
+class LocalSource : MusicSource {
+    override val id = "mine"
+
+    private class Entry(val file: File, val track: Track)
+
+    private val main = Handler(Looper.getMainLooper())
+    private var context: Context? = null
+    private var entries: List<Entry> = emptyList()
+    private var index = 0
+    private var player: MediaPlayer? = null
+    private var prepared = false
+    private var wantPlay = false
+    private var pendingSeek = 0L
+    private var session: MediaSession? = null
+    private var focus: AudioFocusRequest? = null
+    private var scanned = false
+    private var art: Pair<String, Bitmap>? = null
+    private var scanToken = 0
+
+    @Volatile override var state: MusicState = MusicState(); private set
+
+    override fun start(context: Context) {
+        val app = context.applicationContext
+        this.context = app
+        if (session == null) session = MediaSession(app, "bunnyOS my music").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() { if (!isPlaying()) playPause() }
+                override fun onPause() { if (isPlaying()) playPause() }
+                override fun onSkipToNext() = next()
+                override fun onSkipToPrevious() = previous()
+                override fun onSkipToQueueItem(id: Long) = playQueueItem(id.toInt())
+                override fun onSeekTo(pos: Long) { player?.takeIf { prepared }?.seekTo(pos.toInt()); publish() }
+            }, main)
+            isActive = true
+        }
+        rescan(app)
+    }
+
+    /** Playback started here keeps going when the page is left. */
+    override fun stop() = Unit
+
+    /** Re-read the folder (the page calls this each time it opens, so freshly pushed files show up). */
+    private fun rescan(app: Context) {
+        val token = ++scanToken
+        Thread({
+            val list = scan(app)
+            main.post { if (token == scanToken) adopt(list) }
+        }, "bunnyOS-my-music-scan").apply { isDaemon = true; start() }
+    }
+
+    private fun adopt(list: List<Entry>) {
+        val current = entries.getOrNull(index)?.track?.id
+        val firstTime = !scanned
+        scanned = true
+        val same = list.size == entries.size && list.indices.all { list[it].track.id == entries[it].track.id }
+        if (same && !firstTime) return
+        entries = list
+        val keep = list.indexOfFirst { it.track.id == current }
+        if (firstTime || keep < 0) {
+            val saved = prefs()?.getString(KEY_ID, null)
+            index = TrackList.resumeIndex(list.map { it.track.id }, saved)
+            pendingSeek = if (index >= 0 && list[index].track.id == saved) {
+                TrackList.resumePosition(prefs()?.getLong(KEY_POS, 0L) ?: 0L, list[index].track.durationMs)
+            } else 0L
+            if (index < 0) { releasePlayer(); wantPlay = false }
+        } else index = keep
+        // a song waiting to resume shows its cover before it is played
+        if (pendingSeek > 0 && !prepared) list.getOrNull(index)?.let { loadArt(it) }
+        publish()
+    }
+
+    private fun prefs() = context?.getSharedPreferences("bunnyos_music", Context.MODE_PRIVATE)
+
+    private fun saveResume() {
+        val e = entries.getOrNull(index) ?: return
+        prefs()?.edit()?.putString(KEY_ID, e.track.id)?.putLong(KEY_POS, positionMs())?.apply()
+    }
+
+    private fun positionMs(): Long =
+        if (prepared) runCatching { player?.currentPosition?.toLong() }.getOrNull() ?: pendingSeek else pendingSeek
+
+    private fun isPlaying() = wantPlay
+
+    // ------------------------------------------------------------------ transport
+
+    override fun pauseIfPlaying() { if (wantPlay) pause() }
+
+    override fun playPause() {
+        if (entries.isEmpty()) return
+        if (wantPlay) pause() else play()
+    }
+
+    private fun play() {
+        if (!requestFocus()) return
+        wantPlay = true
+        val p = player
+        if (p != null && prepared) { p.start(); publish() } else load(index, pendingSeek)
+    }
+
+    private fun pause() {
+        wantPlay = false
+        if (prepared) runCatching { player?.pause() }
+        saveResume()
+        publish()
+    }
+
+    override fun next() = goTo(TrackList.nextIndex(index, entries.size), wantPlay || state.track == null)
+
+    override fun previous() {
+        if (prepared && TrackList.previousRestarts(positionMs())) {
+            player?.seekTo(0); publish()
+        } else goTo(TrackList.previousIndex(index, entries.size), wantPlay)
+    }
+
+    override fun playQueueItem(index: Int) = goTo(index.coerceIn(0, (entries.size - 1).coerceAtLeast(0)), true)
+
+    /** The page's big button: start (or resume) the songs. */
+    override fun openMusic(context: Context) { if (!wantPlay) playPause() }
+
+    private fun goTo(i: Int, play: Boolean) {
+        if (i < 0 || i >= entries.size) return
+        if (prepared || player != null) saveResume()
+        index = i
+        pendingSeek = 0L
+        if (play && requestFocus()) { wantPlay = true; load(i, 0L) }
+        else { wantPlay = false; releasePlayer(); publish() }
+    }
+
+    private fun load(i: Int, seekTo: Long) {
+        val app = context ?: return
+        val e = entries.getOrNull(i) ?: return
+        releasePlayer()
+        val p = MediaPlayer()
+        player = p
+        runCatching {
+            p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            p.setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK)
+            p.setDataSource(e.file.path)
+            p.setOnPreparedListener { mp ->
+                if (player !== mp) return@setOnPreparedListener
+                prepared = true
+                if (seekTo > 0) mp.seekTo(seekTo.toInt())
+                if (wantPlay) mp.start()
+                loadArt(e)
+                publish()
+            }
+            p.setOnCompletionListener { mp ->
+                if (player !== mp) return@setOnCompletionListener
+                prefs()?.edit()?.putLong(KEY_POS, 0L)?.apply()
+                goTo(TrackList.nextIndex(index, entries.size), true)
+            }
+            p.setOnErrorListener { mp, what, extra ->
+                Log.w(TAG, "cannot play ${e.file.name}: $what/$extra")
+                if (player === mp) {
+                    // skip a broken file rather than stall; stop when every file fails in a row
+                    releasePlayer()
+                    if (++failures < entries.size) goTo(TrackList.nextIndex(index, entries.size), true) else { wantPlay = false; failures = 0; publish() }
+                }
+                true
+            }
+            p.prepareAsync()
+        }.onFailure { Log.w(TAG, "could not open ${e.file.name}", it); releasePlayer(); wantPlay = false; publish() }
+        publish()
+    }
+
+    private var failures = 0
+    private var resumeOnGain = false
+
+    private fun releasePlayer() {
+        prepared = false
+        player?.let { p -> p.setOnPreparedListener(null); p.setOnCompletionListener(null); p.setOnErrorListener(null); runCatching { p.release() } }
+        player = null
+    }
+
+    /** Release audio and the session (switching to another source). */
+    fun release() {
+        if (prepared) saveResume()
+        wantPlay = false
+        releasePlayer()
+        abandonFocus()
+        session?.release(); session = null
+        publish()
+    }
+
+    // ------------------------------------------------------------------ audio focus
+
+    private fun requestFocus(): Boolean {
+        val app = context ?: return false
+        val am = app.getSystemService(AudioManager::class.java)
+        val req = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener({ change ->
+                when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS -> { resumeOnGain = false; if (wantPlay) pause() }
+                    // a call or another app's short sound: step aside, and carry on when it is over
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (wantPlay) { resumeOnGain = true; pause() }
+                    AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; play() }
+                }
+            }, main)
+            .build().also { focus = it }
+        return am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonFocus() {
+        val app = context ?: return
+        focus?.let { app.getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
+    }
+
+    // ------------------------------------------------------------------ state
+
+    private fun publish() {
+        val now = SystemClock.elapsedRealtime()
+        val e = entries.getOrNull(index)
+        val track = e?.track?.let { t -> if (art?.first == t.id) t.copy(art = art?.second) else t }
+        val queue = entries.map { it.track }
+        val pos = positionMs()
+        if (wantPlay || prepared) started = true
+        state = when {
+            !scanned -> MusicState()
+            entries.isEmpty() -> MusicState(status = SourceStatus.NO_FILES)
+            else -> MusicState(
+                status = SourceStatus.READY,
+                // before the first press the page shows its "Play" idle screen; once a song is chosen it shows the song
+                track = if (wantPlay || prepared || pendingSeek > 0 || started) track else null,
+                playing = wantPlay && prepared,
+                positionMs = pos,
+                positionAt = now,
+                queue = queue,
+                queueIndex = index,
+                canPrevious = true,
+                canNext = entries.size > 1,
+            )
+        }
+        val s = session ?: return
+        if (e == null) return
+        s.setMetadata(
+            MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, e.track.title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, e.track.artist)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, e.track.durationMs)
+                .apply { track?.art?.let { putBitmap(MediaMetadata.METADATA_KEY_ART, it) } }
+                .build()
+        )
+        s.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                    PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO)
+                .setState(if (wantPlay && prepared) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, pos, if (wantPlay) 1f else 0f, now)
+                .build()
+        )
+    }
+
+    private var started = false
+
+    /** The cover for the song now playing: the file's own, else a generated one. Decoded off the main thread. */
+    private fun loadArt(e: Entry) {
+        if (art?.first == e.track.id) return
+        Thread({
+            val bmp = readArt(e.file) ?: GeneratedCover.paint(e.track.title)
+            main.post { if (entries.getOrNull(index)?.track?.id == e.track.id) { art = e.track.id to bmp; publish() } }
+        }, "bunnyOS-my-music-art").apply { isDaemon = true; start() }
+    }
+
+    // ------------------------------------------------------------------ files
+
+    companion object {
+        private const val TAG = "bunnyOS.music"
+        private const val KEY_ID = "mine_id"
+        private const val KEY_POS = "mine_pos"
+
+        /** The folder to put songs in; created on first use. */
+        fun folder(context: Context): File {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: File(context.filesDir, "Music")
+            if (!dir.exists()) dir.mkdirs()
+            return dir
+        }
+
+        /** Cheap count for choosing a starting mode: no tag reading. */
+        fun hasSongs(context: Context): Boolean = TrackList.audioFiles(folder(context).listFiles()).isNotEmpty()
+
+        private fun scan(context: Context): List<Entry> {
+            val mmr = MediaMetadataRetriever()
+            try {
+                return TrackList.audioFiles(folder(context).listFiles()).map { f ->
+                    val (nameTitle, nameArtist) = TrackList.namesFromFile(f.name)
+                    var title = nameTitle; var artist = nameArtist; var dur = 0L
+                    runCatching {
+                        mmr.setDataSource(f.path)
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it.trim() }
+                        (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
+                            ?.takeIf { it.isNotBlank() }?.let { artist = it.trim() }
+                        dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    }
+                    Entry(f, Track(f.name, title, artist, dur))
+                }
+            } finally { runCatching { mmr.release() } }
+        }
+
+        private fun readArt(file: File): Bitmap? {
+            val mmr = MediaMetadataRetriever()
+            return try {
+                mmr.setDataSource(file.path)
+                val bytes = mmr.embeddedPicture ?: return null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 256) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            } catch (_: Exception) { null } finally { runCatching { mmr.release() } }
+        }
+    }
+}
+
+/** A soft two-tone cover for songs with no art, tinted from the title so each song keeps its own. */
+object GeneratedCover {
+    private const val S = 256
+
+    fun paint(title: String): Bitmap {
+        val h = (title.hashCode() and 0x7fffffff) % 360
+        val bmp = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, S.toFloat(), S.toFloat(), Color.HSVToColor(floatArrayOf(h.toFloat(), 0.32f, 1f)), Color.HSVToColor(floatArrayOf(((h + 40) % 360).toFloat(), 0.45f, 0.92f)), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, S.toFloat(), S.toFloat(), p)
+        p.shader = null
+        p.color = Color.argb(110, 255, 255, 255)
+        c.drawCircle(S * 0.34f, S * 0.36f, S * 0.22f, p)
+        c.drawCircle(S * 0.7f, S * 0.68f, S * 0.15f, p)
+        return bmp
+    }
+}
