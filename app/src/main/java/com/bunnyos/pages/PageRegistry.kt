@@ -81,7 +81,6 @@ object PageRegistry {
             vertical = { GamesWorld.vertical() },
             locked = { GamesWorld.playing() },
         ) { ctx -> GamesSection(ctx) },
-        BunnyPage("orbit") { ctx -> com.bunnyos.orbit.OrbitPage(ctx) },
         BunnyPage(LITTLE_NOTES_PAGE_ID, scroll = LittleNotesDeck::step) { LittleNotes() },
         BunnyPage("magic-eight-ball") { ctx -> MagicEightBall(ctx.active) },
         BunnyPage("steps", vertical = { Vertical(3, stepsPage.intValue) }) { ctx ->
