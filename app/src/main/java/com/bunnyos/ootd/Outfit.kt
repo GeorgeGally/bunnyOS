@@ -120,14 +120,42 @@ class Wardrobe(val m: Manifest) {
     fun withPattern(o: Outfit, slot: String, pattern: Int): Outfit =
         o.worn[slot]?.let { o.copy(worn = o.worn + (slot to it.copy(pattern = pattern))) } ?: o
 
-    fun examples(current: Outfit): List<Outfit> {
-        val pink = m.defaultLook.copy(name = current.name, skin = current.skin)
-        val daisy = listOf("top_tee_01", "bottom_trousers_wide_01", "shoes_sneakers_01", "clip_flower_01")
-            .map(m::item).associate { item ->
-                val colour = if (item.slot == "top") m.swatches.first() else item.main
-                item.slot to Worn(item.id, colour, item.trim, -1)
-            }
-        return listOf(pink, pink.copy(hair = "long", worn = daisy))
+    /**
+     * Eight built-in characters, each its own name, hair, skin, face and complete outfit from the closet.
+     * They never depend on saved data, so a cleared app still has the whole cast.
+     * Wearing one becomes that character fully (name, skin, hair, face).
+     */
+    fun studioLooks(): List<Outfit> {
+        fun look(name: String, hair: String, hairColour: Int, skin: Int, face: String, vararg parts: Triple<String, Int?, Int?>) =
+            Outfit(name, hair, m.hairColours[hairColour], skin, face, parts.associate { (id, main, trim) ->
+                val item = m.item(id)
+                item.slot to Worn(id, main ?: item.main, trim ?: item.trim, -1)
+            })
+        fun p(id: String, main: Int? = null, trim: Int? = null) = Triple(id, main, trim)
+        val sw = m.swatches
+        return listOf(
+            m.defaultLook,
+            look("Daisy", "long", 3, 0, "dot",
+                p("top_tee_01", sw[0]), p("bottom_trousers_wide_01"), p("shoes_sneakers_01"), p("clip_flower_01")),
+            look("Maya", "braids", 1, 2, "wide",
+                p("top_tee_01", sw[0], sw[5]), p("bottom_skirt_pleat_01"), p("dress_pinafore_01"),
+                p("shoes_sneakers_01"), p("socks_striped_knee_01"), p("earrings_hoop_01")),
+            look("Zuri", "long", 0, 2, "sleepy",
+                p("top_tee_01", sw[0]), p("outer_cardigan_01"), p("bottom_skirt_pleat_01"),
+                p("shoes_boots_chunky_01", sw[1], sw[8]), p("bag_bucket_01"), p("earrings_hoop_01")),
+            look("Luna", "bob", 7, 1, "sleepy",
+                p("top_hoodie_01", sw[6], sw[0]), p("bottom_trousers_wide_01", sw[1]),
+                p("shoes_boots_chunky_01"), p("glasses_round_01")),
+            look("Rosie", "braids", 4, 1, "dot",
+                p("top_tee_01", sw[5], sw[0]), p("bottom_skirt_pleat_01", sw[8]), p("shoes_sneakers_01"),
+                p("socks_striped_knee_01", sw[7]), p("clip_flower_01", sw[2], sw[5])),
+            look("Kiki", "bob", 6, 0, "wide",
+                p("top_hoodie_01", sw[9], sw[1]), p("bottom_trousers_wide_01", sw[0], sw[2]),
+                p("shoes_sneakers_01", sw[3]), p("hat_cap_01", sw[3], sw[0]), p("bag_bucket_01", sw[5])),
+            look("Nori", "long", 9, 1, "wide",
+                p("top_hoodie_01", sw[1], sw[2]), p("dress_pinafore_01", sw[3], sw[0]), p("bottom_skirt_pleat_01"),
+                p("shoes_boots_chunky_01", sw[0], sw[1]), p("glasses_square_01")),
+        )
     }
 
     /** The layers to paint, back to front. */

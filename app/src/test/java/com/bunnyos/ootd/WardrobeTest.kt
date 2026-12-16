@@ -79,17 +79,22 @@ class WardrobeTest {
     private val socks = m.categories.first { it.id == "socks" }
     private val hair = m.categories.first { it.id == "hair" }
 
-    @Test fun studio_looks_keep_identity_and_work_with_the_existing_wardrobe() {
-        val current = m.defaultLook.copy(name = "May", skin = 2)
-        val examples = w.examples(current)
-        assertEquals("glasses_cat_01", examples.first().worn["glasses"]?.id)
-        assertEquals("clip_flower_01", examples.last().worn["head"]?.id)
-        examples.forEach { o ->
-            assertEquals("May", o.name)
-            assertEquals(2, o.skin)
-            assertTrue(o.worn.keys.containsAll(listOf("top", "bottom", "shoes")))
+    @Test fun eight_distinct_studio_characters_each_fully_dressed() {
+        val looks = w.studioLooks()
+        assertEquals(8, looks.size)
+        assertEquals(8, looks.map { it.name }.toSet().size)
+        assertEquals(8, looks.map { listOf(it.hair, it.hairColour, it.skin, it.face) }.toSet().size)
+        assertEquals(setOf(0, 1, 2), looks.map { it.skin }.toSet())
+        assertEquals(m.hairs.map { it.id }.toSet(), looks.map { it.hair }.toSet())
+        assertEquals(m.faces.map { it.id }.toSet(), looks.map { it.face }.toSet())
+        looks.forEach { o ->
+            assertTrue(o.name, o.worn.keys.containsAll(listOf("top", "bottom", "shoes")))
+            assertTrue(o.name, o.worn.values.all { m.itemOrNull(it.id) != null })
+            o.worn.forEach { (slot, wn) -> assertEquals(slot, m.item(wn.id).slot) }
+            assertTrue(o.name, w.layers(o).isNotEmpty())
             assertEquals(o, Outfit.fromJson(Json.parse(Json.write(o.toJson()))))
         }
+        assertEquals(m.defaultLook, looks.first())
     }
 
     @Test fun stepping_tops_goes_round_and_a_dress_goes_over_the_top() {

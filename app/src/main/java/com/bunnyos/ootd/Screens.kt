@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -231,10 +232,10 @@ fun NameScreen(st: DressUpState, family: FontFamily) {
 }
 
 
-/** Newest saved outfits first, plus two studio looks that don't use any closet space. */
+/** Newest saved outfits first, plus eight studio characters that don't use any closet space. */
 @Composable
 fun ClosetScreen(st: DressUpState) {
-    val examples = remember(st.outfit) { st.wardrobe.examples(st.outfit) }
+    val examples = remember { st.wardrobe.studioLooks() }
     BoxWithConstraints(Modifier.fillMaxSize().background(Pal.stage)) {
         val s = minOf(maxWidth, maxHeight)
         LazyVerticalGrid(
@@ -248,9 +249,12 @@ fun ClosetScreen(st: DressUpState) {
                 LookTile(st, Screen.Look(saved.outfit, saved.backdrop, saved))
             }
             items(examples.size) { i ->
-                LookTile(st, Screen.Look(examples[i], if (i == 0) 5 else 0))
+                LookTile(st, Screen.Look(examples[i], (i + 5) % Pal.backdrops.size))
             }
         }
+        // tiles fade out under the back button and at the top rim, so the list reads as scrolling
+        Box(Modifier.align(Alignment.BottomCenter).size(s, s * .3f).background(Brush.verticalGradient(listOf(Color.Transparent, Pal.stage, Pal.stage))))
+        Box(Modifier.align(Alignment.TopCenter).size(s, s * .17f).background(Brush.verticalGradient(listOf(Pal.stage, Color.Transparent))))
         IconButton("left", s * .2f, "back", Modifier.align(Alignment.BottomCenter).offset(y = -s * .02f)) { st.back() }
     }
 }
