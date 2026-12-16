@@ -7,10 +7,14 @@
   },
   "scripts": {
     "start": "node main.mjs",
-    "test": "node --test family.test.mjs"
+    "test": "node --test family.test.mjs",
+    "test:browser": "node --test browser.test.mjs"
   },
   "dependencies": {
     "firebase-admin": "13.4.0",
     "web-push": "3.6.7"
+  },
+  "devDependencies": {
+    "playwright": "1.51.1"
   }
 }
