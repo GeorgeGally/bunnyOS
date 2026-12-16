@@ -107,7 +107,7 @@ private class TalkAudio(private val context:Context){
         }catch(_:Exception){stopPlayer();failed()}
     }
 }
-private data class TalkNote(val id:String,val sender:String,val recipients:String,val duration:Int,val receipt:String,val received:Boolean)
+private data class TalkNote(val id:String,val sender:String,val recipients:String,val duration:Int,val receipt:String,val received:Boolean,val listened:Boolean)
 private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
     val rows=JSONObject(raw?:"{\"messages\":[]}").getJSONArray("messages")
     (0 until rows.length()).mapNotNull{i->
@@ -115,7 +115,7 @@ private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
         val rs=n.getJSONArray("receipts");val recipients=n.getJSONArray("recipients")
         val dest=(0 until recipients.length()).joinToString(" + "){name(recipients.getString(it))}
         val receipt=(0 until rs.length()).joinToString(" · "){j->val v=rs.getJSONObject(j);name(v.getString("recipient"))+": "+when{!v.isNull("listened")->"Listened";!v.isNull("received")->"Received";else->"Sent"}}
-        TalkNote(n.getString("id"),n.getString("sender"),dest,n.getInt("durationMs"),receipt,rs.length()>0&&!rs.getJSONObject(0).isNull("received"))
+        TalkNote(n.getString("id"),n.getString("sender"),dest,n.getInt("durationMs"),receipt,rs.length()>0&&!rs.getJSONObject(0).isNull("received"),rs.length()>0&&!rs.getJSONObject(0).isNull("listened"))
     }
 }.getOrDefault(emptyList())
 private fun name(id:String)=when(id){"parent-a"->"Dad";"parent-b"->"Mum";else->"You"}
@@ -147,6 +147,7 @@ internal fun TalkPage(ctx:PageContext){
     var pending by remember{mutableIntStateOf(store.ids().size)}
     var failed by remember{mutableIntStateOf(store.ids().count(store::failed))}
     var status by remember{mutableStateOf("")}
+    var deleteNote by remember{mutableStateOf<String?>(null)}
     var generation by remember{mutableIntStateOf(0)}
     var resumed by remember{mutableStateOf(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
     val alarm=AlarmPlaybackService.ringing
@@ -156,7 +157,7 @@ internal fun TalkPage(ctx:PageContext){
     val activeNow by rememberUpdatedState(available)
     val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ granted->status=if(granted)"Notifications allowed" else "Notifications off";TalkJobs.push(context)}
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->status=if(granted)"Tap or hold to talk" else "Microphone not allowed"}
-    fun cancel(){generation++;audio.cancel();recording=false;draft=null;elapsed=0}
+    fun cancel(){generation++;audio.cancel();recording=false;draft=null;deleteNote=null;elapsed=0}
     fun refresh(){
         val who=store.identity();identity=who;pending=store.ids().size;failed=store.ids().count(store::failed)
         if(who==null){notes=emptyList();return}
@@ -170,7 +171,7 @@ internal fun TalkPage(ctx:PageContext){
                 }
                 if(g==generation&&activeNow&&store.identity()?.id==who.id){
                     notes=notesFrom(raw);notes.filter{it.sender!="child"&&!it.received}.forEach{TalkJobs.receipt(context,it.id,"received",who.id)}
-                    status=if(failed>0)"Some notes not sent" else ""
+                    if(failed>0)status="Some notes not sent" else if(status.startsWith("Offline"))status=""
                 }
             }catch(e:TalkHttp){if(e.status==401){withContext(Dispatchers.IO){if(store.identity()?.id==who.id)store.clear()};identity=store.identity();notes=emptyList();status="Ask a parent to reconnect"}else status="Offline · saved notes stay"}
             catch(_:Exception){status="Offline · saved notes stay"}finally{busy=false}
@@ -213,7 +214,7 @@ internal fun TalkPage(ctx:PageContext){
         if(available&&identity!=null){
             WorkManager.getInstance(context).getWorkInfosByTagFlow(TalkJobs.TAG).collect{
                 val count=store.ids().size;val old=pending;pending=count;failed=store.ids().count(store::failed)
-                if(old>count)refresh()
+                if(old>count){status="Sent";refresh()}
             }
         }
     }
@@ -251,8 +252,17 @@ internal fun TalkPage(ctx:PageContext){
                             val who=identity?:return@Pill;val g=generation;busy=true
                             scope.launch{try{
                                 val bytes=withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id+"/audio",who.token)}
-                                if(activeNow&&g==generation&&inbox)audio.play(bytes,{if(note.sender!="child")TalkJobs.receipt(context,note.id,"listened",who.id);status="Listened"},{status="Playback unavailable"})
+                                if(activeNow&&g==generation&&inbox)audio.play(bytes,{if(note.sender!="child"){TalkJobs.receipt(context,note.id,"listened",who.id);notes=notes.map{if(it.id==note.id)it.copy(listened=true)else it}};status="Listened"},{status="Playback unavailable"})
                             }catch(_:Exception){status="Unable to play offline"}finally{busy=false}}
+                        }
+                        if(note.sender=="child"){
+                            if(deleteNote==note.id){
+                                Words("Delete for everyone?",10,muted)
+                                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                    Pill("Yes",pink,!busy){val who=identity?:return@Pill;busy=true;deleteNote=null;scope.launch{try{withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id,who.token,"DELETE")};notes=notes.filterNot{it.id==note.id};status="Deleted"}catch(_:Exception){status="Unable to delete offline"}finally{busy=false;refresh()}}}
+                                    Pill("No"){deleteNote=null}
+                                }
+                            }else Pill("Delete",Color.White,!busy){deleteNote=note.id}
                         }
                     }
                 }
@@ -272,7 +282,7 @@ internal fun TalkPage(ctx:PageContext){
                     })},contentAlignment=Alignment.Center){Words(label,23,bold=true)}
                 if(draft!=null){Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){Pill("Send",green){draft?.let{queue(it,recipient)}};Pill("Discard"){draft=null;status=""}}}
                 else Pill(if(recording&&!holdMode)"Stop" else "Tap to record",Color.White,!recording||!holdMode){if(recording)stopCapture(false)else begin(false)}
-                Pill("Inbox"+if(notes.any{it.sender!="child"&&!it.received})" •" else "",green,!recording&&draft==null){inbox=true;refresh()}
+                Pill("Inbox"+if(notes.any{it.sender!="child"&&!it.listened})" •" else "",green,!recording&&draft==null){inbox=true;refresh()}
                 if(pending>0)Words("$pending queued",11,muted)
                 if(failed>0){Pill("Discard failed",Color.White){store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Failed notes discarded"}}
             }
