@@ -1,0 +1,20 @@
+name: BunnyTalk synthetic pilot
+on:
+  pull_request:
+    paths:
+      - 'companion/bunnytalk/**'
+      - '.github/workflows/bunnytalk-pilot.yml'
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: companion/bunnytalk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check server.mjs && node --check web/app.js && node --check web/sw.js
+      - run: node --test server.test.mjs
