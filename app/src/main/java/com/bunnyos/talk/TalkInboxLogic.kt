@@ -35,14 +35,58 @@ internal fun agoLabel(now: Long, created: Long): String {
 internal object TalkTap {
     const val HOLD_MS = 220L
 
-    enum class Action { PLAY_OLDEST_UNREAD, STOP, NOTHING }
+    enum class Action { START_UNREAD, PAUSE, RESUME, NOTHING }
 
-    /** A finger lifted before [HOLD_MS] was a tap; only one still down after it opens the microphone. */
-    fun onTap(playing: Boolean, hasUnread: Boolean): Action = when {
-        playing -> Action.STOP
-        hasUnread -> Action.PLAY_OLDEST_UNREAD
+    /** One tap is the whole player: start the unread queue, pause it, resume it. */
+    fun onTap(playing: Boolean, paused: Boolean, hasUnread: Boolean): Action = when {
+        playing && paused -> Action.RESUME
+        playing -> Action.PAUSE
+        hasUnread -> Action.START_UNREAD
         else -> Action.NOTHING
     }
+}
+
+/** The back-to-back playback list and its skip and receipt rules. */
+internal object TalkQueue {
+    /** Every unheard family note, oldest first. */
+    fun unread(notes: List<TalkNote>): List<TalkNote> =
+        notes.filter { it.sender != "child" && !it.listened }.sortedWith(compareBy({ it.created }, { it.id }))
+
+    /** [id] itself, then every newer family note, oldest first. */
+    fun from(notes: List<TalkNote>, id: String): List<TalkNote> {
+        val start = notes.firstOrNull { it.id == id } ?: return emptyList()
+        val newer = notes.filter { it.id != id && it.sender != "child" && it.created >= start.created }
+            .sortedWith(compareBy({ it.created }, { it.id }))
+        return listOf(start) + newer
+    }
+
+    /** The index after moving [delta] from [index]; null past the end, and the first note restarts instead of going before it. */
+    fun step(size: Int, index: Int, delta: Int): Int? {
+        val i = index + delta
+        return when {
+            i >= size -> null
+            i < 0 -> 0
+            else -> i
+        }
+    }
+
+    /** Played to the end, or past 70 %, is heard; the receipt to the parent is sent exactly then. */
+    fun heard(positionMs: Int, durationMs: Int, ended: Boolean): Boolean =
+        ended || (durationMs > 0 && positionMs.toLong() * 100 > durationMs.toLong() * 70)
+
+    /** Swipe left is the next note, right the one before; 0 when the finger has not gone far or flat enough. */
+    fun skip(dx: Float, dy: Float, threshold: Float): Int = when {
+        abs(dy) > abs(dx) * .75f -> 0
+        dx <= -threshold -> 1
+        dx >= threshold -> -1
+        else -> 0
+    }
+
+    /** Audio is kept for the newest [KEEP] notes and anything unheard. */
+    const val KEEP = 20
+    fun audioToKeep(notes: List<TalkNote>): Set<String> =
+        (notes.sortedByDescending { it.created }.take(KEEP).map { it.id } +
+            notes.filter { it.sender != "child" && !it.listened }.map { it.id }).toSet()
 }
 
 /** The note a tap plays: the oldest one from the family that has not been listened to. */

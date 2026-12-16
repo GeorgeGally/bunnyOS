@@ -53,6 +53,7 @@ import com.bunnyos.BuildConfig
 import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
@@ -70,6 +71,7 @@ private class TalkAudio(private val context:Context){
     private var recorder:MediaRecorder?=null
     private var raw:File?=null
     private var player:MediaPlayer?=null
+    private var ready=false
     private var playedFile:File?=null
     private val manager=context.getSystemService(AudioManager::class.java)
     private var focus:AudioFocusRequest?=null
@@ -116,6 +118,10 @@ private class TalkAudio(private val context:Context){
         return try{r.stop();if(SystemClock.elapsedRealtime()-startAt>=400&&f!=null&&f.length() in 1L..2097152L)f.readBytes()else null}
         catch(_:Exception){null}finally{runCatching{r.release()};f?.delete();releaseFocus()}
     }
+    fun pause(){if(!ready)return;player?.let{runCatching{if(it.isPlaying)it.pause()}}}
+    fun resume(){player?.let{runCatching{if(!it.isPlaying)it.start()}}}
+    /** Position and length of what is playing, in ms; null before it is prepared. */
+    fun clock():Pair<Int,Int>?{val p=player?:return null;if(!ready)return null;return runCatching{val d=p.duration;if(d>0)p.currentPosition to d else null}.getOrNull()}
     fun cancel(){recorder?.let{runCatching{it.stop()};runCatching{it.release()}};recorder=null;raw?.delete();raw=null;stopPlayer()}
     fun stopPlayer(){viz?.let{runCatching{it.release()}};viz=null;vizBroken=false;player?.let{runCatching{it.release()}};player=null;playedFile?.delete();playedFile=null;releaseFocus()}
     fun play(bytes:ByteArray,ended:()->Unit,failed:()->Unit){
@@ -123,10 +129,10 @@ private class TalkAudio(private val context:Context){
         if(!acquireFocus{stopPlayer();failed()}){failed();return}
         try{
             val file=File.createTempFile("bunnytalk-play-",".m4a",context.cacheDir);playedFile=file;file.writeBytes(bytes)
-            val p=MediaPlayer();player=p;p.setAudioAttributes(attrs);p.setDataSource(file.absolutePath)
+            ready=false;val p=MediaPlayer();player=p;p.setAudioAttributes(attrs);p.setDataSource(file.absolutePath)
             p.setOnCompletionListener{if(player===p){stopPlayer();ended()}}
             p.setOnErrorListener{_,_,_->stopPlayer();failed();true}
-            p.setOnPreparedListener{if(player===it)it.start()}
+            p.setOnPreparedListener{if(player===it){ready=true;it.start()}}
             p.prepareAsync()
         }catch(_:Exception){stopPlayer();failed()}
     }
@@ -156,6 +162,12 @@ internal fun TalkPage(ctx:PageContext){
     val recipient=TALK_RECIPIENTS
     var sentAt by remember{mutableLongStateOf(0L)}
     var playingId by remember{mutableStateOf<String?>(null)}
+    var paused by remember{mutableStateOf(false)}
+    var progress by remember{mutableFloatStateOf(0f)}
+    var queue by remember{mutableStateOf(emptyList<TalkNote>())}
+    var qIndex by remember{mutableIntStateOf(0)}
+    var queueJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
+    val heard=remember{HashSet<String>()}
     var levels by remember{mutableStateOf(emptyList<Float>())}
     var t by remember{mutableFloatStateOf(0f)}
     var inbox by remember{mutableStateOf(false)}
@@ -180,7 +192,16 @@ internal fun TalkPage(ctx:PageContext){
     val activeNow by rememberUpdatedState(available)
     val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ granted->status=if(granted)"Notifications allowed" else "Notifications off";TalkJobs.push(context)}
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->status=if(granted)"Hold to talk" else "Microphone not allowed"}
-    fun cancel(){generation++;audio.cancel();recording=false;slideAway=false;deleteNote=null;elapsed=0}
+    fun stopQueue(){queueJob?.cancel();queueJob=null;queue=emptyList();audio.stopPlayer();playingId=null;paused=false;progress=0f}
+    fun cancel(){generation++;stopQueue();audio.cancel();recording=false;slideAway=false;deleteNote=null;elapsed=0}
+    fun prefetch(who:TalkIdentity,list:List<TalkNote>){
+        scope.launch(Dispatchers.IO){
+            list.filter{it.sender!="child"&&!it.listened&&store.audio(it.id)==null}.take(TalkQueue.KEEP).forEach{n->
+                runCatching{if(store.identity()?.id==who.id)store.saveAudio(n.id,TalkApi.request("messages/"+n.id+"/audio",who.token))}
+            }
+            store.trimAudio(TalkQueue.audioToKeep(list))
+        }
+    }
     fun refresh(){
         val who=store.identity();identity=who;pending=store.ids().size;failed=store.ids().count(store::failed)
         if(who==null){notes=emptyList();return}
@@ -193,7 +214,7 @@ internal fun TalkPage(ctx:PageContext){
                     store.snapshot(value,who.id);value
                 }
                 if(g==generation&&activeNow&&store.identity()?.id==who.id){
-                    notes=notesFrom(raw);notes.filter{it.sender!="child"&&!it.received}.forEach{TalkJobs.receipt(context,it.id,"received",who.id)}
+                    notes=notesFrom(raw);notes.filter{it.sender!="child"&&!it.received}.forEach{TalkJobs.receipt(context,it.id,"received",who.id)};prefetch(who,notes)
                     if(failed>0)status="Some notes not sent" else if(status.startsWith("Offline"))status=""
                 }
             }catch(e:TalkHttp){if(e.status==401){withContext(Dispatchers.IO){if(store.identity()?.id==who.id)store.clear()};identity=store.identity();notes=emptyList();status="Ask a parent to reconnect"}else status="Offline · saved notes stay"}
@@ -221,6 +242,7 @@ internal fun TalkPage(ctx:PageContext){
     fun begin(hold:Boolean):Boolean{
         if(!activeNow||identity==null||recording)return false
         if(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){mic.launch(Manifest.permission.RECORD_AUDIO);return false}
+        stopQueue()
         val ok=audio.start{recording=false;audio.cancel();status="Audio interrupted"}
         if(ok){recording=true;holdMode=hold;elapsed=0;status="Listening";view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)}
         else status="Microphone unavailable"
@@ -287,51 +309,104 @@ internal fun TalkPage(ctx:PageContext){
         }
         activity.lifecycle.addObserver(observer);onDispose{activity.lifecycle.removeObserver(observer);audio.cancel()}
     }
-    fun play(note:TalkNote){
-        val who=identity?:return;val g=generation
-        if(playingId==note.id){audio.stopPlayer();playingId=null;return}
-        busy=true
-        scope.launch{try{
-            val bytes=withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id+"/audio",who.token)}
-            if(activeNow&&g==generation){
+    fun markHeard(note:TalkNote){
+        val who=identity?:return
+        if(note.sender=="child"||!heard.add(note.id))return
+        TalkJobs.receipt(context,note.id,"listened",who.id);notes=notes.map{if(it.id==note.id)it.copy(listened=true)else it}
+    }
+    /** Plays [list] from [from] back to back; audio is read from the cache first so it starts at once, and a failed fetch is retried quietly. */
+    fun playQueue(list:List<TalkNote>,from:Int=0){
+        val who=identity?:return
+        if(list.isEmpty())return
+        stopQueue();queue=list;qIndex=from
+        val g=generation
+        queueJob=scope.launch{
+            var i=from
+            while(i in list.indices){
+                val note=list[i];qIndex=i;progress=0f;paused=false
+                var bytes=withContext(Dispatchers.IO){store.audio(note.id)}
+                var tries=0
+                while(bytes==null&&tries<3&&isActive){
+                    bytes=try{withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id+"/audio",who.token).also{runCatching{store.saveAudio(note.id,it)}}}}catch(_:Exception){null}
+                    if(bytes==null){tries++;status="Playback unavailable";delay(1500)}
+                }
+                if(bytes==null||!activeNow||g!=generation){stopQueue();return@launch}
+                val done=kotlinx.coroutines.CompletableDeferred<Boolean>()
                 playingId=note.id
-                audio.play(bytes,{playingId=null;if(note.sender!="child"){TalkJobs.receipt(context,note.id,"listened",who.id);notes=notes.map{if(it.id==note.id)it.copy(listened=true)else it}}},{playingId=null;status="Playback unavailable"})
+                audio.play(bytes,{done.complete(true)},{done.complete(false)})
+                if(!done.await()){stopQueue();status="Playback unavailable";return@launch}
+                markHeard(note)
+                val next=TalkQueue.step(list.size,i,1)
+                if(next==null){stopQueue();return@launch}
+                playingId=null;progress=0f
+                delay(250);view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                i=next
             }
-        }catch(_:Exception){status="Unable to play offline"}finally{busy=false}}
+        }
+    }
+    fun skipBy(delta:Int){
+        val list=queue;if(list.isEmpty()||playingId==null)return
+        val next=TalkQueue.step(list.size,qIndex,delta)
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        if(next==null)stopQueue() else playQueue(list,next)
+    }
+    fun togglePause(){
+        if(playingId==null)return
+        if(paused){audio.resume();paused=false}else{audio.pause();paused=true}
+    }
+    fun playFrom(note:TalkNote){
+        if(playingId==note.id){togglePause();return}
+        playQueue(TalkQueue.from(notes,note.id))
     }
     val unread=oldestUnread(notes)
     val unreadCount=notes.count{it.sender!="child"&&!it.listened}
     val demo by produceState<String?>(null){if(BuildConfig.DEBUG)while(true){value=runCatching{File(context.filesDir,"talk-demo").readText().trim()}.getOrNull();delay(400)}}
     val animate=available&&(recording||undoId!=null||unread!=null||playingId!=null)||demo!=null
     LaunchedEffect(animate){while(animate){withFrameNanos{t=it/1e9f}}}
-    LaunchedEffect(recording,playingId!=null,available){levels=emptyList();while(available&&(recording||playingId!=null)){val v=if(recording)audio.level() else audio.playLevel()?:Grille.playbackLevel(SystemClock.elapsedRealtime()/1000f);levels=(levels+v).takeLast(30);delay(70)}}
+    LaunchedEffect(recording,playingId!=null,paused,available){levels=emptyList();while(available&&(recording||(playingId!=null&&!paused))){val v=if(recording)audio.level() else audio.playLevel()?:Grille.playbackLevel(SystemClock.elapsedRealtime()/1000f);levels=(levels+v).takeLast(30)
+        val pid=playingId;val c=if(pid!=null)audio.clock() else null
+        if(pid!=null&&c!=null){progress=(c.first/c.second.toFloat()).coerceIn(0f,1f);if(TalkQueue.heard(c.first,c.second,false))notes.firstOrNull{it.id==pid}?.let(::markHeard)}
+        delay(70)}}
     LaunchedEffect(status){if(status.isNotBlank()){delay(3500);status=""}}
     val awayPx=with(LocalDensity.current){48.dp.toPx()}
     val swipePx=with(LocalDensity.current){32.dp.toPx()}
     val openNow by rememberUpdatedState<()->Unit>({if(identity!=null&&!inbox){inbox=true;refresh()}})
-    androidx.activity.compose.BackHandler(enabled=inbox){inbox=false;audio.cancel();playingId=null}
+    androidx.activity.compose.BackHandler(enabled=inbox){inbox=false;stopQueue()}
     val beginNow by rememberUpdatedState<(Boolean)->Boolean>({begin(it)})
     val stopNow by rememberUpdatedState<(Boolean)->Unit>({stopCapture(it)})
     val cancelNow by rememberUpdatedState<()->Unit>({cancel()})
     val tapNow by rememberUpdatedState<()->Unit>({
-        when(TalkTap.onTap(playing=playingId!=null,hasUnread=unread!=null)){
-            TalkTap.Action.STOP->{audio.stopPlayer();playingId=null}
-            TalkTap.Action.PLAY_OLDEST_UNREAD->unread?.let(::play)
+        when(TalkTap.onTap(playing=playingId!=null,paused=paused,hasUnread=unread!=null)){
+            TalkTap.Action.START_UNREAD->playQueue(TalkQueue.unread(notes))
+            TalkTap.Action.PAUSE,TalkTap.Action.RESUME->togglePause()
             TalkTap.Action.NOTHING->{}
         }
     })
+    val skipNow by rememberUpdatedState<(Int)->Unit>({skipBy(it)})
+    val playingNow by rememberUpdatedState<()->Boolean>({playingId!=null})
     val gesture=Modifier.pointerInput(Unit){awaitEachGesture{
         val down=awaitFirstDown(requireUnconsumed=false)
         // a short tap is never a recording: wait out the hold time before the microphone opens
         var result=0
-        var up:androidx.compose.ui.input.pointer.PointerInputChange?=null
-        withTimeoutOrNull(TalkTap.HOLD_MS){up=waitForUpOrCancellation();result=if(up!=null)1 else 2}
+        var last=down
+        withTimeoutOrNull(TalkTap.HOLD_MS){
+            while(true){
+                val c=awaitPointerEvent().changes.firstOrNull{it.id==down.id}
+                if(c==null||c.isConsumed){result=2;break}
+                last=c;val d=c.position-down.position
+                if(c.changedToUp()){result=1;break}
+                if(playingNow()){val k=TalkQueue.skip(d.x,d.y,swipePx);if(k!=0){c.consume();skipNow(k);result=3;break}}
+            }
+        }
         if(result==1){
-            val u=up!!;val d=u.position-down.position
-            if(InboxSwipe.opens(d.x,d.y,u.uptimeMillis-down.uptimeMillis,swipePx))openNow() else tapNow()
+            val d=last.position-down.position
+            if(InboxSwipe.opens(d.x,d.y,last.uptimeMillis-down.uptimeMillis,swipePx))openNow() else tapNow()
             return@awaitEachGesture
         }
-        if(result==2)return@awaitEachGesture
+        if(result!=0){
+            if(result==3)while(true){val c=awaitPointerEvent().changes.firstOrNull{it.id==down.id};if(c==null||c.changedToUp())break;c.consume()}
+            return@awaitEachGesture
+        }
         if(!beginNow(true))return@awaitEachGesture
         var away=false;var released=false;var swiped=false
         try{
@@ -353,18 +428,18 @@ internal fun TalkPage(ctx:PageContext){
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;identity==null->if(challenge==null)TalkMode.PAIR else TalkMode.CODE;inbox->TalkMode.INBOX;else->TalkMode.HOME},
         recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
-        unread=unread,unreadCount=unreadCount,peekLift=peekLift,hasNotes=notes.isNotEmpty(),playing=playingId!=null,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
+        unread=unread,unreadCount=unreadCount,peekLift=peekLift,hasNotes=notes.isNotEmpty(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
         undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},
-        playUnread={unread?.let(::play)},openInbox={inbox=true;refresh()},closeInbox={inbox=false;audio.cancel();playingId=null},
+        playUnread={playQueue(TalkQueue.unread(notes))},openInbox={inbox=true;refresh()},closeInbox={inbox=false;stopQueue()},
         discardFailed={store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Discarded"},
         pair={busy=true;status=""
             scope.launch{try{challenge=withContext(Dispatchers.IO){TalkApi.challenge()}}
             catch(e:TalkHttp){status=if(e.status==429)"Try again in a few minutes" else "Could not get a code"}
             catch(_:Exception){status="Offline"}finally{busy=false}}},
         cancelPair={challenge=null;status=""},
-        playNote=::play,askDelete={deleteNote=it.id},
+        playNote=::playFrom,askDelete={deleteNote=it.id},
         confirmDelete={note->val who=identity;if(who!=null){busy=true;deleteNote=null;scope.launch{try{withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id,who.token,"DELETE")};notes=notes.filterNot{it.id==note.id};status="Deleted"}catch(_:Exception){status="Unable to delete offline"}finally{busy=false;refresh()}}}},
     )
     TalkStage(demo?.let{demoUi(it,t)}?:live,actions,t,gesture)

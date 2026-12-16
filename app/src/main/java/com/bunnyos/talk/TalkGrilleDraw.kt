@@ -143,7 +143,7 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
             return@Canvas
         }
         bitmaps.ensure(this)
-        val live = ui.recording || grow > .01f || sending || ui.unread != null || ui.playing
+        val live = ui.recording || grow > .01f || sending || ui.unread != null || ui.playing || ui.progress >= 0f
         if (!live) drawImage(bitmaps.full!!) else {
             drawImage(bitmaps.base!!)
             val front = if (sending) (ui.sentAgo / .9f) else 0f
@@ -163,6 +163,11 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
                     undoGlyph(c, d * .2f * grow, ink)
                 } else drawIntoCanvas { micGlyph(c, d * .2f * grow, ink) }
             }
+        }
+        if (ui.progress >= 0f) {
+            val ringR = r * .955f
+            drawArc(toyOrange.copy(alpha = .16f), -90f, 360f, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f))
+            drawArc(toyOrange, -90f, 360f * ui.progress, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f, cap = StrokeCap.Round))
         }
         val tint = if (ui.error) greyDot else toyOrange
         // status dot at the top: pulses for a waiting note, blinks once a note is sent

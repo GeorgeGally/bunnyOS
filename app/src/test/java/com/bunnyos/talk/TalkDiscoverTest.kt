@@ -33,11 +33,54 @@ class TalkDiscoverTest {
         assertTrue(InboxPeek.lift(.2f) > .3f)
     }
 
-    @Test fun tapPlaysTheOldestUnreadAndNeverRecords() {
-        assertEquals(TalkTap.Action.PLAY_OLDEST_UNREAD, TalkTap.onTap(playing = false, hasUnread = true))
-        assertEquals(TalkTap.Action.STOP, TalkTap.onTap(playing = true, hasUnread = true))
-        assertEquals(TalkTap.Action.STOP, TalkTap.onTap(playing = true, hasUnread = false))
-        assertEquals(TalkTap.Action.NOTHING, TalkTap.onTap(playing = false, hasUnread = false))
+    @Test fun oneTapIsTheWholePlayer() {
+        assertEquals(TalkTap.Action.START_UNREAD, TalkTap.onTap(playing = false, paused = false, hasUnread = true))
+        assertEquals(TalkTap.Action.PAUSE, TalkTap.onTap(playing = true, paused = false, hasUnread = true))
+        assertEquals(TalkTap.Action.RESUME, TalkTap.onTap(playing = true, paused = true, hasUnread = false))
+        assertEquals(TalkTap.Action.NOTHING, TalkTap.onTap(playing = false, paused = false, hasUnread = false))
+    }
+
+    @Test fun unreadQueueIsOldestFirstAndFamilyOnly() {
+        val notes = listOf(note("c", 300), note("a", 100), note("h", 150, listened = true), note("me", 120, from = "child"), note("b", 200))
+        assertEquals(listOf("a", "b", "c"), TalkQueue.unread(notes).map { it.id })
+    }
+
+    @Test fun inboxTapPlaysFromThatNoteThroughTheNewerOnes() {
+        val notes = listOf(note("n3", 300), note("n2", 200, listened = true), note("n1", 100, listened = true), note("me", 250, from = "child"))
+        assertEquals(listOf("n1", "n2", "n3"), TalkQueue.from(notes, "n1").map { it.id })
+        assertEquals(listOf("n3"), TalkQueue.from(notes, "n3").map { it.id })
+        assertEquals(listOf("me", "n3"), TalkQueue.from(notes, "me").map { it.id })
+        assertTrue(TalkQueue.from(notes, "missing").isEmpty())
+    }
+
+    @Test fun skippingMovesOneAtATimeAndStopsPastTheEnd() {
+        assertEquals(1, TalkQueue.step(3, 0, 1))
+        assertEquals(2, TalkQueue.step(3, 1, 1))
+        assertNull(TalkQueue.step(3, 2, 1))
+        assertEquals(0, TalkQueue.step(3, 0, -1))
+        assertEquals(1, TalkQueue.step(3, 2, -1))
+    }
+
+    @Test fun swipeLeftIsNextRightIsPrevious() {
+        assertEquals(1, TalkQueue.skip(-50f, 5f, 40f))
+        assertEquals(-1, TalkQueue.skip(50f, -5f, 40f))
+        assertEquals(0, TalkQueue.skip(-30f, 0f, 40f))
+        assertEquals(0, TalkQueue.skip(-50f, 60f, 40f))
+    }
+
+    @Test fun heardAtTheEndOrPastSeventyPercent() {
+        assertTrue(TalkQueue.heard(0, 0, true))
+        assertTrue(TalkQueue.heard(7100, 10000, false))
+        assertFalse(TalkQueue.heard(7000, 10000, false))
+        assertFalse(TalkQueue.heard(100, 0, false))
+    }
+
+    @Test fun audioCacheKeepsTheNewestTwentyAndAnythingUnheard() {
+        val notes = (1..25).map { note("n$it", it.toLong(), listened = true) } + note("old-unread", 0)
+        val keep = TalkQueue.audioToKeep(notes)
+        assertTrue("n25" in keep && "n6" in keep && "old-unread" in keep)
+        assertFalse("n5" in keep)
+        assertEquals(21, keep.size)
     }
 
     @Test fun holdTimeLeavesRoomForATapAndStaysShortForTalking() {

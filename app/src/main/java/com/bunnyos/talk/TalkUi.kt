@@ -65,6 +65,8 @@ internal data class TalkUi(
     val unread: TalkNote? = null,
     val hasNotes: Boolean = false,
     val playing: Boolean = false,
+    /** 0..1 through the note that is playing, or -1 when none is. */
+    val progress: Float = -1f,
     val playingId: String? = null,
     val code: String = "",
     val codeLeft: Float = 1f,
@@ -249,6 +251,11 @@ private fun Inbox(ui: TalkUi, a: TalkActions, s: Dp) {
     val b = maxOf(56.dp, s * .24f)
     val thr = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     val now = System.currentTimeMillis()
+    val row = with(androidx.compose.ui.platform.LocalDensity.current) { (b + 16.dp).toPx() }
+    LaunchedEffect(ui.playingId) {
+        val i = ui.notes.sortedByDescending { it.created }.take(30).indexOfFirst { it.id == ui.playingId }
+        if (i >= 0) scroll.animateScrollTo((i * row).toInt().coerceAtMost(scroll.maxValue))
+    }
     Box(Modifier.fillMaxSize().swipeDownToLeave({ scroll.value == 0 }, thr, a.closeInbox), contentAlignment = Alignment.Center) {
         if (ui.notes.isEmpty()) {
             Canvas(Modifier.size(b * 1.15f)) { bubble(ui.notes.firstOrNull(), false, false, false, emptyList()) }

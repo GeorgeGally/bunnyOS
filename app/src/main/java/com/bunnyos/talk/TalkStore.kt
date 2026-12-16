@@ -74,6 +74,16 @@ internal class TalkStore(context: Context) {
     fun failed(id:String):Boolean = File(outbox,id+".failed").exists()
     fun markFailed(id:String){require(idPattern.matches(id));File(outbox,id+".failed").writeText("failed")}
     fun remove(id:String) = synchronized(lock) { require(idPattern.matches(id));AtomicFile(File(outbox,id)).delete();File(outbox,id+".failed").delete();Unit }
+    private val notePattern = Regex("^[A-Za-z0-9_-]{1,64}$")
+    /** Cached voice note audio, encrypted like everything else; wiped with [clear]. */
+    fun audio(id:String):ByteArray? = runCatching { require(notePattern.matches(id)); read(File(dir,"audio-$id")) }.getOrNull()
+    fun saveAudio(id:String,bytes:ByteArray) = synchronized(lock) {
+        require(notePattern.matches(id)&&bytes.isNotEmpty()&&bytes.size<=2*1024*1024)
+        if(identity()!=null)write(File(dir,"audio-$id"),bytes)
+    }
+    fun trimAudio(keep:Set<String>) = synchronized(lock) {
+        dir.listFiles()?.filter{it.isFile&&it.name.startsWith("audio-")}?.forEach{ if(it.name.removePrefix("audio-").substringBefore('.') !in keep)it.delete() }; Unit
+    }
     fun snapshot():String? = runCatching { read(File(dir,"inbox"))?.let {String(it,Charsets.UTF_8)} }.getOrNull()
     fun snapshot(value:String,device:String) = synchronized(lock) {
         if(identity()?.id==device)write(File(dir,"inbox"),value.toByteArray())
