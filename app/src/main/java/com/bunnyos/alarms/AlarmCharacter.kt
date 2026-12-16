@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 
 internal val cream = Color(0xFFFFF4EF)
-internal val orange = Color(0xFFF587A3)
+internal val orange get() = Color(com.bunnyos.Accent.base)
 internal val muted = Color(0xFFA18179)
 internal val charcoal = Color(0xFF24211E)
 

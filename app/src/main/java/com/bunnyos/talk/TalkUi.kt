@@ -194,7 +194,7 @@ private fun StatusNote(text: String, error: Boolean, modifier: Modifier) {
 }
 
 private fun DrawScope.drawLinkGlyph() {
-    for (s in listOf(-1f, 1f)) drawCircle(Color(0xFFE56F91), .27f, Offset(s * .2f, 0f), style = Stroke(.13f))
+    for (s in listOf(-1f, 1f)) drawCircle(Color(com.bunnyos.Accent.shade), .27f, Offset(s * .2f, 0f), style = Stroke(.13f))
 }
 private fun DrawScope.playGlyph() {
     val p = androidx.compose.ui.graphics.Path().apply { moveTo(-.2f, -.34f); lineTo(.38f, 0f); lineTo(-.2f, .34f); close() }
@@ -413,7 +413,7 @@ private fun DrawScope.cardBody(unheard: Boolean, playing: Boolean, breathe: Floa
 /** The waveform of a card: bold rounded bars, orange where it has played, with a glowing playhead; while playing it moves with the voice. */
 private fun DrawScope.cardWave(env: List<Float>, progress: Float, level: Float, unheard: Boolean, own: Boolean, playing: Boolean) {
     val shown = if (playing) env.map { (it * (.88f + .24f * level)).coerceAtMost(1f) } else env
-    val ink = when { own -> Color(0xFFA79D95); unheard && !playing -> Color(0xFFF0954F); else -> waveInk }
+    val ink = when { own -> Color(0xFFA79D95); unheard && !playing -> Color(com.bunnyos.Accent.lit); else -> waveInk }
     solidWave(shown, 0f, size.width, center.y, size.height, 3.dp.toPx(), 2.dp.toPx(), progress, ink)
     if (progress >= 0f) {
         val x = (progress * size.width).coerceIn(0f, size.width)

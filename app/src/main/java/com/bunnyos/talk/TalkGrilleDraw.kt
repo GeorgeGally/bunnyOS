@@ -24,9 +24,9 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal val toyOrange = Color(0xFFE9803D)
-private val orangeLight = Color(0xFFF09556)
-private val orangeDeep = Color(0xFFD96A27)
+internal val toyOrange get() = Color(com.bunnyos.Accent.base)
+private val orangeLight get() = Color(com.bunnyos.Accent.lit)
+private val orangeDeep get() = Color(com.bunnyos.Accent.shade)
 private val creamHi = Color(0xFFFCF7EE)
 private val creamMid = Color(0xFFF4EBDD)
 private val creamEdge = Color(0xFFE5D9C8)

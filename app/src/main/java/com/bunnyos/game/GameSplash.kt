@@ -76,9 +76,6 @@ internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
 
 /** The splashes' drawing: each game's own art on its own colours, with the game's name in the soft round type. */
 private object SplashArt {
-    private const val ORANGE = ClockPalette.ORANGE
-    private const val ORANGE_LIT = ClockPalette.ORANGE_LIT
-    private const val ORANGE_SHADE = ClockPalette.ORANGE_SHADE
     private const val CREAM = ClockPalette.DIAL
     private const val CREAM_LIT = ClockPalette.DIAL_LIT
     private const val CREAM_SHADE = ClockPalette.DIAL_SHADE

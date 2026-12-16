@@ -27,9 +27,10 @@ object ClockPalette {
     const val DIAL_SHADE = 0xFFDCD3C4.toInt()
     const val INK = 0xFF1E1B19.toInt()
     const val INK_LIT = 0xFF4A443E.toInt()
-    const val ORANGE = 0xFFFF5A1F.toInt()
-    const val ORANGE_LIT = 0xFFFF8A52.toInt()
-    const val ORANGE_SHADE = 0xFFD23F0B.toInt()
+    /** The user's accent colour (orange by default); see [com.bunnyos.Accent]. */
+    val ORANGE: Int get() = com.bunnyos.Accent.base
+    val ORANGE_LIT: Int get() = com.bunnyos.Accent.lit
+    val ORANGE_SHADE: Int get() = com.bunnyos.Accent.shade
     const val AMBIENT = 0xFF8E877E.toInt()
 }
 
@@ -333,7 +334,7 @@ class ClockDial {
         shadowStroke.maskFilter = softBlur
         shadowStroke.color = 0xFF9C948A.toInt(); shadowStroke.alpha = (a * 0.55f).toInt()
         shadowStroke.strokeWidth = sw * 0.3f
-        if (orange) { shadowStroke.color = 0xFFFFC09A.toInt(); shadowStroke.alpha = (a * 0.6f).toInt() }
+        if (orange) { shadowStroke.color = com.bunnyos.Accent.glint; shadowStroke.alpha = (a * 0.6f).toInt() }
         if (cream) { shadowStroke.color = Color.WHITE; shadowStroke.alpha = (a * 0.7f).toInt() }
         canvas.save(); canvas.translate(-sw * 0.16f, -sw * 0.19f); canvas.drawPath(path, shadowStroke); canvas.restore()
 

@@ -123,6 +123,7 @@ class TalkPushWorker(context:Context,params:WorkerParameters):Worker(context,par
 class TalkApplication:Application(){
     override fun onCreate(){
         super.onCreate()
+        com.bunnyos.Accent.load(this)
         // Raw recording/playing scratch files never survive a process restart.
         cacheDir.listFiles()?.filter{it.name.startsWith("bunnytalk-raw-")||it.name.startsWith("bunnytalk-play-")}?.forEach{it.delete()}
         if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkJobs.resume(this);TalkJobs.push(this)}

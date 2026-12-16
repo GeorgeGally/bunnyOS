@@ -29,11 +29,12 @@ import com.bunnyos.music.MusicType
 internal val LocalAlarmDiameter = staticCompositionLocalOf { 450f }
 
 internal val alarmInk = Color(0xFF714D47)
-internal val alarmPink = Color(0xFFF587A3)
+internal val alarmPink get() = Color(com.bunnyos.Accent.base)
 private const val IVORY = 0xFFFFF6F0.toInt()
 private const val BLUSH = 0xFFF7E4E2.toInt()
-private const val ROSE = 0xFFF58BA6.toInt()
-private const val ROSE_SHADE = 0xFFD96786.toInt()
+private val ROSE get() = com.bunnyos.Accent.base
+private val ROSE_SHADE get() = com.bunnyos.Accent.shade
+private val ROSE_LIT get() = com.bunnyos.Accent.lit
 
 private fun Paint.softShadow(radius: Float, color: Int) {
     shader = null; this.color = color
@@ -59,7 +60,7 @@ internal fun AlarmPlate(modifier: Modifier = Modifier, rings: Boolean = false) {
             if (rings) {
                 paint.softShadow(r*.026f, 0x5588504E)
                 c.drawCircle(x+r*.008f,y+r*.014f,r*.926f,paint)
-                disc(r*.927f, 0xFFFFB7C8.toInt(), ROSE_SHADE)
+                disc(r*.927f, ROSE_LIT, ROSE_SHADE)
                 paint.softShadow(r*.018f, 0x559A4D63)
                 c.drawCircle(x,y-r*.018f,r*.872f,paint)
                 disc(r*.866f, 0xFFFFFAF6.toInt(), 0xFFECC3C7.toInt())
@@ -146,7 +147,7 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
             c.save(); c.translate(h*.015f,h*.06f); c.drawPath(path,paint); c.restore()
             paint.maskFilter=null; paint.alpha=255
             paint.shader=LinearGradient(0f,center.y-h*.5f,0f,center.y+h*.6f,
-                if(selected) 0xFFFFB4C6.toInt() else 0xFF967169.toInt(),
+                if(selected) ROSE_LIT else 0xFF967169.toInt(),
                 if(selected) ROSE_SHADE else 0xFF67433F.toInt(),Shader.TileMode.CLAMP)
             c.drawPath(path,paint); paint.shader=null
             if (!dots[0].isNaN()) {
@@ -174,7 +175,7 @@ internal fun MouldedSurface(primary: Boolean, modifier: Modifier = Modifier, rou
             c.drawRoundRect(rect,hh,hh,paint); c.restore()
             paint.maskFilter=null; paint.alpha=255
             paint.shader=LinearGradient(x-hw,y-hh,x+hw*.3f,y+hh,
-                intArrayOf(if(primary) 0xFFFFB3C6.toInt() else IVORY,
+                intArrayOf(if(primary) ROSE_LIT else IVORY,
                     if(primary) ROSE else 0xFFF9E7E3.toInt(),
                     if(primary) ROSE_SHADE else 0xFFE7C9C4.toInt()),
                 floatArrayOf(0f,.6f,1f),Shader.TileMode.CLAMP)
@@ -286,8 +287,8 @@ internal fun AlarmSwitch(active: Boolean, modifier: Modifier = Modifier) {
             val rect=RectF(center.x-w/2,center.y-h/2,center.x+w/2,center.y+h/2)
             paint.alpha=255
             paint.shader=LinearGradient(0f,rect.top,0f,rect.bottom,
-                if(active) 0xFFF99DB7.toInt() else 0xFFE3CEC8.toInt(),
-                if(active) 0xFFDF6B8E.toInt() else 0xFFD8BEB6.toInt(),Shader.TileMode.CLAMP)
+                if(active) ROSE_LIT else 0xFFE3CEC8.toInt(),
+                if(active) ROSE_SHADE else 0xFFD8BEB6.toInt(),Shader.TileMode.CLAMP)
             c.drawRoundRect(rect,h/2,h/2,paint); paint.shader=null
             val r=h*.38f
             val x=rect.left+h/2+(w-h)*position

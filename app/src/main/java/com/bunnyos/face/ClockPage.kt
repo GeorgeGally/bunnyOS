@@ -62,14 +62,17 @@ fun ClockPage(ctx: PageContext) {
         onTimer = scene.mode == ClockScene.TIMER
         if (onTimer) eyes.update(dt) else started = false
     }
-    LaunchedEffect(ctx.active) { if (!ctx.active) started = false }
+    var picking by remember { mutableStateOf(false) }
+    LaunchedEffect(ctx.active) { if (!ctx.active) { started = false; picking = false } }
     val underWay = Chrono.timerRunning || Chrono.finishedAt != 0L || Chrono.timerLeftMs() != Chrono.timerTotalMs()
     Box {
     Canvas(
         Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTapGestures { pos ->
+                detectTapGestures(
+                    onLongPress = { if (scene.mode == ClockScene.ANALOG || scene.mode == ClockScene.DIGITAL) picking = true },
+                ) { pos ->
                     ClockWorld.context?.let { ctx -> scene.tap(pos.x, pos.y, size.width.toFloat(), ctx) }
                 }
             }
@@ -94,6 +97,7 @@ fun ClockPage(ctx: PageContext) {
             }
         }
     }
+    if (picking) com.bunnyos.AccentPicker { picking = false }
     }
 }
 

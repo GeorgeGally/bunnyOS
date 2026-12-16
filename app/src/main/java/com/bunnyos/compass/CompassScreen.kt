@@ -68,9 +68,9 @@ private object Palette {
     val dialShade = Color(0xFFDCD3C4)
     val ink = Color(0xFF1E1B19)
     val inkLit = Color(0xFF4A443E)
-    val orange = Color(0xFFFF5A1F)
-    val orangeLit = Color(0xFFFF8A52)
-    val orangeShade = Color(0xFFD23F0B)
+    val orange get() = Color(com.bunnyos.Accent.base)
+    val orangeLit get() = Color(com.bunnyos.Accent.lit)
+    val orangeShade get() = Color(com.bunnyos.Accent.shade)
     val lime = Color(0xFFC5F23C)
     val ledOff = Color(0xFF3A3632)
 }

@@ -63,6 +63,8 @@ class FaceRenderer(cells: Int = 300) {
         val y0 = min(fine.minJ, fine.prevMinJ)
         val y1 = max(fine.maxJ, fine.prevMaxJ)
         if (x1 < x0 || y1 < y0) return
+        val acc = com.bunnyos.Accent.base
+        val accR = (acc shr 16 and 255).toFloat(); val accG = (acc shr 8 and 255).toFloat(); val accB = (acc and 255).toFloat()
         // bevel profile: a quarter circle over BEVEL units from the edge (one cell wider all round, for the slope)
         val hx0 = max(0, x0 - 1); val hx1 = min(n - 1, x1 + 1)
         val hy0 = max(0, y0 - 1); val hy1 = min(n - 1, y1 + 1)
@@ -95,7 +97,7 @@ class FaceRenderer(cells: Int = 300) {
                 // warm cream moulded eyeballs; orange for cheeks and hearts; a glossy charcoal pupil
                 // printed on the dome, with white catchlights
                 when {
-                    cov == b -> { br = 255f; bg = 96f; bb = 38f }
+                    cov == b -> { br = accR; bg = accG; bb = accB }
                     else -> { br = 238f; bg = 230f; bb = 216f }
                 }
                 val p = pupil[i]; val sp = spark[i]

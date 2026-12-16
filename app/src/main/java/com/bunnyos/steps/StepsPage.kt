@@ -60,7 +60,7 @@ import java.time.LocalDate
 import kotlin.math.abs
 
 private val ink = Color(ClockPalette.INK)
-private val accent = Color(ClockPalette.ORANGE)
+private val accent get() = Color(ClockPalette.ORANGE)
 private const val permission = Manifest.permission.ACTIVITY_RECOGNITION
 private const val goal = 5000
 

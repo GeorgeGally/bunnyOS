@@ -85,7 +85,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val ink = Color(ClockPalette.INK)
-private val accent = Color(ClockPalette.ORANGE)
+private val accent get() = Color(ClockPalette.ORANGE)
 private const val permission = Manifest.permission.BODY_SENSORS
 /** One point a second: the line shows the last minute. */
 private const val POINTS = 60

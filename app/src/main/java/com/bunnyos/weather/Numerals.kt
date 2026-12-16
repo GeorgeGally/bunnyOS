@@ -138,7 +138,7 @@ internal fun DrawScope.zee(center: Offset, h: Float, color: Color) {
 }
 
 private val inkClay = ClayColor(Color(0xFF5E5650), Color(0xFF2C2826), Color(0xFF0F0D0C))
-private val orangeClay = ClayColor(Color(0xFFFF9A66), Color(0xFFFF5A1F), Color(0xFFC93A0A))
+private val orangeClay get() = com.bunnyos.Accent.let { ClayColor(Color(it.lit), Color(it.base), Color(it.shade)) }
 
 /** Turns a monoline glyph run into a solid outline so it can be shaded as clay. */
 private fun fatOutline(digits: String, h: Float): Path {
@@ -174,7 +174,7 @@ internal fun DrawScope.fatTemperature(value: Int, center: Offset, h: Float) {
     piece(key, center, inkClay, lift = 0.05f, shadowAlpha = 0.25f) { fatOutline(digits, h) }
     val ring = h * 0.14f
     val at = Offset(center.x + Numerals.width(digits, h) / 2f + h * 0.12f + ring, center.y - h / 2f + ring * 0.6f)
-    piece("deg:${h.toInt()}", at, orangeClay, lift = 0.06f, shadowAlpha = 0.2f) {
+    piece("deg:${h.toInt()}:${com.bunnyos.Accent.base}", at, orangeClay, lift = 0.06f, shadowAlpha = 0.2f) {
         Path().apply {
             op(circlePath(Offset.Zero, ring), circlePath(Offset.Zero, ring * 0.42f), PathOperation.Difference)
         }

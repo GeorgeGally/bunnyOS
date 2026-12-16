@@ -356,7 +356,7 @@ private fun LocationPage(where: Where, r: Dp, onAsk: () -> Unit, onPickTown: () 
     }
 }
 
-private val Orange = Color(0xFFFF5A1F)
+private val Orange get() = Color(com.bunnyos.Accent.base)
 
 @Composable
 private fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
