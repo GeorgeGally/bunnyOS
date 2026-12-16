@@ -72,7 +72,7 @@ class TalkReceiptWorker(context:Context,params:WorkerParameters):Worker(context,
 }
 internal object TalkFirebase {
     @Synchronized fun start(context:Context):Boolean = runCatching {
-        if(!TalkApi.configured()||BuildConfig.BUNNY_FCM_APP_ID.isBlank()||BuildConfig.BUNNY_FCM_API_KEY.isBlank()||BuildConfig.BUNNY_FCM_PROJECT.isBlank()||BuildConfig.BUNNY_FCM_SENDER.isBlank())return false
+        if(!TalkApi.configured()||BuildConfig.BUNNY_FCM_APP_ID.isBlank()||BuildConfig.BUNNY_FCM_API_KEY.isBlank()||BuildConfig.BUNNY_FCM_PROJECT.isBlank()||BuildConfig.BUNNY_FCM_SENDER.isBlank())return@runCatching false
         if(FirebaseApp.getApps(context).isEmpty())FirebaseApp.initializeApp(context,FirebaseOptions.Builder()
             .setApplicationId(BuildConfig.BUNNY_FCM_APP_ID).setApiKey(BuildConfig.BUNNY_FCM_API_KEY)
             .setProjectId(BuildConfig.BUNNY_FCM_PROJECT).setGcmSenderId(BuildConfig.BUNNY_FCM_SENDER).build())
