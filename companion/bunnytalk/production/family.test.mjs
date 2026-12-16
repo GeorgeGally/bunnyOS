@@ -2,11 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createFamily,validateSubscription} from './family.mjs';
-import {normalize} from './adapters.mjs';
+import {normalize,gainDb} from './adapters.mjs';
 import {tone} from '../server.mjs';
 test('real audio normalization, private family exchange, durable push, enrollment, revocation, deletion',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'family-')),dbPath=join(dir,'family.sqlite'),origin='https://127.0.0.1:18788',url='http://127.0.0.1:18788';
@@ -132,4 +132,47 @@ test('watch pairing: short code, parent authorisation, single use, expiry, locko
   for(let i=0;i<20;i++)if((await challenge('10.0.2.'+i)).http===429)break;
   assert.equal((await challenge('10.0.3.1')).http,429);
  }finally{await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true,force:true});}
+
+function loudness(bytes){
+ const dir=mkdtempSync(join(tmpdir(),'loud-'));
+ try{
+   const f=join(dir,'n.m4a');writeFileSync(f,bytes);
+   const r=spawnSync('ffmpeg',['-nostdin','-nostats','-hide_banner','-i',f,'-af','ebur128=peak=true','-f','null','-'],{encoding:'utf8'});
+   const sum=r.stderr.slice(r.stderr.lastIndexOf('Summary:'));
+   return {lufs:Number(/I:\s+(-?[\d.]+) LUFS/.exec(sum)[1]),peak:Number(/Peak:\s+(-?[\d.]+) dBFS/.exec(sum)[1])};
+ }finally{rmSync(dir,{recursive:true,force:true});}
+}
+function synth(dir,name,gainDb,codec){
+ // speech-like: syllable-modulated harmonics over a pink noise floor
+ const wav=join(dir,name+'.wav'),out=join(dir,name+'.'+codec.ext);
+ execFileSync('ffmpeg',['-nostdin','-v','error','-y','-f','lavfi','-i',"aevalsrc='(0.6*sin(2*PI*140*t)+0.4*sin(2*PI*280*t)+0.3*sin(2*PI*560*t)+0.2*sin(2*PI*1120*t)+0.1*sin(2*PI*2400*t))*pow(max(0,sin(2*PI*3.5*t)),2)':s=44100:d=5",'-f','lavfi','-i','anoisesrc=a=0.01:c=pink:s=44100:d=5','-filter_complex','[0][1]amix=inputs=2:normalize=0,volume='+gainDb+'dB,aformat=channel_layouts=mono','-c:a','pcm_s16le',wav]);
+ execFileSync('ffmpeg',['-nostdin','-v','error','-y','-i',wav,...codec.args,out]);
+ return readFileSync(out);
+}
+test('voice notes come out loud, unclipped and in the watch format whatever the input level',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'level-'));
+ const codecs=[{ext:'m4a',type:'audio/mp4',args:['-c:a','aac','-b:a','48k','-ar','24000']},{ext:'webm',type:'audio/webm',args:['-c:a','libopus','-b:a','48k']}];
+ try{
+   for(const c of codecs)for(const [name,gain] of [['quiet',-30],['normal',-12],['hot',6]]){
+     const out=await normalize(synth(dir,name+c.ext,gain,c),c.type);
+     const {lufs,peak}=loudness(out.bytes);
+     const probe=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','a:0','-show_entries','stream=codec_name,profile,sample_rate,channels,bit_rate','-of','json','-f','mov','-i','pipe:0'],{input:out.bytes}).toString()).streams[0];
+     const label=name+' '+c.ext;
+     assert.ok(Math.abs(lufs+16)<=1.5,label+' loudness '+lufs);
+     assert.ok(peak<=-1,label+' true peak '+peak);
+     assert.equal(probe.codec_name,'aac');assert.equal(probe.profile,'LC');assert.equal(probe.channels,1);assert.equal(probe.sample_rate,'48000');
+     assert.ok(Number(probe.bit_rate)>=64000&&Number(probe.bit_rate)<=100000,label+' bitrate '+probe.bit_rate);
+     assert.equal(out.bytes.subarray(4,8).toString(),'ftyp');
+   }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('gain math: targets -16 LUFS, caps boost, leaves silence alone',()=>{
+ const rep=i=>'Summary:\n  Integrated loudness:\n    I:         '+i+' LUFS\n';
+ assert.equal(gainDb(rep('-40.0')),24);
+ assert.equal(gainDb(rep('-8.0')),-8);
+ assert.equal(gainDb(rep('-62.0')),30);
+ assert.equal(gainDb(rep('-70.0')),0);
+ assert.equal(gainDb(rep('-inf')),0);
+ assert.equal(gainDb(''),0);
 });

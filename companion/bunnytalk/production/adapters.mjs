@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {existsSync,lstatSync,readlinkSync} from 'node:fs';
 const exec=promisify(execFile);
 let running=0;
-const safeEnv={PATH:'/usr/bin:/bin',LANG:'C'};
+const safeEnv={PATH:process.env.BUNNY_DECODER_SANDBOX==='1'?'/usr/bin:/bin':(process.env.BUNNY_DECODER_PATH||'/usr/bin:/bin'),LANG:'C'};
 function decoder(dir,command,args,options){
   if(process.env.BUNNY_DECODER_SANDBOX!=='1')return exec(command,args,{...options,env:safeEnv});
   const mount=['--unshare-all','--die-with-parent','--new-session','--clearenv','--setenv','PATH','/usr/bin:/bin','--setenv','LANG','C','--ro-bind','/usr','/usr','--dir','/etc'];
@@ -16,6 +16,12 @@ function decoder(dir,command,args,options){
   return exec('/usr/bin/bwrap',mount,{...options,env:safeEnv});
 }
 export async function verifyDecoder(){if(process.env.BUNNY_DECODER_SANDBOX!=='1')throw Error('Production requires BUNNY_DECODER_SANDBOX=1 and working bubblewrap user namespaces');const dir=await mkdtemp(join(tmpdir(),'bunny-probe-'));try{await decoder(dir,'ffmpeg',['-version'],{timeout:4000,maxBuffer:32768});await decoder(dir,'ffprobe',['-version'],{timeout:4000,maxBuffer:32768});}finally{await rm(dir,{recursive:true,force:true});}}
+const conditioning='highpass=f=80,acompressor=threshold=0.1:ratio=3:attack=5:release=150:makeup=1';
+const TARGET_LUFS=-16,MAX_GAIN_DB=30,MIN_GAIN_DB=-30;
+let soxrSupport;
+function hasSoxr(dir){soxrSupport??=decoder(dir,'ffmpeg',['-version'],{timeout:4000,maxBuffer:65536}).then(r=>/--enable-libsoxr/.test(r.stdout),()=>false);return soxrSupport;}
+// Gain that brings integrated loudness to the target; silence and unmeasurable input get none.
+export function gainDb(report){const i=[...String(report).matchAll(/^\s*I:\s*(-?[\d.]+|-inf)\s*LUFS/gm)].pop();const v=i?Number(i[1]):NaN;if(!Number.isFinite(v)||v<-65)return 0;return Math.min(MAX_GAIN_DB,Math.max(MIN_GAIN_DB,TARGET_LUFS-v));}
 const formats={'audio/mp4':'mov','audio/webm':'matroska','audio/ogg':'ogg','audio/wav':'wav','audio/aac':'aac'};
 export async function normalize(bytes,type){
   if(!formats[type])throw Object.assign(Error('unsupported_audio'),{status:415,code:'unsupported_audio'});
@@ -26,7 +32,14 @@ export async function normalize(bytes,type){
     const input=join(dir,'input'),out=join(dir,'note.m4a');
     await writeFile(input,bytes,{mode:0o600});
     // Force demuxer, disable network protocols, bound time/threads/output, discard metadata.
-    await decoder(dir,'ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-max_alloc','33554432','-protocol_whitelist','file','-f',formats[type],'-threads','1','-i',input,'-map','0:a:0','-vn','-sn','-dn','-map_metadata','-1','-map_chapters','-1','-t','33','-ac','1','-ar','24000','-c:a','aac','-b:a','48k','-threads','1','-movflags','+faststart','-fs','524288','-y',out],{timeout:12000,maxBuffer:65536});
+    const base=['-nostdin','-hide_banner','-protocol_whitelist','file','-f',formats[type],'-threads','1','-max_alloc','33554432','-i',input,'-map','0:a:0','-vn','-sn','-dn','-map_metadata','-1','-map_chapters','-1','-t','33'];
+    const soxr=await hasSoxr(dir);
+    // Pass 1: measure loudness of the conditioned signal (high-pass, gentle compression).
+    const m=await decoder(dir,'ffmpeg',[...base,'-af',conditioning+',ebur128=peak=true','-f','null','-'],{timeout:12000,maxBuffer:1<<20});
+    const gain=gainDb(m.stderr);
+    // Pass 2: condition, apply gain, resample to 48 kHz mono, limit true peak, encode AAC-LC once.
+    const chain=[conditioning,'volume='+gain.toFixed(2)+'dB','aresample=48000'+(soxr?':resampler=soxr:precision=28':''),'alimiter=limit=0.84:attack=3:release=50:level=0','aformat=sample_fmts=fltp:channel_layouts=mono'].join(',');
+    await decoder(dir,'ffmpeg',['-loglevel','error',...base,'-af',chain,'-ac','1','-ar','48000','-c:a','aac','-profile:a','aac_low','-b:a','80k','-threads','1','-movflags','+faststart','-fs','524288','-y',out],{timeout:12000,maxBuffer:65536});
     if((await stat(out)).size>512*1024)throw Error('size');
     const probe=await decoder(dir,'ffprobe',['-v','error','-protocol_whitelist','file','-f','mov','-show_entries','format=duration','-of','json',out],{timeout:4000,maxBuffer:16384});
     const durationMs=Math.round(Number(JSON.parse(probe.stdout).format.duration)*1000);

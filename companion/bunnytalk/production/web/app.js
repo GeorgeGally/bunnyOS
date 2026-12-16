@@ -83,10 +83,10 @@ async function startRecording(){
   if(!me||recording)return;stopPlayer();finalizeSent();away=false;const e=epoch,r={cancel:false,stream:null,rec:null,parts:[],started:0};recording=r;renderRecorder();
   try{
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('Recording unsupported in this browser');
-    r.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true}});
+    r.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:{ideal:1},sampleRate:{ideal:48000},echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     if(r.cancel||recording!==r||e!==epoch||document.hidden){r.stream.getTracks().forEach(t=>t.stop());if(recording===r)recording=null;renderRecorder();return;}
-    const preferred=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));
-    r.rec=preferred?new MediaRecorder(r.stream,{mimeType:preferred,audioBitsPerSecond:48000}):new MediaRecorder(r.stream);
+    const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),preferred=(apple?['audio/mp4','audio/webm;codecs=opus']:['audio/webm;codecs=opus','audio/mp4','audio/webm']).concat('audio/ogg;codecs=opus').find(t=>MediaRecorder.isTypeSupported(t));
+    r.rec=preferred?new MediaRecorder(r.stream,{mimeType:preferred,audioBitsPerSecond:64000}):new MediaRecorder(r.stream);
     r.rec.ondataavailable=x=>{if(x.data.size)r.parts.push(x.data);};
     r.rec.onerror=()=>{r.cancel=true;stopRecord(true);status('Recording failed');};
     r.rec.onstop=()=>{
