@@ -39,7 +39,7 @@ internal object TalkJobs {
     }
     fun resume(context:Context){val store=TalkStore(context);if(store.identity()!=null)store.ids().filterNot(store::failed).forEach{send(context,it)}}
     fun push(context:Context){
-        if(TalkStore(context).identity()==null||!TalkFirebase.start(context))return
+        if(TalkStore(context).identity()==null)return
         val request=OneTimeWorkRequestBuilder<TalkPushWorker>().setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
         WorkManager.getInstance(context).enqueueUniqueWork("bunnytalk-register-push",ExistingWorkPolicy.KEEP,request)
@@ -90,8 +90,12 @@ internal object TalkFirebase {
 class TalkPushWorker(context:Context,params:WorkerParameters):Worker(context,params){
     override fun doWork():Result{
         val identity=TalkStore(applicationContext).identity()?:return Result.failure()
-        if(runAttemptCount>=8||!TalkFirebase.start(applicationContext))return Result.failure()
+        if(runAttemptCount>=8)return Result.failure()
         return try{
+            val manager=applicationContext.getSystemService(NotificationManager::class.java)
+            if(!manager.areNotificationsEnabled()||(Build.VERSION.SDK_INT>=33&&applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)||!TalkFirebase.start(applicationContext)){
+                TalkApi.request("devices/me/push",identity.token,"DELETE");return Result.success()
+            }
             val token=Tasks.await(FirebaseMessaging.getInstance().token,20,TimeUnit.SECONDS)
             TalkApi.request("devices/me/push",identity.token,"PUT",JSONObject().put("token",token).toString().toByteArray())
             Result.success()
@@ -113,6 +117,7 @@ class TalkPushService:FirebaseMessagingService(){
         if(TalkStore(this).identity()==null)return
         val id=message.data["messageId"]?:return
         if(!Regex("^[a-f0-9-]{36}$").matches(id))return
+        TalkSignals.changed()
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
         val manager=getSystemService(NotificationManager::class.java)
         val channel=NotificationChannel("bunnytalk-family","Family messages",NotificationManager.IMPORTANCE_DEFAULT).apply{
@@ -125,6 +130,5 @@ class TalkPushService:FirebaseMessagingService(){
             .setContentTitle("BunnyTalk").setContentText("New family voice note").setContentIntent(action)
             .setAutoCancel(true).setLocalOnly(true).setVisibility(Notification.VISIBILITY_PRIVATE).build()
         manager.notify("bunnytalk",id.hashCode(),n)
-        TalkSignals.changed()
     }
 }
