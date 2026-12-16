@@ -29,6 +29,7 @@
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3.500M8 7l4-4 4 4M7 10.500H6a1.5 1.5 0 0 0-1.5 1.500v7.500A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.500V12a1.5 1.5 0 0 0-1.5-1.500h-1"/></symbol>
   <symbol id="i-add" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17.500V11a6 6 0 0 1 12 0v6.500l1.5 1.500h-15zM10 21h4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.5 4.500L19 7.5"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.500v2.200M12 18.300v2.200M3.5 12h2.200M18.3 12h2.200M6 6l1.6 1.600M16.4 16.400L18 18M18 6l-1.6 1.600M7.6 16.400L6 18"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.500a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
@@ -37,7 +38,7 @@
 <header>
   <svg class="logo" width="52" height="52" aria-hidden="true"><use href="#bunny"/></svg>
   <div class="title"><h1>BunnyTalk</h1><p id="identity" class="sub" hidden></p></div>
-  <button id="settings" class="quiet icon-btn" hidden><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
+  <button id="settings" class="quiet icon-btn" aria-pressed="false" hidden><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
 </header>
 
 <section id="enroll" aria-labelledby="enroll-title">
@@ -75,9 +76,9 @@
     </div>
     <form id="enroll-form" novalidate>
       <label for="code">Invitation code</label>
-      <input id="code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required maxlength="32" aria-describedby="code-error">
+      <input id="code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="code-error code-state">
+      <p id="code-state" class="pair-state progress" role="status" hidden></p>
       <p id="code-error" class="field-error" role="alert" hidden></p>
-      <button class="primary" type="submit">Connect</button>
     </form>
   </div>
 </section>
@@ -95,9 +96,8 @@
     <p id="setup-warn" class="notice" role="alert" hidden></p>
     <form id="setup-pair-form" hidden>
       <label class="code-label" for="setup-pair-code">Code on the watch</label>
-      <input id="setup-pair-code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
-      <p class="hint">Tap Pair on the watch, then type its 6 digits here.</p>
-      <button class="primary">Add watch</button>
+      <input id="setup-pair-code" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="setup-pair-state">
+      <p id="setup-pair-state" class="pair-state" role="status" hidden></p>
     </form>
     <div class="actions">
       <button id="setup-primary" class="primary">Allow notifications</button>
@@ -107,17 +107,17 @@
   </section>
 
   <div class="composer card">
-    <p id="record-label">A little message for the watch</p>
-    <button id="record" class="record" aria-label="Start recording"><svg class="ico mic" width="38" height="38" aria-hidden="true"><use href="#i-mic"/></svg><span class="stop" aria-hidden="true"></span></button>
-    <p id="duration">Tap to record</p>
-    <div id="draft" class="draft" hidden><div class="row"><button id="preview" class="secondary">Preview</button><button id="discard-draft" class="secondary">Discard</button></div><button id="send" class="primary">Send voice note</button></div>
+    <p id="record-label">Hold to talk to the watch</p>
+    <button id="record" class="record" aria-label="Hold to record, release to send, slide away to cancel"><svg class="ico mic" width="38" height="38" aria-hidden="true"><use href="#i-mic"/></svg><span class="stop" aria-hidden="true"></span></button>
+    <p id="duration" aria-live="off"></p>
+    <div id="sent" class="sent" hidden><p id="sent-text"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#i-check"/></svg><span>Sent to the watch</span></p><button id="undo" class="secondary">Undo</button></div>
   </div>
-  <div class="section-head"><h2>Messages</h2><button id="refresh" class="quiet">Refresh</button></div>
+  <div class="section-head"><h2>Messages <span id="unread" class="count" hidden></span></h2><button id="refresh" class="quiet">Refresh</button></div>
   <div id="queue"></div><div id="notes"></div>
 </section>
 
 <section id="settings-panel" class="card" hidden aria-labelledby="settings-title">
-  <h2 id="settings-title">Family settings</h2>
+  <div class="screen-head"><button id="settings-back" class="quiet icon-btn" aria-label="Back to messages"><svg class="ico back" width="22" height="22" aria-hidden="true"><use href="#i-back"/></svg><span>Back</span></button><h2 id="settings-title">Family settings</h2></div>
   <h3>Notifications</h3>
   <p>Work best from the Home Screen icon. Wi-Fi or Focus can delay them.</p>
   <p id="push-state" class="pill"></p>
@@ -125,8 +125,8 @@
   <h3>Add watch</h3>
   <form id="pair-form">
     <label for="pair-code">Code shown on the watch</label>
-    <input id="pair-code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
-    <div class="row"><button class="secondary">Add watch</button></div>
+    <input id="pair-code" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pair-state">
+    <p id="pair-state" class="pair-state" role="status" hidden></p>
   </form>
   <h3>Invite a parent</h3>
   <p>Codes expire in 15 minutes and work once.</p>

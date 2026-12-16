@@ -17,7 +17,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +47,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.work.WorkManager
 import com.bunnyos.alarms.AlarmPlaybackService
+import com.bunnyos.BuildConfig
 import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -87,6 +92,7 @@ private class TalkAudio(private val context:Context){
             r.setAudioEncodingBitRate(48000);r.setOutputFile(f.absolutePath);r.prepare();r.start();startAt=SystemClock.elapsedRealtime();true
         }catch(_:Exception){cancel();false}
     }
+    fun level():Float=runCatching{(recorder?.maxAmplitude?:0)/16000f}.getOrDefault(0f).coerceIn(0f,1f)
     fun finish():ByteArray?{
         val r=recorder?:return null;val f=raw;recorder=null;raw=null
         return try{r.stop();if(SystemClock.elapsedRealtime()-startAt>=400&&f!=null&&f.length() in 1L..2097152L)f.readBytes()else null}
@@ -107,7 +113,7 @@ private class TalkAudio(private val context:Context){
         }catch(_:Exception){stopPlayer();failed()}
     }
 }
-private data class TalkNote(val id:String,val sender:String,val recipients:String,val duration:Int,val receipt:String,val received:Boolean,val listened:Boolean)
+internal data class TalkNote(val id:String,val sender:String,val recipients:String,val duration:Int,val receipt:String,val received:Boolean,val listened:Boolean)
 private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
     val rows=JSONObject(raw?:"{\"messages\":[]}").getJSONArray("messages")
     (0 until rows.length()).mapNotNull{i->
@@ -119,12 +125,6 @@ private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
     }
 }.getOrDefault(emptyList())
 private fun name(id:String)=when(id){"parent-a"->"Dad";"parent-b"->"Mum";else->"You"}
-@Composable private fun Words(value:String,size:Int=13,color:Color=ink,bold:Boolean=false){
-    BasicText(value,style=TextStyle(color=color,fontSize=size.sp,fontWeight=if(bold)FontWeight.SemiBold else FontWeight.Normal,textAlign=TextAlign.Center))
-}
-@Composable private fun Pill(value:String,color:Color=Color.White,enabled:Boolean=true,action:()->Unit){
-    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(color).clickable(enabled=enabled,onClick=action).padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center){Words(value,12,bold=true)}
-}
 @Composable
 internal fun TalkPage(ctx:PageContext){
     val activity=LocalActivity.current as ComponentActivity
@@ -135,13 +135,20 @@ internal fun TalkPage(ctx:PageContext){
     val view=LocalView.current
     var identity by remember{mutableStateOf(store.identity())}
     var notes by remember{mutableStateOf(notesFrom(store.snapshot()))}
-    var recipient by remember{mutableStateOf("parent-a")}
+    var toMum by remember{mutableStateOf(false)}
+    var toDad by remember{mutableStateOf(true)}
+    val recipient=if(toMum&&toDad)"parent-a,parent-b" else if(toMum)"parent-b" else "parent-a"
+    var sentAt by remember{mutableLongStateOf(0L)}
+    var playingId by remember{mutableStateOf<String?>(null)}
+    var levels by remember{mutableStateOf(emptyList<Float>())}
+    var t by remember{mutableFloatStateOf(0f)}
     var inbox by remember{mutableStateOf(false)}
     var challenge by remember{mutableStateOf<TalkChallenge?>(null)}
     var leftSec by remember{mutableIntStateOf(0)}
     var recording by remember{mutableStateOf(false)}
     var holdMode by remember{mutableStateOf(false)}
-    var draft by remember{mutableStateOf<ByteArray?>(null)}
+    var undoId by remember{mutableStateOf<String?>(null)}
+    var slideAway by remember{mutableStateOf(false)}
     var elapsed by remember{mutableIntStateOf(0)}
     var busy by remember{mutableStateOf(false)}
     var pending by remember{mutableIntStateOf(store.ids().size)}
@@ -156,8 +163,8 @@ internal fun TalkPage(ctx:PageContext){
     val available=ctx.active&&resumed&&focused&&alarm==null
     val activeNow by rememberUpdatedState(available)
     val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ granted->status=if(granted)"Notifications allowed" else "Notifications off";TalkJobs.push(context)}
-    val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->status=if(granted)"Tap or hold to talk" else "Microphone not allowed"}
-    fun cancel(){generation++;audio.cancel();recording=false;draft=null;deleteNote=null;elapsed=0}
+    val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->status=if(granted)"Hold to talk" else "Microphone not allowed"}
+    fun cancel(){generation++;audio.cancel();recording=false;slideAway=false;deleteNote=null;elapsed=0}
     fun refresh(){
         val who=store.identity();identity=who;pending=store.ids().size;failed=store.ids().count(store::failed)
         if(who==null){notes=emptyList();return}
@@ -179,24 +186,24 @@ internal fun TalkPage(ctx:PageContext){
     }
     fun queue(bytes:ByteArray,to:String){
         if(!activeNow)return
-        draft=null;status="Saving…"
+        status="Saving…"
         scope.launch{
             try{
                 val id=withContext(Dispatchers.IO){store.save(bytes,to)}
-                TalkJobs.send(context,id);pending=store.ids().size;status="Waiting to send"
+                TalkJobs.sendSoon(context,id);pending=store.ids().size;undoId=id;sentAt=SystemClock.elapsedRealtime();status=""
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             }catch(_:Exception){status="Could not save note"}
         }
     }
     fun stopCapture(send:Boolean){
-        if(!recording)return;recording=false
+        if(!recording)return;recording=false;slideAway=false
         val bytes=audio.finish();elapsed=0
-        if(bytes==null){status="Try a longer message";return}
+        if(bytes==null){status="Hold a little longer";return}
         if(!activeNow)return
-        if(send)queue(bytes,recipient)else{draft=bytes;status="Ready to send"}
+        if(send)queue(bytes,recipient)else status="Cancelled"
     }
     fun begin(hold:Boolean):Boolean{
-        if(!activeNow||identity==null||recording||draft!=null)return false
+        if(!activeNow||identity==null||recording)return false
         if(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){mic.launch(Manifest.permission.RECORD_AUDIO);return false}
         val ok=audio.start{recording=false;audio.cancel();status="Audio interrupted"}
         if(ok){recording=true;holdMode=hold;elapsed=0;status="Listening";view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)}
@@ -204,8 +211,9 @@ internal fun TalkPage(ctx:PageContext){
         return ok
     }
     LaunchedEffect(recording){
-        if(recording){val start=SystemClock.elapsedRealtime();while(recording){elapsed=((SystemClock.elapsedRealtime()-start)/1000).toInt();if(elapsed>=30){stopCapture(false);break};delay(200)}}
+        if(recording){val start=SystemClock.elapsedRealtime();while(recording){elapsed=((SystemClock.elapsedRealtime()-start)/1000).toInt();if(elapsed>=30){stopCapture(true);break};delay(200)}}
     }
+    LaunchedEffect(undoId){val id=undoId;if(id!=null){delay(TalkJobs.UNDO_MS);if(undoId==id)undoId=null}}
     LaunchedEffect(available){
         if(available){TalkJobs.resume(context);TalkJobs.push(context);refresh()}else cancel()
     }
@@ -244,80 +252,66 @@ internal fun TalkPage(ctx:PageContext){
     }
     DisposableEffect(activity){
         val observer=LifecycleEventObserver{_,event->
-            when(event){Lifecycle.Event.ON_RESUME->resumed=true;Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP->{resumed=false;cancel()};else->{}}
+            when(event){Lifecycle.Event.ON_RESUME->resumed=true;Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP->{resumed=false;cancel();undoId=null;TalkJobs.flush(context)};else->{}}
         }
         activity.lifecycle.addObserver(observer);onDispose{activity.lifecycle.removeObserver(observer);audio.cancel()}
     }
-    Box(Modifier.fillMaxSize().background(cream),contentAlignment=Alignment.Center){
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=23.dp,vertical=18.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Words("BUNNY TALK",10,muted,true)
-            if(!TalkApi.configured()){Spacer(Modifier.height(12.dp));Words("Family setup needed",17,bold=true);Words("Ask a parent",12,muted);return@Column}
-            if(identity==null){
-                val c=challenge
-                if(c==null){
-                    Words("Pair with family",16,bold=true)
-                    Spacer(Modifier.height(10.dp))
-                    Pill("Pair",pink,!busy){
-                        busy=true;status=""
-                        scope.launch{try{challenge=withContext(Dispatchers.IO){TalkApi.challenge()}}
-                        catch(e:TalkHttp){status=if(e.status==429)"Try again in a few minutes" else "Could not get a code"}
-                        catch(_:Exception){status="Offline"}finally{busy=false}}
-                    }
-                }else{
-                    Words(c.code.substring(0,3)+" "+c.code.substring(3),34,bold=true)
-                    Words("%d:%02d".format(leftSec/60,leftSec%60),13,muted)
-                    Words("Enter it on a parent phone",11,muted)
-                    Spacer(Modifier.height(10.dp))
-                    Pill("Cancel"){challenge=null;status=""}
-                }
-            }else if(inbox){
-                Words("Voice notes",17,bold=true);Pill("Talk",pink){inbox=false;audio.cancel()}
-                Pill("Refresh",Color.White,!busy){refresh()}
-                notes.take(30).forEach{note->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color.White).padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                        Words(if(note.sender=="child")"To "+note.recipients else "From "+name(note.sender),12,bold=true)
-                        Words((note.duration/1000.0).toInt().coerceAtLeast(1).toString()+" sec",10,muted)
-                        if(note.sender=="child")Words(note.receipt,10,muted)
-                        Pill("▶ Play",green,!busy&&!recording){
-                            val who=identity?:return@Pill;val g=generation;busy=true
-                            scope.launch{try{
-                                val bytes=withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id+"/audio",who.token)}
-                                if(activeNow&&g==generation&&inbox)audio.play(bytes,{if(note.sender!="child"){TalkJobs.receipt(context,note.id,"listened",who.id);notes=notes.map{if(it.id==note.id)it.copy(listened=true)else it}};status="Listened"},{status="Playback unavailable"})
-                            }catch(_:Exception){status="Unable to play offline"}finally{busy=false}}
-                        }
-                        if(note.sender=="child"){
-                            if(deleteNote==note.id){
-                                Words("Delete for everyone?",10,muted)
-                                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                    Pill("Yes",pink,!busy){val who=identity?:return@Pill;busy=true;deleteNote=null;scope.launch{try{withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id,who.token,"DELETE")};notes=notes.filterNot{it.id==note.id};status="Deleted"}catch(_:Exception){status="Unable to delete offline"}finally{busy=false;refresh()}}}
-                                    Pill("No"){deleteNote=null}
-                                }
-                            }else Pill("Delete",Color.White,!busy){deleteNote=note.id}
-                        }
-                    }
-                }
-                if(notes.isEmpty())Words("No messages yet",12,muted)
-            }else{
-                Words("Who to?",17,bold=true)
-                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){Pill("Dad",if(recipient=="parent-a")blue else Color.White,!recording&&draft==null){recipient="parent-a"};Pill("Mum",if(recipient=="parent-b")pink else Color.White,!recording&&draft==null){recipient="parent-b"}}
-                Pill("Both",if(recipient=="parent-a,parent-b")green else Color.White,!recording&&draft==null){recipient="parent-a,parent-b"}
-                val label=if(recording)"$elapsed" else "●"
-                val beginNow by rememberUpdatedState<(Boolean)->Boolean>({begin(it)})
-                val stopNow by rememberUpdatedState<(Boolean)->Unit>({stopCapture(it)})
-                val cancelNow by rememberUpdatedState<()->Unit>({cancel()})
-                Box(Modifier.size(52.dp).clip(CircleShape).background(if(recording)Color(0xFFE7A8B5)else pink)
-                    .semantics{contentDescription="Hold to record and release to send"}
-                    .pointerInput(Unit){detectTapGestures(onPress={
-                        if(beginNow(true)){try{if(tryAwaitRelease())stopNow(true)else cancelNow()}catch(e:Exception){cancelNow();throw e}}
-                    })},contentAlignment=Alignment.Center){Words(label,23,bold=true)}
-                if(draft!=null){Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){Pill("Send",green){draft?.let{queue(it,recipient)}};Pill("Discard"){draft=null;status=""}}}
-                else Pill(if(recording&&!holdMode)"Stop" else "Tap to record",Color.White,!recording||!holdMode){if(recording)stopCapture(false)else begin(false)}
-                Pill("Inbox"+if(notes.any{it.sender!="child"&&!it.listened})" •" else "",green,!recording&&draft==null){inbox=true;refresh()}
-                if(pending>0)Words("$pending queued",11,muted)
-                if(failed>0){Pill("Discard failed",Color.White){store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Failed notes discarded"}}
+    fun play(note:TalkNote){
+        val who=identity?:return;val g=generation
+        if(playingId==note.id){audio.stopPlayer();playingId=null;return}
+        busy=true
+        scope.launch{try{
+            val bytes=withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id+"/audio",who.token)}
+            if(activeNow&&g==generation){
+                playingId=note.id
+                audio.play(bytes,{playingId=null;if(note.sender!="child"){TalkJobs.receipt(context,note.id,"listened",who.id);notes=notes.map{if(it.id==note.id)it.copy(listened=true)else it}}},{playingId=null;status="Playback unavailable"})
             }
-            if(status.isNotBlank())Words(status,11,muted)
-            Spacer(Modifier.height(10.dp))
-        }
+        }catch(_:Exception){status="Unable to play offline"}finally{busy=false}}
     }
+    val unread=notes.firstOrNull{it.sender!="child"&&!it.listened}
+    val demo by produceState<String?>(null){if(BuildConfig.DEBUG)while(true){value=runCatching{File(context.filesDir,"talk-demo").readText().trim()}.getOrNull();delay(400)}}
+    val animate=available&&(recording||undoId!=null||unread!=null)||demo!=null
+    LaunchedEffect(animate){while(animate){withFrameNanos{t=it/1e9f}}}
+    LaunchedEffect(recording){levels=emptyList();while(recording){levels=(levels+audio.level()).takeLast(30);delay(70)}}
+    LaunchedEffect(status){if(status.isNotBlank()){delay(3500);status=""}}
+    val awayPx=with(LocalDensity.current){48.dp.toPx()}
+    val beginNow by rememberUpdatedState<(Boolean)->Boolean>({begin(it)})
+    val stopNow by rememberUpdatedState<(Boolean)->Unit>({stopCapture(it)})
+    val cancelNow by rememberUpdatedState<()->Unit>({cancel()})
+    val gesture=Modifier.pointerInput(Unit){awaitEachGesture{
+        val down=awaitFirstDown(requireUnconsumed=false)
+        if(!beginNow(true))return@awaitEachGesture
+        var away=false;var released=false
+        try{
+            while(true){
+                val change=awaitPointerEvent().changes.firstOrNull{it.id==down.id}?:break
+                if(change.changedToUp()){released=true;break}
+                val far=(change.position-down.position).getDistance()>awayPx
+                if(far!=away){away=far;slideAway=far}
+                change.consume()
+            }
+        }catch(e:CancellationException){cancelNow();throw e}
+        if(released&&!away)stopNow(true)else{cancelNow();if(released)status="Cancelled"}
+    }}
+    val sentAgo=if(undoId!=null)((SystemClock.elapsedRealtime()-sentAt)/1000f).coerceAtLeast(0f) else -1f
+    val problem=listOf("Offline","Could not","unavailable","not allowed","Unable","Ask a parent","Too many","Try again","not sent").any{status.contains(it)}
+    val live=TalkUi(
+        mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;identity==null->if(challenge==null)TalkMode.PAIR else TalkMode.CODE;inbox->TalkMode.INBOX;else->TalkMode.HOME},
+        mum=toMum,dad=toDad,recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
+        unread=unread,hasNotes=notes.isNotEmpty(),playing=playingId!=null,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
+        status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
+    val actions=TalkActions(
+        pickMum={if(!recording&&(toDad||!toMum)){toMum=!toMum}},pickDad={if(!recording&&(toMum||!toDad)){toDad=!toDad}},
+        undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},
+        playUnread={unread?.let(::play)},openInbox={inbox=true;refresh()},closeInbox={inbox=false;audio.cancel();playingId=null},
+        discardFailed={store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Discarded"},
+        pair={busy=true;status=""
+            scope.launch{try{challenge=withContext(Dispatchers.IO){TalkApi.challenge()}}
+            catch(e:TalkHttp){status=if(e.status==429)"Try again in a few minutes" else "Could not get a code"}
+            catch(_:Exception){status="Offline"}finally{busy=false}}},
+        cancelPair={challenge=null;status=""},
+        playNote=::play,askDelete={deleteNote=it.id},
+        confirmDelete={note->val who=identity;if(who!=null){busy=true;deleteNote=null;scope.launch{try{withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id,who.token,"DELETE")};notes=notes.filterNot{it.id==note.id};status="Deleted"}catch(_:Exception){status="Unable to delete offline"}finally{busy=false;refresh()}}}},
+    )
+    TalkStage(demo?.let{demoUi(it,t)}?:live,actions,t,gesture)
 }

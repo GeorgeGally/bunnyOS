@@ -28,30 +28,51 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
    req.on('error',reject);req.end(body);
  });
  let browser;
+ const until=async f=>{const end=Date.now()+10000;while(Date.now()<end){if(await f())return;await new Promise(r=>setTimeout(r,100));}assert.fail('condition not met');};
  try{
    await listen(app.server,18802);await listen(proxy,18801);
    const code=app.invite('parent-a');
    browser=await chromium.launch({channel:'chrome',headless:true,args:['--ignore-certificate-errors','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required']});
    const context=await browser.newContext({ignoreHTTPSErrors:true,permissions:['microphone']});
    const page=await context.newPage();await page.goto(origin+'/app/');
-   await page.locator('#code').fill(code);await page.locator('#enroll-form button').click();
+   await page.locator('#code').fill(code); // a full code connects on its own, no button
    await page.locator('#family').waitFor({state:'visible'});
    await page.evaluate(()=>navigator.serviceWorker.ready);
    // Watch pairing: the watch shows a 6-digit code, the parent adds it in Settings.
    const pairing=await call('pair/challenge',{method:'POST'});assert.equal(pairing.status,201);const challenge=JSON.parse(pairing.body.toString());
    await page.locator('#settings').click();
-   await page.locator('#pair-code').fill('000000'===challenge.code?'111111':'000000');await page.locator('#pair-form button').click();
-   await page.waitForFunction(()=>document.getElementById('status').textContent.includes('not right'));
-   await page.locator('#pair-code').fill(challenge.code);await page.locator('#pair-form button').click();
-   await page.waitForFunction(()=>document.getElementById('status').textContent.includes('Watch added'));
+   // Settings is its own screen: the messages screen is hidden, the button is active and Back returns.
+   await page.locator('#settings-panel').waitFor({state:'visible'});
+   assert.equal(await page.locator('#family').isHidden(),true);
+   assert.equal(await page.locator('#settings').getAttribute('aria-pressed'),'true');
+   await page.locator('#settings-back').click();await page.locator('#family').waitFor({state:'visible'});
+   assert.equal(await page.locator('#settings-panel').isHidden(),true);
+   await page.locator('#settings').click();
+   // The 6th digit submits by itself. A wrong code clears and refocuses the field.
+   await page.locator('#pair-code').fill('000000'===challenge.code?'111111':'000000');
+   await page.locator('#pair-state').filter({hasText:'not right'}).waitFor();
+   assert.equal(await page.locator('#pair-code').inputValue(),'');
+   assert.equal(await page.evaluate(()=>document.activeElement.id),'pair-code');
+   await page.locator('#pair-code').fill(challenge.code);
+   await page.locator('#pair-state').filter({hasText:'Watch added'}).waitFor();
    const collected=await call('pair/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:challenge.id,secret:challenge.secret})});
    assert.equal(collected.status,200);const {token}=JSON.parse(collected.body.toString());assert.match(token,/^[a-f0-9]{64}$/);
    await page.locator('#settings').click();
-   await page.locator('#record').click();
-   await page.waitForFunction(()=>document.getElementById('duration').textContent.includes('/ 30 sec'));
-   await page.waitForTimeout(1200);await page.locator('#record').click();
-   await page.locator('#draft').waitFor({state:'visible'});
-   await context.setOffline(true);await page.locator('#send').click();
+   let cx=0,cy=0;
+   const hold=async(ms,then)=>{await page.locator('#record').scrollIntoViewIfNeeded();const box=await page.locator('#record').boundingBox();cx=box.x+box.width/2;cy=box.y+box.height/2;await page.mouse.move(cx,cy);await page.mouse.down();await page.locator('#duration').filter({hasText:'release to send'}).waitFor({timeout:5000}).catch(async e=>{console.log('DBG',await page.locator('#status').textContent(),await page.locator('#record-label').textContent(),await page.locator('#record').getAttribute('class'),await page.locator('#family').isVisible());throw e;});await page.waitForTimeout(ms);await then();};
+   // Slide away before releasing cancels: nothing is sent or stored.
+   await hold(700,async()=>{await page.mouse.move(cx,Math.max(2,cy-160),{steps:4});await page.locator('#record-label').filter({hasText:'Release to cancel'}).waitFor();await page.mouse.up();});
+   await page.locator('#status').filter({hasText:'Cancelled'}).waitFor();
+   assert.equal(await page.locator('#sent').isHidden(),true);
+   // Release sends with no Send button; Undo inside the window stops it.
+   await hold(1200,()=>page.mouse.up());
+   await page.locator('#sent').waitFor({state:'visible'});await page.locator('#undo').click();
+   await page.locator('#status').filter({hasText:'Nothing was sent'}).waitFor();
+   await page.waitForTimeout(500);assert.equal(JSON.parse((await call('messages',{token})).body.toString()).messages.length,0);
+   // Offline: release saves it encrypted, and it uploads after the undo window.
+   await context.setOffline(true);
+   await hold(1200,()=>page.mouse.up());
+   await page.locator('#sent').waitFor({state:'visible'});assert.equal(await page.locator('#queue article').count(),0);
    await page.locator('#queue article').waitFor({state:'visible'});
    assert.equal(await page.evaluate(async()=>{
      const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('bunnytalk-family-v2');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
@@ -61,14 +82,39 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
    await page.reload({waitUntil:'domcontentloaded'});await context.setOffline(false);
    await page.locator('#family').waitFor({state:'visible',timeout:20000});
    await page.locator('#refresh').click();
-   await page.waitForFunction(()=>document.getElementById('notes').textContent.includes('You → Watch'));
+   await page.locator('#notes').filter({hasText:'You → Watch'}).waitFor();
    const inbox=JSON.parse((await call('messages',{token})).body.toString()).messages;assert.equal(inbox.length,1);
    const sent=await call('messages',{method:'POST',token,headers:{'Content-Type':'audio/wav','X-Client-Id':randomUUID(),'X-Recipients':'parent-a'},body:tone()});assert.equal(sent.status,201);const reply=JSON.parse(sent.body.toString());
-   await page.locator('#refresh').click();
-   await page.waitForFunction(()=>document.getElementById('notes').textContent.includes('Watch → You'));
+   // A push while the app is open refetches at once, with no manual refresh. The new note is marked and counted.
+   await page.evaluate(()=>navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{type:'bunnytalk-push'}})));
+   await page.locator('#notes').filter({hasText:'Watch → You'}).waitFor();
+   assert.equal(await page.locator('#notes article.unread .new').count(),1);
+   assert.equal(await page.locator('#unread').textContent(),'1 new');
+   assert.match(await page.title(),/^\(1\)/);
+   // Tapping the notification while Settings is open returns to the messages and lands on that note.
+   await page.locator('#settings').click();await page.locator('#settings-panel').waitFor({state:'visible'});
+   await page.evaluate(id=>navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{type:'bunnytalk-open',id}})),reply.id);
+   await page.locator('#family').waitFor({state:'visible'});await page.locator('#notes article.target').waitFor({timeout:6000}).catch(async e=>{console.log('DBG',await page.locator('#status').textContent(),await page.locator('#notes article').evaluateAll(a=>a.map(x=>x.dataset.note+':'+x.className)),reply.id);throw e;});
+   // Coming back to the app refetches (visibilitychange, focus, pageshow, online).
+   for(const ev of ['visibilitychange','focus','pageshow','online']){
+     const extra=await call('messages',{method:'POST',token,headers:{'Content-Type':'audio/wav','X-Client-Id':randomUUID(),'X-Recipients':'parent-a'},body:tone()});assert.equal(extra.status,201);
+     const before=await page.locator('#notes article').count();
+     await page.evaluate(ev=>{if(ev==='visibilitychange'){Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event(ev));}else window.dispatchEvent(new Event(ev));},ev);
+     await until(async()=>(await page.locator('#notes article').count())>before);
+   }
    await page.locator('#notes article').filter({hasText:'Watch → You'}).locator('button').first().click();
    const deadline=Date.now()+10000;let listened=false;
-   while(Date.now()<deadline){const data=JSON.parse((await call('messages',{token})).body.toString()).messages;listened=!!data.find(x=>x.id===reply.id)?.receipts[0]?.listened;if(listened)break;await new Promise(r=>setTimeout(r,250));}
+   while(Date.now()<deadline){const data=JSON.parse((await call('messages',{token})).body.toString()).messages;listened=data.some(x=>x.sender==='child'&&x.receipts[0]?.listened);if(listened)break;await new Promise(r=>setTimeout(r,250));}
    assert.ok(listened,'actual playback completion should acknowledge listening');
+ {
+   // Fallback refresh every 30 s while visible, so a missed push never leaves the list stale.
+   const p2=await context.newPage();await p2.clock.install();await p2.goto(origin+'/app/');await p2.locator('#family').waitFor({state:'visible'});
+   await p2.waitForFunction(()=>document.getElementById('status').textContent==='Up to date');
+   const n0=await p2.locator('#notes article').count();
+   const late=await call('messages',{method:'POST',token,headers:{'Content-Type':'audio/wav','X-Client-Id':randomUUID(),'X-Recipients':'parent-a'},body:tone()});assert.equal(late.status,201);
+   await p2.clock.runFor(31000);
+   await until(async()=>(await p2.locator('#notes article').count())>n0);
+   await p2.close();
+ }
  }finally{await browser?.close();await close(proxy);await close(app.server);rmSync(dir,{recursive:true,force:true});}
 });
