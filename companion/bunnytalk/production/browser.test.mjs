@@ -40,12 +40,14 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
    await page.evaluate(()=>navigator.serviceWorker.ready);
    // Watch pairing: the watch shows a 6-digit code, the parent adds it in Settings.
    const pairing=await call('pair/challenge',{method:'POST'});assert.equal(pairing.status,201);const challenge=JSON.parse(pairing.body.toString());
+   // First run shows the setup screen instead of the talk screen, with the bottom bar available.
+   await page.locator('#setup').waitFor({state:'visible'});assert.equal(await page.locator('#talk').isHidden(),true);
    await page.locator('#settings').click();
-   // Settings is its own screen: the messages screen is hidden, the button is active and Back returns.
+   // Settings is its own screen: the messages screen is hidden, its tab is current and the Talk tab returns.
    await page.locator('#settings-panel').waitFor({state:'visible'});
    assert.equal(await page.locator('#family').isHidden(),true);
-   assert.equal(await page.locator('#settings').getAttribute('aria-pressed'),'true');
-   await page.locator('#settings-back').click();await page.locator('#family').waitFor({state:'visible'});
+   assert.equal(await page.locator('#settings').getAttribute('aria-current'),'page');
+   await page.locator('#tab-talk').click();await page.locator('#family').waitFor({state:'visible'});
    assert.equal(await page.locator('#settings-panel').isHidden(),true);
    await page.locator('#settings').click();
    // The 6th digit submits by itself. A wrong code clears and refocuses the field.
@@ -57,9 +59,9 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
    await page.locator('#pair-state').filter({hasText:'Watch added'}).waitFor();
    const collected=await call('pair/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:challenge.id,secret:challenge.secret})});
    assert.equal(collected.status,200);const {token}=JSON.parse(collected.body.toString());assert.match(token,/^[a-f0-9]{64}$/);
-   await page.locator('#settings').click();
+   await page.locator('#tab-talk').click();await page.locator('#setup-skip').click();await page.locator('#talk').waitFor({state:'visible'});
    let cx=0,cy=0;
-   const hold=async(ms,then)=>{await page.locator('#record').scrollIntoViewIfNeeded();const box=await page.locator('#record').boundingBox();cx=box.x+box.width/2;cy=box.y+box.height/2;await page.mouse.move(cx,cy);await page.mouse.down();await page.locator('#duration').filter({hasText:'release to send'}).waitFor({timeout:5000}).catch(async e=>{console.log('DBG',await page.locator('#status').textContent(),await page.locator('#record-label').textContent(),await page.locator('#record').getAttribute('class'),await page.locator('#family').isVisible());throw e;});await page.waitForTimeout(ms);await then();};
+   const hold=async(ms,then)=>{await page.locator('#record').scrollIntoViewIfNeeded();const box=await page.locator('#record').boundingBox();cx=box.x+box.width/2;cy=box.y+box.height/2;await page.mouse.move(cx,cy);await page.mouse.down();await page.locator('#record-label').filter({hasText:'Release to send'}).waitFor({timeout:5000}).catch(async e=>{console.log('DBG',await page.locator('#status').textContent(),await page.locator('#record-label').textContent(),await page.locator('#record').getAttribute('class'),await page.locator('#family').isVisible());throw e;});await page.waitForTimeout(ms);await then();};
    // Slide away before releasing cancels: nothing is sent or stored.
    await hold(700,async()=>{await page.mouse.move(cx,Math.max(2,cy-160),{steps:4});await page.locator('#record-label').filter({hasText:'Release to cancel'}).waitFor();await page.mouse.up();});
    await page.locator('#status').filter({hasText:'Cancelled'}).waitFor();
@@ -82,12 +84,12 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
    await page.reload({waitUntil:'domcontentloaded'});await context.setOffline(false);
    await page.locator('#family').waitFor({state:'visible',timeout:20000});
    await page.locator('#refresh').click();
-   await page.locator('#notes').filter({hasText:'You → Watch'}).waitFor();
+   await page.locator('#notes article.own').waitFor();
    const inbox=JSON.parse((await call('messages',{token})).body.toString()).messages;assert.equal(inbox.length,1);
    const sent=await call('messages',{method:'POST',token,headers:{'Content-Type':'audio/wav','X-Client-Id':randomUUID(),'X-Recipients':'parent-a'},body:tone()});assert.equal(sent.status,201);const reply=JSON.parse(sent.body.toString());
    // A push while the app is open refetches at once, with no manual refresh. The new note is marked and counted.
    await page.evaluate(()=>navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{type:'bunnytalk-push'}})));
-   await page.locator('#notes').filter({hasText:'Watch → You'}).waitFor();
+   await page.locator('#notes article.in').waitFor();
    assert.equal(await page.locator('#notes article.unread .new').count(),1);
    assert.equal(await page.locator('#unread').textContent(),'1 new');
    assert.match(await page.title(),/^\(1\)/);
@@ -102,7 +104,7 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
      await page.evaluate(ev=>{if(ev==='visibilitychange'){Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event(ev));}else window.dispatchEvent(new Event(ev));},ev);
      await until(async()=>(await page.locator('#notes article').count())>before);
    }
-   await page.locator('#notes article').filter({hasText:'Watch → You'}).locator('button').first().click();
+   await page.locator('#notes article.in .bubble').first().click();
    const deadline=Date.now()+10000;let listened=false;
    while(Date.now()<deadline){const data=JSON.parse((await call('messages',{token})).body.toString()).messages;listened=data.some(x=>x.sender==='child'&&x.receipts[0]?.listened);if(listened)break;await new Promise(r=>setTimeout(r,250));}
    assert.ok(listened,'actual playback completion should acknowledge listening');

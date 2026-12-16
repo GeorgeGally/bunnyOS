@@ -1,102 +1,70 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#fbf3e6" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1e1a1d" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css"><title>BunnyTalk</title></head>
-<body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#f7f2e9" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#161311" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css"><title>BunnyTalk</title></head>
+<body class="boot">
 <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
-  <symbol id="bunny" viewBox="0 0 120 120">
-    <ellipse class="bn-ear" cx="40" cy="34" rx="14" ry="30" transform="rotate(-8 40 34)"/>
-    <ellipse class="bn-inner" cx="40" cy="37" rx="7" ry="21" transform="rotate(-8 40 37)"/>
-    <ellipse class="bn-ear" cx="80" cy="34" rx="14" ry="30" transform="rotate(8 80 34)"/>
-    <ellipse class="bn-inner" cx="80" cy="37" rx="7" ry="21" transform="rotate(8 80 37)"/>
-    <ellipse class="bn-fur" cx="60" cy="76" rx="40" ry="35"/>
-    <ellipse class="bn-shine" cx="44" cy="58" rx="13" ry="7" transform="rotate(-24 44 58)"/>
-    <circle class="bn-cheek" cx="35" cy="86" r="7"/><circle class="bn-cheek" cx="85" cy="86" r="7"/>
-    <circle class="bn-eye" cx="45" cy="75" r="5"/><circle class="bn-eye" cx="75" cy="75" r="5"/>
-    <circle class="bn-spark" cx="46.8" cy="73" r="1.7"/><circle class="bn-spark" cx="76.8" cy="73" r="1.7"/>
-    <ellipse class="bn-nose" cx="60" cy="84" rx="4.6" ry="3.4"/>
-    <path class="bn-mouth" d="M60 87.5v2.5M53.5 91.5q3.2 4 6.5-1.5q3.3 5.5 6.5 1.5"/>
-  </symbol>
-  <symbol id="bear" viewBox="0 0 120 120">
-    <circle class="br-fur" cx="30" cy="34" r="16"/><circle class="br-inner" cx="30" cy="34" r="8"/>
-    <circle class="br-fur" cx="90" cy="34" r="16"/><circle class="br-inner" cx="90" cy="34" r="8"/>
-    <ellipse class="br-fur" cx="60" cy="68" rx="42" ry="40"/>
-    <ellipse class="br-shine" cx="42" cy="46" rx="13" ry="7" transform="rotate(-28 42 46)"/>
-    <ellipse class="br-muzzle" cx="60" cy="82" rx="19" ry="15"/>
-    <circle class="bn-eye" cx="43" cy="64" r="5"/><circle class="bn-eye" cx="77" cy="64" r="5"/>
-    <circle class="bn-spark" cx="44.8" cy="62" r="1.7"/><circle class="bn-spark" cx="78.8" cy="62" r="1.7"/>
-    <ellipse class="br-nose" cx="60" cy="76" rx="6" ry="4.4"/>
-    <path class="bn-mouth" d="M60 80.5v3M53 86q3.5 4.5 7-2q3.5 6.5 7 2"/>
-  </symbol>
-  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3.500M8 7l4-4 4 4M7 10.500H6a1.5 1.5 0 0 0-1.5 1.500v7.500A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.500V12a1.5 1.5 0 0 0-1.5-1.500h-1"/></symbol>
-  <symbol id="i-add" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></symbol>
-  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17.500V11a6 6 0 0 1 12 0v6.500l1.5 1.500h-15zM10 21h4"/></symbol>
-  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.5 4.500L19 7.5"/></symbol>
-  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.500v2.200M12 18.300v2.200M3.5 12h2.200M18.3 12h2.200M6 6l1.6 1.600M16.4 16.400L18 18M18 6l-1.6 1.600M7.6 16.400L6 18"/></symbol>
-  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.500a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+  <defs><g id="dots"><g class="o"><circle cx="100.0" cy="91.0" r="1.75"/><circle cx="107.8" cy="95.5" r="1.75"/><circle cx="107.8" cy="104.5" r="1.75"/><circle cx="100.0" cy="109.0" r="1.75"/><circle cx="92.2" cy="104.5" r="1.75"/><circle cx="92.2" cy="95.5" r="1.75"/><circle cx="104.7" cy="82.6" r="1.75"/><circle cx="112.7" cy="87.3" r="1.75"/><circle cx="117.4" cy="95.3" r="1.75"/><circle cx="117.4" cy="104.7" r="1.75"/><circle cx="112.7" cy="112.7" r="1.75"/><circle cx="104.7" cy="117.4" r="1.75"/><circle cx="95.3" cy="117.4" r="1.75"/><circle cx="87.3" cy="112.7" r="1.75"/><circle cx="82.6" cy="104.7" r="1.75"/><circle cx="82.6" cy="95.3" r="1.75"/><circle cx="87.3" cy="87.3" r="1.75"/><circle cx="95.3" cy="82.6" r="1.75"/><circle cx="100.0" cy="73.0" r="1.75"/><circle cx="109.2" cy="74.6" r="1.75"/><circle cx="117.4" cy="79.3" r="1.75"/><circle cx="123.4" cy="86.5" r="1.75"/><circle cx="126.6" cy="95.3" r="1.75"/><circle cx="126.6" cy="104.7" r="1.75"/><circle cx="123.4" cy="113.5" r="1.75"/><circle cx="117.4" cy="120.7" r="1.75"/><circle cx="109.2" cy="125.4" r="1.75"/><circle cx="100.0" cy="127.0" r="1.75"/><circle cx="90.8" cy="125.4" r="1.75"/><circle cx="82.6" cy="120.7" r="1.75"/><circle cx="76.6" cy="113.5" r="1.75"/><circle cx="73.4" cy="104.7" r="1.75"/><circle cx="73.4" cy="95.3" r="1.75"/><circle cx="76.6" cy="86.5" r="1.75"/><circle cx="82.6" cy="79.3" r="1.75"/><circle cx="90.8" cy="74.6" r="1.75"/><circle cx="104.7" cy="64.3" r="1.75"/><circle cx="113.8" cy="66.7" r="1.75"/><circle cx="121.9" cy="71.4" r="1.75"/><circle cx="128.6" cy="78.1" r="1.75"/><circle cx="133.3" cy="86.2" r="1.75"/><circle cx="135.7" cy="95.3" r="1.75"/><circle cx="135.7" cy="104.7" r="1.75"/><circle cx="133.3" cy="113.8" r="1.75"/><circle cx="128.6" cy="121.9" r="1.75"/><circle cx="121.9" cy="128.6" r="1.75"/><circle cx="113.8" cy="133.3" r="1.75"/><circle cx="104.7" cy="135.7" r="1.75"/><circle cx="95.3" cy="135.7" r="1.75"/><circle cx="86.2" cy="133.3" r="1.75"/><circle cx="78.1" cy="128.6" r="1.75"/><circle cx="71.4" cy="121.9" r="1.75"/><circle cx="66.7" cy="113.8" r="1.75"/><circle cx="64.3" cy="104.7" r="1.75"/><circle cx="64.3" cy="95.3" r="1.75"/><circle cx="66.7" cy="86.2" r="1.75"/><circle cx="71.4" cy="78.1" r="1.75"/><circle cx="78.1" cy="71.4" r="1.75"/><circle cx="86.2" cy="66.7" r="1.75"/><circle cx="95.3" cy="64.3" r="1.75"/><circle cx="100.0" cy="55.0" r="1.75"/><circle cx="109.7" cy="56.1" r="1.75"/><circle cx="118.9" cy="59.2" r="1.75"/><circle cx="127.2" cy="64.2" r="1.75"/><circle cx="134.3" cy="70.9" r="1.75"/><circle cx="139.8" cy="78.9" r="1.75"/><circle cx="143.4" cy="88.0" r="1.75"/><circle cx="144.9" cy="97.6" r="1.75"/><circle cx="144.4" cy="107.3" r="1.75"/><circle cx="141.8" cy="116.7" r="1.75"/><circle cx="137.2" cy="125.3" r="1.75"/><circle cx="130.9" cy="132.7" r="1.75"/><circle cx="123.2" cy="138.6" r="1.75"/><circle cx="114.4" cy="142.6" r="1.75"/><circle cx="104.9" cy="144.7" r="1.75"/><circle cx="95.1" cy="144.7" r="1.75"/><circle cx="85.6" cy="142.6" r="1.75"/><circle cx="76.8" cy="138.6" r="1.75"/><circle cx="69.1" cy="132.7" r="1.75"/><circle cx="62.8" cy="125.3" r="1.75"/><circle cx="58.2" cy="116.7" r="1.75"/><circle cx="55.6" cy="107.3" r="1.75"/><circle cx="55.1" cy="97.6" r="1.75"/><circle cx="56.6" cy="88.0" r="1.75"/><circle cx="60.2" cy="78.9" r="1.75"/><circle cx="65.7" cy="70.9" r="1.75"/><circle cx="72.8" cy="64.2" r="1.75"/><circle cx="81.1" cy="59.2" r="1.75"/><circle cx="90.3" cy="56.1" r="1.75"/><circle cx="104.8" cy="46.2" r="1.75"/><circle cx="114.4" cy="47.9" r="1.75"/><circle cx="123.4" cy="51.3" r="1.75"/><circle cx="131.7" cy="56.3" r="1.75"/><circle cx="139.0" cy="62.7" r="1.75"/><circle cx="145.1" cy="70.3" r="1.75"/><circle cx="149.7" cy="78.8" r="1.75"/><circle cx="152.6" cy="88.0" r="1.75"/><circle cx="153.9" cy="97.6" r="1.75"/><circle cx="153.5" cy="107.2" r="1.75"/><circle cx="151.4" cy="116.7" r="1.75"/><circle cx="147.6" cy="125.6" r="1.75"/><circle cx="142.2" cy="133.7" r="1.75"/><circle cx="135.5" cy="140.7" r="1.75"/><circle cx="127.7" cy="146.4" r="1.75"/><circle cx="119.0" cy="150.6" r="1.75"/><circle cx="109.6" cy="153.1" r="1.75"/><circle cx="100.0" cy="154.0" r="1.75"/><circle cx="90.4" cy="153.1" r="1.75"/><circle cx="81.0" cy="150.6" r="1.75"/><circle cx="72.3" cy="146.4" r="1.75"/><circle cx="64.5" cy="140.7" r="1.75"/><circle cx="57.8" cy="133.7" r="1.75"/><circle cx="52.4" cy="125.6" r="1.75"/><circle cx="48.6" cy="116.7" r="1.75"/><circle cx="46.5" cy="107.2" r="1.75"/><circle cx="46.1" cy="97.6" r="1.75"/><circle cx="47.4" cy="88.0" r="1.75"/><circle cx="50.3" cy="78.8" r="1.75"/><circle cx="54.9" cy="70.3" r="1.75"/><circle cx="61.0" cy="62.7" r="1.75"/><circle cx="68.3" cy="56.3" r="1.75"/><circle cx="76.6" cy="51.3" r="1.75"/><circle cx="85.6" cy="47.9" r="1.75"/><circle cx="95.2" cy="46.2" r="1.75"/></g><g><circle cx="100.0" cy="37.0" r="1.75"/><circle cx="109.6" cy="37.7" r="1.75"/><circle cx="119.0" cy="39.9" r="1.75"/><circle cx="128.0" cy="43.5" r="1.75"/><circle cx="136.2" cy="48.5" r="1.75"/><circle cx="143.7" cy="54.6" r="1.75"/><circle cx="150.1" cy="61.8" r="1.75"/><circle cx="155.3" cy="69.9" r="1.75"/><circle cx="159.3" cy="78.7" r="1.75"/><circle cx="161.8" cy="88.0" r="1.75"/><circle cx="163.0" cy="97.6" r="1.75"/><circle cx="162.6" cy="107.2" r="1.75"/><circle cx="160.7" cy="116.7" r="1.75"/><circle cx="157.5" cy="125.8" r="1.75"/><circle cx="152.9" cy="134.2" r="1.75"/><circle cx="147.0" cy="141.9" r="1.75"/><circle cx="140.1" cy="148.6" r="1.75"/><circle cx="132.2" cy="154.2" r="1.75"/><circle cx="123.6" cy="158.4" r="1.75"/><circle cx="114.4" cy="161.3" r="1.75"/><circle cx="104.8" cy="162.8" r="1.75"/><circle cx="95.2" cy="162.8" r="1.75"/><circle cx="85.6" cy="161.3" r="1.75"/><circle cx="76.4" cy="158.4" r="1.75"/><circle cx="67.8" cy="154.2" r="1.75"/><circle cx="59.9" cy="148.6" r="1.75"/><circle cx="53.0" cy="141.9" r="1.75"/><circle cx="47.1" cy="134.2" r="1.75"/><circle cx="42.5" cy="125.8" r="1.75"/><circle cx="39.3" cy="116.7" r="1.75"/><circle cx="37.4" cy="107.2" r="1.75"/><circle cx="37.0" cy="97.6" r="1.75"/><circle cx="38.2" cy="88.0" r="1.75"/><circle cx="40.7" cy="78.7" r="1.75"/><circle cx="44.7" cy="69.9" r="1.75"/><circle cx="49.9" cy="61.8" r="1.75"/><circle cx="56.3" cy="54.6" r="1.75"/><circle cx="63.8" cy="48.5" r="1.75"/><circle cx="72.0" cy="43.5" r="1.75"/><circle cx="81.0" cy="39.9" r="1.75"/><circle cx="90.4" cy="37.7" r="1.75"/></g></g></defs>
+  <symbol id="f-bunny" viewBox="0 0 48 48"><ellipse class="fb" cx="17" cy="14" rx="5" ry="11"/><ellipse class="fb" cx="31" cy="14" rx="5" ry="11"/><ellipse class="fi" cx="17" cy="15" rx="2.2" ry="7"/><ellipse class="fi" cx="31" cy="15" rx="2.2" ry="7"/><circle class="fb" cx="24" cy="31" r="14"/><circle class="fe" cx="19" cy="30" r="1.9"/><circle class="fe" cx="29" cy="30" r="1.9"/><ellipse class="fo" cx="24" cy="34.500" rx="2" ry="1.500"/></symbol>
+  <symbol id="f-dad" viewBox="0 0 48 48"><circle class="fd2" cx="11" cy="28" r="5"/><circle class="fd2" cx="37" cy="28" r="5"/><circle class="fd" cx="24" cy="28" r="15"/><path class="fh" d="M9.500 25a14.500 14.500 0 0 1 29 0c-4.500-4.500-24.500-4.500-29 0z"/><circle class="fe" cx="19" cy="30" r="1.900"/><circle class="fe" cx="29" cy="30" r="1.900"/><path class="fs" d="M20.500 35q3.500 3 7 0"/></symbol>
+  <symbol id="f-mum" viewBox="0 0 48 48"><circle class="fh" cx="13" cy="14" r="6"/><circle class="fh" cx="35" cy="14" r="6"/><circle class="fd2" cx="11" cy="29" r="5"/><circle class="fd2" cx="37" cy="29" r="5"/><circle class="fd" cx="24" cy="29" r="15"/><path class="fh" d="M9.500 26a14.500 14.500 0 0 1 29 0c-5-6-24-6-29 0z"/><circle class="fo" cx="24" cy="11.500" r="3"/><circle class="fe" cx="19" cy="31" r="1.900"/><circle class="fe" cx="29" cy="31" r="1.900"/><path class="fs" d="M20.500 36q3.500 3 7 0"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300M19.500 4.500v4h-4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path class="solid" d="M9 6.500v11l9-5.500z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path class="solid" d="M8 6h3v12H8zM13 6h3v12h-3z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.500 3.500L10 14M20.500 3.500l-6.500 17-4-7-7-4z"/></symbol>
+  <symbol id="i-appicon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#e07a34" stroke="none"/><rect x="9.800" y="5.500" width="4.400" height="8" rx="2.200" fill="#fff" stroke="none"/><path d="M7.500 11.500a4.500 4.500 0 0 0 9 0M12 16v2.500" stroke="#fff"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17.500V11a6 6 0 0 1 12 0v6.500l1.500 1.500h-15zM10 21h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+  <symbol id="i-checks" viewBox="0 0 24 24"><path d="M2.500 12.500l4.500 4.500 9-10M12 15.500l1.500 1.500 8-9.500"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.500 11v5M13.500 11v5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4.500 11.500 9 16M5 11.500h8.500a5.500 5.500 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500v5.500M12 16.500v.1"/></symbol>
+  <symbol id="i-watch" viewBox="0 0 24 24"><rect x="6.500" y="6" width="11" height="12" rx="3.500"/><path d="M9 6l.8-3h4.400L15 6M9 18l.8 3h4.400l.8-3M12 10v2.500l1.500 1"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="3"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3.500M8 7l4-4 4 4M7 10.500H6a1.500 1.500 0 0 0-1.500 1.500v7.500A1.500 1.500 0 0 0 6 21h12a1.500 1.500 0 0 0 1.500-1.500V12a1.500 1.500 0 0 0-1.500-1.500h-1"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><rect x="3.500" y="3.500" width="17" height="17" rx="4.500"/><path d="M12 8v8M8 12h8"/></symbol>
+  <symbol id="i-signout" viewBox="0 0 24 24"><path d="M10 4.500H6.500A1.500 1.500 0 0 0 5 6v12a1.500 1.500 0 0 0 1.500 1.500H10M14 8l4 4-4 4M18 12H9.500"/></symbol>
 </svg>
+<h1 class="sr">BunnyTalk</h1>
 <main>
-<header>
-  <svg class="logo" width="52" height="52" aria-hidden="true"><use href="#bunny"/></svg>
-  <div class="title"><h1>BunnyTalk</h1><p id="identity" class="sub" hidden></p></div>
-  <button id="settings" class="quiet icon-btn" aria-pressed="false" hidden><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
-</header>
 
 <section id="enroll" aria-labelledby="enroll-title">
-  <ol class="steps" aria-label="Setup progress">
-    <li class="current" aria-current="step"><b>1</b><span>Code</span></li>
-    <li><b>2</b><span>Alerts</span></li>
-    <li><b>3</b><span>Test</span></li>
-  </ol>
-  <div class="card hero">
-    <div class="blob" aria-hidden="true"><svg class="mascot" width="128" height="128"><use href="#bunny"/></svg></div>
-    <h2 id="enroll-title">Join your family</h2>
-    <p id="enroll-intro">Type the code a parent made for this phone. It works once and expires after 15 minutes.</p>
-    <div id="ios-help" class="help" hidden>
-      <h3>Add BunnyTalk to your Home Screen first</h3>
-      <p>iPhone only keeps you signed in, and only sends notifications, when the app opens from its icon.</p>
-      <svg class="phone" viewBox="0 0 200 128" width="260" height="166" role="img" aria-label="Safari toolbar with the Share button, then the BunnyTalk icon on the Home Screen">
-        <rect class="ph-body" x="14" y="6" width="72" height="116" rx="14"/>
-        <rect class="ph-screen" x="19" y="11" width="62" height="106" rx="10"/>
-        <rect class="ph-bar" x="19" y="95" width="62" height="22" rx="8"/>
-        <rect class="ph-hot" x="44" y="98" width="16" height="16" rx="8"/>
-        <g class="ph-ico"><path d="M52 109.500V102.500M49.5 104.500l2.5-2.5 2.5 2.500M49.5 106.500h-.5a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1h-.5"/></g>
-        <path class="ph-arrow" d="M92 62h22m-6-6l6 6-6 6"/>
-        <rect class="ph-body" x="124" y="6" width="72" height="116" rx="14"/>
-        <rect class="ph-screen" x="129" y="11" width="62" height="106" rx="10"/>
-        <rect class="ph-app" x="136" y="22" width="20" height="20" rx="6"/><rect class="ph-app" x="164" y="22" width="20" height="20" rx="6"/>
-        <rect class="ph-app" x="136" y="52" width="20" height="20" rx="6"/>
-        <rect class="ph-pink" x="164" y="52" width="20" height="20" rx="6"/>
-        <svg x="166" y="54" width="16" height="16" viewBox="0 0 120 120"><use href="#bunny"/></svg>
-      </svg>
-      <ol class="how">
-        <li><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-share"/></svg><span>Tap <b>Share</b> in Safari.</span></li>
-        <li><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-add"/></svg><span>Choose <b>Add to Home Screen</b>.</span></li>
-        <li><svg class="mini" width="26" height="26" aria-hidden="true"><use href="#bunny"/></svg><span>Open <b>BunnyTalk</b> from the icon. Then enter the code.</span></li>
-      </ol>
-    </div>
-    <form id="enroll-form" novalidate>
-      <label for="code">Invitation code</label>
-      <input id="code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="code-error code-state">
-      <p id="code-state" class="pair-state progress" role="status" hidden></p>
-      <p id="code-error" class="field-error" role="alert" hidden></p>
-    </form>
+  <ol class="steps" aria-label="Setup progress"><li class="current" aria-current="step"><span class="sr">Step 1 of 3, code</span></li><li><span class="sr">Step 2, notifications</span></li><li><span class="sr">Step 3, test</span></li></ol>
+  <div class="disc plain small" aria-hidden="true">
+    <svg class="art" viewBox="0 0 200 200"><circle class="arc arc-idle" cx="100" cy="100" r="91" pathLength="100" stroke-dasharray="18 82" transform="rotate(-30 100 100)"/><circle class="led on" cx="94" cy="11" r="3.600"/><use href="#dots"/></svg>
   </div>
+  <h2 id="enroll-title">Join your family</h2>
+  <p id="enroll-intro" class="lede">Enter the code from a parent.</p>
+  <div id="ios-help" class="help" hidden>
+    <h3>Add BunnyTalk to your Home Screen</h3>
+    <p>iPhone only keeps you signed in, and sends notifications, when the app opens from its icon.</p>
+    <ol class="how">
+      <li><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-share"/></svg></span><span>Tap <b>Share</b> in Safari</span></li>
+      <li><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-add"/></svg></span><span>Choose <b>Add to Home Screen</b></span></li>
+      <li><span class="ic"><svg class="ico" width="30" height="30" aria-hidden="true"><use href="#i-appicon"/></svg></span><span>Open <b>BunnyTalk</b> from the icon</span></li>
+    </ol>
+  </div>
+  <form id="enroll-form" novalidate>
+    <label for="code" class="sr">Invitation code</label>
+    <input id="code" class="field" placeholder="Code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="code-error code-state">
+    <p id="code-state" class="pair-state progress" role="status" hidden></p>
+    <p id="code-error" class="field-error" role="alert" hidden></p>
+  </form>
 </section>
 
 <section id="family" hidden>
-  <section id="setup" class="card setup" aria-labelledby="setup-title" hidden>
-    <ol class="steps" aria-label="Setup progress">
-      <li class="done"><b><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-check"/></svg></b><span>Code</span></li>
-      <li id="step-alerts" class="current"><b>2</b><span>Alerts</span></li>
-      <li id="step-test"><b>3</b><span>Test</span></li>
-    </ol>
-    <div class="setup-art" aria-hidden="true"><svg class="mascot" width="88" height="88"><use href="#bunny"/></svg></div>
+  <section id="setup" aria-labelledby="setup-title" hidden>
+    <ol class="steps" aria-label="Setup progress"><li class="done"><span class="sr">Code done</span></li><li id="step-alerts" class="current"><span class="sr">Notifications</span></li><li id="step-test"><span class="sr">Test</span></li></ol>
+    <div id="setup-art" class="disc plain small" aria-hidden="true">
+      <svg class="art" viewBox="0 0 200 200"><circle class="led on" cx="94" cy="11" r="3.600"/><g class="face-btn"><circle class="orange" cx="100" cy="100" r="60"/></g><use href="#dots"/><circle class="orange" cx="100" cy="100" r="22"/><use id="setup-ico" class="mic" href="#i-bell" x="78" y="78" width="44" height="44"/></svg>
+    </div>
     <h2 id="setup-title">Turn on notifications</h2>
-    <p id="setup-text">Your phone will buzz when the watch sends a voice note. Tap Allow when it asks.</p>
+    <p id="setup-text" class="lede">Your phone will buzz when the watch sends a voice note.</p>
     <p id="setup-warn" class="notice" role="alert" hidden></p>
-    <form id="setup-pair-form" hidden>
-      <label class="code-label" for="setup-pair-code">Code on the watch</label>
-      <input id="setup-pair-code" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="setup-pair-state">
+    <form id="setup-pair-form" class="tile" hidden>
+      <label class="tile-title" for="setup-pair-code"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-watch"/></svg><span>Code on the watch</span></label>
+      <div class="slotbox"><input id="setup-pair-code" class="slot-input" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="setup-pair-state"><div class="slots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
       <p id="setup-pair-state" class="pair-state" role="status" hidden></p>
     </form>
     <div class="actions">
@@ -106,37 +74,65 @@
     </div>
   </section>
 
-  <div class="composer card">
-    <p id="record-label">Hold to talk to the watch</p>
-    <button id="record" class="record" aria-label="Hold to record, release to send, slide away to cancel"><svg class="ico mic" width="38" height="38" aria-hidden="true"><use href="#i-mic"/></svg><span class="stop" aria-hidden="true"></span></button>
-    <p id="duration" aria-live="off"></p>
-    <div id="sent" class="sent" hidden><p id="sent-text"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#i-check"/></svg><span>Sent to the watch</span></p><button id="undo" class="secondary">Undo</button></div>
+  <div id="talk">
+    <div class="top">
+      <span class="face lg" role="img" aria-label="Watch"><svg width="48" height="48"><use href="#f-bunny"/></svg></span>
+      <button id="refresh" class="icon-btn" aria-label="Refresh"><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+    </div>
+    <div id="disc" class="disc">
+      <svg class="art" viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="arc arc-idle" cx="100" cy="100" r="91" pathLength="100" stroke-dasharray="18 82" transform="rotate(-30 100 100)"/>
+        <circle id="arc" class="arc arc-prog" cx="100" cy="100" r="91" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 100 100)"/>
+        <circle class="led" cx="94" cy="11" r="3.600"/>
+        <g class="face-btn"><circle class="orange-edge" cx="100" cy="103" r="60"/><circle id="pulse" class="pulse" cx="100" cy="100" r="60"/><circle class="orange" cx="100" cy="100" r="60"/><circle class="orange-rim" cx="100" cy="100" r="59.200"/></g>
+        <use href="#dots"/>
+        <circle class="orange face-btn" cx="100" cy="100" r="22"/>
+        <use class="mic face-btn" href="#i-mic" x="78" y="78" width="44" height="44"/>
+      </svg>
+      <button id="record" class="hold" aria-label="Hold to talk to the watch, release to send, slide away to cancel"></button>
+      <p id="duration" class="clock" aria-live="off"></p>
+      <span id="unread" class="sr" hidden></span>
+    </div>
+    <p id="record-label" class="hint">Hold to talk</p>
+    <div id="sent" class="sent" hidden><p id="sent-text"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#i-check"/></svg><span>Sent</span></p><button id="undo" class="pill"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#i-undo"/></svg><span>Undo</span></button><i class="count" aria-hidden="true"></i></div>
+    <div id="queue"></div><div id="notes"></div>
   </div>
-  <div class="section-head"><h2>Messages <span id="unread" class="count" hidden></span></h2><button id="refresh" class="quiet">Refresh</button></div>
-  <div id="queue"></div><div id="notes"></div>
 </section>
 
-<section id="settings-panel" class="card" hidden aria-labelledby="settings-title">
-  <div class="screen-head"><button id="settings-back" class="quiet icon-btn" aria-label="Back to messages"><svg class="ico back" width="22" height="22" aria-hidden="true"><use href="#i-back"/></svg><span>Back</span></button><h2 id="settings-title">Family settings</h2></div>
-  <h3>Notifications</h3>
-  <p>Work best from the Home Screen icon. Wi-Fi or Focus can delay them.</p>
-  <p id="push-state" class="pill"></p>
-  <div class="row"><button id="push" class="secondary">Enable notifications</button><button id="test-push" class="secondary">Send test</button></div>
-  <h3>Add watch</h3>
-  <form id="pair-form">
-    <label for="pair-code">Code shown on the watch</label>
-    <input id="pair-code" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pair-state">
+<section id="settings-panel" hidden aria-labelledby="settings-title">
+  <h2 id="settings-title" class="sr">Family settings</h2>
+  <div class="who"><span id="me-face" class="face xl"><svg width="72" height="72"><use href="#f-dad"/></svg></span><p id="identity"></p></div>
+
+  <div class="row switch-row">
+    <span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-bell"/></svg></span>
+    <div class="grow"><b id="push-label">Notifications</b><p id="push-state" class="sub"></p></div>
+    <button id="push" class="switch" role="switch" aria-checked="false" aria-labelledby="push-label"><i></i></button>
+  </div>
+  <button id="test-push" class="row action"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-send"/></svg></span><b class="grow">Send a test</b></button>
+
+  <form id="pair-form" class="tile">
+    <label class="tile-title" for="pair-code"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-watch"/></svg><b>Add watch</b></label>
+    <div class="slotbox"><input id="pair-code" class="slot-input" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pair-state"><div class="slots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
     <p id="pair-state" class="pair-state" role="status" hidden></p>
   </form>
-  <h3>Invite a parent</h3>
-  <p>Codes expire in 15 minutes and work once.</p>
-  <div class="row"><button class="secondary" data-invite="parent-a">Dad</button><button class="secondary" data-invite="parent-b">Mum</button></div>
-  <output id="invite" class="code"></output>
-  <h3>Connected devices</h3>
+
+  <div class="tile invite">
+    <div class="tile-title"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-add"/></svg><b>Invite a parent</b></div>
+    <div class="faces">
+      <button data-invite="parent-a" class="who-btn" aria-label="Invite Dad"><span class="face lg"><svg width="52" height="52"><use href="#f-dad"/></svg></span><span>Dad</span></button>
+      <button data-invite="parent-b" class="who-btn" aria-label="Invite Mum"><span class="face lg"><svg width="52" height="52"><use href="#f-mum"/></svg></span><span>Mum</span></button>
+    </div>
+    <output id="invite" class="code"></output>
+  </div>
+
   <div id="devices"></div>
-  <button id="logout" class="danger">Disconnect this phone</button>
+  <button id="logout" class="row action danger"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-signout"/></svg></span><b class="grow" id="logout-text">Disconnect this phone</b></button>
+  <p class="fine">Private family voice notes. Not an emergency service.</p>
 </section>
 
+<nav id="nav" aria-label="Main" hidden>
+  <button id="tab-talk" class="tab" aria-label="Talk" aria-current="page"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-mic"/></svg><i id="tab-dot" hidden></i></button>
+  <button id="settings" class="tab" aria-label="Settings"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+</nav>
 <p id="status" role="status" aria-live="polite"></p>
-<footer>Private family voice notes. Not an emergency service.</footer>
 </main><script type="module" src="/app.js"></script></body></html>

@@ -1,6 +1,17 @@
 const $=id=>document.getElementById(id), apiBase='/api/v1/';
-let view='home',held=new Set(),sentNote=null,away=false,again=false,pollTimer=null,pendingTarget=null,freshIds=new Set(),pushOn=false,testSent=false,setupWarn='',watchCode='',me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
-const status=s=>$('status').textContent=s;
+let lastNotes='',playingId=null,view='home',held=new Set(),sentNote=null,away=false,again=false,pollTimer=null,pendingTarget=null,freshIds=new Set(),pushOn=false,testSent=false,setupWarn='',watchCode='',me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
+let toastTimer=0;
+const status=(s,quiet=false)=>{const t=$('status');if(quiet&&t.classList.contains('show'))return;t.textContent=s;if(quiet)t.dataset.quiet='1';else delete t.dataset.quiet;t.classList.toggle('show',!!s&&!quiet);clearTimeout(toastTimer);if(s&&!quiet)toastTimer=setTimeout(()=>t.classList.remove('show'),4500);};
+const NS='http://www.w3.org/2000/svg';
+const ico=(name,size=22,cls='ico')=>{const s=document.createElementNS(NS,'svg'),u=document.createElementNS(NS,'use');s.setAttribute('class',cls);s.setAttribute('width',size);s.setAttribute('height',size);s.setAttribute('aria-hidden','true');u.setAttribute('href','#'+name);s.append(u);return s;};
+const setIco=(svg,name)=>svg.firstChild.setAttribute('href','#'+name);
+const mk=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
+const faceOf=m=>m==='child'?'f-bunny':m==='parent-b'?'f-mum':'f-dad';
+const face=(m,size='md')=>{const f=mk('span','face '+size),px=size==='md'?44:size==='lg'?52:88,s=ico(faceOf(m),px,'');f.append(s);return f;};
+const clock=ms=>{const s=Math.max(0,Math.round(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+const lenOf=ms=>clock(Math.max(1000,Math.ceil(ms/1000)*1000));
+function stamp(ms){const d=new Date(ms),n=new Date();if(d.toDateString()===n.toDateString())return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return n-d<6*864e5?d.toLocaleDateString([],{weekday:'short'}):d.toLocaleDateString([],{day:'numeric',month:'short'});}
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const api=async(path,opts={})=>{
   const r=await fetch(apiBase+path,{credentials:'same-origin',cache:'no-store',...opts});
   if(!r.ok){let code='http_'+r.status;try{code=(await r.json()).error||code;}catch{}throw Object.assign(Error(code),{status:r.status});}
@@ -16,20 +27,56 @@ async function protect(blob,device,id){const key=await draftKey(device),iv=crypt
 async function unprotect(item){const row=await get('keys',item.device);if(!row)throw Error('Draft key missing');return new Blob([await crypto.subtle.decrypt({name:'AES-GCM',iv:item.iv,additionalData:new TextEncoder().encode(item.device+':'+item.id)},row.key,item.encrypted)],{type:item.type});}
 async function purgeDevice(device){for(const s of ['outbox','received'])for(const x of await all(s))if(x.device===device)await del(s,x.id);await del('keys',device);}
 async function purgeOld(active){for(const x of await all('outbox'))if(x.device!==active||Date.now()-x.created>86400000)await del('outbox',x.id);for(const x of await all('received'))if(x.device!==active||x.expires<Date.now())await del('received',x.id);for(const x of await all('keys'))if(x.id!==active)await del('keys',x.id);}
-function stopPlayer(){if(player){player.pause();player.src='';player=null;}if(playerUrl){URL.revokeObjectURL(playerUrl);playerUrl=null;}}
+function stopPlayer(){if(player){player.pause();player.src='';player=null;}if(playerUrl){URL.revokeObjectURL(playerUrl);playerUrl=null;}setPlaying(null);}
 function stopRecord(cancel=false){const r=recording;if(!r)return;r.cancel=r.cancel||cancel;clearInterval(r.timer);clearTimeout(r.limit);if(r.rec?.state==='recording'){try{r.rec.stop();}catch{r.cancel=true;r.stream?.getTracks().forEach(t=>t.stop());recording=null;}}else{r.cancel=true;r.stream?.getTracks().forEach(t=>t.stop());recording=null;}renderRecorder();}
+const disc=$('disc'),ARC=$('arc'),PULSE=$('pulse');
 function renderRecorder(){
-  const live=!!recording; $('record').classList.toggle('recording',live);$('record').classList.toggle('away',live&&away);$('record').disabled=!me;
+  const live=!!recording;disc.classList.toggle('rec',live);disc.classList.toggle('away',live&&away);$('record').disabled=!me;
   const ready=live&&recording.rec?.state==='recording';
-  $('record-label').textContent=live?(away?'Release to cancel':ready?'Listening…':'Getting the mic ready…'):'Hold to talk to the watch';
-  if(!live)$('duration').textContent='';
-  $('sent').hidden=!sentNote;
+  $('record-label').textContent=live?(away?'Release to cancel':ready?'Release to send':'Getting the mic ready…'):'Hold to talk';
+  if(!live){$('duration').textContent='';stopMeter();ARC.setAttribute('stroke-dasharray','0 100');PULSE.setAttribute('r','60');}
+  const showSent=!!sentNote,sent=$('sent');
+  if(showSent&&sent.hidden){const c=sent.querySelector('.count'),n=c.cloneNode();c.replaceWith(n);}
+  sent.hidden=!showSent;
+  liveWake();
 }
-function signedOut(){epoch++;me=null;view='home';away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}$('settings').classList.remove('active');$('settings').setAttribute('aria-pressed','false');document.title='BunnyTalk';pushOn=false;testSent=false;setupWarn='';watchCode='';$('setup').hidden=true;$('identity').hidden=true;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('settings').hidden=true;$('enroll').hidden=false;renderRecorder();}
+// Level meter and the speaker-grille ripple. Frames only run while recording, playing or settling.
+const BASE=1.75;
+let ac=null,analyser=null,abuf=null,lvl=0,raf=0,lastDraw=0;
+const dots=[...document.querySelectorAll('#dots circle')].map(c=>{const x=+c.getAttribute('cx')-100,y=+c.getAttribute('cy')-100;return {c,k:Math.round((Math.hypot(x,y)-9)/9),a:Math.atan2(y,x),r:BASE,set:BASE};});
+function startMeter(stream){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ac=new AC();const src=ac.createMediaStreamSource(stream);analyser=ac.createAnalyser();analyser.fftSize=256;src.connect(analyser);abuf=new Uint8Array(analyser.fftSize);if(ac.state==='suspended')void ac.resume().catch(()=>{});}catch{ac=null;analyser=null;}}
+function stopMeter(){try{ac?.close();}catch{}ac=null;analyser=null;abuf=null;}
+function readLevel(t){
+  if(recording){
+    if(analyser&&ac?.state==='running'){analyser.getByteTimeDomainData(abuf);let sum=0;for(const v of abuf){const d=(v-128)/128;sum+=d*d;}return Math.min(1,Math.sqrt(sum/abuf.length)*5);}
+    return .28+.12*Math.sin(t/110);
+  }
+  if(player&&!player.paused)return .3+.16*Math.sin(t/95)+.1*Math.sin(t/37);
+  return 0;
+}
+function draw(t){
+  const live=!!recording||(player&&!player.paused),target=readLevel(t);
+  lvl+=(target-lvl)*(target>lvl?.45:.1);if(!live&&lvl<.015)lvl=0;
+  const w=t/150;
+  for(const d of dots){const r=lvl?BASE+lvl*2.1*(.55+.45*Math.sin(w*3-d.k*1.15+Math.sin(d.a*3+w*.4)*.8)):BASE;if(Math.abs(r-d.set)>.02){d.c.setAttribute('r',r.toFixed(2));d.set=r;}}
+  if(recording?.started){const p=Math.min(1,(Date.now()-recording.started)/30000);ARC.setAttribute('stroke-dasharray',(p*100).toFixed(2)+' 100');PULSE.setAttribute('r',(60+lvl*9).toFixed(1));}
+}
+function tick(t){raf=0;draw(t);if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);}
+function liveWake(){
+  if(raf)return;
+  if(reduced.matches){// no motion: settle the grille, step the arc and clock with the timer
+    if(recording?.started){const p=Math.min(1,(Date.now()-recording.started)/30000);ARC.setAttribute('stroke-dasharray',(p*100).toFixed(2)+' 100');}
+    for(const d of dots)if(d.set!==BASE){d.c.setAttribute('r',BASE);d.set=BASE;}
+    return;
+  }
+  if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
+}
+function signedOut(){epoch++;me=null;view='home';away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='BunnyTalk';pushOn=false;testSent=false;setupWarn='';watchCode='';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
+function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
   const info=await(await api('me')).json();if(info.member==='child')throw Error('Parent device only');
-  epoch++;me=info;$('identity').textContent='Signed in as '+info.label;$('identity').hidden=false;$('code-error').hidden=true;$('enroll-form').querySelector('input').removeAttribute('aria-invalid');$('enroll').hidden=true;$('family').hidden=false;$('settings').hidden=false;renderRecorder();renderSetup();
+  epoch++;me=info;$('identity').textContent=displayName(info.member);setIco($('me-face').firstChild,faceOf(info.member));$('code-error').hidden=true;$('enroll-form').querySelector('input').removeAttribute('aria-invalid');$('enroll').hidden=true;$('family').hidden=false;$('nav').hidden=false;renderTabs();renderRecorder();renderSetup();
   await purgeOld(info.id).catch(()=>{});startPolling();await sync();void reconcilePush();
 }
 async function startRecording(){
@@ -49,11 +96,10 @@ async function startRecording(){
       else if(!r.cancel)status('Hold the button a little longer to talk.');
       renderRecorder();
     };
-    r.rec.start();r.started=Date.now();renderRecorder();r.timer=setInterval(()=>{if(recording===r)$('duration').textContent=Math.floor((Date.now()-r.started)/1000)+' / 30 sec · release to send';},250);
+    startMeter(r.stream);r.rec.start();r.started=Date.now();try{navigator.vibrate?.(14);}catch{}renderRecorder();r.timer=setInterval(()=>{if(recording===r){$('duration').textContent=clock(Date.now()-r.started);if(reduced.matches)liveWake();}},250);
     r.limit=setTimeout(()=>stopRecord(false),30000);
   }catch(e){r.stream?.getTracks().forEach(t=>t.stop());if(recording===r)recording=null;renderRecorder();status('Microphone unavailable: '+e.message);}
 }
-function playBlob(blob,onEnd){stopPlayer();playerUrl=URL.createObjectURL(blob);const p=new Audio(playerUrl);player=p;p.addEventListener('ended',()=>{if(player===p){stopPlayer();onEnd?.();}},{once:true});return p.play();}
 const UNDO_MS=5000;
 async function sendNote(blob,e){
   if(!me||e!==epoch)return;const d=me.id,m=me.member,id=crypto.randomUUID();
@@ -61,13 +107,33 @@ async function sendNote(blob,e){
     const encrypted=await protect(blob,d,id);held.add(id);
     await put('outbox',{id,member:m,device:d,created:Date.now(),...encrypted,type:blob.type.split(';')[0]});
     if(e!==epoch){held.delete(id);return;}
-    finalizeSent();sentNote={id,timer:setTimeout(finalizeSent,UNDO_MS)};status('Sent. Tap Undo within 5 seconds to stop it.');renderRecorder();
+    finalizeSent();sentNote={id,timer:setTimeout(finalizeSent,UNDO_MS)};status('Sent',true);try{navigator.vibrate?.(8);}catch{}renderRecorder();
   }catch(x){held.delete(id);status('Could not save message: '+x.message);}
 }
 function finalizeSent(){const n=sentNote;if(!n)return;clearTimeout(n.timer);sentNote=null;held.delete(n.id);renderRecorder();void sync();}
 async function undoSent(){const n=sentNote;if(!n)return;clearTimeout(n.timer);sentNote=null;held.delete(n.id);try{await del('outbox',n.id);status('Undone. Nothing was sent.');}catch{status('Could not undo');}renderRecorder();}
+// Round voice bubble: play, grille-dot waveform, length, time.
+function wave(seed,n=26){
+  let h=0;for(const ch of seed)h=(Math.imul(h,31)+ch.charCodeAt(0))|0;const rnd=()=>{h=(Math.imul(h,1664525)+1013904223)|0;return ((h>>>8)&0xffff)/65535;};
+  const s=document.createElementNS(NS,'svg');s.setAttribute('class','wave');s.setAttribute('viewBox','0 0 '+n*5+' 30');s.setAttribute('aria-hidden','true');
+  let prev=.5;for(let i=0;i<n;i++){prev=prev*.35+rnd()*.65;const env=.5+.5*Math.pow(Math.sin(Math.PI*(i+.5)/n),.5),r=1.1+2.4*prev*env,c=document.createElementNS(NS,'circle');c.setAttribute('cx',i*5+2.5);c.setAttribute('cy',15);c.setAttribute('r',r.toFixed(2));s.append(c);}
+  return s;
+}
+function markWave(s,frac){if(!s)return;const k=Math.floor(frac*s.children.length);if(s._k===k)return;s._k=k;[...s.children].forEach((c,i)=>c.classList.toggle('p',i<k));}
+function armed(btn,run,label){
+  let t=0;const text=btn.querySelector('b'),orig=text?.textContent;
+  const reset=()=>{btn.classList.remove('armed');if(text&&label)text.textContent=orig;btn.removeAttribute('aria-pressed');};
+  btn.onclick=()=>{if(btn.classList.contains('armed')){clearTimeout(t);reset();run();return;}btn.classList.add('armed');btn.setAttribute('aria-pressed','true');if(text&&label)text.textContent=label;else status('Tap again to confirm');clearTimeout(t);t=setTimeout(reset,3500);};
+}
 function showQueue(items){
-  $('queue').replaceChildren(...items.map(x=>{const a=document.createElement('article'),p=document.createElement('p'),b=document.createElement('button');p.textContent=x.failed?'Not sent · '+x.failed:'Waiting to send';b.textContent='Discard';b.onclick=async()=>{if(busy)return;await del('outbox',x.id);await sync();};a.append(p,b);return a;}));
+  $('queue').replaceChildren(...items.map(x=>{
+    const a=mk('article','wait'+(x.failed?' bad':'')),b=mk('div','bubble'),p=mk('span','play'),st=mk('span','stack'),d=mk('button','del');
+    p.append(ico(x.failed?'i-alert':'i-refresh',22));
+    const small=mk('small',null,x.failed?'Not sent':'Sending'),line=mk('b',null,'');st.append(small);
+    b.append(p,wave(x.id),st);
+    d.setAttribute('aria-label','Discard this voice note');d.append(ico('i-x',22));d.onclick=async()=>{if(busy)return;await del('outbox',x.id);await sync();};
+    a.append(face(me.member),b,d);return a;
+  }));
 }
 function focusTarget(){
   const id=pendingTarget;if(!id)return;pendingTarget=null;
@@ -89,20 +155,44 @@ function showNotes(notes,e){
   const seen=readSeen(),visible=!document.hidden&&view==='home';
   if(seen===null)writeSeen(new Set(notes.map(n=>n.id)));
   else{for(const n of notes)if(n.sender!==me.member&&!seen.has(n.id))freshIds.add(n.id);if(visible){for(const n of notes)seen.add(n.id);writeSeen(seen);}}
-  const unread=notes.filter(unreadOf).length;$('unread').textContent=unread+' new';$('unread').hidden=!unread;
-  $('notes').replaceChildren(...notes.map(n=>{
-    const a=document.createElement('article'),h=document.createElement('strong'),meta=document.createElement('small'),receipt=document.createElement('small'),b=document.createElement('button');
-    const own=n.sender===me.member;h.textContent=own?'You → Watch':displayName(n.sender)+' → You';
-    meta.textContent=new Date(n.created).toLocaleString()+' · '+Math.ceil(n.durationMs/1000)+' sec';
-    receipt.textContent=n.receipts.map(r=>displayName(r.recipient)+': '+(r.listened?'Listened':r.received?'Received':'Sent')).join(' · ');
-    b.textContent='▶ Play';b.onclick=async()=>{try{if(e!==epoch)return;stopPlayer();const p=new Audio(apiBase+'messages/'+n.id+'/audio');player=p;p.addEventListener('ended',async()=>{if(player!==p)return;stopPlayer();if(!own&&e===epoch){try{await api('messages/'+n.id+'/receipt',json('PUT',{state:'listened'}));await sync();}catch{status('Listening receipt could not be saved');}}},{once:true});await p.play();}catch(x){status('Playback unavailable: '+x.message);}};
-    a.dataset.note=n.id;if(unreadOf(n)){a.classList.add('unread');const tag=document.createElement('span');tag.className='new';tag.textContent='New';h.append(tag);}if(freshIds.has(n.id)&&visible){a.classList.add('fresh');freshIds.delete(n.id);}
-    a.append(h,meta,b,receipt);
-    if(own){const remove=document.createElement('button');remove.className='quiet';remove.textContent='Delete';remove.onclick=async()=>{if(!confirm('Delete this voice note for everyone?'))return;try{await api('messages/'+n.id,{method:'DELETE'});await sync();}catch(x){status(x.message);}};a.append(remove);}
-    return a;
-  }));
+  const unread=notes.filter(unreadOf).length;$('unread').textContent=unread+' new';$('unread').hidden=!unread;disc.classList.toggle('unread',unread>0);$('tab-dot').hidden=!unread;
+  const key=JSON.stringify(notes.map(n=>[n.id,unreadOf(n),n.receipts.map(r=>[r.recipient,r.received,r.listened])]));
+  if(key!==lastNotes){
+    lastNotes=key;
+    $('notes').replaceChildren(...notes.map(n=>{
+      const own=n.sender===me.member,a=mk('article',own?'own':'in'),bub=mk('button','bubble'),pl=mk('span','play'),st=mk('span','stack'),len=mk('b',null,lenOf(n.durationMs)),tm=mk('small');
+      pl.append(ico('i-play',24));tm.append(mk('span',null,stamp(n.created)));
+      if(own){const r=n.receipts[0],state=r?.listened?'heard':r?.received?'got':'sent',rc=ico(state==='sent'?'i-check':'i-checks',16,'ico rc'+(state==='heard'?' heard':''));rc.setAttribute('role','img');rc.removeAttribute('aria-hidden');rc.setAttribute('aria-label',state==='heard'?'Listened':state==='got'?'Received':'Sent');tm.append(rc);}
+      st.append(len,tm);bub.append(pl,wave(n.id),st);
+      bub.setAttribute('aria-label',(own?'Your voice note to the watch':'Voice note from '+displayName(n.sender))+', '+Math.ceil(n.durationMs/1000)+' seconds, '+new Date(n.created).toLocaleString());bub.setAttribute('aria-pressed','false');
+      bub.onclick=()=>togglePlay(n,own,e);
+      a.dataset.note=n.id;a.append(face(n.sender),bub);
+      if(unreadOf(n)){a.classList.add('unread');const dot=mk('i','new');dot.append(mk('span','sr','New'));a.append(dot);}
+      if(freshIds.has(n.id)&&visible){a.classList.add('fresh');freshIds.delete(n.id);}
+      if(own){const rm=mk('button','del');rm.setAttribute('aria-label','Delete this voice note for everyone');rm.append(ico('i-trash',22));armed(rm,async()=>{try{await api('messages/'+n.id,{method:'DELETE'});await sync();}catch(x){status(x.message);}});a.append(rm);}
+      return a;
+    }));
+    if(!notes.length){const d=mk('div','empty'),g=mk('div','ghost');g.append(face('child'),mk('span'));d.append(g);$('notes').append(d);}
+    if(playingId)setPlaying(playingId);
+  }
   focusTarget();
-  if(!notes.length){const d=document.createElement('div');d.className='empty';d.innerHTML='<svg aria-hidden="true"><use href="#bear"/></svg>';const p=document.createElement('p');p.textContent='No voice notes yet. Record one above and it goes to the watch.';d.append(p);$('notes').append(d);}
+}
+async function togglePlay(n,own,e){
+  try{
+    if(e!==epoch)return;
+    if(playingId===n.id){stopPlayer();return;}
+    stopPlayer();const p=new Audio(apiBase+'messages/'+n.id+'/audio');player=p;
+    p.addEventListener('timeupdate',()=>{const a=[...$('notes').children].find(x=>x.dataset.note===n.id);markWave(a?.querySelector('.wave'),p.duration>0?p.currentTime/p.duration:p.currentTime*1000/n.durationMs);});
+    p.addEventListener('pause',()=>{if(player===p&&!p.ended)liveWake();});
+    p.addEventListener('ended',async()=>{if(player!==p)return;stopPlayer();if(!own&&e===epoch){try{await api('messages/'+n.id+'/receipt',json('PUT',{state:'listened'}));await sync();}catch{status('Listening receipt could not be saved');}}},{once:true});
+    setPlaying(n.id);await p.play();liveWake();
+  }catch(x){stopPlayer();status('Playback unavailable: '+x.message);}
+}
+function setPlaying(id){
+  playingId=id;
+  for(const a of $('notes').querySelectorAll('article.playing')){if(a.dataset.note===id)continue;a.classList.remove('playing');a.querySelector('.bubble').setAttribute('aria-pressed','false');setIco(a.querySelector('.play svg'),'i-play');markWave(a.querySelector('.wave'),0);}
+  if(id){const a=[...$('notes').children].find(x=>x.dataset.note===id);if(a){a.classList.add('playing');a.querySelector('.bubble').setAttribute('aria-pressed','true');setIco(a.querySelector('.play svg'),'i-pause');}}
+  liveWake();
 }
 async function sync(){
   if(!me)return;if(busy){again=true;return;}const m=me.member,device=me.id,e=epoch;busy=true;$('logout').disabled=true;
@@ -122,14 +212,15 @@ async function sync(){
       await put('received',{id:device+':'+n.id,device,note:n.id,expires:n.expires});
       try{await api('messages/'+n.id+'/receipt',json('PUT',{state:'received'}));}catch{}
     }
-    showNotes(messages,e);await setBadge(messages.filter(unreadOf).length);status('Up to date');
-  }catch(x){if(e===epoch){if(x.status===401){await purgeDevice(device).catch(()=>{});signedOut();status('Session expired or revoked. Reconnect with an invitation.');}else status('Offline or unavailable. Pending notes stay saved.');}}
+    showNotes(messages,e);await setBadge(messages.filter(unreadOf).length);status('Up to date',true);
+  }catch(x){if(e===epoch){if(x.status===401){await purgeDevice(device).catch(()=>{});signedOut();status('Session expired or revoked. Reconnect with an invitation.');}else status('Offline. Pending notes stay saved.');}}
   finally{busy=false;$('logout').disabled=false;if(me){try{showQueue((await all('outbox')).filter(x=>x.member===me.member&&x.device===me.id));}catch{status('Local storage unavailable');}}if(again){again=false;if(me)void sync();}}
 }
+function pushUi(text=''){const on=pushOn;$('push').setAttribute('aria-checked',String(on));$('push-state').textContent=text;}
 async function reconcilePush(){
   if(!me||!registration)return;
-  try{const sub=await registration.pushManager.getSubscription();if(sub&&Notification.permission==='granted'){await api('devices/me/push',json('PUT',sub.toJSON()));pushOn=true;$('push-state').textContent='Notifications enabled';}else{pushOn=false;$('push-state').textContent='Notifications not enabled';if(me.push)await api('devices/me/push',{method:'DELETE'});}}
-  catch{$('push-state').textContent='Notifications unavailable; open app to check messages.';}
+  try{const sub=await registration.pushManager.getSubscription();if(sub&&Notification.permission==='granted'){await api('devices/me/push',json('PUT',sub.toJSON()));pushOn=true;pushUi();}else{pushOn=false;pushUi('Notification' in window&&Notification.permission==='denied'?'Blocked in your phone Settings':'');if(me.push)await api('devices/me/push',{method:'DELETE'});}}
+  catch{pushUi('Unavailable. Open the app to check messages.');}
   renderSetup();
 }
 function vapid(s){const a=atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'='));return Uint8Array.from(a,c=>c.charCodeAt(0));}
@@ -141,30 +232,35 @@ async function enablePush(){
 }
 const sendTest=()=>api('devices/me/test-push',{method:'POST'});
 const makeInvite=async member=>(await(await api('invites',json('POST',{member}))).json()).code;
-$('push').onclick=async()=>{try{await enablePush();$('push-state').textContent='Notifications enabled';}catch(e){$('push-state').textContent=e.message;}renderSetup();};
-$('test-push').onclick=async()=>{try{await sendTest();status('Test notification requested.');}catch(e){status(e.message);}};
+$('push').onclick=async()=>{
+  const btn=$('push');btn.disabled=true;
+  try{
+    if(pushOn){const sub=await registration?.pushManager.getSubscription();await sub?.unsubscribe();await api('devices/me/push',{method:'DELETE'});pushOn=false;pushUi();}
+    else{await enablePush();pushUi();}
+  }catch(e){pushUi(e.message);}
+  btn.disabled=false;renderSetup();
+};
+$('test-push').onclick=async()=>{try{await sendTest();status('Test notification requested.');}catch(e){status(e.status===409?'Turn notifications on first.':e.message);}};
 const doneKey=()=>'bunnytalk-setup-'+me.id;
 function setupDone(){try{localStorage.setItem(doneKey(),'1');}catch{}renderSetup();}
 function renderSetup(){
   const card=$('setup');let skipped=false;
   try{skipped=!!me&&localStorage.getItem(doneKey())==='1';}catch{}
-  if(!me||skipped){card.hidden=true;return;}
-  card.hidden=false;card.classList.toggle('success',pushOn&&testSent);
+  if(!me||skipped){card.hidden=true;$('talk').hidden=false;return;}
+  card.hidden=false;$('talk').hidden=true;
   const denied='Notification'in window&&Notification.permission==='denied';
   $('step-alerts').className=pushOn?'done':'current';$('step-test').className=pushOn?(testSent?'done':'current'):'';
-  const mark=(el,n,ok)=>{el.querySelector('b').innerHTML=ok?'<svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-check"/></svg>':n;};
-  mark($('step-alerts'),'2',pushOn);mark($('step-test'),'3',pushOn&&testSent);
   const warn=$('setup-warn');
-  let title,text,primary,secondary=false,warnText=setupWarn;
+  let title,text,primary,icon='i-bell',secondary=false,warnText=setupWarn;
   if(!pushOn){
-    title='Turn on notifications';text='Your phone will buzz when the watch sends a voice note. Tap Allow when it asks.';primary='Allow notifications';
+    title='Turn on notifications';text='Your phone will buzz when the watch sends a voice note.';primary='Allow notifications';
     if(denied){warnText='Notifications are blocked for BunnyTalk. Turn them on in your phone Settings, then come back.';primary='Check again';}
   }else if(!testSent){
-    title='Send a test';text='We send one notification to this phone. It should arrive in a few seconds.';primary='Send test notification';secondary=true;
+    title='Send a test';text='One notification, to this phone. It should arrive in a few seconds.';primary='Send test notification';secondary=true;
   }else{
-    title="You're all set";text='Test sent. If nothing arrives in a minute, check Focus mode and Wi-Fi.';primary='Done';secondary=true;
+    title="You're all set";text='If nothing arrives in a minute, check Focus mode and Wi-Fi.';primary='Done';icon='i-check';secondary=true;
   }
-  $('setup-title').textContent=title;$('setup-text').textContent=text;
+  $('setup-ico').setAttribute('href','#'+icon);$('setup-title').textContent=title;$('setup-text').textContent=text;
   warn.textContent=warnText;warn.hidden=!warnText;warn.classList.toggle('info',warnText===setupWarn&&!denied&&!!warnText&&setupWarn.startsWith('No problem'));
   $('setup-primary').textContent=primary;
   $('setup-secondary').hidden=!secondary||!!watchCode;$('setup-secondary').textContent='Pair the watch';
@@ -182,7 +278,7 @@ $('setup-primary').onclick=async()=>{
       else if(/permission/.test(e.message))setupWarn='No problem. You can allow them later. Tap the button to try again.';
       else setupWarn='Could not turn them on. Check your connection and try again.';
     }
-    btn.disabled=false;$('push-state').textContent=pushOn?'Notifications enabled':$('push-state').textContent;renderSetup();return;
+    btn.disabled=false;if(pushOn)pushUi();renderSetup();return;
   }
   if(!testSent){
     btn.disabled=true;
@@ -195,43 +291,53 @@ $('setup-secondary').onclick=()=>{watchCode='open';setupWarn='';renderSetup();$(
 const pairError=x=>!x.status?'Could not reach BunnyTalk. Check your connection and try again.':({invalid_code:'That code is not right. Try again.',pairing_locked:'Too many wrong codes. Tap Pair on the watch for a new one.',no_pairing:'No watch is waiting. Tap Pair on the watch.',rate_limit:'Too many tries. Wait a few minutes.'})[x.message]||'Could not add the watch ('+x.message+').';
 const addWatch=async code=>{await api('pair/authorize',json('POST',{code}));void showDevices();};
 const digits=v=>v.replace(/\D/g,'').slice(0,6);
+const slotsOf=form=>[...form.querySelectorAll('.slots i')];
+function paint(form,input){const d=digits(input.value),sl=slotsOf(form);sl.forEach((x,i)=>{x.textContent=d[i]||'';x.classList.toggle('on',i<d.length);x.classList.toggle('now',i===d.length&&document.activeElement===input);});}
 const submit=form=>form.requestSubmit?form.requestSubmit():form.dispatchEvent(new Event('submit',{cancelable:true}));
 // Submits the moment the 6th digit lands (typing, paste or autofill); Enter also works. One request at a time.
 function autoPair(form,input,state,done){
   let working=false;
   const show=(t,kind='')=>{state.textContent=t;state.className='pair-state '+kind;state.hidden=!t;};
-  const check=()=>{const d=digits(input.value);if(input.value!==d)input.value=d;if(input.getAttribute('aria-invalid')){input.removeAttribute('aria-invalid');show('');}if(d.length===6&&!working)submit(form);};
-  input.addEventListener('input',check);input.addEventListener('change',check);
+  const check=()=>{const d=digits(input.value);if(input.value!==d)input.value=d;if(input.getAttribute('aria-invalid')){input.removeAttribute('aria-invalid');show('');}paint(form,input);if(d.length===6&&!working)submit(form);};
+  input.addEventListener('input',check);input.addEventListener('change',check);input.addEventListener('focus',()=>paint(form,input));input.addEventListener('blur',()=>paint(form,input));
   form.onsubmit=async e=>{
     e.preventDefault();if(working)return;const code=digits(input.value);
     if(code.length!==6){show('Type all 6 digits from the watch.','err');return;}
-    working=true;input.disabled=true;show('Adding watch…');
+    working=true;input.disabled=true;paint(form,input);show('Adding watch…');
     let wrong=false;
     try{await addWatch(code);input.value='';show('Watch added','ok');status('Watch added.');done?.(true);}
     catch(x){input.value='';wrong=true;input.setAttribute('aria-invalid','true');show(pairError(x),'err');done?.(false,x);}
-    finally{working=false;input.disabled=false;if(wrong)input.focus();}
+    finally{working=false;input.disabled=false;if(wrong)input.focus();paint(form,input);}
   };
 }
 autoPair($('setup-pair-form'),$('setup-pair-code'),$('setup-pair-state'),ok=>{if(ok)setTimeout(()=>{watchCode='';setupWarn='';renderSetup();},1400);});
 autoPair($('pair-form'),$('pair-code'),$('pair-state'));
 $('setup-skip').onclick=setupDone;
-async function showDevices(){try{const {devices}=await(await api('devices')).json();$('devices').replaceChildren(...devices.filter(d=>!d.revoked&&d.expires>Date.now()).map(d=>{const a=document.createElement('article'),p=document.createElement('p'),b=document.createElement('button');p.textContent=displayName(d.member)+' · '+d.kind+' · '+(d.push?'Push registered':'Push not registered')+(d.id===me.id?' (this phone)':'');b.textContent='Revoke';b.disabled=d.id===me.id;b.onclick=async()=>{if(!confirm('Disconnect this device?'))return;try{await api('devices/'+d.id,{method:'DELETE'});await showDevices();}catch(x){status(x.message);}};a.append(p,b);return a;}));}catch(e){status(e.message);}}
+async function showDevices(){try{const {devices}=await(await api('devices')).json();$('devices').replaceChildren(...devices.filter(d=>!d.revoked&&d.expires>Date.now()).map(d=>{
+  const watch=d.kind==='watch'||d.member==='child',row=mk('div','row'),ic=mk('span','ic'),g=mk('div','grow'),t=mk('b',null,watch?'Watch':displayName(d.member)),sub=mk('p','sub'),self=d.id===me.id;
+  ic.append(ico(watch?'i-watch':'i-phone',26));
+  if(self)t.append(mk('span','chip','This phone'));
+  if(d.push){const dp=mk('i','dot-push');dp.setAttribute('role','img');dp.setAttribute('aria-label','Notifications on');sub.append(dp,'Notifications on');}else sub.textContent='';
+  g.append(t,sub);row.append(ic,g);
+  if(!self){const b=mk('button','del');b.setAttribute('aria-label','Disconnect this device');b.append(ico('i-x',22));armed(b,async()=>{try{await api('devices/'+d.id,{method:'DELETE'});await showDevices();}catch(x){status(x.message);}});row.append(b);}
+  return row;
+}));}catch(e){status(e.message);}}
 const scrollAt={home:0,settings:0};
 function showView(next,fromPop=false){
   if(!me||next===view)return;
   scrollAt[view]=window.scrollY;view=next;const on=next==='settings';
-  $('family').hidden=on;$('settings-panel').hidden=!on;
-  $('settings').classList.toggle('active',on);$('settings').setAttribute('aria-pressed',String(on));
+  $('family').hidden=on;$('settings-panel').hidden=!on;renderTabs();
   if(on){void showDevices();void reconcilePush();if(!fromPop)try{history.pushState({view:'settings'},'');}catch{}}
   window.scrollTo(0,scrollAt[next]||0);
   if(!on)void sync();
 }
 const closeSettings=()=>{if(history.state?.view==='settings')history.back();else showView('home');};
-$('settings').onclick=()=>view==='settings'?closeSettings():showView('settings');
-$('settings-back').onclick=closeSettings;
+$('settings').onclick=()=>{if(view!=='settings')showView('settings');};
+$('tab-talk').onclick=()=>{if(view==='settings')closeSettings();else window.scrollTo({top:0,behavior:reduced.matches?'auto':'smooth'});};
 window.addEventListener('popstate',()=>showView(history.state?.view==='settings'?'settings':'home',true));
 try{history.replaceState(null,'');}catch{}
-document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const code=await makeInvite(b.dataset.invite);$('invite').textContent=code;status('Invitation created; share privately.');}catch(e){status(e.message);}});
+document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const code=await makeInvite(b.dataset.invite);$('invite').textContent=code;status('Code ready. Tap it to copy.');}catch(e){status(e.message);}});
+$('invite').onclick=async()=>{const t=$('invite').textContent;if(!t)return;try{await navigator.clipboard.writeText(t);status('Copied');}catch{}};
 const enrollError=x=>{
   if(!x.status)return 'Cannot reach BunnyTalk. Check your connection and try again.';
   if(x.message==='invalid_invite')return 'That code did not work. It may be mistyped, already used or older than 15 minutes. Ask a parent for a new one.';
@@ -259,13 +365,13 @@ if(ios&&!(navigator.standalone===true||matchMedia('(display-mode: standalone)').
 // Hold to talk: pressing starts, releasing sends, sliding away before releasing cancels.
 const rec={down:false,x:0,y:0,id:null};
 function endHold(send){
-  if(!rec.down)return;rec.down=false;const r=recording,cancel=!send||away;away=false;
+  if(!rec.down)return;rec.down=false;disc.classList.remove('press');const r=recording,cancel=!send||away;away=false;
   if(!r){renderRecorder();return;}
   if(cancel||!r.rec){stopRecord(true);status(cancel?'Cancelled':'Hold the button a little longer to talk.');}else stopRecord(false);
   renderRecorder();
 }
 $('record').addEventListener('pointerdown',e=>{
-  if(rec.down||!me||e.button>0)return;e.preventDefault();rec.down=true;rec.x=e.clientX;rec.y=e.clientY;rec.id=e.pointerId;away=false;
+  if(rec.down||!me||e.button>0)return;e.preventDefault();rec.down=true;disc.classList.add('press');rec.x=e.clientX;rec.y=e.clientY;rec.id=e.pointerId;away=false;
   try{$('record').setPointerCapture(e.pointerId);}catch{}void startRecording();
 });
 $('record').addEventListener('pointermove',e=>{
@@ -276,18 +382,18 @@ $('record').addEventListener('pointerup',e=>{if(e.pointerId===rec.id)endHold(tru
 $('record').addEventListener('pointercancel',e=>{if(e.pointerId===rec.id)endHold(false);});
 $('record').addEventListener('lostpointercapture',e=>{if(e.pointerId===rec.id)endHold(false);});
 $('record').addEventListener('contextmenu',e=>e.preventDefault());
-$('record').addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat&&!rec.down&&me){e.preventDefault();rec.down=true;rec.id=null;away=false;void startRecording();}else if(e.key==='Escape'&&rec.down){e.preventDefault();endHold(false);status('Cancelled');}});
+$('record').addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat&&!rec.down&&me){e.preventDefault();rec.down=true;disc.classList.add('press');rec.id=null;away=false;void startRecording();}else if(e.key==='Escape'&&rec.down){e.preventDefault();endHold(false);status('Cancelled');}});
 $('record').addEventListener('keyup',e=>{if((e.key===' '||e.key==='Enter')&&rec.down&&rec.id===null){e.preventDefault();endHold(true);}});
 $('undo').onclick=undoSent;
 $('refresh').onclick=sync;
-$('logout').onclick=async()=>{if(!me||busy||!confirm('Disconnect this phone and discard its local drafts?'))return;const d=me.id;try{
+armed($('logout'),async()=>{if(!me||busy)return;const d=me.id;try{
   await api('session',{method:'DELETE'});stopRecord(true);stopPlayer();
   try{const sub=await registration?.pushManager.getSubscription();await sub?.unsubscribe();}catch{}
   await purgeDevice(d);
   signedOut();status('Disconnected');
-}catch(e){status('Disconnect failed; retry while online.');}};
+}catch(e){status('Disconnect failed; retry while online.');}},'Tap again to disconnect');
 let resuming=false,resumeAgain=false;
-async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=true;try{if(me){await sync();void reconcilePush();return;}await init();}catch(e){if(e.status===401)signedOut();else status('Offline. Reconnect to restore your family inbox.');}finally{resuming=false;if(resumeAgain){resumeAgain=false;void resumeSession();}}}
+async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=true;try{if(me){await sync();void reconcilePush();return;}await init();}catch(e){if(e.status===401)signedOut();else status('Offline. Reconnect to restore your family inbox.');}finally{resuming=false;document.body.classList.remove('boot');if(resumeAgain){resumeAgain=false;void resumeSession();}}}
 // Safety net only while the app is open and visible: refetch on return, and every 30 s while visible.
 const POLL_MS=30000;
 function startPolling(){stopPolling();if(document.hidden)return;pollTimer=setInterval(()=>{if(!document.hidden&&me&&!recording)void sync();},POLL_MS);}
