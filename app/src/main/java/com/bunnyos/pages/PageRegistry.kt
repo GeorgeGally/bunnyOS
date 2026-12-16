@@ -92,7 +92,7 @@ object PageRegistry {
             HeartPage(ctx.active) { heartPage.intValue = it }
         },
         BunnyPage("friends", scroll = { FriendsNav.step?.invoke(it) }) { ctx -> FriendsPage(ctx.active) },
-    )
+    ) + if (com.bunnyos.talk.TalkApi.configured()) listOf(BunnyPage("bunnytalk") { ctx -> com.bunnyos.talk.TalkPage(ctx) }) else emptyList()
 
     const val HOME = 0
 }
