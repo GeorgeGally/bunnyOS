@@ -1,0 +1,154 @@
+package com.bunnyos.ootd
+
+/** One item on the figure: which item, its two colours and its pattern (-1 = plain). */
+data class Worn(val id: String, val main: Int, val trim: Int, val pattern: Int)
+
+/** Everything that makes one look. Saving the outfit of the day stores exactly this. */
+data class Outfit(
+    val name: String,
+    val hair: String,
+    val hairColour: Int,
+    val skin: Int,
+    val face: String,
+    val worn: Map<String, Worn>,
+) {
+    fun toJson(): Map<String, Any?> = mapOf(
+        "name" to name, "hair" to hair, "hairColour" to hairColour.toHex(), "skin" to skin, "face" to face,
+        "worn" to worn.mapValues { (_, w) ->
+            mapOf("id" to w.id, "main" to w.main.toHex(), "trim" to w.trim.toHex(), "pattern" to w.pattern)
+        },
+    )
+
+    companion object {
+        fun fromJson(v: Any?): Outfit {
+            val o = v.obj()
+            return Outfit(
+                name = o["name"].str(), hair = o["hair"].str(), hairColour = parseColour(o["hairColour"].str()),
+                skin = o["skin"].int(), face = o["face"].str(),
+                worn = o["worn"].obj().mapValues { (_, w) ->
+                    val m = w.obj()
+                    Worn(m["id"].str(), parseColour(m["main"].str()), parseColour(m["trim"].str()), m["pattern"].int())
+                },
+            )
+        }
+    }
+}
+
+/** One step in a category: a hair style, a face, an item, or "nothing". */
+sealed interface Option {
+    data object None : Option
+    data class Hair(val id: String) : Option
+    data class Face(val id: String) : Option
+    data class Wear(val item: Item) : Option
+}
+
+/** One drawable layer of the figure, in paint order. */
+data class Layer(val file: String, val z: Float, val tint: Int?, val pattern: Int)
+
+/**
+ * The rules of dressing: what each category offers, what stepping does, what hides what.
+ * Pure Kotlin, no Android.
+ */
+class Wardrobe(val m: Manifest) {
+    /** Slots that always hold something (a figure is never bare). */
+    private val required = setOf("top", "bottom", "shoes")
+
+    fun optionsFor(cat: Category): List<Option> = when (cat.slots.first()) {
+        "hair" -> m.hairs.map { Option.Hair(it.id) }
+        "face" -> m.faces.map { Option.Face(it.id) }
+        else -> {
+            val items = m.items.filter { it.slot in cat.slots }.map { Option.Wear(it) }
+            if (cat.slots.any { it in required }) items else listOf(Option.None) + items
+        }
+    }
+
+    /** Which slot a tap on the figure recolours for this category right now (null: nothing to colour). */
+    fun activeSlot(cat: Category, o: Outfit): String? = when (cat.slots.first()) {
+        "hair", "face" -> cat.slots.first()
+        // The frontmost garment owns the arrows and colour controls, including older layered looks.
+        else -> cat.slots.filter { it in o.worn }.maxByOrNull { m.item(o.worn.getValue(it).id).z }
+    }
+
+    fun indexOf(cat: Category, o: Outfit): Int {
+        val opts = optionsFor(cat)
+        val i = when (cat.slots.first()) {
+            "hair" -> opts.indexOfFirst { (it as Option.Hair).id == o.hair }
+            "face" -> opts.indexOfFirst { (it as Option.Face).id == o.face }
+            else -> {
+                val slot = activeSlot(cat, o)
+                val id = slot?.let { o.worn[it]?.id }
+                if (id == null) opts.indexOfFirst { it is Option.None } else opts.indexOfFirst { it is Option.Wear && it.item.id == id }
+            }
+        }
+        return if (i < 0) 0 else i
+    }
+
+    /** Apply an option. `memory` remembers colours the child already chose for an item. */
+    fun select(o: Outfit, cat: Category, opt: Option, memory: Map<String, Worn> = emptyMap()): Outfit = when (opt) {
+        is Option.Hair -> o.copy(hair = opt.id)
+        is Option.Face -> o.copy(face = opt.id)
+        is Option.None -> o.copy(worn = o.worn - cat.slots.toSet())
+        is Option.Wear -> {
+            val w = memory[opt.item.id] ?: Worn(opt.item.id, opt.item.main, opt.item.trim, -1)
+            // Keep the base shirt for the pinafore. A new Tops choice replaces either cover.
+            val remaining = when (opt.item.slot) {
+                "top", "dress", "outer" -> o.worn - "dress" - "outer"
+                else -> o.worn
+            }
+            o.copy(worn = remaining + (opt.item.slot to w))
+        }
+    }
+
+    fun step(o: Outfit, cat: Category, dir: Int, memory: Map<String, Worn> = emptyMap()): Outfit {
+        val opts = optionsFor(cat)
+        val n = opts.size
+        val i = ((indexOf(cat, o) + dir) % n + n) % n
+        return select(o, cat, opts[i], memory)
+    }
+
+    fun hiddenSlots(o: Outfit): Set<String> =
+        o.worn.values.flatMap { m.itemOrNull(it.id)?.hides ?: emptyList() }.toSet()
+
+    fun withMain(o: Outfit, slot: String, colour: Int): Outfit = when (slot) {
+        "hair" -> o.copy(hairColour = colour)
+        else -> o.worn[slot]?.let { o.copy(worn = o.worn + (slot to it.copy(main = colour))) } ?: o
+    }
+
+    fun withTrim(o: Outfit, slot: String, colour: Int): Outfit =
+        o.worn[slot]?.let { o.copy(worn = o.worn + (slot to it.copy(trim = colour))) } ?: o
+
+    fun withPattern(o: Outfit, slot: String, pattern: Int): Outfit =
+        o.worn[slot]?.let { o.copy(worn = o.worn + (slot to it.copy(pattern = pattern))) } ?: o
+
+    fun examples(current: Outfit): List<Outfit> {
+        val pink = m.defaultLook.copy(name = current.name, skin = current.skin)
+        val daisy = listOf("top_tee_01", "bottom_trousers_wide_01", "shoes_sneakers_01", "clip_flower_01")
+            .map(m::item).associate { item ->
+                val colour = if (item.slot == "top") m.swatches.first() else item.main
+                item.slot to Worn(item.id, colour, item.trim, -1)
+            }
+        return listOf(pink, pink.copy(hair = "long", worn = daisy))
+    }
+
+    /** The layers to paint, back to front. */
+    fun layers(o: Outfit): List<Layer> {
+        val out = ArrayList<Layer>()
+        val skin = m.skins[o.skin.coerceIn(0, m.skins.lastIndex)]
+        val hair = m.hair(o.hair)
+        hair.back?.let { out += Layer(it, hair.backZ.toFloat(), o.hairColour, -1) }
+        out += Layer(m.bodyFile, m.bodyZ.toFloat(), skin, -1)
+        out += Layer(m.headFile, m.headZ.toFloat(), skin, -1)
+        val face = m.face(o.face)
+        out += Layer(face.file, face.z.toFloat(), null, -1)
+        hair.front?.let { out += Layer(it, hair.frontZ.toFloat(), o.hairColour, -1) }
+        hair.trim?.let { out += Layer(it, hair.frontZ + 0.1f, hair.trimColour, -1) }
+        val hidden = hiddenSlots(o)
+        for ((slot, w) in o.worn) {
+            if (slot in hidden) continue
+            val it0 = m.itemOrNull(w.id) ?: continue
+            out += Layer(it0.shade, it0.z.toFloat(), w.main, if (it0.patternable) w.pattern else -1)
+            it0.trimFile?.let { t -> out += Layer(t, it0.z + 0.5f, w.trim, -1) }
+        }
+        return out.sortedBy { it.z }
+    }
+}
