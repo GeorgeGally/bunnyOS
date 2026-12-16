@@ -50,6 +50,7 @@ internal enum class Splash(val title: String) {
     HURDLES("Hurdles"),
     MAZE("A-Maze-zing"),
     OOTD("OOTD"),
+    ORBIT("Orbit"),
 }
 
 /** A full-screen splash; tapping it starts the game. */
@@ -133,6 +134,7 @@ private object SplashArt {
             Splash.HURDLES -> flat(c, s, 0xfff09a58.toInt(), 0xffc66839.toInt())
             Splash.MAZE -> flat(c, s, 0xfff48aab.toInt(), 0xffe0587f.toInt())
             Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
+            Splash.ORBIT -> orbitBackdrop(c, s)
         }
         val bob = sin(t * 1.7f) * s * 0.008f
         c.save()
@@ -146,6 +148,7 @@ private object SplashArt {
             Splash.HURDLES -> hurdles(c, s)
             Splash.MAZE -> maze(c, s, t)
             Splash.OOTD -> ootd(c, s)
+            Splash.ORBIT -> orbit(c, s, t)
         }
         c.restore()
         when (splash) {
@@ -157,6 +160,7 @@ private object SplashArt {
             Splash.HURDLES -> name(c, s, splash.title, 0xff203139.toInt(), 0xff203139.toInt(), false)
             Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.55f, 0.135f, 0.38f, 0.12f)
             Splash.OOTD -> name(c, s, splash.title, 0xFFB0305F.toInt(), 0xFF8E2349.toInt(), false, baseline = 0.87f, size = 0.13f, width = 0.5f)
+            Splash.ORBIT -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true, baseline = 0.545f, size = 0.15f, width = 0.5f)
         }
     }
 
@@ -435,5 +439,37 @@ private object SplashArt {
         star(path, s * 0.5f, s * 0.335f, s * 0.05f, 0.55f, sin(t * 0.9f) * 0.08f)
         clay(c, path, 0xFFFFE27A.toInt(), 0xFFFFB92E.toInt(), s, s * 0.012f, false)
         face(c, s * 0.5f, s * 0.338f, s * 0.008f, 0xFF5E2C32.toInt())
+    }
+
+    private fun orbitBackdrop(c: Canvas, s: Float) {
+        flat(c, s, 0xFFFF962C.toInt(), 0xFFC64A00.toInt())
+        // the groove the balls roll in
+        line.strokeCap = Paint.Cap.BUTT
+        line.color = 0xFF9A3B00.toInt()
+        line.strokeWidth = s * 0.147f
+        c.drawCircle(s * 0.5f, s * 0.5f, s * 0.381f, line)
+        line.strokeCap = Paint.Cap.ROUND
+    }
+
+    private fun orbit(c: Canvas, s: Float, t: Float) {
+        // five glossy balls rolled together at the bottom of the groove, rocking gently
+        val sway = sin(t * 1.1f) * 0.05f
+        val r = s * 0.057f
+        for (i in 0 until 5) {
+            val a = PI / 2 + (i - 2) * 0.31 + sway
+            val x = s * 0.5f + s * 0.381f * cos(a).toFloat()
+            val y = s * 0.5f + s * 0.381f * sin(a).toFloat()
+            shade.shader = RadialGradient(x + r * 0.32f, y + r * 0.48f, r * 1.6f, 0xA63D1600.toInt(), 0, Shader.TileMode.CLAMP)
+            c.drawCircle(x + r * 0.32f, y + r * 0.48f, r * 1.6f, shade)
+            shade.shader = null
+            body.shader = RadialGradient(x - r * 0.36f, y - r * 0.43f, r * 1.65f,
+                intArrayOf(0xFFF4F9EC.toInt(), 0xFFD2E2DE.toInt(), 0xFF91B0B8.toInt(), 0xFF4E6B7D.toInt()), null, Shader.TileMode.CLAMP)
+            c.drawCircle(x, y, r, body)
+            body.shader = null
+            body.color = Color.WHITE
+            body.alpha = 140
+            c.drawCircle(x - r * 0.36f, y - r * 0.43f, r * 0.3f, body)
+            body.alpha = 255
+        }
     }
 }
