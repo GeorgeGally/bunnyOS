@@ -10,10 +10,14 @@ internal const val PINK = 0xff84a1
 internal const val CHERRY = 0xf44166
 internal const val GOLD = 0xffb527
 
+/** The vertical extent of every figure in model units; the camera is fixed to it. */
+internal const val TOY_TOP = -1.18f
+internal const val TOY_BOTTOM = 2.023f
+
 /** Shared modeling primitives for the figure and its clothes. */
 internal open class ToyParts {
     // Keep the camera fixed across figures and outfits.
-    val mesh = ToyMesh(top = -1.18f, bottom = 2.023f)
+    val mesh = ToyMesh(top = TOY_TOP, bottom = TOY_BOTTOM)
 
     fun oval(
         x: Float, y: Float, z: Float, w: Float, h: Float, d: Float, color: Int,

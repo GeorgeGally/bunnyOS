@@ -45,18 +45,25 @@ internal class ToyMesh(private val top: Float, private val bottom: Float) {
             nz /= length
         }
 
-        fun project(c: Float, s: Float, scale: Float, cx: Float, cy: Float) {
-            depth = z * c - x * s
-            sx = cx + (x * c + z * s) * scale
-            sy = cy + (y + .065f * depth) * scale
+        /** Pose the vertex with the bone matrix at [o] in [m], then light and project it. */
+        fun project(m: FloatArray, o: Int, scale: Float, cx: Float, cy: Float) {
+            val px = m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3]
+            val py = m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7]
+            val pz = m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11]
+            val tx = m[o] * nx + m[o + 1] * ny + m[o + 2] * nz
+            val ty = m[o + 4] * nx + m[o + 5] * ny + m[o + 6] * nz
+            val tz = m[o + 8] * nx + m[o + 9] * ny + m[o + 10] * nz
+            depth = pz
+            sx = cx + px * scale
+            sy = cy + (py + .065f * depth) * scale
 
-            val right = nx * c + nz * s
-            val front = (nz * c - nx * s - .065f * ny).coerceIn(0f, 1f)
+            val right = tx
+            val front = (tz - .065f * ty).coerceIn(0f, 1f)
             // Large warm softbox, cool rim, and light reflected from the floor.
-            val light = -.51f * right - .64f * ny + .57f * front
+            val light = -.51f * right - .64f * ty + .57f * front
             val rim = (1f - front).pow(3)
-            val shine = max(0f, -.28f * right - .38f * ny + .88f * front).pow(12)
-            val shade = .81f + .255f * light + .105f * max(0f, ny) - occlusion
+            val shine = max(0f, -.28f * right - .38f * ty + .88f * front).pow(12)
+            val shade = .81f + .255f * light + .105f * max(0f, ty) - occlusion
             val gloss = (18f * shine + 28f * rim) * (1f - occlusion * 2f)
             red = (color shr 16) * shade + gloss + 7f
             green = (color shr 8 and 255) * shade + gloss + 4f * rim
@@ -64,18 +71,22 @@ internal class ToyMesh(private val top: Float, private val bottom: Float) {
         }
     }
 
-    private class Surface(val rows: Int, val sides: Int, val vertices: Array<Point>, val castsShadow: Boolean) {
+    private class Surface(val rows: Int, val sides: Int, val vertices: Array<Point>, val castsShadow: Boolean, val part: Int) {
         fun at(i: Int, j: Int) = vertices[i * sides + j.mod(sides)]
     }
 
     private val surfaces = mutableListOf<Surface>()
+    private val still = Rig()
+
+    /** The bone that surfaces added from now on belong to. */
+    var part = Part.BODY
 
     fun sweep(rows: Int, sides: Int, castsShadow: Boolean = true, section: (t: Float, cosA: Float, sinA: Float) -> Point) {
         val ring = Surface(rows, sides, Array((rows + 1) * sides) { index ->
             val angle = (index % sides) * (2f * PI.toFloat() / sides)
             val t = (index / sides / rows.toFloat()).coerceIn(.0001f, .9999f)
             section(t, cos(angle), sin(angle))
-        }, castsShadow)
+        }, castsShadow, part)
         for (i in 0..rows) for (j in 0 until sides) {
             val p = ring.at(i, j)
             p.normal(ring.at(max(0, i - 1), j), ring.at(min(rows, i + 1), j),
@@ -125,24 +136,32 @@ internal class ToyMesh(private val top: Float, private val bottom: Float) {
         val bottom = surfaces.maxOf { it.vertices.maxOf { p -> p.y + .065f * p.z } }
         val scale = .96f * size / max(right - left, bottom - top)
         val pixels = IntArray(size * size)
-        draw(0f, size, pixels, FloatArray(pixels.size) { Float.NEGATIVE_INFINITY }, scale,
+        still.reset()
+        draw(still, size, pixels, FloatArray(pixels.size) { Float.NEGATIVE_INFINITY }, scale,
             (size - (left + right) * scale) / 2f, (size - (top + bottom) * scale) / 2f)
         return pixels
     }
 
     /** The caller owns the buffers and can reuse them across outfits and frames. */
     fun render(angle: Float, size: Int, pixels: IntArray, depths: FloatArray) {
-        pixels.fill(0, 0, size * size)
-        depths.fill(Float.NEGATIVE_INFINITY, 0, size * size)
-        val scale = .94f * size / (bottom - top)
-        draw(angle, size, pixels, depths, scale, size * .5f, size * .5f - (top + bottom) * .5f * scale)
+        still.reset()
+        still[Part.ROOT, Ch.RY] = angle
+        still.solve()
+        render(still, size, pixels, depths, top, bottom)
     }
 
-    private fun draw(angle: Float, size: Int, pixels: IntArray, depths: FloatArray, scale: Float, cx: Float, cy: Float) {
-        val c = cos(angle)
-        val s = sin(angle)
+    /** Draw the posed toy. Widen [from] and [to] (model units) to leave room to hop. */
+    fun render(rig: Rig, size: Int, pixels: IntArray, depths: FloatArray, from: Float = top, to: Float = bottom) {
+        pixels.fill(0, 0, size * size)
+        depths.fill(Float.NEGATIVE_INFINITY, 0, size * size)
+        val scale = .94f * size / (to - from)
+        draw(rig, size, pixels, depths, scale, size * .5f, size * .5f - (from + to) * .5f * scale)
+    }
+
+    private fun draw(rig: Rig, size: Int, pixels: IntArray, depths: FloatArray, scale: Float, cx: Float, cy: Float) {
         for (surface in surfaces) {
-            for (p in surface.vertices) p.project(c, s, scale, cx, cy)
+            val o = surface.part * 12
+            for (p in surface.vertices) p.project(rig.world, o, scale, cx, cy)
             for (i in 0 until surface.rows) for (j in 0 until surface.sides) {
                 val a = surface.at(i, j)
                 val b = surface.at(i + 1, j)

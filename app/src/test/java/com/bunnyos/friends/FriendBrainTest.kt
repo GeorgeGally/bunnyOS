@@ -1,0 +1,253 @@
+package com.bunnyos.friends
+
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.random.Random
+
+class FriendBrainTest {
+    private fun brain(seed: Int = 7) = FriendBrain(Random(seed))
+
+    /** Step the brain for [seconds] at 60 Hz and write the pose each frame, as the page does. */
+    private fun FriendBrain.run(seconds: Float, rig: Rig = Rig()): Rig {
+        var t = 0f
+        while (t < seconds) { update(1f / 60f); apply(rig); t += 1f / 60f }
+        return rig
+    }
+
+    @Test fun springSettlesOnItsTargetAndOvershootsFirst() {
+        val s = Spring(3f, .3f)
+        var peak = 0f
+        repeat(240) { s.step(1f, 1f / 60f); peak = maxOf(peak, s.x) }
+        assertEquals(1f, s.x, 1e-2f)
+        assertTrue("underdamped spring should overshoot, peak $peak", peak > 1.1f)
+    }
+
+    @Test fun springStaysFiniteForHugeSteps() {
+        val s = Spring(3.8f, .22f)
+        repeat(20) { s.step(1f, 5f) }
+        assertTrue(s.x.isFinite() && s.v.isFinite())
+        assertEquals(1f, s.x, .05f)
+    }
+
+    @Test fun restPoseIsTheIdentity() {
+        val rig = Rig()
+        for (p in 0 until Part.COUNT) {
+            val m = rig.world
+            val o = p * 12
+            assertEquals(1f, m[o], 1e-6f); assertEquals(1f, m[o + 5], 1e-6f); assertEquals(1f, m[o + 10], 1e-6f)
+            assertEquals(0f, m[o + 3], 1e-6f); assertEquals(0f, m[o + 7], 1e-6f); assertEquals(0f, m[o + 11], 1e-6f)
+        }
+    }
+
+    @Test fun aBoneTurnsAboutItsPivotAndCarriesItsChildren() {
+        val rig = Rig()
+        rig[Part.HEAD, Ch.RZ] = .5f
+        rig.solve()
+        fun move(part: Int, x: Float, y: Float, z: Float): FloatArray {
+            val m = rig.world; val o = part * 12
+            return floatArrayOf(m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3],
+                m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7],
+                m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11])
+        }
+        val neck = move(Part.HEAD, 0f, Part.pivot[Part.HEAD * 3 + 1], 0f)
+        assertEquals(0f, neck[0], 1e-5f)
+        assertEquals(Part.pivot[Part.HEAD * 3 + 1], neck[1], 1e-5f)
+        // the top of the head leans right, and an ear (a child) goes with it
+        assertTrue(move(Part.HEAD, 0f, -.8f, 0f)[0] > .2f)
+        assertTrue(move(Part.EAR_R, .5f, -.9f, 0f)[0] > .5f + .2f)
+        // the body is untouched
+        assertEquals(0f, move(Part.BODY, 0f, 1f, 0f)[0], 1e-6f)
+    }
+
+    @Test fun tiltingLeansBodyAndHeadTheSameWayAndHeadLeadsIt() {
+        val right = brain(); right.tilt(.8f, 0f)
+        val rig = Rig()
+        right.update(1f / 60f); right.apply(rig)
+        val early = rig[Part.BODY, Ch.RZ]
+        assertTrue("one frame must not snap to the tilt, was $early", early < .05f)
+        right.run(1.5f, rig)
+        assertTrue(rig[Part.BODY, Ch.RZ] > .12f)
+        val left = brain(); left.tilt(-.8f, 0f)
+        left.run(1.5f, rig)
+        assertTrue(rig[Part.BODY, Ch.RZ] < -.12f)
+    }
+
+    @Test fun tiltIsClampedAndRelaxesWhenLevelled() {
+        val b = brain(); b.tilt(5f, -9f)
+        val rig = b.run(2f)
+        assertTrue(abs(rig[Part.BODY, Ch.RZ]) < .5f && abs(rig[Part.HEAD, Ch.RX]) < 1f)
+        b.tilt(0f, 0f)
+        b.run(3f, rig)
+        assertEquals(0f, rig[Part.BODY, Ch.RZ], .03f)
+    }
+
+    @Test fun earsLagTheHeadAndSettleBack() {
+        val b = brain(); b.run(1f)
+        val rig = Rig()
+        b.tilt(.9f, 0f)
+        var worstEar = 0f
+        var t = 0f
+        while (t < .5f) { b.update(1f / 60f); b.apply(rig); worstEar = minOf(worstEar, rig[Part.EAR_R, Ch.RZ] - .12f); t += 1f / 60f }
+        // while the head swings right the right ear trails to the left of where it hangs at rest
+        assertTrue("ear should trail the head, got $worstEar", worstEar < -.01f)
+        b.run(4f, rig)
+        assertEquals(.12f, rig[Part.EAR_R, Ch.RZ], .1f)
+    }
+
+    @Test fun tapChoiceDependsOnZoneNeverRepeatsAndTicklesWhenRapid() {
+        for (zone in Zone.entries) {
+            val pool = if (zone == Zone.HEAD) Reactions.headTaps else Reactions.bodyTaps
+            val seen = mutableSetOf<Reaction>()
+            for (last in pool + null) for (roll in 0 until 50) {
+                val r = Reactions.forTap(zone, 1, false, last, roll)
+                assertNotEquals(last, r)
+                assertTrue(r in pool)
+                seen += r
+            }
+            assertEquals(pool.toSet(), seen)
+        }
+        assertEquals(Reaction.GIGGLE, Reactions.forTap(Zone.BODY, Reactions.RAPID_TAPS, false, null, 0))
+        assertEquals(Reaction.STARTLE, Reactions.forTap(Zone.HEAD, 1, true, null, 0))
+        assertEquals(Zone.HEAD, Reactions.zoneAt(-.4f))
+        assertEquals(Zone.BODY, Reactions.zoneAt(.6f))
+    }
+
+    @Test fun tapsPlayDifferentReactionsInARow() {
+        val b = brain()
+        val played = mutableListOf<Reaction?>()
+        repeat(6) { b.tap(0f, -.3f); played += b.reaction; b.run(2f) }
+        assertTrue(played.all { it != null })
+        assertTrue(played.zipWithNext().all { (a, c) -> a != c })
+        assertTrue(played.toSet().size >= 3)
+    }
+
+    @Test fun doubleTapJumpsLongPressHugsAndShakeMakesItDizzy() {
+        val b = brain()
+        b.doubleTap(); assertEquals(Reaction.JUMP, b.reaction)
+        var peak = 0f
+        var t = 0f
+        while (t < 1.2f) { b.update(1f / 60f); peak = maxOf(peak, b.hop); t += 1f / 60f }
+        assertTrue("a jump leaves the floor, peak $peak", peak > .3f)
+        assertNull(b.reaction)
+        b.longPress(); assertEquals(Reaction.HUG, b.reaction)
+        b.run(3f) // still held: stays a hug
+        assertEquals(Reaction.HUG, b.reaction)
+        b.longPressEnd(); b.run(1.2f)
+        assertNull(b.reaction)
+        b.shake(); assertEquals(Reaction.DIZZY, b.reaction)
+        b.tap(0f, 0f); assertEquals("dizzy is not interrupted", Reaction.DIZZY, b.reaction)
+        b.run(Reaction.DIZZY.seconds + .2f)
+        assertNull(b.reaction)
+    }
+
+    @Test fun everyReactionIsFiniteAndReturnsToRest() {
+        for (reaction in Reaction.entries) {
+            val b = brain()
+            b.play(reaction)
+            assertEquals(reaction, b.reaction)
+            val rig = Rig()
+            var t = 0f
+            while (t < reaction.seconds + 3f) {
+                b.update(1f / 60f); b.apply(rig)
+                assertTrue("$reaction produced a bad pose", rig.pose.all { it.isFinite() } && rig.world.all { it.isFinite() })
+                t += 1f / 60f
+            }
+            assertNull("$reaction ended", b.reaction)
+            assertEquals("$reaction hop", 0f, b.hop, 1e-6f)
+            assertEquals("$reaction roll", 0f, rig[Part.BODY, Ch.RZ], .05f)
+        }
+    }
+
+    @Test fun leftAloneItBlinksLooksAroundAndBreathes() {
+        val b = brain()
+        val rig = Rig()
+        var minOpen = 1f
+        var minBreath = 2f
+        var maxBreath = 0f
+        var yaw = 0f
+        var t = 0f
+        while (t < 9f) {
+            b.tilt(0f, 0f)
+            b.update(1f / 60f); b.apply(rig)
+            minOpen = minOf(minOpen, b.eyeOpen)
+            minBreath = minOf(minBreath, rig[Part.BODY, Ch.SY]); maxBreath = maxOf(maxBreath, rig[Part.BODY, Ch.SY])
+            yaw = maxOf(yaw, abs(rig[Part.HEAD, Ch.RY]))
+            t += 1f / 60f
+        }
+        assertTrue("it should have blinked, min $minOpen", minOpen < .4f)
+        assertTrue("it should breathe", maxBreath - minBreath > .01f)
+        assertTrue("it should look around, yaw $yaw", yaw > .03f)
+    }
+
+    @Test fun nothingHappeningMakesItSleepyThenAsleepAndATouchWakesIt() {
+        val b = brain()
+        b.run(DRY)
+        assertTrue("drowsy by ${FriendBrain.DROWSY_AFTER}s: ${b.sleep}", b.sleep in .05f..1f)
+        b.run(FriendBrain.SLEEP_AFTER)
+        assertTrue(b.sleep > .95f)
+        assertTrue("eyes shut, was ${b.eyeOpen}", b.eyeOpen <= .1f)
+        assertEquals(Mood.ASLEEP, b.mood)
+        b.tap(0f, 0f)
+        assertEquals(Reaction.STARTLE, b.reaction)
+        b.run(3f)
+        assertTrue("awake again, sleep ${b.sleep}", b.sleep < .3f)
+        assertNotEquals(Mood.ASLEEP, b.mood)
+    }
+
+    @Test fun nightSendsItToSleepSooner() {
+        val day = brain(); day.run(FriendBrain.SLEEP_AFTER * .6f)
+        val night = brain(); night.night = true; night.run(FriendBrain.SLEEP_AFTER * .6f)
+        assertTrue(night.sleep > day.sleep + .3f)
+    }
+
+    @Test fun movingTheWristKeepsItAwakeButHoldingStillDoesNot() {
+        val moving = brain()
+        var t = 0f
+        while (t < 60f) { moving.tilt(if ((t * 2f).toInt() % 2 == 0) .5f else -.5f, 0f); moving.update(1f / 60f); t += 1f / 60f }
+        assertTrue(moving.sleep < .2f)
+        val still = brain(); still.tilt(.5f, 0f); still.run(60f)
+        assertTrue(still.sleep > .9f)
+    }
+
+    @Test fun poseFiltersSensorNoise() {
+        // a trembling wrist (±.03 around level) leaves the friend upright
+        val b = brain(); val rig = Rig()
+        var worst = 0f
+        var t = 0f
+        while (t < 3f) {
+            b.tilt(if ((t * 60).toInt() % 2 == 0) .03f else -.03f, 0f)
+            b.update(1f / 60f); b.apply(rig)
+            worst = maxOf(worst, abs(rig[Part.BODY, Ch.RZ]))
+            t += 1f / 60f
+        }
+        assertTrue("trembling moved the body by $worst", worst < .02f)
+    }
+
+    @Test fun posingMovesOnlyTheBonesAskedFor() {
+        val look = Look(Animal.BEAR, Coat.SKY, Accessory.NONE)
+        val toy = FriendModel(look).build()
+        val side = 160
+        val rgb = IntArray(side * side)
+        val depth = FloatArray(side * side)
+        fun draw(rig: Rig) = IntArray(side * side).also { toy.render(rig, side, rgb, depth, TOY_TOP, TOY_BOTTOM); rgb.copyInto(it) }
+        val rest = draw(Rig())
+        assertTrue(rest.count { it != 0 } > 4000)
+        val nod = Rig().also { it[Part.HEAD, Ch.RZ] = .6f; it.solve() }
+        val posed = draw(nod)
+        assertFalse(rest.contentEquals(posed))
+        // the feet are on the lowest fifth of the frame, and a nod does not touch them
+        val feet = (side * 4 / 5) * side until side * side
+        assertTrue(feet.all { rest[it] == posed[it] })
+        // a blink hides the eyes, which is a different picture again
+        val blink = Rig().also { it[Part.EYE_L, Ch.SY] = .06f; it[Part.EYE_R, Ch.SY] = .06f; it.solve() }
+        assertFalse(rest.contentEquals(draw(blink)))
+        // the old turntable path still works and turns the whole figure
+        val turned = IntArray(side * side).also { toy.render(.8f, side, rgb, depth); rgb.copyInto(it) }
+        assertFalse(rest.contentEquals(turned))
+    }
+
+    companion object {
+        private val DRY = FriendBrain.DROWSY_AFTER + 5f
+    }
+}

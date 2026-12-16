@@ -76,6 +76,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     }
 
     private fun ear(side: Float) {
+        mesh.part = if (side < 0f) Part.EAR_L else Part.EAR_R
         val outer = if (bunny && side < 0 && look.coat == Coat.SORBET) 0xffaac4 else fur(side * .63f, -.8f)
         val inner = if (cat && look.coat == Coat.ROSE) 0x8ce4ce else 0xffa6b5
         when (look.animal) {
@@ -130,8 +131,10 @@ internal class FriendModel(private val look: Look) : ToyParts() {
         }
         for (side in listOf(-1f, 1f)) {
             val x = side * .365f
+            mesh.part = if (side < 0f) Part.EYE_L else Part.EYE_R
             oval(x, .073f, eyeZ, .108f, .132f, .074f, INK, rings = 14)
             oval(x - .033f, .018f, eyeZ + .063f, .024f, .026f, .012f, 0xffffff)
+            mesh.part = Part.HEAD
             if (pear) oval(side * .462f, -.014f, eyeZ + .014f, .016f, .048f, .016f, INK, side * .78f)
             if (cat || calico) for (i in -1..1) {
                 cord(INK, .016f, rows = 8) { t ->
@@ -165,6 +168,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     }
 
     private fun body() {
+        mesh.part = Part.BODY
         mesh.sweep(32, 52) { t, a, b ->
             val v = -cos(t * PI_F)
             val r = sin(t * PI_F) * (1f + .175f * v)
@@ -176,6 +180,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
         }
         if (!calico) oval(0f, 1.177f, .271f, .355f, .426f, .235f, CREAM, rings = 28)
         for (side in listOf(-1f, 1f)) {
+            mesh.part = if (side < 0f) Part.ARM_L else Part.ARM_R
             val sleeve = if (calico) CREAM else fur(.59f * side, 1.18f)
             when {
                 fox && side < 0f -> {
@@ -192,6 +197,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                     oval(side * .705f, 1.37f, .032f, .158f, .18f, .177f, CREAM, -side * .32f)
                 }
             }
+            mesh.part = if (side < 0f) Part.FOOT_L else Part.FOOT_R
             val boot = if (calico) CREAM else fur(.41f * side, 1.78f)
             oval(side * .269f, 1.621f, 0f, .231f, .323f, .25f, boot, rings = 14)
             oval(side * .274f, 1.827f, .067f, .248f, .196f, .321f, boot, rings = 14)
@@ -199,6 +205,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     }
 
     private fun tail() {
+        mesh.part = Part.TAIL
         if (sprout) return
         if (!(cat || calico || wolf || fox)) {
             val r = if (bunny) .235f else .16f
@@ -246,8 +253,10 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             }
             oval(x, y, z, .489f * r, .489f * r, .289f * r, 0xffce4e)
         }
+        mesh.part = Part.HEAD
         star(0f, -.468f, .647f, .155f)
         if (portrait) return
+        mesh.part = Part.ARM_L
         oval(-.866f, .915f, .327f, .037f, .527f, .037f, 0x905039, -.24f)
         star(-.982f, .454f, .338f, .237f)
     }
@@ -330,6 +339,10 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     }
 
     private fun accessory(icon: Boolean = false) {
+        mesh.part = when (look.accessory) {
+            Accessory.BOW, Accessory.DAISY, Accessory.HEADPHONES, Accessory.CHERRIES, Accessory.RAINBOW -> Part.HEAD
+            else -> Part.BODY
+        }
         val x = .658f
         val y = -.543f
         val z = .383f
@@ -374,9 +387,11 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     }
 
     private fun portrait() {
+        mesh.part = Part.HEAD
         head()
         ear(-1f)
         ear(1f)
+        mesh.part = Part.HEAD
         face()
         when (look.animal) {
             Animal.SPROUT -> curl()
@@ -407,12 +422,14 @@ internal class FriendModel(private val look: Look) : ToyParts() {
         portrait()
         body()
         tail()
+        mesh.part = Part.BODY
         when (look.animal) {
             Animal.WOLF -> if (look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL)) pendant()
             Animal.FOX -> starFox(portrait = false)
             Animal.CALICO -> if (look.accessory != Accessory.SATCHEL) apron()
             else -> Unit
         }
+        mesh.part = Part.HEAD
         hat(look.hat)
         eyewear(look.glasses, wolf)
         accessory()

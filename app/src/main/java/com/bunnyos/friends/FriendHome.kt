@@ -1,0 +1,271 @@
+package com.bunnyos.friends
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.SystemClock
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import com.bunnyos.face.FaceWorld
+import com.bunnyos.face.TiltEyes
+import com.bunnyos.location.rememberResumed
+import com.bunnyos.pages.PageContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** The friend outlives its page: it keeps its mood while you visit other apps. */
+internal object FriendWorld {
+    val brain = FriendBrain()
+    val tilt = TiltEyes()
+}
+
+/** The outfit, shared by the home friend and its editor so an edit shows up at once. */
+internal object FriendStore {
+    private const val FILE = "bunnyos_friends"
+    private var loaded by mutableStateOf<Wardrobe?>(null)
+
+    fun get(context: Context): Wardrobe = loaded ?: Wardrobe.load {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(it, null)
+    }.also { loaded = it }
+
+    fun set(context: Context, next: Wardrobe) {
+        if (next == loaded) return
+        loaded = next
+        val edit = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+        next.save { key, value -> edit.putString(key, value) }
+        edit.apply()
+    }
+}
+
+/** Home is the friend; swiping up from it opens the editor, swiping down or back returns. */
+internal object FriendHome {
+    var editing by mutableStateOf(false)
+        private set
+
+    fun open() { editing = true }
+    fun close() { editing = false }
+
+    fun swipe(dir: Int) { if (dir > 0) open() else close() }
+
+    /** Crown: steps the wardrobe while editing, otherwise turns the friend round. */
+    fun crown(dir: Int) {
+        if (editing) FriendsNav.step?.invoke(dir) else FriendWorld.brain.crown(dir)
+    }
+}
+
+internal fun DrawScope.toyBackdrop() {
+    drawRect(Brush.radialGradient(listOf(Color(0xfffff9eb), Color(0xfff1d8d9)),
+        Offset(size.width * .38f, size.height * .32f), size.width * .76f))
+}
+
+private const val FRAME_TOP = TOY_TOP - .3f
+private const val FRAME_BOTTOM = TOY_BOTTOM + .06f
+private const val BUFFERS = 3
+private const val DEEP_NIGHT_FROM = 21f
+private const val DEEP_NIGHT_TO = 6f
+
+/**
+ * The home page: the friend, full size, wearing the saved outfit. The animation loop runs only
+ * while this is the settled page with the editor closed; it draws every frame while something
+ * moves, a few times a second while it just breathes, and rarely while it sleeps. The editor
+ * waits just below.
+ */
+@Composable
+fun FriendHomePage(ctx: PageContext) {
+    val editing = FriendHome.editing
+    val reveal by animateFloatAsState(if (editing) 1f else 0f, tween(300, easing = FastOutSlowInEasing), label = "editor")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = constraints.maxHeight.toFloat()
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = -reveal * height * .3f; alpha = 1f - reveal * .6f }) {
+            FriendStage(ctx.active && !editing)
+        }
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - reveal) * height }) {
+            FriendsPage(ctx.active && editing, onClose = FriendHome::close)
+        }
+    }
+    // arriving back from other apps counts as someone being there; leaving closes the editor
+    LaunchedEffect(ctx.active) {
+        FriendHome.close()
+        if (ctx.active) FriendWorld.brain.arrive()
+    }
+}
+
+@Composable
+private fun FriendStage(running: Boolean) {
+    val context = LocalContext.current
+    val brain = FriendWorld.brain
+    val tilt = FriendWorld.tilt
+    val look = FriendStore.get(context).look
+    val live = running && rememberResumed()
+    FriendSensor(live)
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val side = constraints.maxWidth.coerceAtMost(constraints.maxHeight).coerceIn(240, RENDER_MAX)
+        val bitmaps = remember(side) { Array(BUFFERS) { Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888) } }
+        val images = remember(bitmaps) { Array(BUFFERS) { bitmaps[it].asImageBitmap() } }
+        var shown by remember(side) { mutableIntStateOf(-1) }
+        var hop by remember { mutableFloatStateOf(0f) }
+        val mesh by produceState<ToyMesh?>(null, look) { value = withContext(Dispatchers.Default) { FriendModel(look).build() } }
+
+        LaunchedEffect(live, mesh, side) {
+            val toy = mesh ?: return@LaunchedEffect
+            val rig = Rig()
+            val rgb = IntArray(side * side)
+            val depth = FloatArray(side * side)
+            var next = 0
+            suspend fun draw() {
+                val target = next
+                withContext(Dispatchers.Default) {
+                    toy.render(rig, side, rgb, depth, FRAME_TOP, FRAME_BOTTOM)
+                    bitmaps[target].setPixels(rgb, 0, side, 0, 0, side, side)
+                }
+                shown = target
+                next = (next + 1) % BUFFERS
+            }
+            if (!live) {
+                brain.settle()
+                brain.apply(rig)
+                draw()
+                return@LaunchedEffect
+            }
+            var lastNanos = 0L
+            var clockAt = -1L
+            while (true) {
+                val wait = when (brain.mood) {
+                    Mood.BUSY -> 0L
+                    Mood.IDLE -> IDLE_GAP_MS
+                    Mood.ASLEEP -> ASLEEP_GAP_MS
+                }
+                if (wait > 0) delay(wait)
+                val now = withFrameNanos { it }
+                val dt = if (lastNanos == 0L) .016f else ((now - lastNanos) / 1e9f).coerceAtMost(.1f)
+                lastNanos = now
+                if (clockAt < 0 || now - clockAt > 60_000_000_000L) {
+                    clockAt = now
+                    val hour = FaceWorld.hourNow()
+                    brain.night = hour >= DEEP_NIGHT_FROM || hour < DEEP_NIGHT_TO
+                }
+                tilt.step(dt)
+                brain.tilt(tilt.x, tilt.y)
+                brain.update(dt)
+                brain.apply(rig)
+                hop = brain.hop
+                draw()
+            }
+        }
+
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .semantics { contentDescription = "Your friend, ${look.coat.label} ${look.animal.label}. Tap to play, swipe up to dress up" }
+                .pointerInput(Unit) {
+                    // follow the finger with the eyes and head; observe only, so swipes still work
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            val p = e.changes.firstOrNull() ?: continue
+                            if (p.pressed) brain.touch(p.position.x / size.width * 2f - 1f, p.position.y / size.height * 2f - 1f)
+                            else brain.release()
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    var lastTap = 0L
+                    detectTapGestures(
+                        onPress = { tryAwaitRelease(); brain.longPressEnd() },
+                        onTap = { pos ->
+                            val at = SystemClock.uptimeMillis()
+                            val nx = pos.x / size.width * 2f - 1f
+                            val ny = pos.y / size.height * 2f - 1f
+                            if (at - lastTap < DOUBLE_TAP_MS) { brain.doubleTap(); lastTap = 0L }
+                            else { brain.tap(nx, ny); lastTap = at }
+                        },
+                        onLongPress = { brain.longPress() },
+                    )
+                },
+        ) {
+            toyBackdrop()
+            val scale = .94f * size.minDimension / (FRAME_BOTTOM - FRAME_TOP)
+            val top = (size.height - size.minDimension) / 2f
+            val floorY = top + size.minDimension * .5f + (TOY_BOTTOM - (FRAME_TOP + FRAME_BOTTOM) * .5f) * scale
+            val lift = 1f - hop.coerceIn(0f, .7f) * .5f
+            val floor = Offset(center.x, floorY - scale * .05f)
+            val radius = scale * .82f * lift
+            val shadow = Brush.radialGradient(listOf(Color(0x594c2739), Color(0x20613c45), Color(0x00613c45)), floor, radius)
+            withTransform({ scale(1f, .16f, floor) }) { drawCircle(shadow, radius, floor) }
+            if (shown >= 0) {
+                val s = size.minDimension.roundToInt()
+                withTransform({ translate((size.width - s) / 2f, top) }) {
+                    drawImage(images[shown], dstSize = IntSize(s, s))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The accelerometer, at game rate, registered only while the home friend is the settled page, the
+ * editor is closed and the app is in front. Ambient mode and a dark screen drop the page, which
+ * unregisters this, so a sleeping watch never runs the sensor.
+ */
+@Composable
+private fun FriendSensor(on: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(on) {
+        val sm = context.getSystemService(SensorManager::class.java)
+        val sensor = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (!on || sm == null || sensor == null) return@DisposableEffect onDispose {}
+        val tilt = FriendWorld.tilt
+        val brain = FriendWorld.brain
+        val listener = object : SensorEventListener {
+            private var last = 0L
+            override fun onSensorChanged(e: SensorEvent) {
+                val dt = if (last == 0L) .02f else ((e.timestamp - last) / 1e9f).coerceIn(.001f, .2f)
+                last = e.timestamp
+                when (tilt.sample(e.values[0], e.values[1], e.values[2], dt)) {
+                    TiltEyes.Event.JOLT -> brain.jolt()
+                    TiltEyes.Event.SHAKE -> brain.shake()
+                    TiltEyes.Event.NONE -> Unit
+                }
+            }
+            override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
+        }
+        sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        onDispose {
+            sm.unregisterListener(listener)
+            tilt.reset()
+            brain.tilt(0f, 0f)
+        }
+    }
+}
+
+private const val RENDER_MAX = 454
+private const val IDLE_GAP_MS = 40L
+private const val ASLEEP_GAP_MS = 140L
+private const val DOUBLE_TAP_MS = 320L

@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
             override fun onExitAmbient() {
                 ambient = false
                 FaceWorld.brain.blinkNow()
+                com.bunnyos.friends.FriendWorld.brain.wake()
             }
         }
     )

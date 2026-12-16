@@ -48,10 +48,9 @@ internal object FriendsNav {
 }
 
 @Composable
-internal fun FriendsPage(active: Boolean) {
+internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("bunnyos_friends", Context.MODE_PRIVATE) }
-    var wardrobe by remember { mutableStateOf(Wardrobe.load { prefs.getString(it, null) }) }
+    val wardrobe = FriendStore.get(context)
     var picker by remember { mutableStateOf<Picker?>(null) }
     var expanded by remember { mutableStateOf(false) }
     val look = wardrobe.look
@@ -60,10 +59,7 @@ internal fun FriendsPage(active: Boolean) {
     fun select(next: Wardrobe) {
         expanded = false
         if (next == wardrobe) return
-        wardrobe = next
-        val edit = prefs.edit()
-        wardrobe.save { key, value -> edit.putString(key, value) }
-        edit.apply()
+        FriendStore.set(context, next)
     }
     DisposableEffect(active) {
         if (active) FriendsNav.step = { dir ->
@@ -73,8 +69,8 @@ internal fun FriendsPage(active: Boolean) {
         }
         onDispose { if (active) FriendsNav.step = null }
     }
-    BackHandler(active && (expanded || picker != null)) {
-        if (expanded) expanded = false else picker = null
+    BackHandler(active) {
+        if (expanded) expanded = false else if (picker != null) picker = null else onClose()
     }
     val zoom = remember { Animatable(0f) }
     val spin = remember { Animatable(0f) }
@@ -113,8 +109,7 @@ internal fun FriendsPage(active: Boolean) {
             Pose(yaw + spin.value, dragging || spin.isRunning, if (expanded) FULL_SIZE else previewSize)
         }
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.radialGradient(listOf(Color(0xfffff9eb), Color(0xfff1d8d9)),
-                Offset(size.width * .38f, size.height * .32f), size.width * .76f))
+            toyBackdrop()
             val side = size.width * (previewSize + (FULL_SIZE - previewSize) * zoom.value)
             val y = size.height * (previewY + (.5f - previewY) * zoom.value)
             val floor = Offset(center.x, y + side * .475f)

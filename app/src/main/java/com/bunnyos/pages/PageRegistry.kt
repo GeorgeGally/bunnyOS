@@ -9,11 +9,9 @@ import com.bunnyos.alarms.AlarmsPage
 import com.bunnyos.eightball.MagicEightBall
 import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
-import com.bunnyos.face.FacePage
-import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.ClockScene
-import com.bunnyos.friends.FriendsNav
-import com.bunnyos.friends.FriendsPage
+import com.bunnyos.friends.FriendHome
+import com.bunnyos.friends.FriendHomePage
 import com.bunnyos.game.GamesSection
 import com.bunnyos.game.GamesWorld
 import com.bunnyos.heart.HeartPage
@@ -54,7 +52,7 @@ class BunnyPage(
 )
 
 /**
- * The sections, in side-button order. Face is home and always first. The side button and
+ * The sections, in side-button order. The friend is home and always first. The side button and
  * sideways swipes move between sections only, wrapping endlessly; inside a section, the crown
  * and vertical swipes move through its own looping stack (clock faces, weather days, compass
  * pages, the music queue, the games).
@@ -63,7 +61,10 @@ object PageRegistry {
     private val stepsPage = mutableIntStateOf(0)
     private val heartPage = mutableIntStateOf(0)
     val pages: List<BunnyPage> = listOf(
-        BunnyPage("face", scroll = { FaceWorld.brain.stepExpression(it) }) { ctx -> FacePage(ctx) },
+        BunnyPage(
+            "friend", scroll = FriendHome::crown, swipe = FriendHome::swipe,
+            vertical = { Vertical(2, if (FriendHome.editing) 1 else 0) },
+        ) { ctx -> FriendHomePage(ctx) },
         BunnyPage(
             "clock", scroll = { ClockWorld.scroll(it) },
             vertical = { Vertical(ClockScene.FACES, ClockWorld.scene.mode) },
@@ -91,7 +92,6 @@ object PageRegistry {
         BunnyPage("heart", vertical = { Vertical(2, heartPage.intValue) }) { ctx ->
             HeartPage(ctx.active) { heartPage.intValue = it }
         },
-        BunnyPage("friends", scroll = { FriendsNav.step?.invoke(it) }) { ctx -> FriendsPage(ctx.active) },
     ) + if (com.bunnyos.BuildConfig.DEBUG || com.bunnyos.talk.TalkApi.configured()) listOf(BunnyPage("bunnytalk") { ctx -> com.bunnyos.talk.TalkPage(ctx) }) else emptyList()
 
     const val HOME = 0
