@@ -1,15 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createFamily,validateSubscription} from './family.mjs';
 import {normalize} from './adapters.mjs';
 import {tone} from '../server.mjs';
 test('real audio normalization, private family exchange, durable push, enrollment, revocation, deletion',async()=>{
- const dir=mkdtempSync(join(tmpdir(),'family-')),dbPath=join(dir,'family.sqlite'),key=randomBytes(32),origin='https://127.0.0.1:18788',url='http://127.0.0.1:18788';
- let t=Date.now(),app;const pushed=[];const deliver=async(kind,sub,note)=>pushed.push({kind,sub,note});
+ const dir=mkdtempSync(join(tmpdir(),'family-')),dbPath=join(dir,'family.sqlite'),origin='https://127.0.0.1:18788',url='http://127.0.0.1:18788';
+ let t=Date.now(),app,key=randomBytes(32);const pushed=[];const deliver=async(kind,sub,note)=>pushed.push({kind,sub,note});
  const start=async()=>{app=createFamily({dbPath,key,origin,normalize,deliver,now:()=>t,autoWorker:false,vapidPublic:'test'});await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18788,'127.0.0.1',r);});};
  const close=()=>new Promise(r=>app.server.close(r));
  const call=(path,auth={},opts={})=>fetch(url+'/api/v1/'+path,{...opts,headers:{Connection:'close',...auth,...opts.headers}});
@@ -52,10 +53,29 @@ test('real audio normalization, private family exchange, durable push, enrollmen
  assert.equal((await call('messages/'+n.id,child.auth,{method:'DELETE'})).status,200);
  assert.equal((await call('messages/'+n.id+'/audio',a.auth)).status,404);
  assert.equal((await send(child,'parent-a',id)).status,410);
+ const backup=join(dir,'backup.sqlite');app.backupTo(backup);assert.ok(readFileSync(backup).length>0);assert.ok(!readFileSync(backup).includes(canonical));
+ const next=randomBytes(32);app.rotateKey(next);await close();key=next;await start();
+ assert.equal((await call('messages',child.auth)).status,200);
  assert.equal((await call('devices/'+child.id,a.auth,{method:'DELETE'})).status,200);
  assert.equal((await call('messages',child.auth)).status,401);
  t+=31*86400000;app.cleanup();
  assert.equal((await(await call('messages',a.auth)).json()).messages.length,0);
  await close();assert.ok(!readFileSync(dbPath).includes(canonical));
  }finally{if(app?.server.listening)await close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('normalizes the actual browser and watch containers; rejects overlong audio',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'codec-'));
+ try{
+   const source=join(dir,'tone.wav');writeFileSync(source,tone());
+   for(const [ext,type,args] of [['m4a','audio/mp4',['-c:a','aac']],['webm','audio/webm',['-c:a','libopus']]]){
+     const out=join(dir,'tone.'+ext);
+     execFileSync('ffmpeg',['-nostdin','-v','error','-i',source,...args,'-y',out]);
+     const result=await normalize(readFileSync(out),type);
+     assert.equal(result.bytes.subarray(4,8).toString(),'ftyp');
+     assert.ok(result.durationMs>=900&&result.durationMs<=1300);
+   }
+   const long=join(dir,'long.wav');execFileSync('ffmpeg',['-nostdin','-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=16000','-t','40','-y',long]);
+   await assert.rejects(normalize(readFileSync(long),'audio/wav'),e=>e.status===422);
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });
