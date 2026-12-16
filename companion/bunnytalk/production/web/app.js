@@ -124,8 +124,8 @@ $('logout').onclick=async()=>{if(!me||busy||!confirm('Disconnect this phone and 
   await purgeDevice(d);
   signedOut();status('Disconnected');
 }catch(e){status('Disconnect failed; retry while online.');}};
-let resuming=false;
-async function resumeSession(){if(me){await sync();void reconcilePush();return;}if(resuming)return;resuming=true;try{await init();}catch(e){if(e.status===401)signedOut();else status('Offline. Reconnect to restore your family inbox.');}finally{resuming=false;}}
+let resuming=false,resumeAgain=false;
+async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=true;try{if(me){await sync();void reconcilePush();return;}await init();}catch(e){if(e.status===401)signedOut();else status('Offline. Reconnect to restore your family inbox.');}finally{resuming=false;if(resumeAgain){resumeAgain=false;void resumeSession();}}}
 window.addEventListener('online',()=>{void resumeSession();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stopRecord(true);stopPlayer();}else{void resumeSession();}});
 navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='bunnytalk-push')void sync();});
