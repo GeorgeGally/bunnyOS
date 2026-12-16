@@ -23,6 +23,8 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: node --check family.mjs && node --check adapters.mjs && node --check main.mjs && node --check web/app.js && node --check web/sw.js
       - run: npm test
+      - run: npx playwright install chromium
+      - run: npm run test:browser
   watch-build:
     runs-on: ubuntu-latest
     steps:
