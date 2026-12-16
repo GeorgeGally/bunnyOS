@@ -150,7 +150,9 @@ internal fun TalkPage(ctx:PageContext){
     var generation by remember{mutableIntStateOf(0)}
     var resumed by remember{mutableStateOf(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
     val alarm=AlarmPlaybackService.ringing
-    val available=ctx.active&&resumed&&alarm==null
+    val focused by TalkSignals.focused.collectAsState()
+    val revision by TalkSignals.revision.collectAsState()
+    val available=ctx.active&&resumed&&focused&&alarm==null
     val activeNow by rememberUpdatedState(available)
     val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ granted->status=if(granted)"Notifications allowed" else "Notifications off";TalkJobs.push(context)}
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->status=if(granted)"Tap or hold to talk" else "Microphone not allowed"}
@@ -206,6 +208,7 @@ internal fun TalkPage(ctx:PageContext){
     LaunchedEffect(available){
         if(available){TalkJobs.resume(context);TalkJobs.push(context);refresh()}else cancel()
     }
+    LaunchedEffect(revision,available){if(available&&revision>0)refresh()}
     LaunchedEffect(available,identity?.id){
         if(available&&identity!=null){
             WorkManager.getInstance(context).getWorkInfosByTagFlow(TalkJobs.TAG).collect{
