@@ -110,7 +110,7 @@ $('push').onclick=async()=>{try{
   await api('devices/me/push',json('PUT',sub.toJSON()));$('push-state').textContent='Notifications enabled';
 }catch(e){$('push-state').textContent=e.message;}};
 $('test-push').onclick=async()=>{try{await api('devices/me/test-push',{method:'POST'});status('Test notification requested.');}catch(e){status(e.message);}};
-async function showDevices(){try{const {devices}=await(await api('devices')).json();$('devices').replaceChildren(...devices.filter(d=>!d.revoked&&d.expires>Date.now()).map(d=>{const a=document.createElement('article'),p=document.createElement('p'),b=document.createElement('button');p.textContent=displayName(d.member)+' · '+d.kind+' · '+(d.push?'Notifications on':'Notifications off')+(d.id===me.id?' (this phone)':'');b.textContent='Revoke';b.disabled=d.id===me.id;b.onclick=async()=>{if(!confirm('Disconnect this device?'))return;try{await api('devices/'+d.id,{method:'DELETE'});await showDevices();}catch(x){status(x.message);}};a.append(p,b);return a;}));}catch(e){status(e.message);}}
+async function showDevices(){try{const {devices}=await(await api('devices')).json();$('devices').replaceChildren(...devices.filter(d=>!d.revoked&&d.expires>Date.now()).map(d=>{const a=document.createElement('article'),p=document.createElement('p'),b=document.createElement('button');p.textContent=displayName(d.member)+' · '+d.kind+' · '+(d.push?'Push registered':'Push not registered')+(d.id===me.id?' (this phone)':'');b.textContent='Revoke';b.disabled=d.id===me.id;b.onclick=async()=>{if(!confirm('Disconnect this device?'))return;try{await api('devices/'+d.id,{method:'DELETE'});await showDevices();}catch(x){status(x.message);}};a.append(p,b);return a;}));}catch(e){status(e.message);}}
 $('settings').onclick=()=>{const p=$('settings-panel');p.hidden=!p.hidden;if(!p.hidden){void showDevices();void reconcilePush();}};
 document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const {code}=await(await api('invites',json('POST',{member:b.dataset.invite}))).json();$('invite').textContent=code;status('Invitation created; share privately.');}catch(e){status(e.message);}});
 $('enroll-form').onsubmit=async e=>{e.preventDefault();const code=$('code').value.trim().toLowerCase();$('code').value='';try{await api('enroll',json('POST',{code,kind:'pwa'}));await init();}catch(x){status('Unable to connect: '+x.message);}};
@@ -124,9 +124,11 @@ $('logout').onclick=async()=>{if(!me||busy||!confirm('Disconnect this phone and 
   await purgeDevice(d);
   signedOut();status('Disconnected');
 }catch(e){status('Disconnect failed; retry while online.');}};
-window.addEventListener('online',()=>{void sync();void reconcilePush();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopRecord(true);stopPlayer();}else{void sync();void reconcilePush();}});
+let resuming=false;
+async function resumeSession(){if(me){await sync();void reconcilePush();return;}if(resuming)return;resuming=true;try{await init();}catch(e){if(e.status===401)signedOut();else status('Offline. Reconnect to restore your family inbox.');}finally{resuming=false;}}
+window.addEventListener('online',()=>{void resumeSession();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopRecord(true);stopPlayer();}else{void resumeSession();}});
 navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='bunnytalk-push')void sync();});
 if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js').then(()=>navigator.serviceWorker.ready).then(r=>{registration=r;void reconcilePush();}).catch(()=>{});}
 api('config').then(r=>r.json()).then(x=>config=x).catch(()=>{});
-init().catch(()=>signedOut());
+void resumeSession();
