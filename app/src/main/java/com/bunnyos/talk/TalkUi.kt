@@ -1,6 +1,24 @@
 package com.bunnyos.talk
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -67,6 +85,9 @@ internal data class TalkUi(
     val playing: Boolean = false,
     /** 0..1 through the note that is playing, or -1 when none is. */
     val progress: Float = -1f,
+    /** Loudness envelopes of the notes by id, and of the note that is playing. */
+    val envelopes: Map<String, List<Float>> = emptyMap(),
+    val wave: List<Float> = emptyList(),
     val playingId: String? = null,
     val code: String = "",
     val codeLeft: Float = 1f,
@@ -104,7 +125,7 @@ private val mint = Color(0xFFBFE0C6)
     return remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets, FontWeight.SemiBold)) }
 }
 @Composable private fun Soft(value: String, size: Int, color: Color = ink) =
-    BasicText(value, style = TextStyle(color = color, fontSize = size.sp, fontFamily = fredoka(), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center))
+    BasicText(value, style = TextStyle(color = color, fontSize = size.sp, fontFamily = fredoka(), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)))
 
 /** The soft moulded ball every button and face is built from. */
 private fun DrawScope.ball(c: Offset, r: Float, light: Color, mid: Color, rim: Color) {
@@ -114,22 +135,46 @@ private fun DrawScope.ball(c: Offset, r: Float, light: Color, mid: Color, rim: C
 }
 
 private fun DrawScope.person(mum: Boolean, c: Offset, r: Float) {
-    val body = if (mum) mumPink else dadBlue
-    ball(c, r, Color.White, body, if (mum) Color(0xFFD998B3) else Color(0xFF8CB3CE))
+    val skinLight = if (mum) Color(0xFFFFE8D6) else Color(0xFFF8CFA8)
+    val skin = if (mum) Color(0xFFFFCFB0) else Color(0xFFE6A97F)
+    val skinRim = if (mum) Color(0xFFE3A083) else Color(0xFFBC7D56)
+    val hair = if (mum) Color(0xFF9A5A3F) else Color(0xFF3D2B2A)
+    val hairLight = if (mum) Color(0xFFC07C5B) else Color(0xFF63484A)
+    val hairRim = if (mum) Color(0xFF74402D) else Color(0xFF261A1A)
+    val face = Color(0xFF3A2630)
     if (mum) {
-        val b = c + Offset(0f, -r * .98f)
-        drawOval(Color(0xFFE5628A), b - Offset(r * .5f, r * .2f), Size(r * .46f, r * .4f))
-        drawOval(Color(0xFFE5628A), b + Offset(r * .04f, -r * .2f), Size(r * .46f, r * .4f))
-        drawCircle(Color(0xFFC94B73), r * .12f, b)
+        drawOval(hairRim, c + Offset(-r * 1.12f, -r * .9f), Size(r * 2.24f, r * 2.2f))
+        drawOval(Brush.verticalGradient(listOf(hairLight, hair), c.y - r, c.y + r), c + Offset(-r * 1.12f, -r * .96f), Size(r * 2.24f, r * 2.2f))
+        ball(c + Offset(0f, -r * 1.12f), r * .4f, hairLight, hair, hairRim)
     } else {
-        for (k in -1..1) drawCircle(Color(0xFF7A5568), r * .13f, c + Offset(k * r * .2f, -r * (.98f - abs(k) * .05f)))
+        for (s in listOf(-1f, 1f)) drawCircle(skin, r * .2f, c + Offset(s * r * .98f, r * .12f))
     }
+    ball(c, r, skinLight, skin, skinRim)
+    clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
+        val cap = c + Offset(if (mum) r * .1f else 0f, -r * 1.4f)
+        drawCircle(Brush.radialGradient(listOf(hairLight, hair), cap + Offset(-r * .35f, -r * .2f), r * 1.4f), r * 1.02f, cap)
+        for (x in listOf(-.64f, -.24f, .18f, .58f)) drawCircle(hair, r * (if (mum) .27f else .22f), c + Offset(x * r, -r * (if (mum) .5f else .55f)))
+        if (!mum) {
+            drawCircle(Brush.radialGradient(listOf(hairLight, hair), c + Offset(-r * .3f, r * .9f), r * 1.3f), r * .98f, c + Offset(0f, r * 1.3f))
+            drawOval(skin, c + Offset(-r * .26f, r * .3f), Size(r * .52f, r * .3f))
+        }
+    }
+    drawCircle(Color.White.copy(alpha = .55f), r * .06f, c + Offset(-r * .52f, -r * .66f))
     for (s in listOf(-1f, 1f)) {
-        drawOval(ink, c + Offset(s * r * .36f - r * .085f, -r * .08f), Size(r * .17f, r * .24f))
-        drawCircle(Color.White, r * .035f, c + Offset(s * r * .36f - r * .02f, -r * .04f))
-        drawCircle(Color(0x55F26D8D), r * .15f, c + Offset(s * r * .58f, r * .3f))
+        val e = c + Offset(s * r * .38f, r * .02f)
+        drawOval(face, e - Offset(r * .08f, r * .12f), Size(r * .16f, r * .26f))
+        drawCircle(Color.White, r * .04f, e + Offset(-r * .02f, -r * .06f))
+        drawLine(if (mum) hair else hairRim, e + Offset(-r * .12f, -r * .27f), e + Offset(r * .12f, -r * .3f - s * r * .02f), r * (if (mum) .05f else .075f), StrokeCap.Round)
+        drawCircle(Color(0x55F2708D), r * .14f, c + Offset(s * r * .6f, r * .3f))
+        if (!mum) {
+            drawCircle(Color(0xFF3B3140), r * .25f, e + Offset(0f, r * .02f), style = Stroke(r * .055f))
+            drawArc(Color.White.copy(alpha = .6f), 200f, 50f, false, e + Offset(-r * .17f, -r * .17f), Size(r * .34f, r * .34f), style = Stroke(r * .03f, cap = StrokeCap.Round))
+        }
     }
-    drawArc(ink, 20f, 140f, false, c + Offset(-r * .2f, r * .08f), Size(r * .4f, r * .34f), style = Stroke(r * .08f, cap = StrokeCap.Round))
+    if (!mum) drawLine(Color(0xFF3B3140), c + Offset(-r * .13f, r * .0f), c + Offset(r * .13f, r * .0f), r * .05f, StrokeCap.Round)
+    drawCircle(skinRim.copy(alpha = .55f), r * .045f, c + Offset(0f, r * .17f))
+    val my = if (mum) r * .24f else r * .36f
+    drawArc(Color(0xFF8A3E4A), 25f, 130f, false, c + Offset(-r * .19f, my - r * .13f), Size(r * .38f, r * .28f), style = Stroke(r * .065f, cap = StrokeCap.Round))
 }
 
 private fun DrawScope.mic(c: Offset, r: Float, color: Color) {
@@ -216,14 +261,14 @@ internal fun demoUi(name: String, t: Float): TalkUi {
     return when (name) {
         "ambient" -> TalkUi(ambient = true)
         "inbox" -> TalkUi(mode = TalkMode.INBOX, notes = inboxDemo)
-        "inbox-playing" -> TalkUi(mode = TalkMode.INBOX, notes = inboxDemo, playing = true, playingId = "b", levels = wave)
+        "inbox-playing" -> TalkUi(mode = TalkMode.INBOX, notes = inboxDemo, playing = true, playingId = "b", levels = wave, progress = .45f)
         "inbox-empty" -> TalkUi(mode = TalkMode.INBOX)
         "recording" -> TalkUi(recording = true, levels = wave, elapsed = 7f)
         "away" -> TalkUi(recording = true, away = true, levels = wave, elapsed = 3f, status = "Release to cancel")
         "sent" -> TalkUi(sentAgo = 1.4f + (t % 3f), hasNotes = true)
         "sent-pulse" -> TalkUi(sentAgo = .5f, hasNotes = true)
         "incoming" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, hasNotes = true)
-        "playing" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, playing = true, levels = wave, hasNotes = true)
+        "playing" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, playing = true, levels = wave, hasNotes = true, progress = .42f, wave = TalkEnvelope.fallback("demo"))
         "pair" -> TalkUi(mode = TalkMode.PAIR)
         "code" -> TalkUi(mode = TalkMode.CODE, code = "042917", codeLeft = .62f)
         "setup" -> TalkUi(mode = TalkMode.SETUP_NEEDED)
@@ -244,38 +289,136 @@ private val inboxDemo: List<TalkNote> get() {
     )
 }
 
-/** Old messages, inside the disc: a calm stack of round bubbles, newest first. Swipe down at the top to leave. */
+private val timeInk = Color(0xFF4A3340)
+private val waveInk = Color(0xFF3A2A2F)
+
+/** Old messages, inside the disc: soft cards that snap to the centre and fade towards the round edge. Swipe down at the top to leave. */
 @Composable
 private fun Inbox(ui: TalkUi, a: TalkActions, s: Dp) {
-    val scroll = rememberScrollState()
-    val b = maxOf(56.dp, s * .24f)
-    val thr = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
-    val now = System.currentTimeMillis()
-    val row = with(androidx.compose.ui.platform.LocalDensity.current) { (b + 16.dp).toPx() }
+    val list = remember(ui.notes) { ui.notes.sortedByDescending { it.created }.take(30) }
+    val state = rememberLazyListState()
+    val view = LocalView.current
+    val thr = with(LocalDensity.current) { 40.dp.toPx() }
+    val cardH = s * .36f
+    val cardW = s * .92f
+    val pad = (s - cardH) / 2
+    val now = remember(list) { System.currentTimeMillis() }
+    val breathe by rememberInfiniteTransition(label = "Breathe").animateFloat(0f, 1f, infiniteRepeatable(tween(2300, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "BreatheValue")
     LaunchedEffect(ui.playingId) {
-        val i = ui.notes.sortedByDescending { it.created }.take(30).indexOfFirst { it.id == ui.playingId }
-        if (i >= 0) scroll.animateScrollTo((i * row).toInt().coerceAtMost(scroll.maxValue))
+        val i = list.indexOfFirst { it.id == ui.playingId }
+        if (i >= 0) state.animateScrollToItem(i)
     }
-    Box(Modifier.fillMaxSize().swipeDownToLeave({ scroll.value == 0 }, thr, a.closeInbox), contentAlignment = Alignment.Center) {
-        if (ui.notes.isEmpty()) {
-            Canvas(Modifier.size(b * 1.15f)) { bubble(ui.notes.firstOrNull(), false, false, false, emptyList()) }
-        } else Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(top = s * .2f, bottom = s * .2f),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+    LaunchedEffect(state) {
+        snapshotFlow { centredIndex(state) }.distinctUntilChanged().drop(1).collect { view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+    }
+    Box(Modifier.fillMaxSize().swipeDownToLeave({ state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }, thr, a.closeInbox), contentAlignment = Alignment.Center) {
+        if (list.isEmpty()) {
+            Box(Modifier.size(cardW, cardH)) {
+                Canvas(Modifier.matchParentSize()) { cardBody(false, false, 0f) }
+                Canvas(Modifier.align(Alignment.Center).fillMaxWidth(.7f).height(cardH * .5f)) { solidWave(List(24) { .08f }, 0f, size.width, center.y, size.height, 3.dp.toPx(), 2.dp.toPx(), -1f, Color(0xFFCFC4B8)) }
+            }
+        } else LazyColumn(
+            Modifier.fillMaxSize(), state = state,
+            flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Center),
+            contentPadding = PaddingValues(vertical = pad),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ui.notes.sortedByDescending { it.created }.take(30).forEach { n ->
+            itemsIndexed(list, key = { _, n -> n.id }) { i, n ->
                 val own = n.sender == "child"
                 val playing = ui.playingId == n.id
                 val asking = ui.deleteNote == n.id
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Canvas(Modifier.size(b)
+                val grow by animateFloatAsState(if (playing) 1.06f else 1f, androidx.compose.animation.core.spring(.6f, androidx.compose.animation.core.Spring.StiffnessMedium), label = "CardGrow")
+                val unheard = !own && !n.listened
+                NoteCard(
+                    n, ui.envelopes[n.id] ?: TalkEnvelope.fallback(n.id), unheard, playing, if (playing) ui.progress else -1f,
+                    ui.levels.lastOrNull() ?: 0f, asking, now, cardW, cardH, breathe,
+                    Modifier
+                        .graphicsLayer {
+                            val info = state.layoutInfo
+                            val item = info.visibleItemsInfo.firstOrNull { it.index == i }
+                            val frac = if (item == null) 1f else {
+                                val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                                (kotlin.math.abs(item.offset + item.size / 2f - mid) / (info.viewportSize.height / 2f)).coerceIn(0f, 1f)
+                            }
+                            val k = (1f - .16f * frac) * grow * (if (unheard && !playing) 1f + .014f * breathe else 1f)
+                            alpha = 1f - .8f * frac * frac
+                            scaleX = k; scaleY = k
+                        }
                         .semantics { contentDescription = if (asking) "Confirm delete" else "Play message" }
-                        .pointerInput(n.id, asking) { detectTapGestures(onLongPress = { if (own) a.askDelete(n) }, onTap = { if (asking) a.confirmDelete(n) else a.playNote(n) }) }
-                    ) { bubble(n, playing, !own && !n.listened, asking, if (playing) ui.levels else emptyList()) }
-                    Soft(agoLabel(now, n.created), 9, soft)
+                        .pointerInput(n.id, asking) { detectTapGestures(onLongPress = { if (own) a.askDelete(n) }, onTap = { if (asking) a.confirmDelete(n) else a.playNote(n) }) },
+                )
+            }
+        }
+    }
+}
+
+private fun centredIndex(state: androidx.compose.foundation.lazy.LazyListState): Int {
+    val info = state.layoutInfo
+    val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+    return info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2f - mid) }?.index ?: 0
+}
+
+/** One old message: the sender's face, a bold waveform, how long ago in words and how long it is in seconds. */
+@Composable
+private fun NoteCard(
+    n: TalkNote, env: List<Float>, unheard: Boolean, playing: Boolean, progress: Float, level: Float,
+    asking: Boolean, now: Long, w: Dp, h: Dp, breathe: Float, modifier: Modifier,
+) {
+    val own = n.sender == "child"
+    Box(modifier.size(w, h)) {
+        Canvas(Modifier.matchParentSize()) { cardBody(unheard, playing, breathe) }
+        Row(Modifier.fillMaxSize().padding(start = if (own) 18.dp else 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!own) Canvas(Modifier.size(60.dp)) { person(n.sender == "parent-b", Offset(size.width / 2, size.height * .58f), 22.dp.toPx()) }
+            Spacer(Modifier.width(if (own) 0.dp else 6.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Canvas(Modifier.fillMaxWidth().height(34.dp)) { cardWave(env, progress, level, unheard, own, playing) }
+                Spacer(Modifier.height(5.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    Soft(agoWords(now, n.created), 13, timeInk)
+                    Spacer(Modifier.weight(1f))
+                    Soft("${noteSeconds(n.duration)}s", 15, ink)
                 }
             }
         }
+        if (unheard) Canvas(Modifier.align(Alignment.TopStart).padding(top = 9.dp, start = 56.dp).size(16.dp)) {
+            drawCircle(toyOrange.copy(alpha = .25f + .2f * breathe), size.minDimension / 2f)
+            drawCircle(toyOrange, size.minDimension * .3f)
+        }
+        if (asking) Canvas(Modifier.matchParentSize()) {
+            drawRoundRect(Color(0xEEFFF9EF), Offset.Zero, size, androidx.compose.ui.geometry.CornerRadius(size.height * .4f))
+            withTransform({ translate(size.width / 2, size.height / 2); scale(size.height * .3f, size.height * .3f, Offset.Zero) }) { trashGlyph() }
+        }
+    }
+}
+
+/** The card itself: a soft body with a lit top edge, an inner shadow at the bottom and a gentle drop shadow; warm and glowing when unheard or playing. */
+private fun DrawScope.cardBody(unheard: Boolean, playing: Boolean, breathe: Float) {
+    val body = Size(size.width * .97f, size.height * .9f)
+    val o = Offset((size.width - body.width) / 2, (size.height - body.height) / 2)
+    val corner = androidx.compose.ui.geometry.CornerRadius(body.height * .4f)
+    drawRoundRect(Color(0x26603844), o + Offset(0f, size.height * .06f), body, corner)
+    drawRoundRect(Color(0xFFDCCFBE), o + Offset(0f, size.height * .035f), body, corner)
+    val top = if (unheard) Color(0xFFFFFBF4) else Color.White
+    val bottom = if (unheard) Color(0xFFFCEBD6) else Color(0xFFF4EBDD)
+    drawRoundRect(Brush.verticalGradient(listOf(top, bottom), o.y, o.y + body.height), o, body, corner)
+    drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0x14603844)), o.y + body.height * .55f, o.y + body.height), o, body, corner)
+    drawRoundRect(Brush.verticalGradient(listOf(Color.White, Color.Transparent), o.y, o.y + body.height * .35f), o + Offset(size.height * .01f, size.height * .01f), Size(body.width - size.height * .02f, body.height * .98f), corner, style = Stroke(size.height * .012f))
+    if (unheard && !playing) drawRoundRect(toyOrange.copy(alpha = .1f + .18f * breathe), o, body, corner, style = Stroke(size.height * .03f))
+    if (playing) {
+        drawRoundRect(toyOrange.copy(alpha = .22f), o - Offset(size.height * .015f, size.height * .015f), Size(body.width + size.height * .03f, body.height + size.height * .03f), androidx.compose.ui.geometry.CornerRadius(body.height * .42f), style = Stroke(size.height * .05f))
+        drawRoundRect(toyOrange, o, body, corner, style = Stroke(size.height * .022f))
+    }
+}
+
+/** The waveform of a card: bold rounded bars, orange where it has played, with a glowing playhead; while playing it moves with the voice. */
+private fun DrawScope.cardWave(env: List<Float>, progress: Float, level: Float, unheard: Boolean, own: Boolean, playing: Boolean) {
+    val shown = if (playing) env.map { (it * (.88f + .24f * level)).coerceAtMost(1f) } else env
+    val ink = when { own -> Color(0xFFA79D95); unheard && !playing -> Color(0xFFF0954F); else -> waveInk }
+    solidWave(shown, 0f, size.width, center.y, size.height, 3.dp.toPx(), 2.dp.toPx(), progress, ink)
+    if (progress >= 0f) {
+        val x = (progress * size.width).coerceIn(0f, size.width)
+        drawCircle(Brush.radialGradient(listOf(toyOrange.copy(alpha = .55f), Color.Transparent), Offset(x, center.y), size.height * .55f), size.height * .55f, Offset(x, center.y))
+        drawRoundRect(toyOrange, Offset(x - 1.5.dp.toPx(), 0f), Size(3.dp.toPx(), size.height), androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()))
     }
 }
 
@@ -320,4 +463,25 @@ internal fun DrawScope.peekBubble(c: Offset, d: Float, unheard: Boolean, lift: F
     val b = d * InboxPeek.SIZE
     val cy = c.y + d * (.5f + InboxPeek.CENTRE_BELOW_EDGE) - lift * d * InboxPeek.HOP
     bubble(null, false, unheard, false, emptyList(), Offset(c.x, cy), b, grey = !unheard)
+}
+
+/**
+ * A voice-memo waveform: thin solid rounded bars mirrored about [mid], [barW] wide with [gap] between,
+ * their heights following [env] up to [maxH]. Bars up to [progress] (0..1, negative when none) are orange.
+ */
+private fun DrawScope.solidWave(env: List<Float>, left: Float, right: Float, mid: Float, maxH: Float, barW: Float, gap: Float, progress: Float, color: Color) {
+    val n = ((right - left + gap) / (barW + gap)).toInt().coerceAtLeast(1)
+    val bars = TalkEnvelope.resample(env, n)
+    val played = if (progress >= 0f) (progress * n).toInt() else -1
+    for (i in 0 until n) {
+        val h = (barW + bars[i] * (maxH - barW)).coerceAtLeast(barW)
+        val x = left + i * (barW + gap)
+        drawRoundRect(if (i <= played) toyOrange else color, Offset(x, mid - h / 2), Size(barW, h), androidx.compose.ui.geometry.CornerRadius(barW / 2))
+    }
+}
+
+/** A thin wave along the bottom of the disc for the note that is playing; bars up to the playhead are orange. */
+internal fun DrawScope.playWave(c: Offset, d: Float, env: List<Float>, progress: Float) {
+    val half = d * .17f
+    solidWave(env, c.x - half, c.x + half, c.y + d * .335f, d * .06f, 2.dp.toPx(), 1.5.dp.toPx(), progress, waveInk)
 }

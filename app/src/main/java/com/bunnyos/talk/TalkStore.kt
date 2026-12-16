@@ -81,8 +81,17 @@ internal class TalkStore(context: Context) {
         require(notePattern.matches(id)&&bytes.isNotEmpty()&&bytes.size<=2*1024*1024)
         if(identity()!=null)write(File(dir,"audio-$id"),bytes)
     }
+    fun envelope(id:String):List<Float>? = runCatching { require(notePattern.matches(id)); read(File(dir,"env2-$id"))?.let(TalkEnvelope::decode) }.getOrNull()
+    /** Extra playback gain in dB for this note; 0 until its envelope is measured. */
+    fun gainDb(id:String):Float = runCatching { require(notePattern.matches(id)); read(File(dir,"env2-$id"))?.let(TalkEnvelope::decodeGain) }.getOrNull()?:0f
+    fun saveEnvelope(id:String,env:List<Float>,gainDb:Float) = synchronized(lock) {
+        require(notePattern.matches(id)); if(identity()!=null)write(File(dir,"env2-$id"),TalkEnvelope.encode(env,gainDb))
+    }
     fun trimAudio(keep:Set<String>) = synchronized(lock) {
-        dir.listFiles()?.filter{it.isFile&&it.name.startsWith("audio-")}?.forEach{ if(it.name.removePrefix("audio-").substringBefore('.') !in keep)it.delete() }; Unit
+        dir.listFiles()?.filter{it.isFile&&(it.name.startsWith("audio-")||it.name.startsWith("env"))}?.forEach{
+            val id=it.name.substringAfter('-').substringBefore('.')
+            if(it.name.startsWith("env-")||id !in keep)it.delete() // env- files are the old format without a gain byte
+        }; Unit
     }
     fun snapshot():String? = runCatching { read(File(dir,"inbox"))?.let {String(it,Charsets.UTF_8)} }.getOrNull()
     fun snapshot(value:String,device:String) = synchronized(lock) {

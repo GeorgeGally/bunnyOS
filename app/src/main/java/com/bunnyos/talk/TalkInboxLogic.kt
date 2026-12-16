@@ -108,9 +108,33 @@ internal object InboxPeek {
     const val HOP_MS = 900L
 
     fun visible(ui: TalkUi): Boolean =
-        ui.mode == TalkMode.HOME && ui.hasNotes && !ui.recording && ui.sentAgo < 0f && ui.failed == 0 && !ui.ambient
+        ui.mode == TalkMode.HOME && ui.hasNotes && !ui.recording && ui.sentAgo < 0f && ui.failed == 0 && !ui.ambient && ui.progress < 0f
 
     /** Two small decaying hops over [progress] 0..1; 0 outside the range. */
     fun lift(progress: Float): Float =
         if (progress <= 0f || progress >= 1f) 0f else abs(sin(progress * 2f * PI.toFloat())) * (1f - progress)
+}
+
+/** How long ago, in words a child can read: just now, 5 minutes ago, 1 hour ago, yesterday, 2 days ago. */
+internal fun agoWords(now: Long, created: Long): String {
+    if (created <= 0L) return ""
+    val min = ((now - created) / 60_000L).coerceAtLeast(0L)
+    fun unit(n: Long, word: String) = "$n $word${if (n == 1L) "" else "s"} ago"
+    return when {
+        min < 1 -> "just now"
+        min < 60 -> unit(min, "minute")
+        min < 60 * 24 -> unit(min / 60, "hour")
+        min < 60 * 48 -> "yesterday"
+        else -> unit(min / (60 * 24), "day")
+    }
+}
+
+/** A note's length as a whole number of seconds, never less than 1. */
+internal fun noteSeconds(durationMs: Int): Int = ((durationMs + 500) / 1000).coerceAtLeast(1)
+
+/** The pairing code's two rows of numerals sit close: the gap between them is this fraction of a digit's height. */
+internal object CodeLayout {
+    const val GAP = .15f
+    /** Distance between the centres of the two rows for digits [digitHeight] tall. */
+    fun pitch(digitHeight: Float): Float = digitHeight * (1f + GAP)
 }

@@ -180,6 +180,7 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
         // one small dot per waiting note
         val waiting = ui.unreadCount.coerceAtMost(5)
         for (k in 0 until waiting) drawCircle(tint, d * .0085f, Offset(c.x + (k - (waiting - 1) / 2f) * d * .034f, top.y + d * .068f))
+        if (ui.progress >= 0f && ui.wave.isNotEmpty()) playWave(c, d, ui.wave, ui.progress)
         extras(c, d)
     }
 }
@@ -194,9 +195,11 @@ internal fun DrawScope.codeNumerals(code: String, left: Float) {
     drawCircle(Color.White.copy(alpha = .7f), plate, c, style = Stroke(d * .004f))
     if (code.length == 6) drawIntoCanvas { cv ->
         val big = d * .2f
-        val pitch = big * .92f // numeral height is about .7 of the size, so the gap between the lines is about .3 of a numeral
-        MusicType.draw(cv.nativeCanvas, code.substring(0, 3), c.x, c.y - pitch / 2, big, MusicType.Tone.INK, 1f)
-        MusicType.draw(cv.nativeCanvas, code.substring(3), c.x, c.y + pitch / 2, big, MusicType.Tone.INK, 1f)
+        // two rows of numerals as one block: a gap of .15 of the digit height, measured from the glyphs and not the font box
+        val digit = MusicType.digitHeight(big)
+        val pitch = CodeLayout.pitch(digit)
+        MusicType.draw(cv.nativeCanvas, code.substring(0, 3), c.x, MusicType.cyForGlyphCentre(c.y - pitch / 2, big), big, MusicType.Tone.INK, 1f)
+        MusicType.draw(cv.nativeCanvas, code.substring(3), c.x, MusicType.cyForGlyphCentre(c.y + pitch / 2, big), big, MusicType.Tone.INK, 1f)
     }
 }
 

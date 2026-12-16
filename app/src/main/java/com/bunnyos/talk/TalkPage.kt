@@ -72,6 +72,7 @@ private class TalkAudio(private val context:Context){
     private var raw:File?=null
     private var player:MediaPlayer?=null
     private var ready=false
+    private var boost:android.media.audiofx.LoudnessEnhancer?=null
     private var playedFile:File?=null
     private val manager=context.getSystemService(AudioManager::class.java)
     private var focus:AudioFocusRequest?=null
@@ -96,22 +97,6 @@ private class TalkAudio(private val context:Context){
             r.setAudioEncodingBitRate(48000);r.setOutputFile(f.absolutePath);r.prepare();r.start();startAt=SystemClock.elapsedRealtime();true
         }catch(_:Exception){cancel();false}
     }
-    private var viz:android.media.audiofx.Visualizer?=null
-    private var vizBroken=false
-    private val wave=ByteArray(1024)
-    /** Loudness of what is playing right now in 0..1, or null when the platform will not say. */
-    fun playLevel():Float?{
-        val p=player?:return null
-        if(vizBroken)return null
-        if(viz==null)try{viz=android.media.audiofx.Visualizer(p.audioSessionId).apply{captureSize=android.media.audiofx.Visualizer.getCaptureSizeRange()[0].coerceAtMost(wave.size);enabled=true}}catch(_:Throwable){vizBroken=true;return null}
-        val v=viz?:return null
-        return try{
-            val n=captureSizeOf(v);if(v.getWaveForm(wave)!=android.media.audiofx.Visualizer.SUCCESS)return null
-            var lo=255;var hi=0;for(i in 0 until n){val b=wave[i].toInt() and 0xFF;if(b<lo)lo=b;if(b>hi)hi=b}
-            Grille.levelOfWave(hi-lo)
-        }catch(_:Throwable){vizBroken=true;null}
-    }
-    private fun captureSizeOf(v:android.media.audiofx.Visualizer)=v.captureSize.coerceAtMost(wave.size)
     fun level():Float=runCatching{(recorder?.maxAmplitude?:0)/16000f}.getOrDefault(0f).coerceIn(0f,1f)
     fun finish():ByteArray?{
         val r=recorder?:return null;val f=raw;recorder=null;raw=null
@@ -123,13 +108,14 @@ private class TalkAudio(private val context:Context){
     /** Position and length of what is playing, in ms; null before it is prepared. */
     fun clock():Pair<Int,Int>?{val p=player?:return null;if(!ready)return null;return runCatching{val d=p.duration;if(d>0)p.currentPosition to d else null}.getOrNull()}
     fun cancel(){recorder?.let{runCatching{it.stop()};runCatching{it.release()}};recorder=null;raw?.delete();raw=null;stopPlayer()}
-    fun stopPlayer(){viz?.let{runCatching{it.release()}};viz=null;vizBroken=false;player?.let{runCatching{it.release()}};player=null;playedFile?.delete();playedFile=null;releaseFocus()}
-    fun play(bytes:ByteArray,ended:()->Unit,failed:()->Unit){
+    fun stopPlayer(){boost?.let{runCatching{it.release()}};boost=null;player?.let{runCatching{it.release()}};player=null;playedFile?.delete();playedFile=null;releaseFocus()}
+    fun play(bytes:ByteArray,gainDb:Float,ended:()->Unit,failed:()->Unit){
         cancel()
         if(!acquireFocus{stopPlayer();failed()}){failed();return}
         try{
             val file=File.createTempFile("bunnytalk-play-",".m4a",context.cacheDir);playedFile=file;file.writeBytes(bytes)
-            ready=false;val p=MediaPlayer();player=p;p.setAudioAttributes(attrs);p.setDataSource(file.absolutePath)
+            ready=false;val p=MediaPlayer();player=p;p.setAudioAttributes(attrs);p.setVolume(1f,1f);p.setDataSource(file.absolutePath)
+            boost=if(gainDb>0f)runCatching{android.media.audiofx.LoudnessEnhancer(p.audioSessionId).apply{setTargetGain((gainDb.coerceAtMost(TalkEnvelope.MAX_GAIN_DB)*100).toInt());enabled=true}}.getOrNull() else null
             p.setOnCompletionListener{if(player===p){stopPlayer();ended()}}
             p.setOnErrorListener{_,_,_->stopPlayer();failed();true}
             p.setOnPreparedListener{if(player===it){ready=true;it.start()}}
@@ -168,6 +154,7 @@ internal fun TalkPage(ctx:PageContext){
     var qIndex by remember{mutableIntStateOf(0)}
     var queueJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
     val heard=remember{HashSet<String>()}
+    val envs=remember{mutableStateMapOf<String,List<Float>>()}
     var levels by remember{mutableStateOf(emptyList<Float>())}
     var t by remember{mutableFloatStateOf(0f)}
     var inbox by remember{mutableStateOf(false)}
@@ -196,10 +183,16 @@ internal fun TalkPage(ctx:PageContext){
     fun cancel(){generation++;stopQueue();audio.cancel();recording=false;slideAway=false;deleteNote=null;elapsed=0}
     fun prefetch(who:TalkIdentity,list:List<TalkNote>){
         scope.launch(Dispatchers.IO){
-            list.filter{it.sender!="child"&&!it.listened&&store.audio(it.id)==null}.take(TalkQueue.KEEP).forEach{n->
+            val want=(list.filter{it.sender!="child"&&!it.listened}+list.sortedByDescending{it.created}.take(10)).distinct().take(TalkQueue.KEEP)
+            want.filter{store.audio(it.id)==null}.forEach{n->
                 runCatching{if(store.identity()?.id==who.id)store.saveAudio(n.id,TalkApi.request("messages/"+n.id+"/audio",who.token))}
             }
+            list.forEach{n->
+                if(store.envelope(n.id)==null)store.audio(n.id)?.let{b->TalkEnvelope.compute(context,b)?.let{(e,g)->runCatching{store.saveEnvelope(n.id,e,g)}}}
+            }
             store.trimAudio(TalkQueue.audioToKeep(list))
+            val got=list.mapNotNull{n->store.envelope(n.id)?.let{n.id to it}}
+            withContext(Dispatchers.Main){got.forEach{envs[it.first]=it.second}}
         }
     }
     fun refresh(){
@@ -279,6 +272,7 @@ internal fun TalkPage(ctx:PageContext){
             delay(500)
         }
     }
+    LaunchedEffect(notes){val got=withContext(Dispatchers.IO){notes.filter{it.id !in envs}.mapNotNull{n->store.envelope(n.id)?.let{n.id to it}}};got.forEach{envs[it.first]=it.second}}
     LaunchedEffect(revision,available){if(available&&revision>0)refresh()}
     // no push on every watch: ask again while the page is on show, never while hidden or the screen is off
     LaunchedEffect(available,identity?.id){
@@ -309,6 +303,7 @@ internal fun TalkPage(ctx:PageContext){
         }
         activity.lifecycle.addObserver(observer);onDispose{activity.lifecycle.removeObserver(observer);audio.cancel()}
     }
+    fun envAt(id:String?,p:Float):Float{val e=id?.let{envs[it]}?:return 1f;return .35f+.65f*e[(p*(e.size-1)).toInt().coerceIn(0,e.size-1)]}
     fun markHeard(note:TalkNote){
         val who=identity?:return
         if(note.sender=="child"||!heard.add(note.id))return
@@ -333,7 +328,8 @@ internal fun TalkPage(ctx:PageContext){
                 if(bytes==null||!activeNow||g!=generation){stopQueue();return@launch}
                 val done=kotlinx.coroutines.CompletableDeferred<Boolean>()
                 playingId=note.id
-                audio.play(bytes,{done.complete(true)},{done.complete(false)})
+                val gain=withContext(Dispatchers.IO){store.gainDb(note.id)}
+                audio.play(bytes,gain,{done.complete(true)},{done.complete(false)})
                 if(!done.await()){stopQueue();status="Playback unavailable";return@launch}
                 markHeard(note)
                 val next=TalkQueue.step(list.size,i,1)
@@ -363,7 +359,7 @@ internal fun TalkPage(ctx:PageContext){
     val demo by produceState<String?>(null){if(BuildConfig.DEBUG)while(true){value=runCatching{File(context.filesDir,"talk-demo").readText().trim()}.getOrNull();delay(400)}}
     val animate=available&&(recording||undoId!=null||unread!=null||playingId!=null)||demo!=null
     LaunchedEffect(animate){while(animate){withFrameNanos{t=it/1e9f}}}
-    LaunchedEffect(recording,playingId!=null,paused,available){levels=emptyList();while(available&&(recording||(playingId!=null&&!paused))){val v=if(recording)audio.level() else audio.playLevel()?:Grille.playbackLevel(SystemClock.elapsedRealtime()/1000f);levels=(levels+v).takeLast(30)
+    LaunchedEffect(recording,playingId!=null,paused,available){levels=emptyList();while(available&&(recording||(playingId!=null&&!paused))){val v=if(recording)audio.level() else Grille.playbackLevel(SystemClock.elapsedRealtime()/1000f)*envAt(playingId,progress);levels=(levels+v).takeLast(30)
         val pid=playingId;val c=if(pid!=null)audio.clock() else null
         if(pid!=null&&c!=null){progress=(c.first/c.second.toFloat()).coerceIn(0f,1f);if(TalkQueue.heard(c.first,c.second,false))notes.firstOrNull{it.id==pid}?.let(::markHeard)}
         delay(70)}}
@@ -428,7 +424,7 @@ internal fun TalkPage(ctx:PageContext){
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;identity==null->if(challenge==null)TalkMode.PAIR else TalkMode.CODE;inbox->TalkMode.INBOX;else->TalkMode.HOME},
         recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
-        unread=unread,unreadCount=unreadCount,peekLift=peekLift,hasNotes=notes.isNotEmpty(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
+        unread=unread,unreadCount=unreadCount,peekLift=peekLift,hasNotes=notes.isNotEmpty(),envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
         undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},

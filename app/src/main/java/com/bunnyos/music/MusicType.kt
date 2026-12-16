@@ -62,6 +62,17 @@ object MusicType {
      * Draw `text` centred on (cx, cy). When wider than `maxW` and `glide` ≥ 0 it glides sideways
      * (glide = seconds since it appeared), with its ends fading into the plate.
      */
+    /** The height of a drawn numeral at [size], measured from the glyph outlines and not from the font's ascent and descent. */
+    fun digitHeight(size: Float): Float {
+        body.typeface = heavy; body.textSize = size
+        val r = android.graphics.Rect()
+        body.getTextBounds("0123456789", 0, 10, r)
+        return r.height().toFloat()
+    }
+
+    /** The [cy] to hand [draw] so that the drawn numerals, not the font box, are centred on [glyphCentre]. */
+    fun cyForGlyphCentre(glyphCentre: Float, size: Float): Float = glyphCentre - size * 0.36f + digitHeight(size) / 2f
+
     fun draw(canvas: Canvas, text: String, cx: Float, cy: Float, size: Float, tone: Tone, alpha: Float, maxW: Float = Float.MAX_VALUE, glide: Float = -1f) {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (a < 3 || text.isEmpty()) return

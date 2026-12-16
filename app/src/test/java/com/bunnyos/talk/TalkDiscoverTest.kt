@@ -102,3 +102,41 @@ class TalkDiscoverTest {
         assertTrue(TalkSync.POLL_MS >= 30_000L)
     }
 }
+
+class TalkWordsTest {
+    private val now = 1_000_000_000L
+    private fun ago(minutes: Long) = agoWords(now, now - minutes * 60_000L)
+
+    @Test fun smallTimesSayJustNowAndMinutes() {
+        assertEquals("just now", ago(0))
+        assertEquals("1 minute ago", ago(1))
+        assertEquals("24 minutes ago", ago(24))
+    }
+
+    @Test fun hoursAndDaysAreSingularOrPluralRight() {
+        assertEquals("1 hour ago", ago(60))
+        assertEquals("1 hour ago", ago(119))
+        assertEquals("5 hours ago", ago(5 * 60))
+        assertEquals("yesterday", ago(25 * 60))
+        assertEquals("2 days ago", ago(50 * 60))
+        assertEquals("", agoWords(now, 0))
+    }
+
+    @Test fun noAbbreviationsEver() {
+        for (m in listOf(0L, 1L, 59L, 60L, 600L, 1500L, 3000L, 9000L)) assertTrue(!Regex("\\d[mhd]\\b").containsMatchIn(ago(m)))
+    }
+
+    @Test fun lengthRoundsToWholeSeconds() {
+        assertEquals(1, noteSeconds(200))
+        assertEquals(4, noteSeconds(3600))
+        assertEquals(12, noteSeconds(12_000))
+    }
+}
+
+class CodeLayoutTest {
+    @Test fun codeRowsAlmostTouch() {
+        assertEquals(.15f, CodeLayout.GAP, 0f)
+        assertEquals(115f, CodeLayout.pitch(100f), .001f)
+        assertTrue(CodeLayout.pitch(80f) - 80f < 80f * .2f)
+    }
+}
