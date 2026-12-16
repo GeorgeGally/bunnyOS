@@ -356,7 +356,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
             }
             Reaction.WAVE -> {
                 val raise = min(1f, bell * 2.4f)
-                oArmR = (1.9f + .3f * sin(tau * 3.2f * t)) * raise
+                oArmR = (1.55f + .3f * sin(tau * 3.2f * t)) * raise
                 oHeadRoll = -.14f * raise * d; oRoll = .04f * raise; oHeadYaw = .1f * raise
             }
             Reaction.BLINK -> {

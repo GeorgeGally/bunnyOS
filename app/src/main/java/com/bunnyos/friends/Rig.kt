@@ -29,8 +29,8 @@ internal object Part {
         0f, .66f, 0f,
         -.5f, -.56f, 0f,
         .5f, -.56f, 0f,
-        -.55f, .98f, 0f,
-        .55f, .98f, 0f,
+        -.43f, .8f, 0f,
+        .43f, .8f, 0f,
         -.27f, 1.95f, .05f,
         .27f, 1.95f, .05f,
         .1f, 1.42f, -.4f,
@@ -59,6 +59,15 @@ internal object Ch {
  */
 internal class Rig {
     val pose = FloatArray(Part.COUNT * Ch.COUNT)
+
+    /** Pivots in model units; ears differ per animal, see [earRoot]. */
+    val pivot = Part.pivot.copyOf()
+
+    /** Seat both ear joints at the roots of this animal's ears. */
+    fun earRoot(x: Float, y: Float) {
+        pivot[Part.EAR_L * 3] = -x; pivot[Part.EAR_L * 3 + 1] = y
+        pivot[Part.EAR_R * 3] = x; pivot[Part.EAR_R * 3 + 1] = y
+    }
 
     /** Row-major 3x4 per bone: x' = m0 x + m1 y + m2 z + m3, and so on. */
     val world = FloatArray(Part.COUNT * 12)
@@ -96,7 +105,7 @@ internal class Rig {
             val a00 = r00 * scx; val a01 = r01 * scy; val a02 = r02 * scz
             val a10 = r10 * scx; val a11 = r11 * scy; val a12 = r12 * scz
             val a20 = r20 * scx; val a21 = r21 * scy; val a22 = r22 * scz
-            val px = Part.pivot[p * 3]; val py = Part.pivot[p * 3 + 1]; val pz = Part.pivot[p * 3 + 2]
+            val px = pivot[p * 3]; val py = pivot[p * 3 + 1]; val pz = pivot[p * 3 + 2]
             val ox = px + pose[c + Ch.TX] - (a00 * px + a01 * py + a02 * pz)
             val oy = py + pose[c + Ch.TY] - (a10 * px + a11 * py + a12 * pz)
             val oz = pz + pose[c + Ch.TZ] - (a20 * px + a21 * py + a22 * pz)

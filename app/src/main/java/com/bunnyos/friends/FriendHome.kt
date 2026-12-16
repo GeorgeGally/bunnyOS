@@ -136,6 +136,8 @@ private fun FriendStage(running: Boolean) {
         LaunchedEffect(live, mesh, side) {
             val toy = mesh ?: return@LaunchedEffect
             val rig = Rig()
+            val (ex, ey) = earRoot(look.animal)
+            rig.earRoot(ex, ey)
             val rgb = IntArray(side * side)
             val depth = FloatArray(side * side)
             var next = 0
@@ -269,3 +271,12 @@ private const val RENDER_MAX = 454
 private const val IDLE_GAP_MS = 40L
 private const val ASLEEP_GAP_MS = 140L
 private const val DOUBLE_TAP_MS = 320L
+
+/** Where each animal's ears join the head, so they swing from the root and never leave a gap. */
+internal fun earRoot(animal: Animal): Pair<Float, Float> = when (animal) {
+    Animal.BUNNY -> .3f to -.5f
+    Animal.CAT, Animal.CALICO, Animal.WOLF, Animal.FOX -> .58f to -.3f
+    Animal.CUB -> .46f to -.7f
+    Animal.PEAR -> .5f to -.7f
+    else -> .52f to -.68f
+}
