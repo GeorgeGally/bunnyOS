@@ -4,6 +4,7 @@ import {randomBytes,randomUUID,createHash,createCipheriv,createDecipheriv} from 
 import {readFileSync,mkdirSync,chmodSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {icon} from './icons.mjs';
 const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
@@ -79,6 +80,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(req.headers.host!==site.host)throw err(403,'wrong_host');
     const u=new URL(req.url,origin),p=u.pathname,method=req.method;if(u.origin!==origin)throw err(403,'wrong_origin');
     const mutation=!['GET','HEAD'].includes(method);if(mutation&&req.headers.origin&&req.headers.origin!==origin)throw err(403,'wrong_origin');
+    if(method==='GET'&&(p==='/icon-192.png'||p==='/icon-512.png'))return write(res,200,icon(p.includes('192')?192:512),{'Content-Type':'image/png'});
     if(method==='GET'&&assets.has(p)){const f=assets.get(p);return write(res,200,readFileSync(resolve(web,f)),{'Content-Type':mime[f.split('.').pop()]});}
     if(method==='GET'&&p==='/healthz')return write(res,200,{ok:true});
     if(method==='GET'&&p==='/api/v1/config')return write(res,200,{vapidPublic});
@@ -116,7 +118,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
       limit('upload:'+d.id,120,DAY);
       if(q('SELECT COUNT(*) n FROM notes WHERE sender=? AND created>?').get(m,now()-DAY).n>=100)throw err(429,'daily_limit');
       if(q('SELECT COUNT(*) n FROM notes WHERE audio IS NOT NULL').get().n>=1000)throw err(507,'inbox_capacity');
-      const a=await normalize(bytes,type);if(!a||!Buffer.isBuffer(a.bytes)||a.bytes.length>512*1024||a.durationMs<300||a.durationMs>32000)throw err(422,'invalid_audio');
+      const a=await normalize(bytes,type);if(!a||!Buffer.isBuffer(a.bytes)||a.bytes.length>512*1024||!Number.isFinite(a.durationMs)||a.durationMs<300||a.durationMs>32000)throw err(422,'invalid_audio');
       const result=tx(()=>{if(!q('SELECT 1 FROM devices WHERE id=? AND revoked IS NULL AND expires>?').get(d.id,now()))throw err(401,'unauthorized');const again=existing();if(again)return {status:200,note:duplicate(again)};
         const totals=q('SELECT COUNT(*) n,COALESCE(SUM(length(audio)),0) bytes FROM notes WHERE audio IS NOT NULL').get();
         if(totals.n>=1000||totals.bytes+a.bytes.length>100*1024*1024)throw err(507,'inbox_capacity');
