@@ -95,6 +95,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(method==='DELETE'&&p==='/api/v1/session'){revoke(d.id);return write(res,200,{ok:true},{'Set-Cookie':cookie('',0)});}
     const dev=p.match(/^\/api\/v1\/devices\/([a-f0-9-]+)$/);
     if(method==='DELETE'&&dev){if(!parent(m))throw err(403,'parent_only');revoke(dev[1]);return write(res,200,{ok:true});}
+    if(method==='POST'&&p==='/api/v1/devices/me/test-push'){limit('test:'+d.id,5,60000);const s=q('SELECT * FROM subscriptions WHERE device=?').get(d.id);if(!s)throw err(409,'push_not_configured');try{await deliver(s.kind,JSON.parse(open(s.encrypted,d.id).toString()),{id:randomUUID()});}catch{throw err(503,'push_unavailable');}return write(res,202,{ok:true});}
     if(p==='/api/v1/devices/me/push'){
       if(method==='DELETE'){q('DELETE FROM subscriptions WHERE device=?').run(d.id);return write(res,200,{ok:true});}
       if(method==='PUT'){const data=await json(req);let kind,sub,endpoint;
