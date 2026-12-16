@@ -139,7 +139,7 @@ function renderSetup(){
   warn.textContent=warnText;warn.hidden=!warnText;warn.classList.toggle('info',warnText===setupWarn&&!denied&&!!warnText&&setupWarn.startsWith('No problem'));
   $('setup-primary').textContent=primary;
   $('setup-secondary').hidden=!secondary||!!watchCode;$('setup-secondary').textContent='Pair the watch';
-  $('setup-watch').hidden=!watchCode;$('setup-invite').textContent=watchCode;
+  $('setup-pair-form').hidden=!watchCode;
   $('setup-skip').hidden=pushOn&&testSent;
 }
 $('setup-primary').onclick=async()=>{
@@ -162,7 +162,11 @@ $('setup-primary').onclick=async()=>{
   }
   setupDone();
 };
-$('setup-secondary').onclick=async()=>{try{watchCode=await makeInvite('child');setupWarn='';}catch{setupWarn='Could not make a watch code. Try again.';}renderSetup();};
+$('setup-secondary').onclick=()=>{watchCode='open';setupWarn='';renderSetup();$('setup-pair-code').focus();};
+const pairError=x=>({invalid_code:'That code is not right.',pairing_locked:'Too many wrong codes. Tap Pair on the watch for a new one.',no_pairing:'No watch is waiting. Tap Pair on the watch.',rate_limit:'Too many tries. Wait a few minutes.'})[x.message]||'Could not add the watch ('+x.message+').';
+const addWatch=async code=>{await api('pair/authorize',json('POST',{code}));void showDevices();};
+$('setup-pair-form').onsubmit=async e=>{e.preventDefault();const code=$('setup-pair-code').value.trim();$('setup-pair-code').value='';try{await addWatch(code);watchCode='';setupWarn='';status('Watch added.');}catch(x){setupWarn=pairError(x);}renderSetup();};
+$('pair-form').onsubmit=async e=>{e.preventDefault();const code=$('pair-code').value.trim();$('pair-code').value='';try{await addWatch(code);status('Watch added.');}catch(x){status(pairError(x));}};
 $('setup-skip').onclick=setupDone;
 async function showDevices(){try{const {devices}=await(await api('devices')).json();$('devices').replaceChildren(...devices.filter(d=>!d.revoked&&d.expires>Date.now()).map(d=>{const a=document.createElement('article'),p=document.createElement('p'),b=document.createElement('button');p.textContent=displayName(d.member)+' · '+d.kind+' · '+(d.push?'Push registered':'Push not registered')+(d.id===me.id?' (this phone)':'');b.textContent='Revoke';b.disabled=d.id===me.id;b.onclick=async()=>{if(!confirm('Disconnect this device?'))return;try{await api('devices/'+d.id,{method:'DELETE'});await showDevices();}catch(x){status(x.message);}};a.append(p,b);return a;}));}catch(e){status(e.message);}}
 $('settings').onclick=()=>{const p=$('settings-panel');p.hidden=!p.hidden;if(!p.hidden){void showDevices();void reconcilePush();}};

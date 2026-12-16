@@ -93,11 +93,12 @@
     <h2 id="setup-title">Turn on notifications</h2>
     <p id="setup-text">Your phone will buzz when the watch sends a voice note. Tap Allow when it asks.</p>
     <p id="setup-warn" class="notice" role="alert" hidden></p>
-    <div id="setup-watch" hidden>
-      <p class="code-label">Watch code</p>
-      <output id="setup-invite" class="code"></output>
-      <p class="hint">Type it on the watch within 15 minutes. It works once.</p>
-    </div>
+    <form id="setup-pair-form" hidden>
+      <label class="code-label" for="setup-pair-code">Code on the watch</label>
+      <input id="setup-pair-code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
+      <p class="hint">Tap Pair on the watch, then type its 6 digits here.</p>
+      <button class="primary">Add watch</button>
+    </form>
     <div class="actions">
       <button id="setup-primary" class="primary">Allow notifications</button>
       <button id="setup-secondary" class="secondary" hidden>Pair the watch</button>
@@ -121,9 +122,15 @@
   <p>Work best from the Home Screen icon. Wi-Fi or Focus can delay them.</p>
   <p id="push-state" class="pill"></p>
   <div class="row"><button id="push" class="secondary">Enable notifications</button><button id="test-push" class="secondary">Send test</button></div>
-  <h3>Invite a device</h3>
+  <h3>Add watch</h3>
+  <form id="pair-form">
+    <label for="pair-code">Code shown on the watch</label>
+    <input id="pair-code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
+    <div class="row"><button class="secondary">Add watch</button></div>
+  </form>
+  <h3>Invite a parent</h3>
   <p>Codes expire in 15 minutes and work once.</p>
-  <div class="row"><button class="secondary" data-invite="child">Watch</button><button class="secondary" data-invite="parent-a">Dad</button><button class="secondary" data-invite="parent-b">Mum</button></div>
+  <div class="row"><button class="secondary" data-invite="parent-a">Dad</button><button class="secondary" data-invite="parent-b">Mum</button></div>
   <output id="invite" class="code"></output>
   <h3>Connected devices</h3>
   <div id="devices"></div>

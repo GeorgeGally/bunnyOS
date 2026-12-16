@@ -1,13 +1,14 @@
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
-import {randomBytes,randomUUID,createHash,createCipheriv,createDecipheriv} from 'node:crypto';
+import {randomBytes,randomInt,randomUUID,createHash,createCipheriv,createDecipheriv,timingSafeEqual} from 'node:crypto';
 import {readFileSync,mkdirSync,chmodSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {icon} from './icons.mjs';
-const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024;
+const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024, PAIR_TTL=5*60000, PAIR_TRIES=5;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
+const same=(a,b)=>a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const err=(status,code)=>Object.assign(new Error(code),{status,code});
 const allowed=m=>m==='child'?MEMBERS.slice(1):['child'];
 const parent=m=>m!=='child';
@@ -33,7 +34,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin||site.username||site.password)throw Error('HTTPS origin required');
   if(typeof normalize!=='function'||typeof deliver!=='function')throw Error('explicit audio and push adapters required');
   const db=new DatabaseSync(dbPath);db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;');
-  db.exec('CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v BLOB NOT NULL); CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, member TEXT NOT NULL,expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,member TEXT NOT NULL,kind TEXT NOT NULL,hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,revoked INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS subscriptions(device TEXT PRIMARY KEY REFERENCES devices(id),kind TEXT NOT NULL,endpoint_hash TEXT UNIQUE NOT NULL,encrypted BLOB NOT NULL); CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,sender TEXT NOT NULL,client_id TEXT NOT NULL,recipients TEXT NOT NULL,digest TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,duration INTEGER NOT NULL,audio BLOB,deleted INTEGER,UNIQUE(sender,client_id)); CREATE TABLE IF NOT EXISTS receipts(note TEXT REFERENCES notes(id),recipient TEXT,received INTEGER,listened INTEGER,PRIMARY KEY(note,recipient)); CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,note TEXT REFERENCES notes(id),device TEXT REFERENCES devices(id),attempts INTEGER DEFAULT 0,due INTEGER NOT NULL,UNIQUE(note,device)); CREATE INDEX IF NOT EXISTS jobs_due ON jobs(due);');
+  db.exec('CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v BLOB NOT NULL); CREATE TABLE IF NOT EXISTS pairings(id TEXT PRIMARY KEY,code_hash TEXT NOT NULL,secret_hash TEXT NOT NULL,expires INTEGER NOT NULL,tries INTEGER NOT NULL DEFAULT 0,device TEXT,token BLOB); CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, member TEXT NOT NULL,expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,member TEXT NOT NULL,kind TEXT NOT NULL,hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,revoked INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS subscriptions(device TEXT PRIMARY KEY REFERENCES devices(id),kind TEXT NOT NULL,endpoint_hash TEXT UNIQUE NOT NULL,encrypted BLOB NOT NULL); CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,sender TEXT NOT NULL,client_id TEXT NOT NULL,recipients TEXT NOT NULL,digest TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,duration INTEGER NOT NULL,audio BLOB,deleted INTEGER,UNIQUE(sender,client_id)); CREATE TABLE IF NOT EXISTS receipts(note TEXT REFERENCES notes(id),recipient TEXT,received INTEGER,listened INTEGER,PRIMARY KEY(note,recipient)); CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,note TEXT REFERENCES notes(id),device TEXT REFERENCES devices(id),attempts INTEGER DEFAULT 0,due INTEGER NOT NULL,UNIQUE(note,device)); CREATE INDEX IF NOT EXISTS jobs_due ON jobs(due);');
   const q=s=>db.prepare(s);
   function tx(fn){db.exec('BEGIN IMMEDIATE');try{const x=fn();db.exec('COMMIT');return x;}catch(e){db.exec('ROLLBACK');throw e;}}
   function seal(value,aad,k=key){const nonce=randomBytes(12),c=createCipheriv('aes-256-gcm',k,nonce);c.setAAD(Buffer.from(aad));return Buffer.concat([nonce,c.update(value),c.final(),c.getAuthTag()]);}
@@ -42,16 +43,48 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   const keycheck=q("SELECT v FROM meta WHERE k='keycheck'").get();
   if(keycheck){if(open(keycheck.v,'keycheck').toString()!=='bunnytalk-family-v1')throw Error('wrong database key');}else q("INSERT INTO meta VALUES('keycheck',?)").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck'));
   function backupTo(path){q('VACUUM INTO ?').run(path);chmodSync(path,0o600);}
-  function reset(){tx(()=>{for(const table of ['jobs','receipts','notes','subscriptions','devices','invites'])db.exec('DELETE FROM '+table);});db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
-  function rotateKey(next){if(!Buffer.isBuffer(next)||next.length!==32)throw Error('32-byte replacement key required');tx(()=>{for(const n of q('SELECT * FROM notes WHERE audio IS NOT NULL').all())q('UPDATE notes SET audio=? WHERE id=?').run(seal(open(n.audio,aad(n)),aad(n),next),n.id);for(const s of q('SELECT * FROM subscriptions').all())q('UPDATE subscriptions SET encrypted=? WHERE device=?').run(seal(open(s.encrypted,s.device),s.device,next),s.device);q("UPDATE meta SET v=? WHERE k='keycheck'").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck',next));});key=next;db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
-  function invite(member){if(!MEMBERS.includes(member))throw err(400,'invalid_member');const code=randomBytes(16).toString('hex');tx(()=>{q('DELETE FROM invites WHERE member=?').run(member);q('INSERT INTO invites VALUES(?,?,?)').run(hash(code),member,now()+15*60000);});return code;}
+  function reset(){tx(()=>{for(const table of ['jobs','receipts','notes','subscriptions','pairings','devices','invites'])db.exec('DELETE FROM '+table);});db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
+  function rotateKey(next){if(!Buffer.isBuffer(next)||next.length!==32)throw Error('32-byte replacement key required');tx(()=>{for(const n of q('SELECT * FROM notes WHERE audio IS NOT NULL').all())q('UPDATE notes SET audio=? WHERE id=?').run(seal(open(n.audio,aad(n)),aad(n),next),n.id);for(const s of q('SELECT * FROM subscriptions').all())q('UPDATE subscriptions SET encrypted=? WHERE device=?').run(seal(open(s.encrypted,s.device),s.device,next),s.device);for(const p of q('SELECT id,token FROM pairings WHERE token IS NOT NULL').all())q('UPDATE pairings SET token=? WHERE id=?').run(seal(open(p.token,'pair:'+p.id),'pair:'+p.id,next),p.id);q("UPDATE meta SET v=? WHERE k='keycheck'").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck',next));});key=next;db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
+  function invite(member){if(!['parent-a','parent-b'].includes(member))throw err(400,'invalid_member');const code=randomBytes(16).toString('hex');tx(()=>{q('DELETE FROM invites WHERE member=?').run(member);q('INSERT INTO invites VALUES(?,?,?)').run(hash(code),member,now()+15*60000);});return code;}
   function redeem(code,kind){
-    if(typeof code!=='string'||!/^[a-f0-9]{32}$/.test(code)||!['watch','pwa'].includes(kind))throw err(401,'invalid_invite');
-    return tx(()=>{const i=q('SELECT * FROM invites WHERE hash=? AND expires>?').get(hash(code),now());if(!i||(i.member==='child')!==(kind==='watch'))throw err(401,'invalid_invite');
+    if(typeof code!=='string'||!/^[a-f0-9]{32}$/.test(code)||kind!=='pwa')throw err(401,'invalid_invite');
+    return tx(()=>{const i=q('SELECT * FROM invites WHERE hash=? AND expires>?').get(hash(code),now());if(!i||i.member==='child')throw err(401,'invalid_invite');
       const token=secret(),id=randomUUID();q('DELETE FROM invites WHERE hash=?').run(hash(code));q('INSERT INTO devices VALUES(?,?,?,?,?,NULL,?)').run(id,i.member,kind,hash(token),now()+90*DAY,now());return {id,member:i.member,token};});
   }
+  // Watch pairing: the watch shows a 6-digit code, a parent authorises it. Only one watch challenge is open at a time.
+  const pairHash=(id,code)=>hash(id+':'+code);
+  function dropPairings(){for(const p of q('SELECT device FROM pairings WHERE device IS NOT NULL AND token IS NOT NULL').all())q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(now(),p.device);q('DELETE FROM pairings').run();}
+  function pairChallenge(){
+    const id=randomUUID(),code=String(randomInt(0,1000000)).padStart(6,'0'),pairSecret=secret();
+    tx(()=>{dropPairings();q('INSERT INTO pairings(id,code_hash,secret_hash,expires) VALUES(?,?,?,?)').run(id,pairHash(id,code),hash(pairSecret),now()+PAIR_TTL);});
+    return {id,code,secret:pairSecret,ttlMs:PAIR_TTL};
+  }
+  function pairAuthorize(code){
+    const wellFormed=typeof code==='string'&&/^[0-9]{6}$/.test(code);
+    return tx(()=>{
+      const p=q('SELECT * FROM pairings WHERE expires>?').get(now());
+      if(!p)throw err(404,'no_pairing');
+      if(p.tries>=PAIR_TRIES||p.device)throw err(423,'pairing_locked');
+      if(!wellFormed)throw err(400,'invalid_code');
+      if(!same(pairHash(p.id,code),p.code_hash)){q('UPDATE pairings SET tries=tries+1 WHERE id=?').run(p.id);return {wrong:true,locked:p.tries+1>=PAIR_TRIES};}
+      const token=secret(),device=randomUUID();
+      q('INSERT INTO devices VALUES(?,?,?,?,?,NULL,?)').run(device,'child','watch',hash(token),now()+90*DAY,now());
+      q('UPDATE pairings SET device=?,token=? WHERE id=?').run(device,seal(Buffer.from(token),'pair:'+p.id),p.id);
+      return {ok:true};
+    });
+  }
+  function pairPoll(id,pairSecret){
+    if(typeof id!=='string'||!uuid.test(id)||typeof pairSecret!=='string'||!/^[a-f0-9]{64}$/.test(pairSecret))throw err(404,'pair_expired');
+    return tx(()=>{
+      const p=q('SELECT * FROM pairings WHERE id=? AND expires>?').get(id,now());
+      if(!p||!same(hash(pairSecret),p.secret_hash))throw err(404,'pair_expired');
+      if(p.token){q('DELETE FROM pairings WHERE id=?').run(id);return {status:'paired',id:p.device,member:'child',token:open(p.token,'pair:'+id).toString()};}
+      if(p.tries>=PAIR_TRIES)return {status:'locked'};
+      return {status:'pending',ttlMs:p.expires-now()};
+    });
+  }
   function cleanup(){
-    const t=now();tx(()=>{q('DELETE FROM invites WHERE expires<=?').run(t);q('UPDATE notes SET audio=NULL WHERE expires<=? AND audio IS NOT NULL').run(t);q('DELETE FROM jobs WHERE note IN (SELECT id FROM notes WHERE audio IS NULL) OR device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM subscriptions WHERE device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM receipts WHERE note IN (SELECT id FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL)').run(t-7*DAY,t-7*DAY);q('DELETE FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL').run(t-7*DAY,t-7*DAY);});
+    const t=now();tx(()=>{q('DELETE FROM invites WHERE expires<=?').run(t);for(const p of q('SELECT device FROM pairings WHERE expires<=? AND token IS NOT NULL').all(t))q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(t,p.device);q('DELETE FROM pairings WHERE expires<=?').run(t);q('UPDATE notes SET audio=NULL WHERE expires<=? AND audio IS NOT NULL').run(t);q('DELETE FROM jobs WHERE note IN (SELECT id FROM notes WHERE audio IS NULL) OR device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM subscriptions WHERE device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM receipts WHERE note IN (SELECT id FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL)').run(t-7*DAY,t-7*DAY);q('DELETE FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL').run(t-7*DAY,t-7*DAY);});
   }
   const cookies=req=>(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-bunny='))?.slice(13);
   function auth(req){
@@ -67,6 +100,8 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   async function json(req){try{return JSON.parse((await body(req,8192)).toString());}catch(e){if(e.status)throw e;throw err(400,'invalid_json');}}
   function visible(id,m){const n=q('SELECT * FROM notes WHERE id=? AND expires>? AND audio IS NOT NULL AND deleted IS NULL').get(id,now());if(!n||!(n.sender===m||JSON.parse(n.recipients).includes(m)))throw err(404,'not_found');return n;}
   function dto(n,m){return {id:n.id,clientId:n.client_id,sender:n.sender,recipients:JSON.parse(n.recipients),created:n.created,expires:n.expires,durationMs:n.duration,receipts:q('SELECT recipient,received,listened FROM receipts WHERE note=? ORDER BY recipient').all(n.id).filter(x=>n.sender===m||x.recipient===m)};}
+  // The server listens on loopback behind one trusted reverse proxy, which supplies the client address as the last X-Forwarded-For entry.
+  const clientIp=req=>{const r=req.socket.remoteAddress||'';const f=String(req.headers['x-forwarded-for']||'').split(',').pop().trim();return (r==='127.0.0.1'||r==='::1'||r==='::ffff:127.0.0.1')&&f?f:r;};
   const attempts=new Map();function limit(k,n,ms){const t=now(),a=attempts.get(k);if(!a||a.until<=t){attempts.set(k,{n:1,until:t+ms});return;}if(a.n>=n)throw err(429,'rate_limit');a.n++;}
   let working=false,closed=false;
   async function drain(){
@@ -91,10 +126,16 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(method==='GET'&&p==='/api/v1/config')return write(res,200,{vapidPublic});
     if(method==='POST'&&p==='/api/v1/enroll'){
       limit('enroll',20,15*60000);const {code,kind}=await json(req);if(kind==='pwa'&&req.headers.origin!==origin)throw err(403,'wrong_origin');
-      const d=redeem(code,kind);return write(res,201,{id:d.id,member:d.member,...(kind==='watch'?{token:d.token}:{})},kind==='pwa'?{'Set-Cookie':cookie(d.token)}:{});
+      const d=redeem(code,kind);return write(res,201,{id:d.id,member:d.member},{'Set-Cookie':cookie(d.token)});
     }
+    if(method==='POST'&&p==='/api/v1/pair/challenge'){limit('pair-new:'+clientIp(req),5,15*60000);limit('pair-new',20,15*60000);return write(res,201,pairChallenge());}
+    if(method==='POST'&&p==='/api/v1/pair/poll'){limit('pair-poll:'+clientIp(req),400,15*60000);const {id,secret:s}=await json(req);if(typeof id==='string')limit('pair-poll-id:'+id,300,6*60000);return write(res,200,pairPoll(id,s));}
     const d=auth(req),m=d.member;if(mutation&&d.kind==='pwa'&&req.headers.origin!==origin)throw err(403,'wrong_origin');
     if(method==='GET'&&p==='/api/v1/me')return write(res,200,{id:d.id,member:m,label:label(m),recipients:allowed(m),expires:d.expires,push:!!q('SELECT 1 FROM subscriptions WHERE device=?').get(d.id)});
+    if(method==='POST'&&p==='/api/v1/pair/authorize'){
+      if(!parent(m)||d.kind!=='pwa')throw err(403,'parent_only');limit('pair-auth:'+d.id,10,15*60000);limit('pair-auth',30,15*60000);
+      const {code}=await json(req),r=pairAuthorize(code);if(r.wrong)throw err(r.locked?423:403,r.locked?'pairing_locked':'invalid_code');return write(res,200,{ok:true});
+    }
     if(method==='POST'&&p==='/api/v1/invites'){if(!parent(m))throw err(403,'parent_only');limit('invite:'+d.id,10,DAY);const {member}=await json(req);return write(res,201,{code:invite(member),expires:now()+15*60000});}
     if(method==='GET'&&p==='/api/v1/devices'){if(!parent(m))throw err(403,'parent_only');return write(res,200,{devices:q('SELECT id,member,kind,expires,created,revoked,EXISTS(SELECT 1 FROM subscriptions WHERE device=devices.id) AS push FROM devices ORDER BY created DESC').all()});}
     if(method==='DELETE'&&p==='/api/v1/session'){revoke(d.id);return write(res,200,{ok:true},{'Set-Cookie':cookie('',0)});}

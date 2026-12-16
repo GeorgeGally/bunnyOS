@@ -137,8 +137,8 @@ internal fun TalkPage(ctx:PageContext){
     var notes by remember{mutableStateOf(notesFrom(store.snapshot()))}
     var recipient by remember{mutableStateOf("parent-a")}
     var inbox by remember{mutableStateOf(false)}
-    var setup by remember{mutableStateOf(false)}
-    var code by remember{mutableStateOf("")}
+    var challenge by remember{mutableStateOf<TalkChallenge?>(null)}
+    var leftSec by remember{mutableIntStateOf(0)}
     var recording by remember{mutableStateOf(false)}
     var holdMode by remember{mutableStateOf(false)}
     var draft by remember{mutableStateOf<ByteArray?>(null)}
@@ -209,6 +209,30 @@ internal fun TalkPage(ctx:PageContext){
     LaunchedEffect(available){
         if(available){TalkJobs.resume(context);TalkJobs.push(context);refresh()}else cancel()
     }
+    LaunchedEffect(challenge?.id,available){
+        val c=challenge?:return@LaunchedEffect
+        if(!available){challenge=null;return@LaunchedEffect}
+        val end=SystemClock.elapsedRealtime()+c.ttlMs;var lastPoll=0L
+        while(true){
+            val now=SystemClock.elapsedRealtime();val left=end-now
+            if(left<=0){challenge=null;status="Code expired";break}
+            leftSec=((left+999)/1000).toInt()
+            if(now-lastPoll>=2000){
+                lastPoll=now
+                try{
+                    when(val r=withContext(Dispatchers.IO){TalkApi.poll(c).also{if(it is TalkPoll.Paired)store.setIdentity(it.identity)}}){
+                        is TalkPoll.Paired->{identity=r.identity;challenge=null;status="Paired";TalkJobs.push(context);refresh()
+                            if(Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            break}
+                        TalkPoll.Locked->{challenge=null;status="Too many wrong tries";break}
+                        is TalkPoll.Waiting->{}
+                    }
+                }catch(e:TalkHttp){if(e.status==404){challenge=null;status="Code expired";break}else if(e.status==429){delay(4000)}}
+                catch(_:Exception){}
+            }
+            delay(500)
+        }
+    }
     LaunchedEffect(revision,available){if(available&&revision>0)refresh()}
     LaunchedEffect(available,identity?.id){
         if(available&&identity!=null){
@@ -229,16 +253,22 @@ internal fun TalkPage(ctx:PageContext){
             Words("BUNNY TALK",10,muted,true)
             if(!TalkApi.configured()){Spacer(Modifier.height(12.dp));Words("Family setup needed",17,bold=true);Words("Ask a parent",12,muted);return@Column}
             if(identity==null){
-                Words("Connect with family",16,bold=true)
-                if(!setup){Pill("Parent setup",pink){setup=true}}else{
-                    Words("Parent invitation code",11,muted)
-                    BasicTextField(code,{code=it.lowercase().filter{c->c in '0'..'9'||c in 'a'..'f'}.take(32)},Modifier.fillMaxWidth().background(Color.White,RoundedCornerShape(8.dp)).padding(7.dp),textStyle=TextStyle(color=ink,fontSize=12.sp),singleLine=true)
-                    Pill("Connect",pink,code.length==32&&!busy){
-                        busy=true;val invite=code;code=""
-                        scope.launch{try{val who=withContext(Dispatchers.IO){TalkApi.pair(invite).also{store.setIdentity(it)}};identity=who;setup=false;status="Connected";TalkJobs.push(context);if(Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)notify.launch(Manifest.permission.POST_NOTIFICATIONS)}
-                        catch(_:Exception){status="Invitation failed"}finally{busy=false;if(identity!=null)refresh()}}
+                val c=challenge
+                if(c==null){
+                    Words("Pair with family",16,bold=true)
+                    Spacer(Modifier.height(10.dp))
+                    Pill("Pair",pink,!busy){
+                        busy=true;status=""
+                        scope.launch{try{challenge=withContext(Dispatchers.IO){TalkApi.challenge()}}
+                        catch(e:TalkHttp){status=if(e.status==429)"Try again in a few minutes" else "Could not get a code"}
+                        catch(_:Exception){status="Offline"}finally{busy=false}}
                     }
-                    Pill("Back"){setup=false;code=""}
+                }else{
+                    Words(c.code.substring(0,3)+" "+c.code.substring(3),34,bold=true)
+                    Words("%d:%02d".format(leftSec/60,leftSec%60),13,muted)
+                    Words("Enter it on a parent phone",11,muted)
+                    Spacer(Modifier.height(10.dp))
+                    Pill("Cancel"){challenge=null;status=""}
                 }
             }else if(inbox){
                 Words("Voice notes",17,bold=true);Pill("Talk",pink){inbox=false;audio.cancel()}

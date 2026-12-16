@@ -30,14 +30,23 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
  let browser;
  try{
    await listen(app.server,18802);await listen(proxy,18801);
-   const code=app.invite('parent-a'),childCode=app.invite('child');
-   const child=await call('enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:childCode,kind:'watch'})});assert.equal(child.status,201);const {token}=JSON.parse(child.body.toString());
+   const code=app.invite('parent-a');
    browser=await chromium.launch({channel:'chrome',headless:true,args:['--ignore-certificate-errors','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required']});
    const context=await browser.newContext({ignoreHTTPSErrors:true,permissions:['microphone']});
    const page=await context.newPage();await page.goto(origin+'/app/');
    await page.locator('#code').fill(code);await page.locator('#enroll-form button').click();
    await page.locator('#family').waitFor({state:'visible'});
    await page.evaluate(()=>navigator.serviceWorker.ready);
+   // Watch pairing: the watch shows a 6-digit code, the parent adds it in Settings.
+   const pairing=await call('pair/challenge',{method:'POST'});assert.equal(pairing.status,201);const challenge=JSON.parse(pairing.body.toString());
+   await page.locator('#settings').click();
+   await page.locator('#pair-code').fill('000000'===challenge.code?'111111':'000000');await page.locator('#pair-form button').click();
+   await page.waitForFunction(()=>document.getElementById('status').textContent.includes('not right'));
+   await page.locator('#pair-code').fill(challenge.code);await page.locator('#pair-form button').click();
+   await page.waitForFunction(()=>document.getElementById('status').textContent.includes('Watch added'));
+   const collected=await call('pair/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:challenge.id,secret:challenge.secret})});
+   assert.equal(collected.status,200);const {token}=JSON.parse(collected.body.toString());assert.match(token,/^[a-f0-9]{64}$/);
+   await page.locator('#settings').click();
    await page.locator('#record').click();
    await page.waitForFunction(()=>document.getElementById('duration').textContent.includes('/ 30 sec'));
    await page.waitForTimeout(1200);await page.locator('#record').click();

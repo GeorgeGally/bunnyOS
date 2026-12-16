@@ -15,15 +15,24 @@ test('real audio normalization, private family exchange, durable push, enrollmen
  const close=()=>new Promise(r=>app.server.close(r));
  const call=(path,auth={},opts={})=>fetch(url+'/api/v1/'+path,{...opts,headers:{Connection:'close',...auth,...opts.headers}});
  const json=(method,data)=>({method,headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(data)});
- const enroll=async(member,kind)=>{const code=app.invite(member),response=await call('enroll',{},json('POST',{code,kind}));assert.equal(response.status,201);const d=await response.json();
-   assert.equal((await call('enroll',{},json('POST',{code,kind}))).status,401);return {id:d.id,auth:kind==='watch'?{Authorization:'Bearer '+d.token}:{Cookie:response.headers.get('set-cookie').split(';')[0],Origin:origin}};};
+ const enroll=async(member)=>{const code=app.invite(member),response=await call('enroll',{},json('POST',{code,kind:'pwa'}));assert.equal(response.status,201);const d=await response.json();
+   assert.equal((await call('enroll',{},json('POST',{code,kind:'pwa'}))).status,401);return {id:d.id,auth:{Cookie:response.headers.get('set-cookie').split(';')[0],Origin:origin}};};
+ const challenge=async()=>{const r=await call('pair/challenge',{},{method:'POST'});assert.equal(r.status,201);return r.json();};
+ const poll=async c=>{const r=await call('pair/poll',{},json('POST',{id:c.id,secret:c.secret}));return {http:r.status,...await r.json()};};
+ const pairWatch=async parent=>{const c=await challenge();assert.match(c.code,/^[0-9]{6}$/);assert.equal(c.ttlMs,300000);assert.equal((await poll(c)).status,'pending');
+   assert.equal((await call('pair/authorize',parent.auth,json('POST',{code:c.code}))).status,200);
+   const done=await poll(c);assert.equal(done.status,'paired');assert.equal(done.member,'child');assert.equal((await poll(c)).error,'pair_expired');
+   return {id:done.id,auth:{Authorization:'Bearer '+done.token}};};
  const send=(who,recipients,id,bytes=tone())=>call('messages',who.auth,{method:'POST',headers:{'Content-Type':'audio/wav','X-Client-Id':id,'X-Recipients':recipients},body:bytes});
  try{
- await start();const a=await enroll('parent-a','pwa'),b=await enroll('parent-b','pwa'),child=await enroll('child','watch');
+ await start();const a=await enroll('parent-a'),b=await enroll('parent-b'),child=await pairWatch(a);
  assert.equal((await call('messages')).status,401);
  assert.equal((await call('invites',child.auth,json('POST',{member:'parent-a'}))).status,403);
  assert.equal((await call('devices',child.auth)).status,403);
- assert.equal((await call('invites',{Cookie:a.auth.Cookie},json('POST',{member:'child'}))).status,201);
+ assert.equal((await call('invites',a.auth,json('POST',{member:'parent-b'}))).status,201);
+ assert.equal((await call('invites',a.auth,json('POST',{member:'child'}))).status,400);
+ assert.throws(()=>app.invite('child'));
+ assert.equal((await call('enroll',{},json('POST',{code:app.invite('parent-a'),kind:'watch'}))).status,401);
  assert.equal((await call('invites',{Cookie:a.auth.Cookie},{method:'POST',headers:{Origin:'https://evil.test','Content-Type':'application/json'},body:'{"member":"child"}'})).status,403);
  const sub={endpoint:'https://web.push.apple.com/abc123',keys:{p256dh:randomBytes(65).toString('base64url'),auth:randomBytes(16).toString('base64url')}};
  assert.throws(()=>validateSubscription({...sub,endpoint:'https://127.0.0.1/x'}));
@@ -78,4 +87,49 @@ test('normalizes the actual browser and watch containers; rejects overlong audio
    const long=join(dir,'long.wav');execFileSync('ffmpeg',['-nostdin','-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=16000','-t','40','-y',long]);
    await assert.rejects(normalize(readFileSync(long),'audio/wav'),e=>e.status===422);
  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('watch pairing: short code, parent authorisation, single use, expiry, lockout and rate limits',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'pairing-')),origin='https://127.0.0.1:18789',url='http://127.0.0.1:18789';
+ let t=Date.now();const app=createFamily({dbPath:join(dir,'family.sqlite'),key:randomBytes(32),origin,normalize,deliver:async()=>{},now:()=>t,autoWorker:false});
+ await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18789,'127.0.0.1',r);});
+ const call=(path,auth={},opts={})=>fetch(url+'/api/v1/'+path,{...opts,headers:{Connection:'close',...auth,...opts.headers}});
+ const json=(method,data)=>({method,headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(data)});
+ const parent=async m=>{const r=await call('enroll',{},json('POST',{code:app.invite(m),kind:'pwa'}));assert.equal(r.status,201);return {Cookie:r.headers.get('set-cookie').split(';')[0],Origin:origin};};
+ const challenge=async(ip='10.0.0.1')=>{const r=await call('pair/challenge',{'X-Forwarded-For':ip},{method:'POST'});return {http:r.status,...await r.json()};};
+ const poll=async(c,secret=c.secret)=>{const r=await call('pair/poll',{},json('POST',{id:c.id,secret}));return {http:r.status,...await r.json()};};
+ const authorize=async(who,code)=>{const r=await call('pair/authorize',who,json('POST',{code}));return {http:r.status,...await r.json()};};
+ try{
+  const a=await parent('parent-a'),b=await parent('parent-b');
+  let c=await challenge();assert.equal(c.http,201);assert.match(c.code,/^[0-9]{6}$/);assert.match(c.secret,/^[a-f0-9]{64}$/);assert.equal(c.ttlMs,300000);
+  assert.equal((await call('pair/authorize',{},json('POST',{code:c.code}))).status,401);
+  // A wrong secret learns nothing and does not consume the challenge.
+  assert.equal((await poll(c,'0'.repeat(64))).http,404);assert.equal((await poll(c)).status,'pending');
+  // A new challenge replaces the open one: only one is open at a time.
+  const second=await challenge('10.0.0.2');assert.equal((await poll(c)).http,404);assert.equal((await poll(second)).status,'pending');
+  // Malformed and wrong codes are refused; the right one pairs once and the token works as the watch.
+  assert.equal((await authorize(a,'abc')).http,400);
+  const wrong=second.code==='000000'?'111111':'000000';assert.equal((await authorize(a,wrong)).error,'invalid_code');
+  assert.equal((await authorize(b,second.code)).http,200);
+  const paired=await poll(second);assert.equal(paired.status,'paired');assert.equal(paired.member,'child');assert.match(paired.token,/^[a-f0-9]{64}$/);
+  assert.equal((await call('me',{Authorization:'Bearer '+paired.token})).status,200);
+  assert.equal((await poll(second)).http,404);
+  assert.equal((await authorize(a,second.code)).error,'no_pairing');
+  // A watch cannot authorise another watch.
+  const third=await challenge('10.0.0.5');assert.equal((await call('pair/authorize',{Authorization:'Bearer '+paired.token},json('POST',{code:third.code}))).status,403);
+  // Expiry after five minutes; an authorised but uncollected watch is revoked with it.
+  const stale=await challenge('10.0.0.3');assert.equal((await authorize(a,stale.code)).http,200);
+  t+=5*60000+1;app.cleanup();assert.equal((await poll(stale)).http,404);
+  const children=(await(await call('devices',a)).json()).devices.filter(d=>d.member==='child');assert.equal(children.length,2);assert.equal(children.filter(d=>!d.revoked).length,1);
+  // Five wrong tries lock the challenge, even for the right code.
+  const locked=await challenge('10.0.0.4');const bad=locked.code==='123456'?'654321':'123456';
+  for(let i=0;i<4;i++)assert.equal((await authorize(a,bad)).error,'invalid_code');
+  assert.equal((await authorize(a,bad)).error,'pairing_locked');assert.equal((await authorize(a,locked.code)).error,'pairing_locked');
+  assert.equal((await poll(locked)).status,'locked');
+  // Challenge creation is limited per address and overall.
+  for(let i=0;i<5;i++)assert.equal((await challenge('10.0.1.1')).http,201);
+  assert.equal((await challenge('10.0.1.1')).http,429);
+  for(let i=0;i<20;i++)if((await challenge('10.0.2.'+i)).http===429)break;
+  assert.equal((await challenge('10.0.3.1')).http,429);
+ }finally{await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true,force:true});}
 });

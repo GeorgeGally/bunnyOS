@@ -98,8 +98,24 @@ internal object TalkApi {
             }
         }finally{c.disconnect()}
     }
-    fun pair(code:String):TalkIdentity {
-        val j=JSONObject(String(request("enroll",method="POST",data=JSONObject().put("code",code).put("kind","watch").toString().toByteArray()),Charsets.UTF_8))
-        check(j.getString("member")=="child");return TalkIdentity(j.getString("id"),j.getString("token"))
+    fun challenge():TalkChallenge = parseChallenge(String(request("pair/challenge",method="POST",data=ByteArray(0)),Charsets.UTF_8))
+    fun poll(c:TalkChallenge):TalkPoll = parsePoll(String(request("pair/poll",method="POST",data=JSONObject().put("id",c.id).put("secret",c.secret).toString().toByteArray()),Charsets.UTF_8))
+}
+internal data class TalkChallenge(val id:String,val code:String,val secret:String,val ttlMs:Long)
+internal sealed interface TalkPoll {
+    data class Waiting(val ttlMs:Long):TalkPoll
+    data class Paired(val identity:TalkIdentity):TalkPoll
+    data object Locked:TalkPoll
+}
+internal fun parseChallenge(raw:String):TalkChallenge {
+    val j=JSONObject(raw);val code=j.getString("code");require(Regex("^[0-9]{6}$").matches(code))
+    return TalkChallenge(j.getString("id"),code,j.getString("secret"),j.getLong("ttlMs"))
+}
+internal fun parsePoll(raw:String):TalkPoll {
+    val j=JSONObject(raw)
+    return when(j.getString("status")){
+        "paired"->{check(j.getString("member")=="child");TalkPoll.Paired(TalkIdentity(j.getString("id"),j.getString("token")))}
+        "locked"->TalkPoll.Locked
+        else->TalkPoll.Waiting(j.optLong("ttlMs",0))
     }
 }
