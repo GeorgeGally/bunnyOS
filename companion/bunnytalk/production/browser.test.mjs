@@ -32,7 +32,7 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
    await listen(app.server,18802);await listen(proxy,18801);
    const code=app.invite('parent-a'),childCode=app.invite('child');
    const child=await call('enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:childCode,kind:'watch'})});assert.equal(child.status,201);const {token}=JSON.parse(child.body.toString());
-   browser=await chromium.launch({headless:true,args:['--ignore-certificate-errors','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required']});
+   browser=await chromium.launch({channel:'chrome',headless:true,args:['--ignore-certificate-errors','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required']});
    const context=await browser.newContext({ignoreHTTPSErrors:true,permissions:['microphone']});
    const page=await context.newPage();await page.goto(origin+'/app/');
    await page.locator('#code').fill(code);await page.locator('#enroll-form button').click();
