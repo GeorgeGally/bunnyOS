@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
         applyDemoExtras(intent)
         openLittleNotes(intent)
         if (intent.action == OPEN_CLOCK) showClock()
+        if (intent.action == OPEN_BUNNYTALK) showBunnyTalk()
         setContent {
             Box(Modifier.fillMaxSize()) {
                 if (ambient) AmbientClock(ambientTick)
@@ -202,6 +203,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         setImmersive()
         if (intent.action == OPEN_CLOCK) { showClock(); return }
+        if (intent.action == OPEN_BUNNYTALK) { showBunnyTalk(); return }
         // On the watch the side button reaches bunnyOS as a HOME intent (sent by the system, or by
         // the button-protection service). If bunnyOS is already in front, that means "next app".
         // the debug side-button prototype asks for the next app this way
@@ -228,6 +230,11 @@ class MainActivity : ComponentActivity() {
 
     internal fun showClock() {
         pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.pages.indexOfFirst { it.id == "clock" })
+    }
+
+    private fun showBunnyTalk() {
+        val index = PageRegistry.pages.indexOfFirst { it.id == "bunnytalk" }
+        if (index >= 0) pageRequest = PageRequest(pageRequest.seq + 1, index)
     }
 
     private fun isSideButton(keyCode: Int) = keyCode == KeyEvent.KEYCODE_STEM_PRIMARY ||
@@ -300,6 +307,7 @@ class MainActivity : ComponentActivity() {
 
         internal const val OPEN_LITTLE_NOTES = "com.bunnyos.OPEN_LITTLE_NOTES"
         internal const val OPEN_CLOCK = "com.bunnyos.OPEN_CLOCK"
+        internal const val OPEN_BUNNYTALK = "com.bunnyos.OPEN_BUNNYTALK"
         private const val TAG = "bunnyOS.nav"
         private const val LONG_PRESS_MS = 450L
     }
