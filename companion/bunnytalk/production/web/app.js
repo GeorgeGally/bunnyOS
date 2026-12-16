@@ -159,7 +159,7 @@ function showNotes(notes,e){
   const key=JSON.stringify(notes.map(n=>[n.id,unreadOf(n),n.receipts.map(r=>[r.recipient,r.received,r.listened])]));
   if(key!==lastNotes){
     lastNotes=key;
-    $('notes').replaceChildren(...notes.map(n=>{
+    const build=n=>{
       const own=n.sender===me.member,a=mk('article',own?'own':'in'),bub=mk('button','bubble'),pl=mk('span','play'),st=mk('span','stack'),len=mk('b',null,lenOf(n.durationMs)),tm=mk('small');
       pl.append(ico('i-play',24));tm.append(mk('span',null,stamp(n.created)));
       if(own){const r=n.receipts[0],state=r?.listened?'heard':r?.received?'got':'sent',rc=ico(state==='sent'?'i-check':'i-checks',16,'ico rc'+(state==='heard'?' heard':''));rc.setAttribute('role','img');rc.removeAttribute('aria-hidden');rc.setAttribute('aria-label',state==='heard'?'Listened':state==='got'?'Received':'Sent');tm.append(rc);}
@@ -171,7 +171,22 @@ function showNotes(notes,e){
       if(freshIds.has(n.id)&&visible){a.classList.add('fresh');freshIds.delete(n.id);}
       if(own){const rm=mk('button','del');rm.setAttribute('aria-label','Delete this voice note for everyone');rm.append(ico('i-trash',22));armed(rm,async()=>{try{await api('messages/'+n.id,{method:'DELETE'});await sync();}catch(x){status(x.message);}});a.append(rm);}
       return a;
-    }));
+    };
+    // Reconcile by note id: a sync must never replace the bubble that is playing, nor move the page.
+    const box=$('notes'),x=window.scrollX,y=window.scrollY,have=new Map();let deferred=false;
+    for(const c of [...box.children]){if(c.dataset.note)have.set(c.dataset.note,c);else c.remove();}
+    const ids=new Set(notes.map(n=>n.id));
+    for(const [id,c] of have)if(!ids.has(id)){c.remove();have.delete(id);}
+    let prev=null;
+    for(const n of notes){
+      const sig=JSON.stringify([unreadOf(n),n.receipts.map(r=>[r.recipient,r.received,r.listened])]);let c=have.get(n.id);
+      if(c&&c._sig!==sig){if(playingId===n.id)deferred=true;else{const f=build(n);f._sig=sig;c.replaceWith(f);c=f;}}
+      else if(!c){c=build(n);c._sig=sig;}
+      const want=prev?prev.nextSibling:box.firstChild;if(c!==want)box.insertBefore(c,want);
+      prev=c;
+    }
+    if(deferred)lastNotes='';
+    if((window.scrollX!==x||window.scrollY!==y)&&!pendingTarget)window.scrollTo(x,y);
     if(!notes.length){const d=mk('div','empty'),g=mk('div','ghost');g.append(face('child'),mk('span'));d.append(g);$('notes').append(d);}
     if(playingId)setPlaying(playingId);
   }
