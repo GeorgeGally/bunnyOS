@@ -258,6 +258,21 @@ internal fun TalkPage(ctx:PageContext){
         }
     }
     LaunchedEffect(revision,available){if(available&&revision>0)refresh()}
+    // no push on every watch: ask again while the page is on show, never while hidden or the screen is off
+    LaunchedEffect(available,identity?.id){
+        while(available&&identity!=null){delay(TalkSync.POLL_MS);refresh()}
+    }
+    var peekLift by remember{mutableFloatStateOf(0f)}
+    val peeking=available&&!inbox&&notes.isNotEmpty()&&!recording
+    LaunchedEffect(peeking){
+        peekLift=0f
+        while(peeking){
+            delay(InboxPeek.HOP_EVERY_MS)
+            val start=SystemClock.elapsedRealtime()
+            while(true){val p=(SystemClock.elapsedRealtime()-start)/InboxPeek.HOP_MS.toFloat();if(p>=1f)break;peekLift=InboxPeek.lift(p);withFrameNanos{}}
+            peekLift=0f
+        }
+    }
     LaunchedEffect(available,identity?.id){
         if(available&&identity!=null){
             WorkManager.getInstance(context).getWorkInfosByTagFlow(TalkJobs.TAG).collect{
@@ -284,7 +299,7 @@ internal fun TalkPage(ctx:PageContext){
             }
         }catch(_:Exception){status="Unable to play offline"}finally{busy=false}}
     }
-    val unread=notes.firstOrNull{it.sender!="child"&&!it.listened}
+    val unread=oldestUnread(notes)
     val unreadCount=notes.count{it.sender!="child"&&!it.listened}
     val demo by produceState<String?>(null){if(BuildConfig.DEBUG)while(true){value=runCatching{File(context.filesDir,"talk-demo").readText().trim()}.getOrNull();delay(400)}}
     val animate=available&&(recording||undoId!=null||unread!=null||playingId!=null)||demo!=null
@@ -298,21 +313,25 @@ internal fun TalkPage(ctx:PageContext){
     val beginNow by rememberUpdatedState<(Boolean)->Boolean>({begin(it)})
     val stopNow by rememberUpdatedState<(Boolean)->Unit>({stopCapture(it)})
     val cancelNow by rememberUpdatedState<()->Unit>({cancel()})
-    val waitingNow by rememberUpdatedState<()->Boolean>({unread!=null||playingId!=null})
-    val playNow by rememberUpdatedState<()->Unit>({(notes.firstOrNull{it.id==playingId}?:unread)?.let(::play)})
+    val tapNow by rememberUpdatedState<()->Unit>({
+        when(TalkTap.onTap(playing=playingId!=null,hasUnread=unread!=null)){
+            TalkTap.Action.STOP->{audio.stopPlayer();playingId=null}
+            TalkTap.Action.PLAY_OLDEST_UNREAD->unread?.let(::play)
+            TalkTap.Action.NOTHING->{}
+        }
+    })
     val gesture=Modifier.pointerInput(Unit){awaitEachGesture{
         val down=awaitFirstDown(requireUnconsumed=false)
-        if(waitingNow()){
-            var result=0
-            var up:androidx.compose.ui.input.pointer.PointerInputChange?=null
-            withTimeoutOrNull(260){up=waitForUpOrCancellation();result=if(up!=null)1 else 2}
-            if(result==1){
-                val u=up!!;val d=u.position-down.position
-                if(InboxSwipe.opens(d.x,d.y,u.uptimeMillis-down.uptimeMillis,swipePx))openNow() else playNow()
-                return@awaitEachGesture
-            }
-            if(result==2)return@awaitEachGesture
+        // a short tap is never a recording: wait out the hold time before the microphone opens
+        var result=0
+        var up:androidx.compose.ui.input.pointer.PointerInputChange?=null
+        withTimeoutOrNull(TalkTap.HOLD_MS){up=waitForUpOrCancellation();result=if(up!=null)1 else 2}
+        if(result==1){
+            val u=up!!;val d=u.position-down.position
+            if(InboxSwipe.opens(d.x,d.y,u.uptimeMillis-down.uptimeMillis,swipePx))openNow() else tapNow()
+            return@awaitEachGesture
         }
+        if(result==2)return@awaitEachGesture
         if(!beginNow(true))return@awaitEachGesture
         var away=false;var released=false;var swiped=false
         try{
@@ -334,7 +353,7 @@ internal fun TalkPage(ctx:PageContext){
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;identity==null->if(challenge==null)TalkMode.PAIR else TalkMode.CODE;inbox->TalkMode.INBOX;else->TalkMode.HOME},
         recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
-        unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),playing=playingId!=null,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
+        unread=unread,unreadCount=unreadCount,peekLift=peekLift,hasNotes=notes.isNotEmpty(),playing=playingId!=null,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
         undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},

@@ -74,6 +74,8 @@ internal data class TalkUi(
     val busy: Boolean = false,
     val error: Boolean = false,
     val unreadCount: Int = 0,
+    /** 0..1 hop of the peeking bubble at the bottom edge. */
+    val peekLift: Float = 0f,
     /** Always-on display: dim, no orange, the grille still. */
     val ambient: Boolean = false,
 )
@@ -186,7 +188,12 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
             }
             TalkMode.INBOX -> Inbox(ui, a, s)
             TalkMode.HOME -> {
-                GrilleFace(ui, t, centred)
+                val peek = InboxPeek.visible(ui)
+                GrilleFace(ui, t, centred, extras = if (peek) { c, d -> peekBubble(c, d, ui.unreadCount > 0, ui.peekLift) } else { _, _ -> })
+                if (peek) {
+                    val hit = s * .22f
+                    Box(place(.5f, .93f, hit).size(hit).semantics { contentDescription = "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
+                }
                 val area = s * .72f
                 Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
                 val slot = maxOf(48.dp, s * .14f)
@@ -280,20 +287,30 @@ private fun Modifier.swipeDownToLeave(atTop: () -> Boolean, threshold: Float, le
 }
 
 /** One round message: a ball with a mini grille of dots that dance while it plays, the sender's face on its edge, an orange dot when unheard. */
-private fun DrawScope.bubble(n: TalkNote?, playing: Boolean, unheard: Boolean, asking: Boolean, levels: List<Float>) {
-    val b = size.width; val c = center; val r = b * .46f
+private fun DrawScope.bubble(
+    n: TalkNote?, playing: Boolean, unheard: Boolean, asking: Boolean, levels: List<Float>,
+    c: Offset = center, b: Float = size.width, grey: Boolean = n == null || n.sender == "child",
+) {
+    val r = b * .46f; val o = c - Offset(b / 2, b / 2)
     val own = n?.sender == "child"
     ball(c, r, Color.White, Color(0xFFF4EBDD), Color(0xFFD9CCBA))
     val dotR = b * .03f; val gap = b * .105f
     fun dot(x: Float, y: Float, ring: Float) {
         val k = if (playing) Grille.rippleScale(Grille.levelAt(levels, ring)) else 1f
-        drawCircle(if (n == null || own) Color(0xFFA79D95) else Color(0xFF2B2427), dotR * k, c + Offset(x, y))
+        drawCircle(if (grey) Color(0xFFA79D95) else Color(0xFF2B2427), dotR * k, c + Offset(x, y))
     }
     dot(0f, 0f, 0f)
     for (k in 0 until 6) { val t = k * PI.toFloat() / 3f; dot(cos(t) * gap, sin(t) * gap, .5f) }
     for (k in 0 until 12) { val t = k * PI.toFloat() / 6f; dot(cos(t) * gap * 2f, sin(t) * gap * 2f, 1f) }
     if (playing) drawCircle(toyOrange, r * 1.04f, c, style = Stroke(b * .02f))
-    if (n != null && !own) withTransform({ translate(b * .2f, b * .2f) }) { person(n.sender == "parent-b", Offset.Zero, b * .13f) }
-    if (unheard) drawCircle(toyOrange, b * .05f, Offset(b * .8f, b * .2f))
+    if (n != null && !own) withTransform({ translate(o.x + b * .2f, o.y + b * .2f) }) { person(n.sender == "parent-b", Offset.Zero, b * .13f) }
+    if (unheard) drawCircle(toyOrange, b * .05f, o + Offset(b * .8f, b * .2f))
     if (asking) { drawCircle(Color(0xEEFFF9EF), r * .8f, c); withTransform({ translate(c.x, c.y); scale(r * .8f, r * .8f, Offset.Zero) }) { trashGlyph() } }
+}
+
+/** Just the top of a round mini-grille bubble over the bottom edge of the disc: old messages are there. [lift] 0..1 is the little hop. */
+internal fun DrawScope.peekBubble(c: Offset, d: Float, unheard: Boolean, lift: Float) {
+    val b = d * InboxPeek.SIZE
+    val cy = c.y + d * (.5f + InboxPeek.CENTRE_BELOW_EDGE) - lift * d * InboxPeek.HOP
+    bubble(null, false, unheard, false, emptyList(), Offset(c.x, cy), b, grey = !unheard)
 }
