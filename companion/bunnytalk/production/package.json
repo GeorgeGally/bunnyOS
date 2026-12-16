@@ -1,0 +1,16 @@
+{
+  "name": "bunnytalk-family",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node --test family.test.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "13.4.0",
+    "web-push": "3.6.7"
+  }
+}
