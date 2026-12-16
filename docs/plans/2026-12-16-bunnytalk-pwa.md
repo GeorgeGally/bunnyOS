@@ -1,5 +1,14 @@
 # BunnyTalk — product and implementation plan
-**Date:** 2026-12-16 · **Status:** proposed, not implemented · **Companion:** [technical specification](../specs/2026-12-16-bunnytalk-pwa.md)
+**Date:** 2026-12-16 · **Status:** implementation committed; deployment and physical acceptance pending · **Companion:** [technical specification](../specs/2026-12-16-bunnytalk-pwa.md)
+
+## R3 implementation status — real family service
+The production implementation is now in `companion/bunnytalk/production` and `app/src/main/java/com/bunnyos/talk`. The local synthetic pilot is retained as a regression fixture, not the deployment entrypoint. See [deployment and acceptance runbook](../../companion/bunnytalk/production/README.md).
+
+Implemented: actual AAC/WebM voice capture and normalized audio, encrypted SQLite BLOBs, one-time enrollment, revocable device sessions, authenticated message/receipt/delete API, persistent notification jobs, FCM and Web Push adapters, native BunnyOS pager with hold/tap recording, Android Keystore outbox and one-shot WorkManager, parent installable PWA with encrypted IndexedDB outbox, offline reconnect, notification permissions, device admin, expiry, offline backup/key rotation/reset tools, and production startup gate for decoder sandbox.
+
+Implementation decisions: single private family and fixed role IDs; one-time 128-bit invitations instead of the two-screen challenge (adult issues code and enters it on watch); fixed 90-day credential expiry with fresh invitation rather than refresh rotation; bounded snapshots rather than cursor sync; exact HTTPS origin supplied at build time; the family page is appended to preserve existing pager indexes, hidden when unconfigured. Production server uses built-in Node HTTP + SQLite and narrowly scoped adapters. Browser draft encryption protects local storage, not against a compromised browser. Server audio encryption is not E2EE. Backups retain deleted data until expiry; live restore requires family reset absent a deletion ledger. Optional school schedules, face complication and urgent escalation are not release prerequisites; alerts default quiet on watch.
+
+Release gates are unchanged: real Firebase and VAPID credentials, HTTPS/DNS host, working Linux decoder isolation, actual Pixel Watch + iPhone + Android notification and audio proof, school Wi-Fi pilot, battery and privacy approval. Do not claim physical acceptance from CI. Keep PR draft until verification is complete. No credentials or real recordings in this public repository.
 
 ## R2 review — implementation corrections (2026-12-16)
 The direction is sound; the first specification over-engineers a three-person system and leaves several critical edge cases underspecified. These decisions supersede conflicting details below.
