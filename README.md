@@ -20,7 +20,7 @@ Not a conventional watch launcher: an original character, living graphical world
 - **Wear OS underneath; bunnyOS everywhere Bunny interacts.** AsteroidOS is not part of the plan.
 - **Offline-first fun**, parent-controlled connectivity and no public messaging/browser/social app surface.
 - **No flash or root in early stages.** Use non-destructive ADB tests first; no system-package removals without dependency assessment and rollback.
-- **YouTube Music is an integration, not an unrestricted streaming API.** Native local playback is the fallback for a unified music UI.
+- **YouTube Music is an integration, not an unrestricted streaming API.** Native local playback is the fallback for a unified music UI. Adding songs and pairing: [docs/music.md](docs/music.md).
 - **The local LLM is experimental.** Google demonstrates LiteRT-LM on Pixel Watch hardware, but our exact Pixel Watch 2 inference model and performance must be measured.
 - **Tracking is optional**, not a replacement for a tested child safety tracker.
 - **Physical-device evidence matters**: emulator passing does not prove microphone, media, ambient, crown, charging, battery, or location behavior.

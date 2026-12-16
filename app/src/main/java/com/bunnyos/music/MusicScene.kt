@@ -107,6 +107,11 @@ class MusicScene {
     private var rimShader: Shader? = null
     private val artShaders = HashMap<Bitmap, BitmapShader>()
 
+    /** Which source is showing, and the name of the one the switch text leads to; set by [MusicWorld]. */
+    var mode = MusicMode.DEMO
+    var nextLabel = ""
+    var onSwitch: () -> Unit = {}
+
     val isQueueOpen get() = queueOpen
     val isVolumeOpen get() = volumeOpen
 
@@ -166,6 +171,7 @@ class MusicScene {
             NEXT -> if (s.canNext) { lastAction = 1; source.next() }
             DISC -> { volumeOpen = true; vol.snap(readVolume()) }
             PILL -> { source.openMusic(context); haptic(true) }
+            SWITCH -> { onSwitch(); haptic(true) }
             VOLUME -> setVolumeAt(x, y, size)
             VOLUME_CLOSE -> volumeOpen = false
             ROW -> {
@@ -217,7 +223,11 @@ class MusicScene {
         }
         if (queueOpen) return ROW
         if (s.status != SourceStatus.READY || s.track == null) {
-            return if (abs(y - (c + r * PILL_Y)) < r * 0.2f && abs(x - c) < r * 0.5f) PILL else NONE
+            return when {
+                s.status != SourceStatus.NO_FILES && abs(y - (c + r * PILL_Y)) < r * 0.2f && abs(x - c) < r * 0.5f -> PILL
+                abs(y - (c + r * SWITCH_Y)) < r * 0.1f && abs(x - c) < r * 0.42f -> SWITCH
+                else -> NONE
+            }
         }
         fun near(px: Float, py: Float, rad: Float) = hypot(x - px, y - py) < rad
         return when {
@@ -649,18 +659,27 @@ class MusicScene {
         drawDisc(canvas, r, c, c + r * DISC_Y + bob, r * DISC_R, null, -8f + sin(t * 0.7f) * 4f, a, sleepy = true)
         when (s.status) {
             SourceStatus.NO_PERMISSION -> {
-                MusicType.draw(canvas, "Ask a grown-up", c, c + r * 0.1f, r * 0.14f, MusicType.Tone.INK, a)
-                MusicType.draw(canvas, "to switch on music", c, c + r * 0.29f, r * 0.1f, MusicType.Tone.SOFT, a)
+                MusicType.draw(canvas, "Allow access", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
+                MusicType.draw(canvas, "so bunnyOS can steer it", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.3f)
+                pill(canvas, r, c, c + r * PILL_Y, "Allow", a, discPress.x)
             }
             SourceStatus.NOT_INSTALLED -> {
-                MusicType.draw(canvas, "No music app", c, c + r * 0.1f, r * 0.14f, MusicType.Tone.INK, a)
-                MusicType.draw(canvas, "on this watch yet", c, c + r * 0.29f, r * 0.1f, MusicType.Tone.SOFT, a)
+                MusicType.draw(canvas, "Get the app", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
+                MusicType.draw(canvas, "YouTube Music, on the watch", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.3f)
+                pill(canvas, r, c, c + r * PILL_Y, "Install", a, discPress.x)
+            }
+            SourceStatus.NO_FILES -> {
+                MusicType.draw(canvas, "No songs yet", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
+                MusicType.draw(canvas, "Put files in the Music folder", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
+                MusicType.draw(canvas, "mp3  m4a  ogg  flac", c, c + r * 0.34f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
             }
             SourceStatus.READY -> {
-                MusicType.draw(canvas, "Nothing playing", c, c + r * TITLE_Y, r * 0.15f, MusicType.Tone.INK, a)
-                pill(canvas, r, c, c + r * PILL_Y, "Play music", a, discPress.x)
+                val youtube = mode == MusicMode.YOUTUBE
+                MusicType.draw(canvas, if (youtube) "Nothing playing" else mode.label, c, c + r * TITLE_Y, r * 0.15f, MusicType.Tone.INK, a, r * 1.3f)
+                pill(canvas, r, c, c + r * PILL_Y, if (youtube) "Open app" else "Play", a, discPress.x)
             }
         }
+        if (nextLabel.isNotEmpty()) MusicType.draw(canvas, nextLabel, c, c + r * SWITCH_Y, r * 0.085f, MusicType.Tone.SOFT, a * 0.9f, r * 0.8f)
     }
 
     /** The big friendly orange pill button with fat white words. */
@@ -784,6 +803,7 @@ class MusicScene {
         const val VOLUME = 5
         const val VOLUME_CLOSE = 6
         const val ROW = 7
+        const val SWITCH = 8
 
         private const val ICON_PLAY = 0
         private const val ICON_PAUSE = 1
@@ -800,7 +820,8 @@ class MusicScene {
         private const val PLAY_R = 0.175f
         private const val SIDE_R = 0.118f
         private const val SIDE_X = 0.43f
-        private const val PILL_Y = 0.42f
+        private const val PILL_Y = 0.48f
+        private const val SWITCH_Y = 0.79f
         private const val ROW_GAP = 0.58f
         /** Progress band: starts just left of the bottom and leaves a gap for the page dots. */
         private const val RING_START = 90f + 24f

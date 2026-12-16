@@ -1,0 +1,66 @@
+package com.bunnyos.music
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class TrackListTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test
+    fun onlyAudioFilesCount() {
+        listOf("a.mp3", "b.M4A", "c.ogg", "d.flac", "e.wav").forEach { assertTrue(it, TrackList.isAudio(it)) }
+        listOf("notes.txt", "cover.jpg", "song", ".hidden.mp3", "mp3").forEach { assertFalse(it, TrackList.isAudio(it)) }
+    }
+
+    @Test
+    fun filesComeBackInNameOrderIgnoringCase() {
+        listOf("b.mp3", "A.mp3", "c.txt", "C.flac").forEach { tmp.newFile(it) }
+        tmp.newFolder("d.mp3")
+        assertEquals(listOf("A.mp3", "b.mp3", "C.flac"), TrackList.audioFiles(tmp.root.listFiles()).map { it.name })
+        assertEquals(emptyList<String>(), TrackList.audioFiles(null).map { it.name })
+    }
+
+    @Test
+    fun fileNamesGiveTitleAndArtistWhenThereAreNoTags() {
+        assertEquals("Moon Bakery" to "Sleepy Orchestra", TrackList.namesFromFile("Sleepy Orchestra - Moon Bakery.mp3"))
+        assertEquals("pebble parade" to "", TrackList.namesFromFile("pebble_parade.ogg"))
+        assertEquals("- odd" to "", TrackList.namesFromFile("- odd.mp3"))
+    }
+
+    @Test
+    fun nextAndPreviousWrapRound() {
+        assertEquals(1, TrackList.nextIndex(0, 3))
+        assertEquals(0, TrackList.nextIndex(2, 3))
+        assertEquals(2, TrackList.previousIndex(0, 3))
+        assertEquals(-1, TrackList.nextIndex(0, 0))
+        assertEquals(0, TrackList.nextIndex(0, 1))
+    }
+
+    @Test
+    fun previousRestartsOnlyOnceTheSongIsUnderway() {
+        assertFalse(TrackList.previousRestarts(1_000L))
+        assertFalse(TrackList.previousRestarts(TrackList.RESTART_AFTER_MS))
+        assertTrue(TrackList.previousRestarts(TrackList.RESTART_AFTER_MS + 1))
+    }
+
+    @Test
+    fun resumeGoesToTheSavedSongOrTheFirst() {
+        val ids = listOf("a", "b", "c")
+        assertEquals(1, TrackList.resumeIndex(ids, "b"))
+        assertEquals(0, TrackList.resumeIndex(ids, "gone"))
+        assertEquals(0, TrackList.resumeIndex(ids, null))
+        assertEquals(-1, TrackList.resumeIndex(emptyList(), "b"))
+    }
+
+    @Test
+    fun savedPositionIsKeptUnlessItIsAtTheStartOrTheEnd() {
+        assertEquals(42_000L, TrackList.resumePosition(42_000L, 180_000L))
+        assertEquals(0L, TrackList.resumePosition(0L, 180_000L))
+        assertEquals(0L, TrackList.resumePosition(179_000L, 180_000L))
+        assertEquals(5_000L, TrackList.resumePosition(5_000L, 0L))
+    }
+}

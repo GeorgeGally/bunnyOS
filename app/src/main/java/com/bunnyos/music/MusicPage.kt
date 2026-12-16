@@ -18,6 +18,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.bunnyos.BuildConfig
 import com.bunnyos.face.rememberFrames
 import com.bunnyos.pages.PageContext
@@ -27,9 +30,12 @@ import kotlin.math.hypot
 object MusicWorld {
     val scene = MusicScene()
     val demo = DemoSource()
+    val mine = LocalSource()
     private var youtube: YouTubeMusicSource? = null
-    /** Which source the page talks to; chosen once from what is installed. */
+    /** Which source the page talks to; chosen once from what is on the watch, then by the switch text. */
     var source: MusicSource = demo
+        private set
+    var mode = MusicMode.DEMO
         private set
     private var chosen = false
     var context: Context? = null
@@ -49,11 +55,36 @@ object MusicWorld {
             runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(f * max), 0) }
                 .onFailure { Log.w(TAG, "volume refused", it) }
         }
+        scene.onSwitch = { switchMode() }
         if (!chosen) {
             chosen = true
-            // YouTube Music when it is on the watch; otherwise the bundled demo tunes.
-            source = if (YouTubeMusicSource.installed(app)) yt() else demo
+            // The last pick; else the songs on the watch, YouTube Music when it is installed, the demo tunes.
+            val saved = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODE, null)
+            use(MusicMode.initial(saved, LocalSource.hasSongs(app), YouTubeMusicSource.installed(app)))
         }
+        scene.mode = mode
+        scene.nextLabel = mode.next().label
+    }
+
+    private fun use(m: MusicMode) {
+        mode = m
+        source = when (m) {
+            MusicMode.DEMO -> demo
+            MusicMode.MINE -> mine
+            MusicMode.YOUTUBE -> youtube ?: yt()
+        }
+    }
+
+    /** The small switch text on the idle screens: demo tunes, my music, YouTube Music, round again. */
+    private fun switchMode() {
+        val app = context ?: return
+        source.pauseIfPlaying()
+        source.stop()
+        use(mode.next())
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, mode.key).apply()
+        source.start(app)
+        scene.mode = mode
+        scene.nextLabel = mode.next().label
     }
 
     private fun yt(pkg: String = YouTubeMusicSource.YT_MUSIC) =
@@ -66,7 +97,7 @@ object MusicWorld {
     /**
      * Debug-only staging for screenshots, e.g.
      * `adb shell am start -n com.bunnyos/.MainActivity --ei page 4 --es music demo --es musicstate playing --ef musicprogress 0.4`
-     * music: demo | yt (YouTube Music) | ytdemo (the YouTube path reading bunnyOS's own demo session)
+     * music: demo | mine (songs in the Music folder) | yt (YouTube Music) | ytdemo (the YouTube path reading bunnyOS's own demo session)
      * musicstate: empty | playing | paused; musictrack: 0..2; musictitle: replaces the title;
      * musicvolume: true opens the volume arc; musicqueue: N opens up-next on row N.
      */
@@ -75,11 +106,15 @@ object MusicWorld {
         val app = context ?: return
         intent.getStringExtra("music")?.let { which ->
             source.stop()
+            mode = if (which == "mine") MusicMode.MINE else if (which.startsWith("yt")) MusicMode.YOUTUBE else MusicMode.DEMO
             source = when (which) {
                 "yt" -> yt()
                 "ytdemo" -> { demo.start(app); yt(app.packageName) }
+                "mine" -> mine
                 else -> demo
             }
+            scene.mode = mode
+            scene.nextLabel = mode.next().label
             source.start(app)
         }
         intent.getStringExtra("musicstate")?.let { st ->
@@ -98,6 +133,8 @@ object MusicWorld {
     }
 
     private const val TAG = "bunnyOS.music"
+    private const val PREFS = "bunnyos_music"
+    private const val KEY_MODE = "mode"
 }
 
 /**
@@ -117,7 +154,14 @@ fun MusicPage(ctx: PageContext) {
     DisposableEffect(ctx.active) {
         val source = MusicWorld.source
         if (ctx.active) source.start(context)
-        onDispose { if (ctx.active) source.stop() }
+        // coming back from the Play Store or Settings: look again at what is installed and allowed
+        val owner = context as? LifecycleOwner
+        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME && ctx.active) MusicWorld.source.start(context) }
+        if (ctx.active) owner?.lifecycle?.addObserver(watch)
+        onDispose {
+            owner?.lifecycle?.removeObserver(watch)
+            if (ctx.active) source.stop()
+        }
     }
     val frame = rememberFrames(ctx.active) { dt -> scene.update(dt, MusicWorld.source.state) }
     Canvas(

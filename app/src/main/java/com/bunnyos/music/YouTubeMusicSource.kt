@@ -11,11 +11,9 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -151,27 +149,15 @@ class YouTubeMusicSource(
         c.transportControls.skipToQueueItem(item.queueId)
     }
 
+    /** The one button of each setup step: install the app, allow access, or open the app. */
     override fun openMusic(context: Context) {
-        val intent = when (state.status) {
-            SourceStatus.NO_PERMISSION -> accessSettings(context)
-            SourceStatus.NOT_INSTALLED -> null
-            SourceStatus.READY -> context.packageManager.getLaunchIntentForPackage(targetPackage)
+        val intent = when (SetupStep.of(state.status != SourceStatus.NOT_INSTALLED, state.status != SourceStatus.NO_PERMISSION, state.track != null)) {
+            SetupStep.INSTALL -> MusicLinks.playStore(context, targetPackage)
+            SetupStep.ACCESS -> MusicLinks.notificationAccess(context)
+            SetupStep.OPEN, SetupStep.READY -> context.packageManager.getLaunchIntentForPackage(targetPackage)
         } ?: return
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { Log.w(TAG, "could not open ${intent.action}", it) }
-    }
-
-    /** The notification-access screen for bunnyOS, if this watch's settings app has one. */
-    private fun accessSettings(context: Context): Intent? {
-        val pm = context.packageManager
-        val candidates = buildList {
-            if (Build.VERSION.SDK_INT >= 30) add(
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listenerComponent(context).flattenToString())
-            )
-            add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }
-        return candidates.firstOrNull { it.resolveActivity(pm) != null }
     }
 
     private fun installed(context: Context): Boolean = try {
