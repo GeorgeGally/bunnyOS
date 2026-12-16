@@ -26,8 +26,12 @@ internal const val MATH_RACE_TITLE = "Math Race"
 
 internal object MoonshotWorld {
     private const val COUNTDOWN_SECONDS = 3
-    private const val CRUISE_SPEED = 0.034f
-    private const val FINISH_BOOST_SPEED = 0.045f
+    /** Fastest the bunny runs while answers are queued, in laps per second: a lap takes at least 1/this seconds. */
+    private const val CRUISE_SPEED = 0.031f
+    /** Top speed of the short sprint after the last answer. */
+    private const val FINISH_BOOST_SPEED = 0.042f
+    /** After a wrong tap, taps are ignored for this long. */
+    const val WRONG_PAUSE_SECONDS = 0.6f
     private const val FINISH_BOOST_SECONDS = 1.65f
     private var finishBoostTime = 0f
     private const val ACCELERATION = 0.17f
@@ -52,6 +56,7 @@ internal object MoonshotWorld {
         }
     private var wrongChoice: Int? = null
     private var wrongReaction = 0f
+    private var wrongPause = 0f
 
     fun wrongReactionFor(choice: Int): Float = if (choice == wrongChoice) wrongReaction else 0f
     private var questions: List<MoonshotQuestion> = emptyList()
@@ -75,6 +80,7 @@ internal object MoonshotWorld {
             if (introTime >= COUNTDOWN_SECONDS) run = run.start()
             return
         }
+        wrongPause = (wrongPause - dt).coerceAtLeast(0f)
         if (racing) {
             run = run.tick((dt * 1_000f).toLong())
             if (racing) {
@@ -134,7 +140,7 @@ internal object MoonshotWorld {
     }
 
     fun pick(choice: Int) {
-        if (!racing) return
+        if (!racing || wrongPause > 0f) return
         val q = question() ?: return
         if (choice !in q.choices.indices) return
         val before = run
@@ -147,6 +153,7 @@ internal object MoonshotWorld {
         } else {
             wrongChoice = choice
             wrongReaction = 1f
+            wrongPause = WRONG_PAUSE_SECONDS
         }
     }
 
@@ -161,7 +168,7 @@ internal object MoonshotWorld {
             "racing" -> base.start().copy(questionIndex = base.level.questionCount - 2, elapsedMillis = 12_000)
             "fractions" -> base.start().copy(elapsedMillis = 7_000)
             "won" -> base.start().copy(questionIndex = base.level.questionCount, elapsedMillis = 30_000, phase = RacePhase.WON)
-            "lost" -> base.start().copy(questionIndex = 2, elapsedMillis = base.level.computerRaceMillis, phase = RacePhase.LOST)
+            "lost" -> base.start().let { it.copy(questionIndex = 2, elapsedMillis = it.raceMillis, phase = RacePhase.LOST) }
             else -> base
         })
     }
@@ -177,6 +184,13 @@ internal object MoonshotWorld {
         celebrationTime = 0f
         wrongChoice = null
         wrongReaction = 0f
+        wrongPause = 0f
+    }
+
+    /** Test only: a fresh race on [levelIndex] with the countdown already begun. */
+    internal fun debugRace(levelIndex: Int, seed: Int) {
+        atSplash = false
+        stage(MoonshotRun(seed = seed, levelIndex = levelIndex))
     }
 }
 

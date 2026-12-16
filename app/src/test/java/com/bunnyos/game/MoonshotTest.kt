@@ -59,24 +59,34 @@ class MoonshotTest {
     }
 
     @Test
-    fun computerKeepsMovingAndWinsWhenItsLapFinishesFirst() {
+    fun computerKeepsMovingAndWinsWhenItsRaceTimeRunsOut() {
         val ready = MoonshotRun(seed = 5, levelIndex = 2)
         assertEquals(ready, ready.tick(1_000))
-        var run = ready.start().tick(ready.level.computerLapMillis / 2)
-        assertEquals(0.5f, run.computerLaps, 0f)
-        assertEquals(0f, run.playerLaps, 0f)
-        run = run.tick(ready.level.computerLapMillis)
-        assertEquals(RacePhase.RACING, run.phase)
-        assertEquals(1.5f, run.computerLaps, 0f)
-        run = run.tick(ready.level.computerRaceMillis)
+        var run = ready.start()
+        assertEquals(0f, run.computerLaps, 0f)
+        var previous = 0f
+        while (run.phase == RacePhase.RACING) {
+            run = run.tick(250)
+            assertTrue(run.computerLaps >= previous)
+            previous = run.computerLaps
+        }
         assertEquals(RacePhase.LOST, run.phase)
-        assertEquals(3f, run.computerLaps, 0f)
+        assertEquals(run.raceMillis, run.elapsedMillis)
+        assertEquals(run.level.lapCount.toFloat(), run.computerLaps, 0.0001f)
         val question = run.level.questions(run.seed).first()
         assertEquals(run, run.pick(0, question.choices.indexOf(question.answer), question))
         val rematch = run.start()
         assertEquals(run.level, rematch.level)
         assertEquals(RacePhase.RACING, rematch.phase)
         assertEquals(0f, rematch.computerLaps, 0f)
+    }
+
+    @Test
+    fun theComputerRaceTimeVariesBySeedButStaysNearTheLevelTime() {
+        val times = (1..50).map { MoonshotRun(seed = it, levelIndex = 3).raceMillis }
+        assertTrue(times.distinct().size > 40)
+        val level = MoonshotLevel.FRACTIONS.computerRaceMillis
+        for (time in times) assertTrue(time in (level * 0.84).toLong()..(level * 1.16).toLong())
     }
 
     @Test
@@ -130,7 +140,7 @@ class MoonshotTest {
             assertTrue(MoonshotWorld.playerPosition in start..(start + 0.001f))
             repeat(124) { MoonshotWorld.update(0.016f) }
             val beforeSecondBoost = MoonshotWorld.playerPosition
-            assertTrue(beforeSecondBoost in (start + 0.059f)..(start + 0.071f))
+            assertTrue(beforeSecondBoost in (start + 0.052f)..(start + 0.065f))
             MoonshotWorld.update(0.016f)
             val atCruise = MoonshotWorld.playerPosition
             val cruiseStep = atCruise - beforeSecondBoost
@@ -151,7 +161,7 @@ class MoonshotTest {
             assertTrue(MoonshotWorld.playerPosition - previous > cruiseStep)
 
             val finish = MoonshotWorld.run.level.lapCount.toFloat()
-            repeat(410) {
+            repeat(700) {
                 val previous = MoonshotWorld.playerPosition
                 MoonshotWorld.update(0.016f)
                 assertTrue(MoonshotWorld.playerPosition in previous..finish)
@@ -170,7 +180,7 @@ class MoonshotTest {
         try {
             val question = checkNotNull(MoonshotWorld.question())
             MoonshotWorld.pick(question.choices.indexOfFirst { it != question.answer })
-            MoonshotWorld.update(0.18f)
+            MoonshotWorld.update(MoonshotWorld.WRONG_PAUSE_SECONDS)
             assertEquals(0f, MoonshotWorld.playerHop, 0f)
 
             MoonshotWorld.pick(question.choices.indexOf(question.answer))
@@ -204,9 +214,27 @@ class MoonshotTest {
                 assertEquals(1f, MoonshotWorld.wrongReactionFor(wrong), 0f)
                 assertEquals(0f, MoonshotWorld.wrongReactionFor(correct), 0f)
                 assertEquals(index, MoonshotWorld.run.questionIndex)
-                MoonshotWorld.update(0.5f)
+                MoonshotWorld.update(MoonshotWorld.WRONG_PAUSE_SECONDS)
                 assertEquals(0f, MoonshotWorld.wrongReactionFor(wrong), 0f)
             }
+        } finally {
+            MoonshotWorld.debugStage("ready")
+        }
+    }
+
+    @Test
+    fun aWrongTapPausesTapsBrieflyThenTheRightAnswerCounts() {
+        MoonshotWorld.debugStage("racing")
+        try {
+            val question = checkNotNull(MoonshotWorld.question())
+            val index = MoonshotWorld.run.questionIndex
+            val correct = question.choices.indexOf(question.answer)
+            MoonshotWorld.pick(question.choices.indexOfFirst { it != question.answer })
+            MoonshotWorld.pick(correct)
+            assertEquals(index, MoonshotWorld.run.questionIndex)
+            MoonshotWorld.update(MoonshotWorld.WRONG_PAUSE_SECONDS)
+            MoonshotWorld.pick(correct)
+            assertEquals(index + 1, MoonshotWorld.run.questionIndex)
         } finally {
             MoonshotWorld.debugStage("ready")
         }

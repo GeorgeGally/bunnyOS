@@ -1,6 +1,15 @@
 package com.bunnyos.game
 
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlin.random.Random
+
+// Tuning for the computer rival. The player's own pace lives in MoonshotWorld.
+/** Each race the computer's total time is scaled by a seeded amount within +/- this fraction. */
+internal const val RIVAL_PACE_SPREAD = 0.15f
+/** Size of the seeded mid-race surges and lulls, as a fraction of the race. Small enough that it never reverses. */
+internal const val RIVAL_SURGE_SLOW = 0.04f
+internal const val RIVAL_SURGE_QUICK = 0.025f
 
 internal data class MoonshotRun(
     val seed: Int = Random.nextInt(),
@@ -12,8 +21,19 @@ internal data class MoonshotRun(
 ) {
     val level get() = MoonshotLevel.entries[levelIndex]
     val playerLaps get() = questionIndex.coerceAtMost(level.questionCount).toFloat() / QUESTIONS_PER_LAP
-    val computerLaps get() = elapsedMillis.toFloat() / level.computerLapMillis
+    /** How long the computer takes this race: the level's time nudged by the seed so no two races match. */
+    val raceMillis: Long get() = (level.computerRaceMillis * (1f + RIVAL_PACE_SPREAD * rivalNoise(0))).toLong()
+    val computerLaps: Float get() {
+        val u = (elapsedMillis.toFloat() / raceMillis).coerceIn(0f, 1f)
+        // Both surge terms are zero at the start and the finish, so only the middle of the race wobbles.
+        val surge = RIVAL_SURGE_SLOW * rivalNoise(1) * sin(2f * PI.toFloat() * u) +
+            RIVAL_SURGE_QUICK * rivalNoise(2) * sin(3f * PI.toFloat() * u)
+        return level.lapCount * (u + surge)
+    }
     val finalLevel get() = levelIndex == MoonshotLevel.entries.lastIndex
+
+    /** A repeatable number in -1..1 for this race, so the computer is the same on every frame of it. */
+    private fun rivalNoise(slot: Int): Float = Random(seed * 31 + levelIndex * 7 + slot).nextFloat() * 2f - 1f
 
     fun start(): MoonshotRun = when (phase) {
         RacePhase.READY -> copy(phase = RacePhase.RACING)
@@ -28,8 +48,8 @@ internal data class MoonshotRun(
 
     fun tick(deltaMillis: Long): MoonshotRun {
         if (phase != RacePhase.RACING || deltaMillis <= 0) return this
-        val elapsed = (elapsedMillis + deltaMillis).coerceAtMost(level.computerRaceMillis)
-        return copy(elapsedMillis = elapsed, phase = if (elapsed == level.computerRaceMillis) RacePhase.LOST else phase)
+        val elapsed = (elapsedMillis + deltaMillis).coerceAtMost(raceMillis)
+        return copy(elapsedMillis = elapsed, phase = if (elapsed == raceMillis) RacePhase.LOST else phase)
     }
 
     fun pick(questionNumber: Int, choice: Int, question: MoonshotQuestion): MoonshotRun {
@@ -54,12 +74,12 @@ internal data class MoonshotRun(
 internal enum class RacePhase { READY, RACING, WON, LOST }
 
 internal enum class MoonshotLevel(val title: String, val computerLapMillis: Long) {
-    ADD("Addition", 72_000),
-    SUBTRACT("Subtraction", 66_000),
-    MULTIPLY("Multiplication", 60_000),
-    FRACTIONS("Fractions", 54_000),
-    MIXED("Mixed practice", 48_000),
-    CHALLENGE("Final approach", 42_000);
+    ADD("Addition", 42_200),
+    SUBTRACT("Subtraction", 38_800),
+    MULTIPLY("Multiplication", 37_200),
+    FRACTIONS("Fractions", 36_400),
+    MIXED("Mixed practice", 36_300),
+    CHALLENGE("Final approach", 35_400);
 
     val lapCount get() = ordinal + 1
     val questionCount get() = lapCount * MoonshotRun.QUESTIONS_PER_LAP
