@@ -7,11 +7,17 @@ const api=async(path,opts={})=>{
   return r;
 };
 const json=(method,body)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-const dbp=new Promise((resolve,reject)=>{const q=indexedDB.open('bunnytalk-family-v1',1);q.onupgradeneeded=()=>{q.result.createObjectStore('outbox',{keyPath:'id'});q.result.createObjectStore('received',{keyPath:'id'});};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
+const dbp=new Promise((resolve,reject)=>{const q=indexedDB.open('bunnytalk-family-v2',1);q.onupgradeneeded=()=>{q.result.createObjectStore('outbox',{keyPath:'id'});q.result.createObjectStore('received',{keyPath:'id'});q.result.createObjectStore('keys',{keyPath:'id'});};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
 async function db(store,mode,fn){const d=await dbp;return new Promise((resolve,reject)=>{const t=d.transaction(store,mode),r=fn(t.objectStore(store));t.oncomplete=()=>resolve(r.result);t.onabort=t.onerror=()=>reject(t.error);});}
 const all=s=>db(s,'readonly',x=>x.getAll()),put=(s,x)=>db(s,'readwrite',o=>o.put(x)),del=(s,id)=>db(s,'readwrite',o=>o.delete(id));
+const get=(s,id)=>db(s,'readonly',o=>o.get(id));
+async function draftKey(device){let row=await get('keys',device);if(row)return row.key;const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await put('keys',{id:device,key});return key;}
+async function protect(blob,device,id){const key=await draftKey(device),iv=crypto.getRandomValues(new Uint8Array(12)),aad=new TextEncoder().encode(device+':'+id);return {iv,encrypted:await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,await blob.arrayBuffer())};}
+async function unprotect(item){const row=await get('keys',item.device);if(!row)throw Error('Draft key missing');return new Blob([await crypto.subtle.decrypt({name:'AES-GCM',iv:item.iv,additionalData:new TextEncoder().encode(item.device+':'+item.id)},row.key,item.encrypted)],{type:item.type});}
+async function purgeDevice(device){for(const s of ['outbox','received'])for(const x of await all(s))if(x.device===device)await del(s,x.id);await del('keys',device);}
+async function purgeOld(active){for(const x of await all('outbox'))if(x.device!==active||Date.now()-x.created>86400000)await del('outbox',x.id);for(const x of await all('received'))if(x.device!==active||x.expires<Date.now())await del('received',x.id);for(const x of await all('keys'))if(x.id!==active)await del('keys',x.id);}
 function stopPlayer(){if(player){player.pause();player.src='';player=null;}if(playerUrl){URL.revokeObjectURL(playerUrl);playerUrl=null;}}
-function stopRecord(cancel=false){const r=recording;if(!r)return;r.cancel=r.cancel||cancel;clearInterval(r.timer);clearTimeout(r.limit);if(r.rec?.state==='recording'){try{r.rec.stop();}catch{r.cancel=true;r.stream?.getTracks().forEach(t=>t.stop());recording=null;}}else{r.stream?.getTracks().forEach(t=>t.stop());recording=null;}renderRecorder();}
+function stopRecord(cancel=false){const r=recording;if(!r)return;r.cancel=r.cancel||cancel;clearInterval(r.timer);clearTimeout(r.limit);if(r.rec?.state==='recording'){try{r.rec.stop();}catch{r.cancel=true;r.stream?.getTracks().forEach(t=>t.stop());recording=null;}}else{r.cancel=true;r.stream?.getTracks().forEach(t=>t.stop());recording=null;}renderRecorder();}
 function renderRecorder(){
   const live=!!recording; $('record').classList.toggle('recording',live);$('record').setAttribute('aria-label',live?'Stop recording':'Start recording');$('record').disabled=!!draft||!me;
   $('record-label').textContent=live?'Listening…':draft?'Ready to send':'A little message for the watch';
@@ -23,14 +29,14 @@ function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mu
 async function init(){
   const info=await(await api('me')).json();if(info.member==='child')throw Error('Parent device only');
   epoch++;me=info;$('identity').textContent='SIGNED IN AS '+info.label.toUpperCase();$('enroll').hidden=true;$('family').hidden=false;$('settings').hidden=false;renderRecorder();
-  await sync();void reconcilePush();
+  await purgeOld(info.id).catch(()=>{});await sync();void reconcilePush();
 }
 async function startRecording(){
   if(!me||draft||recording)return;stopPlayer();const e=epoch,r={cancel:false,stream:null,rec:null,parts:[],started:0};recording=r;renderRecorder();
   try{
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('Recording unsupported in this browser');
     r.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true}});
-    if(r.cancel||e!==epoch||document.hidden){r.stream.getTracks().forEach(t=>t.stop());if(recording===r)recording=null;renderRecorder();return;}
+    if(r.cancel||recording!==r||e!==epoch||document.hidden){r.stream.getTracks().forEach(t=>t.stop());if(recording===r)recording=null;renderRecorder();return;}
     const preferred=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));
     r.rec=preferred?new MediaRecorder(r.stream,{mimeType:preferred,audioBitsPerSecond:48000}):new MediaRecorder(r.stream);
     r.rec.ondataavailable=x=>{if(x.data.size)r.parts.push(x.data);};
@@ -49,7 +55,7 @@ async function startRecording(){
 function playBlob(blob,onEnd){stopPlayer();playerUrl=URL.createObjectURL(blob);const p=new Audio(playerUrl);player=p;p.addEventListener('ended',()=>{if(player===p){stopPlayer();onEnd?.();}},{once:true});return p.play();}
 async function sendDraft(){
   if(!draft||!me||busy)return;const d=draft,m=me.member,id=crypto.randomUUID(),e=epoch;$('send').disabled=true;
-  try{await put('outbox',{id,member:m,device:me.id,created:Date.now(),blob:d.blob,type:d.blob.type.split(';')[0]});if(e!==epoch)return;draft=null;renderRecorder();status('Voice note queued');await sync();}
+  try{const device=me.id;const encrypted=await protect(d.blob,device,id);await put('outbox',{id,member:m,device,created:Date.now(),...encrypted,type:d.blob.type.split(';')[0]});if(e!==epoch)return;draft=null;renderRecorder();status('Voice note queued');await sync();}
   catch(x){status('Could not save message: '+x.message);}finally{$('send').disabled=false;}
 }
 function showQueue(items){
@@ -62,7 +68,7 @@ function showNotes(notes,e){
     const own=n.sender===me.member;h.textContent=own?'You → Watch':displayName(n.sender)+' → You';
     meta.textContent=new Date(n.created).toLocaleString()+' · '+Math.ceil(n.durationMs/1000)+' sec';
     receipt.textContent=n.receipts.map(r=>displayName(r.recipient)+': '+(r.listened?'Listened':r.received?'Received':'Sent')).join(' · ');
-    b.textContent='▶ Play';b.onclick=async()=>{try{const blob=await(await api('messages/'+n.id+'/audio')).blob();if(e!==epoch)return;await playBlob(blob,async()=>{if(!own&&e===epoch){try{await api('messages/'+n.id+'/receipt',json('PUT',{state:'listened'}));await sync();}catch{status('Listening receipt could not be saved');}}});}catch(x){status('Playback unavailable: '+x.message);}};
+    b.textContent='▶ Play';b.onclick=async()=>{try{if(e!==epoch)return;stopPlayer();const p=new Audio(apiBase+'messages/'+n.id+'/audio');player=p;p.addEventListener('ended',async()=>{if(player!==p)return;stopPlayer();if(!own&&e===epoch){try{await api('messages/'+n.id+'/receipt',json('PUT',{state:'listened'}));await sync();}catch{status('Listening receipt could not be saved');}}},{once:true});await p.play();}catch(x){status('Playback unavailable: '+x.message);}};
     a.append(h,meta,b,receipt);
     if(own){const remove=document.createElement('button');remove.className='quiet';remove.textContent='Delete';remove.onclick=async()=>{if(!confirm('Delete this voice note for everyone?'))return;try{await api('messages/'+n.id,{method:'DELETE'});await sync();}catch(x){status(x.message);}};a.append(remove);}
     return a;
@@ -77,7 +83,7 @@ async function sync(){
       if(e!==epoch)return;
       if(Date.now()-x.created>86400000){await del('outbox',x.id);continue;}
       if(x.failed)continue;
-      try{await api('messages',{method:'POST',headers:{'Content-Type':x.type,'X-Client-Id':x.id,'X-Recipients':'child'},body:x.blob});await del('outbox',x.id);}
+      try{const blob=await unprotect(x).catch(()=>null);if(!blob){await put('outbox',{...x,failed:'draft unavailable'});continue;}await api('messages',{method:'POST',headers:{'Content-Type':x.type,'X-Client-Id':x.id,'X-Recipients':'child'},body:blob});await del('outbox',x.id);}
       catch(err){if([400,403,409,410,413,415,422].includes(err.status)){await put('outbox',{...x,failed:err.message});continue;}throw err;}
     }
     const {messages}=await(await api('messages')).json();if(e!==epoch)return;
@@ -88,7 +94,7 @@ async function sync(){
       try{await api('messages/'+n.id+'/receipt',json('PUT',{state:'received'}));}catch{}
     }
     showNotes(messages,e);if(navigator.clearAppBadge)await navigator.clearAppBadge().catch(()=>{});status('Up to date');
-  }catch(x){if(e===epoch){if(x.status===401){signedOut();status('Session expired or revoked. Reconnect with an invitation.');}else status('Offline or unavailable. Pending notes stay saved.');}}
+  }catch(x){if(e===epoch){if(x.status===401){await purgeDevice(device).catch(()=>{});signedOut();status('Session expired or revoked. Reconnect with an invitation.');}else status('Offline or unavailable. Pending notes stay saved.');}}
   finally{busy=false;$('logout').disabled=false;if(me){try{showQueue((await all('outbox')).filter(x=>x.member===me.member&&x.device===me.id));}catch{status('Local storage unavailable');}}}
 }
 async function reconcilePush(){
@@ -115,7 +121,7 @@ $('send').onclick=sendDraft;$('refresh').onclick=sync;
 $('logout').onclick=async()=>{if(!me||busy||!confirm('Disconnect this phone and discard its local drafts?'))return;const d=me.id;try{
   await api('session',{method:'DELETE'});stopRecord(true);stopPlayer();draft=null;
   try{const sub=await registration?.pushManager.getSubscription();await sub?.unsubscribe();}catch{}
-  for(const s of ['outbox','received'])for(const x of await all(s))if(x.device===d)await del(s,x.id);
+  await purgeDevice(d);
   signedOut();status('Disconnected');
 }catch(e){status('Disconnect failed; retry while online.');}};
 window.addEventListener('online',()=>{void sync();void reconcilePush();});
