@@ -1,7 +1,5 @@
 package com.bunnyos
 
-import java.time.LocalDate
-
 internal data class Affirmation(val words: String, val glance: String)
 
 internal object Affirmations {
@@ -110,8 +108,5 @@ internal object Affirmations {
 
     val size: Int get() = notes.size
 
-    fun forDay(date: LocalDate, offset: Int = 0): Affirmation {
-        val day = Math.floorMod(date.toEpochDay(), size.toLong()).toInt()
-        return notes[(day + offset) % size]
-    }
+    operator fun get(index: Int): Affirmation = notes[index]
 }
