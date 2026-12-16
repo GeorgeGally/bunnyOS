@@ -8,36 +8,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Who a note goes to. The three positions sit top to bottom along the arc on the right edge. */
-internal enum class Recipient(val mum: Boolean, val dad: Boolean) {
-    MUM(true, false), BOTH(true, true), DAD(false, true);
-
-    /** Angle on the edge arc in degrees, 0 at three o'clock, positive clockwise (downward). */
-    val angle: Float get() = ARC_ANGLES[ordinal]
-
-    companion object {
-        const val ARC_SPAN = 32f
-        val ARC_ANGLES = floatArrayOf(-20f, 0f, 20f)
-
-        fun of(mum: Boolean, dad: Boolean): Recipient = when {
-            mum && dad -> BOTH
-            mum -> MUM
-            else -> DAD
-        }
-
-        /** One crown or swipe detent: positive moves down the arc, and the ends do not wrap. */
-        fun step(from: Recipient, dir: Int): Recipient =
-            values()[(from.ordinal + dir.coerceIn(-1, 1)).coerceIn(0, values().size - 1)]
-
-        /** The position whose arc angle is closest to a touch at [degrees]. */
-        fun nearest(degrees: Float): Recipient = values().minByOrNull { abs(it.angle - degrees) }!!
-
-        /** The position for a touch at [dyFrac] of the arc radius below the centre line (-1 top .. 1 bottom). */
-        fun atHeight(dyFrac: Float): Recipient =
-            nearest(Math.toDegrees(kotlin.math.asin(dyFrac.coerceIn(-1f, 1f)).toDouble()).toFloat())
-    }
-}
-
 /** The speaker grille: dots on concentric rings, in unit coordinates (the grille radius is 1). */
 internal object Grille {
     const val RINGS = 7

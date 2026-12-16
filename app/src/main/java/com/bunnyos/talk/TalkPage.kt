@@ -131,7 +131,7 @@ private class TalkAudio(private val context:Context){
         }catch(_:Exception){stopPlayer();failed()}
     }
 }
-internal data class TalkNote(val id:String,val sender:String,val recipients:String,val duration:Int,val receipt:String,val received:Boolean,val listened:Boolean)
+internal data class TalkNote(val id:String,val sender:String,val recipients:String,val duration:Int,val receipt:String,val received:Boolean,val listened:Boolean,val created:Long=0L)
 private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
     val rows=JSONObject(raw?:"{\"messages\":[]}").getJSONArray("messages")
     (0 until rows.length()).mapNotNull{i->
@@ -139,15 +139,10 @@ private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
         val rs=n.getJSONArray("receipts");val recipients=n.getJSONArray("recipients")
         val dest=(0 until recipients.length()).joinToString(" + "){name(recipients.getString(it))}
         val receipt=(0 until rs.length()).joinToString(" · "){j->val v=rs.getJSONObject(j);name(v.getString("recipient"))+": "+when{!v.isNull("listened")->"Listened";!v.isNull("received")->"Received";else->"Sent"}}
-        TalkNote(n.getString("id"),n.getString("sender"),dest,n.getInt("durationMs"),receipt,rs.length()>0&&!rs.getJSONObject(0).isNull("received"),rs.length()>0&&!rs.getJSONObject(0).isNull("listened"))
+        TalkNote(n.getString("id"),n.getString("sender"),dest,n.getInt("durationMs"),receipt,rs.length()>0&&!rs.getJSONObject(0).isNull("received"),rs.length()>0&&!rs.getJSONObject(0).isNull("listened"),n.optLong("created",0L))
     }
 }.getOrDefault(emptyList())
 private fun name(id:String)=when(id){"parent-a"->"Dad";"parent-b"->"Mum";else->"You"}
-/** The crown and vertical swipes: one detent moves the recipient one place along the arc. */
-internal object TalkWorld{
-    var handler:((Int)->Unit)?=null
-    fun scroll(dir:Int){handler?.invoke(dir)}
-}
 @Composable
 internal fun TalkPage(ctx:PageContext){
     val activity=LocalActivity.current as ComponentActivity
@@ -158,9 +153,7 @@ internal fun TalkPage(ctx:PageContext){
     val view=LocalView.current
     var identity by remember{mutableStateOf(store.identity())}
     var notes by remember{mutableStateOf(notesFrom(store.snapshot()))}
-    var toMum by remember{mutableStateOf(false)}
-    var toDad by remember{mutableStateOf(true)}
-    val recipient=if(toMum&&toDad)"parent-a,parent-b" else if(toMum)"parent-b" else "parent-a"
+    val recipient=TALK_RECIPIENTS
     var sentAt by remember{mutableLongStateOf(0L)}
     var playingId by remember{mutableStateOf<String?>(null)}
     var levels by remember{mutableStateOf(emptyList<Float>())}
@@ -299,6 +292,9 @@ internal fun TalkPage(ctx:PageContext){
     LaunchedEffect(recording,playingId!=null,available){levels=emptyList();while(available&&(recording||playingId!=null)){val v=if(recording)audio.level() else audio.playLevel()?:Grille.playbackLevel(SystemClock.elapsedRealtime()/1000f);levels=(levels+v).takeLast(30);delay(70)}}
     LaunchedEffect(status){if(status.isNotBlank()){delay(3500);status=""}}
     val awayPx=with(LocalDensity.current){48.dp.toPx()}
+    val swipePx=with(LocalDensity.current){32.dp.toPx()}
+    val openNow by rememberUpdatedState<()->Unit>({if(identity!=null&&!inbox){inbox=true;refresh()}})
+    androidx.activity.compose.BackHandler(enabled=inbox){inbox=false;audio.cancel();playingId=null}
     val beginNow by rememberUpdatedState<(Boolean)->Boolean>({begin(it)})
     val stopNow by rememberUpdatedState<(Boolean)->Unit>({stopCapture(it)})
     val cancelNow by rememberUpdatedState<()->Unit>({cancel()})
@@ -308,34 +304,39 @@ internal fun TalkPage(ctx:PageContext){
         val down=awaitFirstDown(requireUnconsumed=false)
         if(waitingNow()){
             var result=0
-            withTimeoutOrNull(260){result=if(waitForUpOrCancellation()!=null)1 else 2}
-            if(result==1){playNow();return@awaitEachGesture}
+            var up:androidx.compose.ui.input.pointer.PointerInputChange?=null
+            withTimeoutOrNull(260){up=waitForUpOrCancellation();result=if(up!=null)1 else 2}
+            if(result==1){
+                val u=up!!;val d=u.position-down.position
+                if(InboxSwipe.opens(d.x,d.y,u.uptimeMillis-down.uptimeMillis,swipePx))openNow() else playNow()
+                return@awaitEachGesture
+            }
             if(result==2)return@awaitEachGesture
         }
         if(!beginNow(true))return@awaitEachGesture
-        var away=false;var released=false
+        var away=false;var released=false;var swiped=false
         try{
             while(true){
                 val change=awaitPointerEvent().changes.firstOrNull{it.id==down.id}?:break
+                val moved=change.position-down.position
+                if(InboxSwipe.opens(moved.x,moved.y,change.uptimeMillis-down.uptimeMillis,swipePx)){swiped=true;change.consume();break}
                 if(change.changedToUp()){released=true;break}
                 val far=(change.position-down.position).getDistance()>awayPx
                 if(far!=away){away=far;slideAway=far}
                 change.consume()
             }
         }catch(e:CancellationException){cancelNow();throw e}
-        if(released&&!away)stopNow(true)else{cancelNow();if(released)status="Cancelled"}
+        if(swiped){cancelNow();status="";openNow()}
+        else if(released&&!away)stopNow(true)else{cancelNow();if(released)status="Cancelled"}
     }}
     val sentAgo=if(undoId!=null)((SystemClock.elapsedRealtime()-sentAt)/1000f).coerceAtLeast(0f) else -1f
     val problem=listOf("Offline","Could not","unavailable","not allowed","Unable","Ask a parent","Too many","Try again","not sent").any{status.contains(it)}
-    val stepBy by rememberUpdatedState<(Int)->Unit>{dir->if(available&&!recording&&!inbox&&identity!=null){val to=Recipient.step(Recipient.of(toMum,toDad),dir);if(to.mum!=toMum||to.dad!=toDad){toMum=to.mum;toDad=to.dad;view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)}}}
-    DisposableEffect(Unit){TalkWorld.handler={stepBy(it)};onDispose{TalkWorld.handler=null}}
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;identity==null->if(challenge==null)TalkMode.PAIR else TalkMode.CODE;inbox->TalkMode.INBOX;else->TalkMode.HOME},
-        mum=toMum,dad=toDad,recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
-        unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),playing=playingId!=null,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
+        recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
+        unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),playing=playingId!=null,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
-        pick={r->if(!recording&&!(r.mum==toMum&&r.dad==toDad)){toMum=r.mum;toDad=r.dad;view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)}},
         undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},
         playUnread={unread?.let(::play)},openInbox={inbox=true;refresh()},closeInbox={inbox=false;audio.cancel();playingId=null},
         discardFailed={store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Discarded"},

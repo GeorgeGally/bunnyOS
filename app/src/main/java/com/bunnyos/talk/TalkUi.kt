@@ -23,7 +23,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.contentDescription
@@ -50,8 +54,6 @@ internal enum class TalkMode { SETUP_NEEDED, PAIR, CODE, HOME, INBOX }
 
 internal data class TalkUi(
     val mode: TalkMode = TalkMode.HOME,
-    val mum: Boolean = false,
-    val dad: Boolean = true,
     val recording: Boolean = false,
     val away: Boolean = false,
     val levels: List<Float> = emptyList(),
@@ -63,6 +65,7 @@ internal data class TalkUi(
     val unread: TalkNote? = null,
     val hasNotes: Boolean = false,
     val playing: Boolean = false,
+    val playingId: String? = null,
     val code: String = "",
     val codeLeft: Float = 1f,
     val status: String = "",
@@ -76,7 +79,7 @@ internal data class TalkUi(
 )
 
 internal class TalkActions(
-    val pick: (Recipient) -> Unit = {}, val undo: () -> Unit = {},
+    val undo: () -> Unit = {},
     val playUnread: () -> Unit = {}, val openInbox: () -> Unit = {}, val closeInbox: () -> Unit = {},
     val discardFailed: () -> Unit = {}, val pair: () -> Unit = {}, val cancelPair: () -> Unit = {},
     val playNote: (TalkNote) -> Unit = {}, val askDelete: (TalkNote) -> Unit = {}, val confirmDelete: (TalkNote) -> Unit = {},
@@ -134,11 +137,6 @@ private fun DrawScope.check(c: Offset, r: Float, color: Color) {
     drawLine(color, c + Offset(-r * .42f, r * .02f), c + Offset(-r * .1f, r * .34f), r * .16f, StrokeCap.Round)
     drawLine(color, c + Offset(-r * .1f, r * .34f), c + Offset(r * .45f, -r * .3f), r * .16f, StrokeCap.Round)
 }
-private fun DrawScope.undoGlyph(c: Offset, r: Float, color: Color) {
-    drawArc(color, 40f, 270f, false, c - Offset(r * .38f, r * .38f), Size(r * .76f, r * .76f), style = Stroke(r * .15f, cap = StrokeCap.Round))
-    drawLine(color, c + Offset(-r * .1f, -r * .5f), c + Offset(-r * .42f, -r * .36f), r * .15f, StrokeCap.Round)
-    drawLine(color, c + Offset(-r * .42f, -r * .36f), c + Offset(-r * .26f, -r * .02f), r * .15f, StrokeCap.Round)
-}
 
 @Composable
 private fun StatusNote(text: String, error: Boolean, modifier: Modifier) {
@@ -183,47 +181,20 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
             }
             TalkMode.CODE -> {
                 GrilleFace(ui, t, centred, extras = { _, _ -> codeNumerals(ui.code, ui.codeLeft) })
-                val cs = maxOf(48.dp, s * .15f)
-                ToyButton(Modifier.size(cs).then(place(.5f, .865f, cs)), "Cancel", a.cancelPair) { backArrow() }
+                val cs = 48.dp
+                ToyButton(Modifier.size(cs).then(place(.5f, .84f, cs)), "Cancel", a.cancelPair) { backArrow() }
             }
-            TalkMode.INBOX -> {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = s * .16f, bottom = s * .2f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ToyButton(Modifier.size(maxOf(48.dp, s * .2f)), "Back", a.closeInbox) { backArrow() }
-                    if (ui.notes.isEmpty()) { Spacer(Modifier.height(s * .1f)); Soft("No messages yet", 14, soft) }
-                    ui.notes.take(30).forEach { n ->
-                        val mum = n.sender == "parent-b"; val own = n.sender == "child"
-                        Row(Modifier.fillMaxWidth(.86f).background(Color(0xFFFFFBF4), androidx.compose.foundation.shape.RoundedCornerShape(28.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Canvas(Modifier.size(32.dp)) { person(if (own) n.recipients.startsWith("Mum") else mum, center, size.width * .4f) }
-                            Column(Modifier.weight(1f)) {
-                                Soft((n.duration / 1000).coerceAtLeast(1).toString() + "s", 14)
-                                if (own) Soft(if (n.listened) "Heard" else if (n.received) "Arrived" else "Sent", 10, soft)
-                            }
-                            ToyButton(Modifier.size(48.dp), "Play", { a.playNote(n) }) { playGlyph() }
-                            if (own) { if (ui.deleteNote == n.id) ToyButton(Modifier.size(48.dp), "Confirm delete", { a.confirmDelete(n) }) { checkArt() } else ToyButton(Modifier.size(48.dp), "Delete", { a.askDelete(n) }) { trashGlyph() } }
-                        }
-                    }
-                }
-            }
+            TalkMode.INBOX -> Inbox(ui, a, s)
             TalkMode.HOME -> {
                 GrilleFace(ui, t, centred)
-                val arcR = s * .45f
-                val strip = s * .2f
-                Box(Modifier.offset(maxWidth / 2 + s * .3f, maxHeight / 2 - s * .3f).size(strip, s * .6f)
-                    .semantics { contentDescription = "Who to send to" }
-                    .pointerInput(Unit) { detectTapGestures { o -> a.pick(Recipient.atHeight((o.y - size.height / 2f) / arcR.toPx())) } })
                 val area = s * .72f
                 Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
                 val slot = maxOf(48.dp, s * .14f)
                 val bottom = place(.5f, .87f, slot)
                 if (ui.sentAgo >= 0f && !ui.recording) {
-                    val left = (1f - ui.sentAgo / 5f).coerceIn(0f, 1f)
-                    Canvas(bottom.size(slot).semantics { contentDescription = "Undo send" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.undo)) {
-                        drawArc(toyOrange, -90f, 360f * left, false, Offset(2f, 2f), Size(size.width - 4f, size.height - 4f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
-                        withTransform({ translate(center.x, center.y); scale(size.width * .25f, size.width * .25f, Offset.Zero) }) { undoGlyph(Offset.Zero, 1f, toyOrange) }
-                    }
+                    Box(place(.5f, .5f, area).size(area).semantics { contentDescription = "Undo send" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.undo))
                 } else if (!ui.recording) {
                     if (ui.failed > 0) ToyButton(bottom.size(slot), "Discard unsent notes", a.discardFailed) { drawCircle(toyOrange, .36f); drawLine(Color.White, Offset(0f, -.18f), Offset(0f, .05f), .12f, StrokeCap.Round); drawCircle(Color.White, .065f, Offset(0f, .2f)) }
-                    else if (ui.hasNotes && ui.unread == null) ToyButton(bottom.size(slot * .8f).offset(slot * .1f, slot * .1f), "Voice notes", a.openInbox) { for (k in -1..1) drawCircle(Color(0xFFB9ADA3), .09f, Offset(k * .3f, 0f)) }
                 }
             }
         }
@@ -232,24 +203,97 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
 
 /** Debug builds only: `run-as` writes a state name to files/talk-demo so every look can be checked without a server. */
 internal fun demoUi(name: String, t: Float): TalkUi {
-    val notes = listOf(TalkNote("a", "parent-b", "You", 4000, "", true, false), TalkNote("b", "child", "Dad", 6000, "", true, true), TalkNote("c", "child", "Mum", 3000, "", false, false))
     val wave = List(30) { (.35f + .35f * sin(it * .7f + t * 5f)).coerceIn(0f, 1f) }
     return when (name) {
-        "mum" -> TalkUi(mum = true, dad = false)
         "ambient" -> TalkUi(ambient = true)
-        "both" -> TalkUi(mum = true, dad = true)
+        "inbox" -> TalkUi(mode = TalkMode.INBOX, notes = inboxDemo)
+        "inbox-playing" -> TalkUi(mode = TalkMode.INBOX, notes = inboxDemo, playing = true, playingId = "b", levels = wave)
+        "inbox-empty" -> TalkUi(mode = TalkMode.INBOX)
         "recording" -> TalkUi(recording = true, levels = wave, elapsed = 7f)
         "away" -> TalkUi(recording = true, away = true, levels = wave, elapsed = 3f, status = "Release to cancel")
         "sent" -> TalkUi(sentAgo = 1.4f + (t % 3f), hasNotes = true)
         "sent-pulse" -> TalkUi(sentAgo = .5f, hasNotes = true)
-        "incoming" -> TalkUi(unread = notes[0], unreadCount = 2, hasNotes = true)
-        "playing" -> TalkUi(unread = notes[0], unreadCount = 2, playing = true, levels = wave, hasNotes = true)
+        "incoming" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, hasNotes = true)
+        "playing" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, playing = true, levels = wave, hasNotes = true)
         "pair" -> TalkUi(mode = TalkMode.PAIR)
         "code" -> TalkUi(mode = TalkMode.CODE, code = "042917", codeLeft = .62f)
         "setup" -> TalkUi(mode = TalkMode.SETUP_NEEDED)
         "error" -> TalkUi(status = "Offline", error = true, pending = 1)
         "failed" -> TalkUi(failed = 1, status = "Some notes not sent", error = true)
-        "inbox" -> TalkUi(mode = TalkMode.INBOX, notes = notes)
         else -> TalkUi()
     }
+}
+
+private val inboxDemo: List<TalkNote> get() {
+    val now = System.currentTimeMillis(); val m = 60_000L
+    return listOf(
+        TalkNote("a", "parent-b", "You", 4000, "", true, false, now - 2 * m),
+        TalkNote("b", "parent-a", "You", 6000, "", true, true, now - 35 * m),
+        TalkNote("c", "child", "Dad + Mum", 3000, "", true, true, now - 3 * 60 * m),
+        TalkNote("d", "parent-a", "You", 5000, "", true, false, now - 26 * 60 * m),
+        TalkNote("e", "parent-b", "You", 5000, "", true, true, now - 3 * 24 * 60 * m),
+    )
+}
+
+/** Old messages, inside the disc: a calm stack of round bubbles, newest first. Swipe down at the top to leave. */
+@Composable
+private fun Inbox(ui: TalkUi, a: TalkActions, s: Dp) {
+    val scroll = rememberScrollState()
+    val b = maxOf(56.dp, s * .24f)
+    val thr = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
+    val now = System.currentTimeMillis()
+    Box(Modifier.fillMaxSize().swipeDownToLeave({ scroll.value == 0 }, thr, a.closeInbox), contentAlignment = Alignment.Center) {
+        if (ui.notes.isEmpty()) {
+            Canvas(Modifier.size(b * 1.15f)) { bubble(ui.notes.firstOrNull(), false, false, false, emptyList()) }
+        } else Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(top = s * .2f, bottom = s * .2f),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ui.notes.sortedByDescending { it.created }.take(30).forEach { n ->
+                val own = n.sender == "child"
+                val playing = ui.playingId == n.id
+                val asking = ui.deleteNote == n.id
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Canvas(Modifier.size(b)
+                        .semantics { contentDescription = if (asking) "Confirm delete" else "Play message" }
+                        .pointerInput(n.id, asking) { detectTapGestures(onLongPress = { if (own) a.askDelete(n) }, onTap = { if (asking) a.confirmDelete(n) else a.playNote(n) }) }
+                    ) { bubble(n, playing, !own && !n.listened, asking, if (playing) ui.levels else emptyList()) }
+                    Soft(agoLabel(now, n.created), 9, soft)
+                }
+            }
+        }
+    }
+}
+
+/** A drag down that starts while the list is at its top leaves the old messages; it never consumes the touch. */
+private fun Modifier.swipeDownToLeave(atTop: () -> Boolean, threshold: Float, leave: () -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val top = atTop()
+        while (true) {
+            val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+            if (c.changedToUp()) break
+            val d = c.position - down.position
+            if (top && InboxSwipe.closes(d.x, d.y, threshold)) { leave(); break }
+        }
+    }
+}
+
+/** One round message: a ball with a mini grille of dots that dance while it plays, the sender's face on its edge, an orange dot when unheard. */
+private fun DrawScope.bubble(n: TalkNote?, playing: Boolean, unheard: Boolean, asking: Boolean, levels: List<Float>) {
+    val b = size.width; val c = center; val r = b * .46f
+    val own = n?.sender == "child"
+    ball(c, r, Color.White, Color(0xFFF4EBDD), Color(0xFFD9CCBA))
+    val dotR = b * .03f; val gap = b * .105f
+    fun dot(x: Float, y: Float, ring: Float) {
+        val k = if (playing) Grille.rippleScale(Grille.levelAt(levels, ring)) else 1f
+        drawCircle(if (n == null || own) Color(0xFFA79D95) else Color(0xFF2B2427), dotR * k, c + Offset(x, y))
+    }
+    dot(0f, 0f, 0f)
+    for (k in 0 until 6) { val t = k * PI.toFloat() / 3f; dot(cos(t) * gap, sin(t) * gap, .5f) }
+    for (k in 0 until 12) { val t = k * PI.toFloat() / 6f; dot(cos(t) * gap * 2f, sin(t) * gap * 2f, 1f) }
+    if (playing) drawCircle(toyOrange, r * 1.04f, c, style = Stroke(b * .02f))
+    if (n != null && !own) withTransform({ translate(b * .2f, b * .2f) }) { person(n.sender == "parent-b", Offset.Zero, b * .13f) }
+    if (unheard) drawCircle(toyOrange, b * .05f, Offset(b * .8f, b * .2f))
+    if (asking) { drawCircle(Color(0xEEFFF9EF), r * .8f, c); withTransform({ translate(c.x, c.y); scale(r * .8f, r * .8f, Offset.Zero) }) { trashGlyph() } }
 }

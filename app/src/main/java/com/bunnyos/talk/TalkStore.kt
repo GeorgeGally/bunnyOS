@@ -18,6 +18,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 internal data class TalkIdentity(val id: String, val token: String)
+/** Every watch voice note goes to both parents. */
+internal const val TALK_RECIPIENTS = "parent-a,parent-b"
+
 internal data class PendingTalk(val id: String,val device: String,val recipients: String,val created: Long,val bytes: ByteArray)
 
 internal class TalkStore(context: Context) {

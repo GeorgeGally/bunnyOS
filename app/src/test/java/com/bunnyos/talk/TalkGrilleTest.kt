@@ -6,29 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TalkGrilleTest {
-    @Test fun recipientFollowsTheTwoFlags() {
-        assertEquals(Recipient.MUM, Recipient.of(true, false))
-        assertEquals(Recipient.DAD, Recipient.of(false, true))
-        assertEquals(Recipient.BOTH, Recipient.of(true, true))
-    }
-    @Test fun positionsRunTopToBottomAlongTheArc() {
-        assertTrue(Recipient.MUM.angle < Recipient.BOTH.angle && Recipient.BOTH.angle < Recipient.DAD.angle)
-        assertTrue(Recipient.values().all { Math.abs(it.angle) <= Recipient.ARC_SPAN })
-    }
-    @Test fun detentsStepDownAndUpAndStopAtTheEnds() {
-        assertEquals(Recipient.BOTH, Recipient.step(Recipient.MUM, 1))
-        assertEquals(Recipient.DAD, Recipient.step(Recipient.BOTH, 1))
-        assertEquals(Recipient.DAD, Recipient.step(Recipient.DAD, 1))
-        assertEquals(Recipient.MUM, Recipient.step(Recipient.MUM, -1))
-        assertEquals(Recipient.BOTH, Recipient.step(Recipient.DAD, -1))
-        assertEquals(Recipient.BOTH, Recipient.step(Recipient.MUM, 5))
-    }
-    @Test fun touchOnTheArcPicksTheClosestPosition() {
-        assertEquals(Recipient.MUM, Recipient.atHeight(-.6f))
-        assertEquals(Recipient.BOTH, Recipient.atHeight(0f))
-        assertEquals(Recipient.BOTH, Recipient.atHeight(.05f))
-        assertEquals(Recipient.DAD, Recipient.atHeight(.7f))
-        assertEquals(Recipient.DAD, Recipient.atHeight(9f))
+    @Test fun everyNoteGoesToBothParents() {
+        assertEquals("parent-a,parent-b", TALK_RECIPIENTS)
     }
     @Test fun grilleHasRingsOfGrowingSizeAllInsideTheUnitCircle() {
         assertEquals(1, Grille.ringCount(0))

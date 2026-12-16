@@ -100,6 +100,21 @@ private fun DrawScope.micGlyph(c: Offset, r: Float, color: Color) {
     drawLine(color, c + Offset(-r * .2f, r * .66f), c + Offset(r * .2f, r * .66f), r * .11f, StrokeCap.Round)
 }
 
+/** A curved undo arrow: three quarters of a circle running clockwise, the head at its upper-left start. */
+private fun DrawScope.undoGlyph(c: Offset, r: Float, color: Color) {
+    val R = r * .5f; val w = r * .13f
+    drawArc(color, 225f, 270f, false, c - Offset(R, R), Size(R * 2, R * 2), style = Stroke(w, cap = StrokeCap.Round))
+    val a = 225f * PI.toFloat() / 180f
+    val tip = c + Offset(cos(a) * R, sin(a) * R)
+    val back = Offset(-sin(a), cos(a)) * -1f // the way the arc was travelling, reversed: pointing on past the tip
+    val len = r * .32f
+    for (s in listOf(-1f, 1f)) {
+        val b = PI.toFloat() * .19f * s
+        val dir = Offset(-(back.x * cos(b) - back.y * sin(b)), -(back.x * sin(b) + back.y * cos(b)))
+        drawLine(color, tip, tip + dir * len, w, StrokeCap.Round)
+    }
+}
+
 private fun DrawScope.linkGlyph(c: Offset, r: Float, color: Color) {
     for (s in listOf(-1f, 1f)) drawCircle(color, r * .27f, c + Offset(s * r * .2f, 0f), style = Stroke(r * .13f))
 }
@@ -114,30 +129,12 @@ private fun DrawScope.orangeDisc(c: Offset, r: Float, flat: Boolean) {
     drawCircle(Brush.linearGradient(listOf(Color.White.copy(alpha = .5f), Color.Transparent), Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r)), r * .985f, c, style = Stroke(r * .02f))
 }
 
-private fun DrawScope.pointOn(c: Offset, radius: Float, degrees: Float): Offset {
-    val a = degrees * PI.toFloat() / 180f
-    return Offset(c.x + cos(a) * radius, c.y + sin(a) * radius)
-}
-
-/** The recipient arc on the right edge: a thin orange line, a pip per position, and a bold mark on the chosen one. */
-private fun DrawScope.recipientArc(c: Offset, who: Recipient, from: Float, to: Float, tint: Color, dim: Float) {
-    val d = size.minDimension; val arcR = d * .45f; val stroke = d * .0055f
-    val span = Recipient.ARC_SPAN
-    drawArc(tint.copy(alpha = .9f * dim), -span, span * 2, false, c - Offset(arcR, arcR), Size(arcR * 2, arcR * 2), style = Stroke(stroke, cap = StrokeCap.Round))
-    for (s in Recipient.values()) if (s != who) drawCircle(tint.copy(alpha = .55f * dim), d * .0075f, pointOn(c, arcR, s.angle))
-    if (to - from > .5f) drawArc(tint.copy(alpha = dim), from, to - from, false, c - Offset(arcR, arcR), Size(arcR * 2, arcR * 2), style = Stroke(d * .02f, cap = StrokeCap.Round))
-    else drawCircle(tint.copy(alpha = dim), d * .0105f, pointOn(c, arcR, from))
-}
-
 @Composable
 internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, extras: DrawScope.(Offset, Float) -> Unit = { _, _ -> }) {
     val bitmaps = remember { GrilleBitmaps() }
-    val grow by animateFloatAsState(if (ui.recording) 1f else 0f, spring(.62f, Spring.StiffnessMediumLow), label = "MicGrow")
-    val bump by animateFloatAsState(if (ui.away) .82f else 1f, spring(.7f, Spring.StiffnessMedium), label = "AwayShrink")
-    val who = Recipient.of(ui.mum, ui.dad)
-    val from by animateFloatAsState(if (who == Recipient.DAD) Recipient.DAD.angle else Recipient.MUM.angle, label = "MarkFrom")
-    val to by animateFloatAsState(if (who == Recipient.MUM) Recipient.MUM.angle else Recipient.DAD.angle, label = "MarkTo")
     val sending = ui.sentAgo >= 0f && !ui.recording
+    val grow by animateFloatAsState(if (ui.recording || sending) 1f else 0f, spring(.62f, Spring.StiffnessMediumLow), label = "MicGrow")
+    val bump by animateFloatAsState(if (ui.away) .82f else 1f, spring(.7f, Spring.StiffnessMedium), label = "AwayShrink")
     Canvas(modifier) {
         val d = size.minDimension; val c = center; val r = d / 2
         if (ui.ambient) {
@@ -157,9 +154,16 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
             if (grow > .01f) orangeDisc(c, circleR, ui.away)
             val onOrange = grow > .5f
             paintDots(c, 1f, mode, ui.levels, front, breath, if (onOrange) .45f else 0f, if (onOrange) .78f else 1f, if (onOrange) 1f else 0f, false)
-            if (grow > .01f) drawIntoCanvas { micGlyph(c, d * .2f * grow, Color(0xFFFFF7EC).copy(alpha = grow.coerceIn(0f, 1f))) }
+            if (grow > .01f) {
+                val ink = Color(0xFFFFF7EC).copy(alpha = grow.coerceIn(0f, 1f))
+                if (sending) {
+                    val ringR = circleR + d * .035f
+                    val left = (1f - ui.sentAgo / 5f).coerceIn(0f, 1f)
+                    drawArc(toyOrange, -90f, 360f * left, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .008f, cap = StrokeCap.Round))
+                    undoGlyph(c, d * .2f * grow, ink)
+                } else drawIntoCanvas { micGlyph(c, d * .2f * grow, ink) }
+            }
         }
-        val dim = if (ui.error) .5f else 1f
         val tint = if (ui.error) greyDot else toyOrange
         // status dot at the top: pulses for a waiting note, blinks once a note is sent
         val top = Offset(c.x, c.y - r * .84f)
@@ -171,7 +175,6 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
         // one small dot per waiting note
         val waiting = ui.unreadCount.coerceAtMost(5)
         for (k in 0 until waiting) drawCircle(tint, d * .0085f, Offset(c.x + (k - (waiting - 1) / 2f) * d * .034f, top.y + d * .068f))
-        if (ui.mode != TalkMode.CODE) recipientArc(c, who, from, to, tint, dim)
         extras(c, d)
     }
 }
@@ -181,13 +184,14 @@ internal fun DrawScope.codeNumerals(code: String, left: Float) {
     val d = size.minDimension; val c = center; val rr = d / 2 - d * .035f
     drawArc(toyOrange.copy(alpha = .18f), -90f, 360f, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(d * .012f, cap = StrokeCap.Round))
     drawArc(toyOrange, -90f, 360f * left, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(d * .012f, cap = StrokeCap.Round))
-    val plate = d * .29f
+    val plate = d * .27f
     drawCircle(Brush.radialGradient(listOf(creamHi.copy(alpha = .8f), creamMid.copy(alpha = .8f)), c - Offset(plate * .3f, plate * .4f), plate * 1.5f), plate * 1.02f, c + Offset(0f, plate * .03f))
     drawCircle(Color.White.copy(alpha = .7f), plate, c, style = Stroke(d * .004f))
     if (code.length == 6) drawIntoCanvas { cv ->
         val big = d * .2f
-        MusicType.draw(cv.nativeCanvas, code.substring(0, 3), c.x, c.y - big * .95f, big, MusicType.Tone.INK, 1f)
-        MusicType.draw(cv.nativeCanvas, code.substring(3), c.x, c.y + big * .5f, big, MusicType.Tone.INK, 1f)
+        val pitch = big * .92f // numeral height is about .7 of the size, so the gap between the lines is about .3 of a numeral
+        MusicType.draw(cv.nativeCanvas, code.substring(0, 3), c.x, c.y - pitch / 2, big, MusicType.Tone.INK, 1f)
+        MusicType.draw(cv.nativeCanvas, code.substring(3), c.x, c.y + pitch / 2, big, MusicType.Tone.INK, 1f)
     }
 }
 
