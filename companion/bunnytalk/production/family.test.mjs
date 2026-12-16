@@ -132,6 +132,7 @@ test('watch pairing: short code, parent authorisation, single use, expiry, locko
   for(let i=0;i<20;i++)if((await challenge('10.0.2.'+i)).http===429)break;
   assert.equal((await challenge('10.0.3.1')).http,429);
  }finally{await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true,force:true});}
+});
 
 function loudness(bytes){
  const dir=mkdtempSync(join(tmpdir(),'loud-'));
