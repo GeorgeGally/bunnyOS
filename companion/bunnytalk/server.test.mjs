@@ -11,7 +11,7 @@ test('durable encrypted synthetic exchange, receipt isolation, replay, expiry an
   const key=randomBytes(32),origin='http://127.0.0.1:18787';let now=Date.now();
   let s;async function start(){s=createPilot({dbPath,key,tokens,origin,clock:()=>now});await new Promise((r,j)=>{s.once('error',j);s.listen(18787,'127.0.0.1',r);});}
   const close=()=>new Promise(r=>s.close(r));
-  const call=(who,path,options={})=>fetch(origin+'/pilot/v1/'+path,{...options,headers:{...(who?{Authorization:'Bearer '+tokens[who]}:{}),...options.headers}});
+  const call=(who,path,options={})=>fetch(origin+'/pilot/v1/'+path,{...options,headers:{Connection:'close',...(who?{Authorization:'Bearer '+tokens[who]}:{}),...options.headers}});
   const id=randomUUID();const send=(who,recipients,clientId=id,bytes=tone())=>call(who,'messages',{method:'POST',headers:{'Content-Type':'audio/wav','X-Client-Id':clientId,'X-Recipients':recipients},body:bytes});
   try{
     await start();
