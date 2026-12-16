@@ -1,7 +1,135 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f4ee"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css"><title>BunnyTalk</title></head>
-<body><main><header><img src="/icon-192.png" alt="" width="54" height="54"><div><p class="eyebrow">BUNNY FAMILY</p><h1>BunnyTalk</h1></div><button id="settings" class="quiet" hidden>Settings</button></header>
-<section id="enroll"><h2>Just for your family.</h2><p>Enter an invitation from a parent. On iPhone, add this page to your Home Screen, then open it from the icon.</p><form id="enroll-form"><label for="code">Invitation code</label><input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="32"><button class="primary">Connect</button></form></section>
-<section id="family" hidden><p class="eyebrow" id="identity"></p><div class="composer"><p id="record-label">A little message for the watch</p><button id="record" class="record" aria-label="Start recording">●</button><p id="duration">Tap to record</p><div id="draft" hidden><button id="preview">Preview</button><button id="discard-draft">Discard</button><button id="send" class="primary">Send voice note</button></div></div><div class="section-head"><h2>Messages</h2><button id="refresh" class="quiet">Refresh</button></div><div id="queue"></div><div id="notes"></div></section>
-<section id="settings-panel" hidden><h2>Family settings</h2><p>Notifications work best when installed on your Home Screen. They may be delayed by Wi-Fi or Focus.</p><button id="push">Enable notifications</button><button id="test-push">Send test notification</button><p id="push-state"></p><h3>Invite a device</h3><p>Codes expire in 15 minutes and work once.</p><div class="buttons"><button data-invite="child">Watch</button><button data-invite="parent-a">Dad</button><button data-invite="parent-b">Mum</button></div><output id="invite"></output><h3>Connected devices</h3><div id="devices"></div><button id="logout" class="quiet">Disconnect this phone</button></section>
-<p id="status" role="status" aria-live="polite"></p><footer>Private family voice notes · not an emergency service</footer></main><script type="module" src="/app.js"></script></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#fbf3e6" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1e1a1d" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css"><title>BunnyTalk</title></head>
+<body>
+<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="bunny" viewBox="0 0 120 120">
+    <ellipse class="bn-ear" cx="40" cy="34" rx="14" ry="30" transform="rotate(-8 40 34)"/>
+    <ellipse class="bn-inner" cx="40" cy="37" rx="7" ry="21" transform="rotate(-8 40 37)"/>
+    <ellipse class="bn-ear" cx="80" cy="34" rx="14" ry="30" transform="rotate(8 80 34)"/>
+    <ellipse class="bn-inner" cx="80" cy="37" rx="7" ry="21" transform="rotate(8 80 37)"/>
+    <ellipse class="bn-fur" cx="60" cy="76" rx="40" ry="35"/>
+    <ellipse class="bn-shine" cx="44" cy="58" rx="13" ry="7" transform="rotate(-24 44 58)"/>
+    <circle class="bn-cheek" cx="35" cy="86" r="7"/><circle class="bn-cheek" cx="85" cy="86" r="7"/>
+    <circle class="bn-eye" cx="45" cy="75" r="5"/><circle class="bn-eye" cx="75" cy="75" r="5"/>
+    <circle class="bn-spark" cx="46.8" cy="73" r="1.7"/><circle class="bn-spark" cx="76.8" cy="73" r="1.7"/>
+    <ellipse class="bn-nose" cx="60" cy="84" rx="4.6" ry="3.4"/>
+    <path class="bn-mouth" d="M60 87.5v2.5M53.5 91.5q3.2 4 6.5-1.5q3.3 5.5 6.5 1.5"/>
+  </symbol>
+  <symbol id="bear" viewBox="0 0 120 120">
+    <circle class="br-fur" cx="30" cy="34" r="16"/><circle class="br-inner" cx="30" cy="34" r="8"/>
+    <circle class="br-fur" cx="90" cy="34" r="16"/><circle class="br-inner" cx="90" cy="34" r="8"/>
+    <ellipse class="br-fur" cx="60" cy="68" rx="42" ry="40"/>
+    <ellipse class="br-shine" cx="42" cy="46" rx="13" ry="7" transform="rotate(-28 42 46)"/>
+    <ellipse class="br-muzzle" cx="60" cy="82" rx="19" ry="15"/>
+    <circle class="bn-eye" cx="43" cy="64" r="5"/><circle class="bn-eye" cx="77" cy="64" r="5"/>
+    <circle class="bn-spark" cx="44.8" cy="62" r="1.7"/><circle class="bn-spark" cx="78.8" cy="62" r="1.7"/>
+    <ellipse class="br-nose" cx="60" cy="76" rx="6" ry="4.4"/>
+    <path class="bn-mouth" d="M60 80.5v3M53 86q3.5 4.5 7-2q3.5 6.5 7 2"/>
+  </symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3.500M8 7l4-4 4 4M7 10.500H6a1.5 1.5 0 0 0-1.5 1.500v7.500A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.500V12a1.5 1.5 0 0 0-1.5-1.500h-1"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17.500V11a6 6 0 0 1 12 0v6.500l1.5 1.500h-15zM10 21h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.5 4.500L19 7.5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.500v2.200M12 18.300v2.200M3.5 12h2.200M18.3 12h2.200M6 6l1.6 1.600M16.4 16.400L18 18M18 6l-1.6 1.600M7.6 16.400L6 18"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.500a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+</svg>
+<main>
+<header>
+  <svg class="logo" width="52" height="52" aria-hidden="true"><use href="#bunny"/></svg>
+  <div class="title"><h1>BunnyTalk</h1><p id="identity" class="sub" hidden></p></div>
+  <button id="settings" class="quiet icon-btn" hidden><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
+</header>
+
+<section id="enroll" aria-labelledby="enroll-title">
+  <ol class="steps" aria-label="Setup progress">
+    <li class="current" aria-current="step"><b>1</b><span>Code</span></li>
+    <li><b>2</b><span>Alerts</span></li>
+    <li><b>3</b><span>Test</span></li>
+  </ol>
+  <div class="card hero">
+    <div class="blob" aria-hidden="true"><svg class="mascot" width="128" height="128"><use href="#bunny"/></svg></div>
+    <h2 id="enroll-title">Join your family</h2>
+    <p id="enroll-intro">Type the code a parent made for this phone. It works once and expires after 15 minutes.</p>
+    <div id="ios-help" class="help" hidden>
+      <h3>Add BunnyTalk to your Home Screen first</h3>
+      <p>iPhone only keeps you signed in, and only sends notifications, when the app opens from its icon.</p>
+      <svg class="phone" viewBox="0 0 200 128" width="260" height="166" role="img" aria-label="Safari toolbar with the Share button, then the BunnyTalk icon on the Home Screen">
+        <rect class="ph-body" x="14" y="6" width="72" height="116" rx="14"/>
+        <rect class="ph-screen" x="19" y="11" width="62" height="106" rx="10"/>
+        <rect class="ph-bar" x="19" y="95" width="62" height="22" rx="8"/>
+        <rect class="ph-hot" x="44" y="98" width="16" height="16" rx="8"/>
+        <g class="ph-ico"><path d="M52 109.500V102.500M49.5 104.500l2.5-2.5 2.5 2.500M49.5 106.500h-.5a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1h-.5"/></g>
+        <path class="ph-arrow" d="M92 62h22m-6-6l6 6-6 6"/>
+        <rect class="ph-body" x="124" y="6" width="72" height="116" rx="14"/>
+        <rect class="ph-screen" x="129" y="11" width="62" height="106" rx="10"/>
+        <rect class="ph-app" x="136" y="22" width="20" height="20" rx="6"/><rect class="ph-app" x="164" y="22" width="20" height="20" rx="6"/>
+        <rect class="ph-app" x="136" y="52" width="20" height="20" rx="6"/>
+        <rect class="ph-pink" x="164" y="52" width="20" height="20" rx="6"/>
+        <svg x="166" y="54" width="16" height="16" viewBox="0 0 120 120"><use href="#bunny"/></svg>
+      </svg>
+      <ol class="how">
+        <li><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-share"/></svg><span>Tap <b>Share</b> in Safari.</span></li>
+        <li><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-add"/></svg><span>Choose <b>Add to Home Screen</b>.</span></li>
+        <li><svg class="mini" width="26" height="26" aria-hidden="true"><use href="#bunny"/></svg><span>Open <b>BunnyTalk</b> from the icon. Then enter the code.</span></li>
+      </ol>
+    </div>
+    <form id="enroll-form" novalidate>
+      <label for="code">Invitation code</label>
+      <input id="code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required maxlength="32" aria-describedby="code-error">
+      <p id="code-error" class="field-error" role="alert" hidden></p>
+      <button class="primary" type="submit">Connect</button>
+    </form>
+  </div>
+</section>
+
+<section id="family" hidden>
+  <section id="setup" class="card setup" aria-labelledby="setup-title" hidden>
+    <ol class="steps" aria-label="Setup progress">
+      <li class="done"><b><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-check"/></svg></b><span>Code</span></li>
+      <li id="step-alerts" class="current"><b>2</b><span>Alerts</span></li>
+      <li id="step-test"><b>3</b><span>Test</span></li>
+    </ol>
+    <div class="setup-art" aria-hidden="true"><svg class="mascot" width="88" height="88"><use href="#bunny"/></svg></div>
+    <h2 id="setup-title">Turn on notifications</h2>
+    <p id="setup-text">Your phone will buzz when the watch sends a voice note. Tap Allow when it asks.</p>
+    <p id="setup-warn" class="notice" role="alert" hidden></p>
+    <div id="setup-watch" hidden>
+      <p class="code-label">Watch code</p>
+      <output id="setup-invite" class="code"></output>
+      <p class="hint">Type it on the watch within 15 minutes. It works once.</p>
+    </div>
+    <div class="actions">
+      <button id="setup-primary" class="primary">Allow notifications</button>
+      <button id="setup-secondary" class="secondary" hidden>Pair the watch</button>
+      <button id="setup-skip" class="quiet">Not now</button>
+    </div>
+  </section>
+
+  <div class="composer card">
+    <p id="record-label">A little message for the watch</p>
+    <button id="record" class="record" aria-label="Start recording"><svg class="ico mic" width="38" height="38" aria-hidden="true"><use href="#i-mic"/></svg><span class="stop" aria-hidden="true"></span></button>
+    <p id="duration">Tap to record</p>
+    <div id="draft" class="draft" hidden><div class="row"><button id="preview" class="secondary">Preview</button><button id="discard-draft" class="secondary">Discard</button></div><button id="send" class="primary">Send voice note</button></div>
+  </div>
+  <div class="section-head"><h2>Messages</h2><button id="refresh" class="quiet">Refresh</button></div>
+  <div id="queue"></div><div id="notes"></div>
+</section>
+
+<section id="settings-panel" class="card" hidden aria-labelledby="settings-title">
+  <h2 id="settings-title">Family settings</h2>
+  <h3>Notifications</h3>
+  <p>Work best from the Home Screen icon. Wi-Fi or Focus can delay them.</p>
+  <p id="push-state" class="pill"></p>
+  <div class="row"><button id="push" class="secondary">Enable notifications</button><button id="test-push" class="secondary">Send test</button></div>
+  <h3>Invite a device</h3>
+  <p>Codes expire in 15 minutes and work once.</p>
+  <div class="row"><button class="secondary" data-invite="child">Watch</button><button class="secondary" data-invite="parent-a">Dad</button><button class="secondary" data-invite="parent-b">Mum</button></div>
+  <output id="invite" class="code"></output>
+  <h3>Connected devices</h3>
+  <div id="devices"></div>
+  <button id="logout" class="danger">Disconnect this phone</button>
+</section>
+
+<p id="status" role="status" aria-live="polite"></p>
+<footer>Private family voice notes. Not an emergency service.</footer>
+</main><script type="module" src="/app.js"></script></body></html>

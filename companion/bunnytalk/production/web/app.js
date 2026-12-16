@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id), apiBase='/api/v1/';
-let me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
+let pushOn=false,testSent=false,setupWarn='',watchCode='',me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
 const status=s=>$('status').textContent=s;
 const api=async(path,opts={})=>{
   const r=await fetch(apiBase+path,{credentials:'same-origin',cache:'no-store',...opts});
@@ -24,11 +24,11 @@ function renderRecorder(){
   $('duration').textContent=live?'Recording…':draft?Math.ceil(draft.duration/1000)+' sec · voice note':'Tap to record';
   $('draft').hidden=!draft;
 }
-function signedOut(){epoch++;me=null;stopRecord(true);stopPlayer();draft=null;$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('settings').hidden=true;$('enroll').hidden=false;renderRecorder();}
+function signedOut(){epoch++;me=null;pushOn=false;testSent=false;setupWarn='';watchCode='';$('setup').hidden=true;$('identity').hidden=true;stopRecord(true);stopPlayer();draft=null;$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('settings').hidden=true;$('enroll').hidden=false;renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
 async function init(){
   const info=await(await api('me')).json();if(info.member==='child')throw Error('Parent device only');
-  epoch++;me=info;$('identity').textContent='SIGNED IN AS '+info.label.toUpperCase();$('enroll').hidden=true;$('family').hidden=false;$('settings').hidden=false;renderRecorder();
+  epoch++;me=info;$('identity').textContent='Signed in as '+info.label;$('identity').hidden=false;$('code-error').hidden=true;$('enroll-form').querySelector('input').removeAttribute('aria-invalid');$('enroll').hidden=true;$('family').hidden=false;$('settings').hidden=false;renderRecorder();renderSetup();
   await purgeOld(info.id).catch(()=>{});await sync();void reconcilePush();
 }
 async function startRecording(){
@@ -73,7 +73,7 @@ function showNotes(notes,e){
     if(own){const remove=document.createElement('button');remove.className='quiet';remove.textContent='Delete';remove.onclick=async()=>{if(!confirm('Delete this voice note for everyone?'))return;try{await api('messages/'+n.id,{method:'DELETE'});await sync();}catch(x){status(x.message);}};a.append(remove);}
     return a;
   }));
-  if(!notes.length){const p=document.createElement('p');p.textContent='No voice notes yet.';$('notes').append(p);}
+  if(!notes.length){const d=document.createElement('div');d.className='empty';d.innerHTML='<svg aria-hidden="true"><use href="#bear"/></svg>';const p=document.createElement('p');p.textContent='No voice notes yet. Record one above and it goes to the watch.';d.append(p);$('notes').append(d);}
 }
 async function sync(){
   if(!me||busy)return;const m=me.member,device=me.id,e=epoch;busy=true;$('logout').disabled=true;
@@ -99,21 +99,91 @@ async function sync(){
 }
 async function reconcilePush(){
   if(!me||!registration)return;
-  try{const sub=await registration.pushManager.getSubscription();if(sub&&Notification.permission==='granted'){await api('devices/me/push',json('PUT',sub.toJSON()));$('push-state').textContent='Notifications enabled';}else{$('push-state').textContent='Notifications not enabled';if(me.push)await api('devices/me/push',{method:'DELETE'});}}
+  try{const sub=await registration.pushManager.getSubscription();if(sub&&Notification.permission==='granted'){await api('devices/me/push',json('PUT',sub.toJSON()));pushOn=true;$('push-state').textContent='Notifications enabled';}else{pushOn=false;$('push-state').textContent='Notifications not enabled';if(me.push)await api('devices/me/push',{method:'DELETE'});}}
   catch{$('push-state').textContent='Notifications unavailable; open app to check messages.';}
+  renderSetup();
 }
 function vapid(s){const a=atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'='));return Uint8Array.from(a,c=>c.charCodeAt(0));}
-$('push').onclick=async()=>{try{
+async function enablePush(){
   if(!registration||!config?.vapidPublic||!('Notification'in window))throw Error('Install to Home Screen and reopen first');
   const permission=await Notification.requestPermission();if(permission!=='granted')throw Error('Notification permission not granted');
   let sub=await registration.pushManager.getSubscription();if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vapid(config.vapidPublic)});
-  await api('devices/me/push',json('PUT',sub.toJSON()));$('push-state').textContent='Notifications enabled';
-}catch(e){$('push-state').textContent=e.message;}};
-$('test-push').onclick=async()=>{try{await api('devices/me/test-push',{method:'POST'});status('Test notification requested.');}catch(e){status(e.message);}};
+  await api('devices/me/push',json('PUT',sub.toJSON()));pushOn=true;
+}
+const sendTest=()=>api('devices/me/test-push',{method:'POST'});
+const makeInvite=async member=>(await(await api('invites',json('POST',{member}))).json()).code;
+$('push').onclick=async()=>{try{await enablePush();$('push-state').textContent='Notifications enabled';}catch(e){$('push-state').textContent=e.message;}renderSetup();};
+$('test-push').onclick=async()=>{try{await sendTest();status('Test notification requested.');}catch(e){status(e.message);}};
+const doneKey=()=>'bunnytalk-setup-'+me.id;
+function setupDone(){try{localStorage.setItem(doneKey(),'1');}catch{}renderSetup();}
+function renderSetup(){
+  const card=$('setup');let skipped=false;
+  try{skipped=!!me&&localStorage.getItem(doneKey())==='1';}catch{}
+  if(!me||skipped){card.hidden=true;return;}
+  card.hidden=false;card.classList.toggle('success',pushOn&&testSent);
+  const denied='Notification'in window&&Notification.permission==='denied';
+  $('step-alerts').className=pushOn?'done':'current';$('step-test').className=pushOn?(testSent?'done':'current'):'';
+  const mark=(el,n,ok)=>{el.querySelector('b').innerHTML=ok?'<svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-check"/></svg>':n;};
+  mark($('step-alerts'),'2',pushOn);mark($('step-test'),'3',pushOn&&testSent);
+  const warn=$('setup-warn');
+  let title,text,primary,secondary=false,warnText=setupWarn;
+  if(!pushOn){
+    title='Turn on notifications';text='Your phone will buzz when the watch sends a voice note. Tap Allow when it asks.';primary='Allow notifications';
+    if(denied){warnText='Notifications are blocked for BunnyTalk. Turn them on in your phone Settings, then come back.';primary='Check again';}
+  }else if(!testSent){
+    title='Send a test';text='We send one notification to this phone. It should arrive in a few seconds.';primary='Send test notification';secondary=true;
+  }else{
+    title="You're all set";text='Test sent. If nothing arrives in a minute, check Focus mode and Wi-Fi.';primary='Done';secondary=true;
+  }
+  $('setup-title').textContent=title;$('setup-text').textContent=text;
+  warn.textContent=warnText;warn.hidden=!warnText;warn.classList.toggle('info',warnText===setupWarn&&!denied&&!!warnText&&setupWarn.startsWith('No problem'));
+  $('setup-primary').textContent=primary;
+  $('setup-secondary').hidden=!secondary||!!watchCode;$('setup-secondary').textContent='Pair the watch';
+  $('setup-watch').hidden=!watchCode;$('setup-invite').textContent=watchCode;
+  $('setup-skip').hidden=pushOn&&testSent;
+}
+$('setup-primary').onclick=async()=>{
+  const btn=$('setup-primary');setupWarn='';
+  if(!pushOn){
+    btn.disabled=true;
+    try{await enablePush();}
+    catch(e){
+      if(Notification.permission==='denied')setupWarn='Notifications are blocked for BunnyTalk. Turn them on in your phone Settings, then come back.';
+      else if(/Install to Home/.test(e.message))setupWarn='Open BunnyTalk from its Home Screen icon to turn on notifications.';
+      else if(/permission/.test(e.message))setupWarn='No problem. You can allow them later. Tap the button to try again.';
+      else setupWarn='Could not turn them on. Check your connection and try again.';
+    }
+    btn.disabled=false;$('push-state').textContent=pushOn?'Notifications enabled':$('push-state').textContent;renderSetup();return;
+  }
+  if(!testSent){
+    btn.disabled=true;
+    try{await sendTest();testSent=true;}catch{setupWarn='Could not send the test. Check your connection and try again.';}
+    btn.disabled=false;renderSetup();return;
+  }
+  setupDone();
+};
+$('setup-secondary').onclick=async()=>{try{watchCode=await makeInvite('child');setupWarn='';}catch{setupWarn='Could not make a watch code. Try again.';}renderSetup();};
+$('setup-skip').onclick=setupDone;
 async function showDevices(){try{const {devices}=await(await api('devices')).json();$('devices').replaceChildren(...devices.filter(d=>!d.revoked&&d.expires>Date.now()).map(d=>{const a=document.createElement('article'),p=document.createElement('p'),b=document.createElement('button');p.textContent=displayName(d.member)+' · '+d.kind+' · '+(d.push?'Push registered':'Push not registered')+(d.id===me.id?' (this phone)':'');b.textContent='Revoke';b.disabled=d.id===me.id;b.onclick=async()=>{if(!confirm('Disconnect this device?'))return;try{await api('devices/'+d.id,{method:'DELETE'});await showDevices();}catch(x){status(x.message);}};a.append(p,b);return a;}));}catch(e){status(e.message);}}
 $('settings').onclick=()=>{const p=$('settings-panel');p.hidden=!p.hidden;if(!p.hidden){void showDevices();void reconcilePush();}};
-document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const {code}=await(await api('invites',json('POST',{member:b.dataset.invite}))).json();$('invite').textContent=code;status('Invitation created; share privately.');}catch(e){status(e.message);}});
-$('enroll-form').onsubmit=async e=>{e.preventDefault();const code=$('code').value.trim().toLowerCase();$('code').value='';try{await api('enroll',json('POST',{code,kind:'pwa'}));await init();}catch(x){status('Unable to connect: '+x.message);}};
+document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const code=await makeInvite(b.dataset.invite);$('invite').textContent=code;status('Invitation created; share privately.');}catch(e){status(e.message);}});
+const enrollError=x=>{
+  if(!x.status)return 'Cannot reach BunnyTalk. Check your connection and try again.';
+  if(x.message==='invalid_invite')return 'That code did not work. It may be mistyped, already used or older than 15 minutes. Ask a parent for a new one.';
+  if(x.status===429)return 'Too many tries. Wait a minute and try again.';
+  return 'Something went wrong ('+x.message+'). Try again.';
+};
+$('enroll-form').onsubmit=async e=>{
+  e.preventDefault();const input=$('code'),err=$('code-error'),btn=e.target.querySelector('button'),code=input.value.replace(/\s+/g,'').toLowerCase();input.value='';
+  const fail=t=>{err.textContent=t;err.hidden=false;input.setAttribute('aria-invalid','true');input.focus();};
+  err.hidden=true;input.removeAttribute('aria-invalid');
+  if(!code)return fail('Type the code from the parent who invited you.');
+  btn.disabled=true;btn.textContent='Connecting…';
+  try{await api('enroll',json('POST',{code,kind:'pwa'}));await init();}catch(x){fail(enrollError(x));}
+  finally{btn.disabled=false;btn.textContent='Connect';}
+};
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(ios&&!(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches)){$('ios-help').hidden=false;$('enroll-form').hidden=true;$('enroll').classList.add('needs-install');}
 $('record').onclick=()=>recording?stopRecord(false):void startRecording();
 $('preview').onclick=async()=>{if(draft)try{await playBlob(draft.blob);}catch{status('Preview unavailable');}};
 $('discard-draft').onclick=()=>{stopPlayer();draft=null;renderRecorder();};
