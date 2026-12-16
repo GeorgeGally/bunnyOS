@@ -47,6 +47,7 @@ import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -88,7 +89,7 @@ private class TalkAudio(private val context:Context){
     }
     fun finish():ByteArray?{
         val r=recorder?:return null;val f=raw;recorder=null;raw=null
-        return try{r.stop();if(SystemClock.elapsedRealtime()-startAt>=400&&f!=null&&f.length() in 1..2097152)f.readBytes()else null}
+        return try{r.stop();if(SystemClock.elapsedRealtime()-startAt>=400&&f!=null&&f.length() in 1L..2097152L)f.readBytes()else null}
         catch(_:Exception){null}finally{runCatching{r.release()};f?.delete();releaseFocus()}
     }
     fun cancel(){recorder?.let{runCatching{it.stop()};runCatching{it.release()}};recorder=null;raw?.delete();raw=null;stopPlayer()}
