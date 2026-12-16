@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.bunnyos.ootd.DressUp
 import com.bunnyos.ootd.OotdArt
 import com.bunnyos.ootd.OotdWorld
+import com.bunnyos.orbit.OrbitPage
+import com.bunnyos.orbit.OrbitWorld
 import com.bunnyos.pages.Loop
 import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.Vertical
@@ -44,7 +46,8 @@ object GamesWorld {
     const val HURDLES = 5
     const val MAZE = 6
     const val OOTD = 7
-    const val PAGES = 8
+    const val ORBIT = 8
+    const val PAGES = 9
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
     var goal by mutableIntStateOf(STAR_GARDEN)
@@ -128,6 +131,9 @@ fun GamesSection(ctx: PageContext) {
         }
         layer(GamesWorld.OOTD) {
             GameLayer(it, Splash.OOTD, init = OotdArt::refresh, idle = { !OotdWorld.playing }, start = OotdWorld::start, onLeave = OotdWorld::leave) { DressUp(it.active) }
+        }
+        layer(GamesWorld.ORBIT) {
+            GameLayer(it, Splash.ORBIT, init = {}, idle = { OrbitWorld.atSplash }, start = OrbitWorld::begin, onLeave = OrbitWorld::leave) { OrbitPage(it) }
         }
     }
 }

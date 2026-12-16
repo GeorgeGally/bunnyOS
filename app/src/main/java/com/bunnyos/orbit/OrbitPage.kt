@@ -14,6 +14,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.bunnyos.pages.PageContext
 
+/** Orbit's place in the games stack: its splash shows until tapped, and again after each visit. */
+internal object OrbitWorld {
+    var atSplash by mutableStateOf(true)
+        private set
+
+    fun begin() { atSplash = false }
+
+    fun leave() { atSplash = true }
+}
+
 @Composable
 internal fun OrbitPage(page: PageContext) {
     val context = LocalContext.current
