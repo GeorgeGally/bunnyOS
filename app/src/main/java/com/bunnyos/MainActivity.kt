@@ -142,17 +142,20 @@ class MainActivity : ComponentActivity() {
         lastInFrontAt = Long.MAX_VALUE
         setImmersive()
         interactive = hasWindowFocus()
+        com.bunnyos.talk.TalkSignals.focused.value = interactive
     }
 
     override fun onPause() {
         super.onPause()
         interactive = false
+        com.bunnyos.talk.TalkSignals.focused.value = false
         lastInFrontAt = SystemClock.uptimeMillis()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         interactive = hasFocus && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        com.bunnyos.talk.TalkSignals.focused.value = interactive
     }
 
     override fun onStop() {
@@ -233,6 +236,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showBunnyTalk() {
+        com.bunnyos.talk.TalkSignals.changed()
         val index = PageRegistry.pages.indexOfFirst { it.id == "bunnytalk" }
         if (index >= 0) pageRequest = PageRequest(pageRequest.seq + 1, index)
     }
