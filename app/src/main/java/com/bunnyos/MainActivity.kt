@@ -249,6 +249,7 @@ class MainActivity : ComponentActivity() {
     /**
      * Debug-only Friend voice test hooks (see docs/voice-testing.md):
      *   --es voiceurl https://host --es voicetoken T   voice on, gateway and token for this run (memory only)
+     *   --es voicenames "Test Child,Nicky"             names the greeting may use (invented ones only)
      *   --ez voiceoff true                             voice off, as when a parent has not switched it on
      * To type a sentence instead of speaking it use the debug receiver:
      *   adb shell am broadcast -n <pkg>/com.bunnyos.voice.VoiceDebugReceiver --es text "a child sentence"
@@ -259,7 +260,8 @@ class MainActivity : ComponentActivity() {
         } else if (intent.hasExtra("voicetoken")) {
             val url = com.bunnyos.voice.VoiceConfig.cleanUrl(intent.getStringExtra("voiceurl")) ?: intent.getStringExtra("voiceurl")
             com.bunnyos.voice.VoiceSettings.debugOverride =
-                com.bunnyos.voice.VoiceConfig(true, url, intent.getStringExtra("voicetoken"))
+                com.bunnyos.voice.VoiceConfig(true, url, intent.getStringExtra("voicetoken"),
+                    com.bunnyos.voice.VoiceConfig.cleanNames(intent.getStringExtra("voicenames").orEmpty().split(',')))
         }
     }
 
