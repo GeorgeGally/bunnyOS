@@ -3,7 +3,7 @@ package com.bunnyos.voice
 /** When the natural gateway voice is used and when the watch's own offline voice takes over. */
 internal object CloudVoicePolicy {
     /** No audio this soon after asking: that sentence is said with the offline voice. */
-    const val FIRST_AUDIO_MS = 2_500L
+    const val FIRST_AUDIO_MS = 2_000L
 
     fun usable(voiceOn: Boolean, hasToken: Boolean, online: Boolean, breakerOpen: Boolean) =
         voiceOn && hasToken && online && !breakerOpen

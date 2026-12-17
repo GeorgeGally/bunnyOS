@@ -15,7 +15,7 @@ class CloudVoiceLogicTest {
         assertFalse(CloudVoicePolicy.usable(true, true, true, true))
     }
 
-    @Test fun deadlineIsTwoAndAHalfSeconds() = assertEquals(2_500L, CloudVoicePolicy.FIRST_AUDIO_MS)
+    @Test fun deadlineIsTwoSeconds() = assertEquals(2_000L, CloudVoicePolicy.FIRST_AUDIO_MS)
 
     @Test fun audioBeforeTheDeadlinePlaysAndTheTimeoutIsThenIgnored() {
         val r = FirstAudioRace()

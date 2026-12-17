@@ -16,25 +16,26 @@ import com.bunnyos.friends.Animal
 import com.bunnyos.friends.face.FaceState
 import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.friends.face.PlaybackClock
-import com.bunnyos.friends.face.VisemeTimeline
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 /**
- * The natural voice. Asks the gateway for audio of the Friend saying the sentence, plays it, and moves
- * the mouth with the loudness of the real decoded audio (the AudioTrack's own position is the clock).
+ * The natural voice. Asks the gateway for audio of the Friend saying the sentence and plays it as it
+ * arrives (a tenth of a second in hand starts it), moving the mouth with the loudness of the audio being
+ * played (the AudioTrack's own position is the clock).
  *
  * The offline [fallback] says the sentence instead when voice is off, there is no token or network, the
  * cloud has just failed twice, the request errors, or the first audio is slower than
- * [CloudVoicePolicy.FIRST_AUDIO_MS]. Late audio is still cached for next time. Repeated lines come
- * from [cache] with no wait at all.
+ * [CloudVoicePolicy.FIRST_AUDIO_MS]. Repeated lines come from [cache] with no wait at all, and
+ * [prefetch] opens the connection and fetches the common lines ahead.
  *
- * Main thread only. Same contract as [Speaker].
+ * Main thread only, except the network reads. Same contract as [Speaker].
  */
 internal class CloudSpeaker(
     context: Context,
     private val friend: () -> Animal,
     private val fallback: Speaker,
-    private val now: () -> Long = SystemClock::elapsedRealtime,
+    now: () -> Long = SystemClock::elapsedRealtime,
     private val enabled: () -> Boolean,
     private val gateway: () -> Pair<String, String>?,
     private val cache: AudioCache = AudioCache(),
@@ -44,7 +45,7 @@ internal class CloudSpeaker(
     private val audio = app.getSystemService(AudioManager::class.java)
     private val network = app.getSystemService(ConnectivityManager::class.java)
     private val breaker = CloudBreaker(now)
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "cloud-voice").apply { isDaemon = true } }
+    private val io = Executors.newCachedThreadPool { r -> Thread(r, "cloud-voice").apply { isDaemon = true } }
     private val attrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -55,10 +56,31 @@ internal class CloudSpeaker(
 
     private inner class Turn(val text: String, val face: FriendFaceController, val onDone: () -> Unit) {
         val race = FirstAudioRace()
+        @Volatile var cancelled = false
         var track: AudioTrack? = null
         var offline = false
         var finished = false
-        val timeout = Runnable { if (current === this && race.timeout() != null) useOffline(this) }
+        var rate = SpeakClient.DEFAULT_RATE
+        val held = ByteArrayOutputStream()     // everything received, for the cache
+        val waiting = ByteArrayOutputStream()  // received before playback started
+        var carry = -1                         // a lone byte left by an odd-sized chunk
+        var written = 0L
+        var started = false
+        var done = false
+        var fromCache = false
+        var envelope: StreamingEnvelope? = null
+        val timeout = Runnable {
+            if (current === this && race.timeout() != null) { cancelled = true; useOffline(this) }
+        }
+        val poll = object : Runnable {
+            override fun run() {
+                val t = track ?: return
+                if (current !== this@Turn || finished) return
+                val head = t.playbackHeadPosition.toLong() and 0xffffffffL
+                if (done && head >= written) return finish(this@Turn)
+                main.postDelayed(this, POLL_MS)
+            }
+        }
     }
 
     override fun speak(text: String, face: FriendFaceController, onDone: () -> Unit) {
@@ -66,89 +88,132 @@ internal class CloudSpeaker(
         val clean = text.trim()
         val turn = Turn(clean, face, onDone)
         current = turn
+        if (clean.isEmpty()) return finish(turn)
         val slug = VoiceWorld.slug(friend().name)
         val key = cache.key(slug, clean)
         val cached = cache.get(key)
-        if (clean.isEmpty()) return finish(turn)
-        if (cached != null && enabled() && turn.race.audio() != null) return play(turn, cached)
+        if (cached != null && enabled()) {
+            turn.fromCache = true
+            turn.held.write(cached)
+            turn.waiting.write(cached)
+            return complete(turn, key, ok = true, store = false)
+        }
         val gw = gateway()
-        if (!CloudVoicePolicy.usable(enabled(), gw != null, online(), breaker.isOpen())) return useOffline(turn, force = true)
+        if (!CloudVoicePolicy.usable(enabled(), gw != null, online(), breaker.isOpen())) return useOffline(turn)
         main.postDelayed(turn.timeout, CloudVoicePolicy.FIRST_AUDIO_MS)
         io.execute {
-            val result = runCatching { SpeakClient(gw!!.first, gw.second).fetch(clean, slug) }
+            val ok = runCatching {
+                SpeakClient(gw!!.first, gw.second).stream(clean, slug, { turn.cancelled },
+                    onRate = { r -> main.post { turn.rate = r } },
+                    onChunk = { bytes -> main.post { if (current === turn && !turn.finished && !turn.cancelled) feed(turn, bytes) } })
+            }.onFailure { Log.w(TAG, "cloud voice failed: ${it.javaClass.simpleName}") }.isSuccess
             main.post {
-                result.onSuccess { cache.put(key, it); breaker.worked() }.onFailure { breaker.failed(); Log.w(TAG, "cloud voice failed: ${it.javaClass.simpleName}") }
-                if (current !== turn || turn.finished) return@post
-                main.removeCallbacks(turn.timeout)
-                val bytes = result.getOrNull()
-                val outcome = if (bytes != null) turn.race.audio() else turn.race.failed()
-                when (outcome) {
-                    FirstAudioRace.Outcome.PLAY -> play(turn, bytes!!)
-                    FirstAudioRace.Outcome.FALLBACK -> useOffline(turn)
-                    null -> Unit // the deadline already sent this sentence to the offline voice
-                }
+                if (turn.cancelled) return@post
+                if (ok) breaker.worked() else breaker.failed()
+                if (current === turn && !turn.finished) complete(turn, key, ok, store = true)
             }
         }
     }
 
-    /** Fetch lines in the background so they play at once later. Fire and forget; failures are ignored. */
-    fun prefetch(lines: List<String>) {
-        val gw = gateway() ?: return
-        if (!enabled()) return
-        val slug = VoiceWorld.slug(friend().name)
-        for (line in lines) {
-            val text = line.trim()
-            if (text.isEmpty() || cache.get(cache.key(slug, text)) != null) continue
-            io.execute {
-                if (!online() || breaker.isOpen()) return@execute
-                runCatching { SpeakClient(gw.first, gw.second).fetch(text, slug) }.onSuccess { cache.put(cache.key(slug, text), it) }
-            }
+    /** More audio for [turn]: kept until a tenth of a second is in hand, then the voice starts. */
+    private fun feed(turn: Turn, bytes: ByteArray) {
+        turn.held.write(bytes)
+        if (turn.started) return push(turn, bytes)
+        turn.waiting.write(bytes)
+        if (turn.waiting.size() < PREBUFFER_BYTES) return
+        if (turn.race.audio() == null) return // the deadline passed: this sentence went to the offline voice
+        main.removeCallbacks(turn.timeout)
+        begin(turn)
+    }
+
+    /** The stream ended ([ok]) or broke. A clip too short to fill the prebuffer starts here. */
+    private fun complete(turn: Turn, key: String, ok: Boolean, store: Boolean) {
+        turn.done = true
+        main.removeCallbacks(turn.timeout)
+        if (ok && store && turn.held.size() > 0) cache.put(key, turn.held.toByteArray())
+        if (!turn.started) {
+            if (turn.offline) return // the deadline already sent this sentence to the offline voice
+            val sound = ok && turn.waiting.size() > 0
+            if (sound) { if (turn.fromCache || turn.race.audio() != null) begin(turn) }
+            else if (turn.race.failed() != null) useOffline(turn)
+            return
         }
+        turn.envelope?.finish()
     }
 
-    private fun useOffline(turn: Turn, force: Boolean = false) {
-        if (turn.finished || current !== turn) return
-        turn.offline = true
-        if (!force) Log.d(TAG, "using the offline voice for this sentence")
-        fallback.speak(turn.text, turn.face) { finish(turn) }
-    }
-
-    private fun play(turn: Turn, wavBytes: ByteArray) {
-        val wav = WavPcm.parse(wavBytes)
-        if (wav == null || wav.samples.isEmpty()) return useOffline(turn)
-        if (!takeFocus()) return finish(turn)
-        val rate = wav.rate
-        val pcm = wav.samples
+    private fun begin(turn: Turn) {
+        val rate = turn.rate
         val player = try {
             AudioTrack.Builder()
                 .setAudioAttributes(attrs)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(rate * 2 * MAX_SECONDS)
                 .build()
         } catch (e: RuntimeException) {
-            giveFocus()
+            turn.cancelled = true
             return useOffline(turn)
         }
-        player.write(pcm, 0, pcm.size)
-        player.setNotificationMarkerPosition(pcm.size)
-        player.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
-            override fun onMarkerReached(track: AudioTrack) { if (current === turn) finish(turn) }
-            override fun onPeriodicNotification(track: AudioTrack) {}
-        }, main)
+        if (!takeFocus()) { player.release(); turn.cancelled = true; return finish(turn) }
+        turn.started = true
         turn.track = player
+        val env = StreamingEnvelope(rate).also { turn.envelope = it }
+        val first = turn.waiting.toByteArray()
+        turn.waiting.reset()
+        push(turn, first)
+        if (turn.done) env.finish()
         turn.face.setState(FaceState.SPEAKING)
         val head = PlaybackClock { (player.playbackHeadPosition.toLong() and 0xffffffffL) * 1000 / rate }
-        if (pcm.size <= rate * 20 && rate in 8000..48000) turn.face.speak(SpeechEnvelope.fromPcm(pcm, rate), rate, head)
-        else turn.face.speak(VisemeTimeline.fromText(turn.text, pcm.size * 1000L / rate), head)
+        turn.face.speak(env, rate, head)
         player.play()
+        main.postDelayed(turn.poll, POLL_MS)
+    }
+
+    private fun push(turn: Turn, bytes: ByteArray) {
+        val t = turn.track ?: return
+        var data = bytes
+        if (turn.carry >= 0) { data = byteArrayOf(turn.carry.toByte()) + data; turn.carry = -1 }
+        if (data.size % 2 == 1) { turn.carry = data.last().toInt() and 0xff; data = data.copyOf(data.size - 1) }
+        val shorts = ShortArray(data.size / 2) { ((data[it * 2].toInt() and 0xff) or (data[it * 2 + 1].toInt() shl 8)).toShort() }
+        if (shorts.isEmpty()) return
+        turn.envelope?.append(shorts)
+        // the buffer holds MAX_SECONDS; a longer clip is cut rather than blocking the main thread
+        val n = t.write(shorts, 0, shorts.size, AudioTrack.WRITE_NON_BLOCKING)
+        if (n > 0) turn.written += n
+    }
+
+    /** Open the connection and fetch the common lines ahead so they play at once later. Failures are ignored. */
+    fun prefetch(lines: List<String>) {
+        val gw = gateway() ?: return
+        if (!enabled()) return
+        val slug = VoiceWorld.slug(friend().name)
+        io.execute { if (online()) SpeakClient(gw.first, gw.second).warm() }
+        for (line in lines) {
+            val text = line.trim()
+            if (text.isEmpty() || cache.get(cache.key(slug, text)) != null) continue
+            io.execute {
+                if (!online() || breaker.isOpen()) return@execute
+                val all = ByteArrayOutputStream()
+                val ok = runCatching { SpeakClient(gw.first, gw.second).stream(text, slug, { false }, {}, { all.write(it) }) }.isSuccess
+                if (ok && all.size() > 0) cache.put(cache.key(slug, text), all.toByteArray())
+            }
+        }
+    }
+
+    private fun useOffline(turn: Turn) {
+        if (turn.finished || current !== turn || turn.offline) return
+        turn.offline = true
+        turn.cancelled = true
+        fallback.speak(turn.text, turn.face) { finish(turn) }
     }
 
     override fun stop() {
         val turn = current ?: return
         current = null
         main.removeCallbacks(turn.timeout)
+        main.removeCallbacks(turn.poll)
+        turn.cancelled = true
         turn.finished = true
         if (turn.offline) fallback.stop()
         release(turn)
@@ -164,7 +229,9 @@ internal class CloudSpeaker(
     private fun finish(turn: Turn) {
         if (turn.finished) return
         turn.finished = true
+        turn.cancelled = true
         main.removeCallbacks(turn.timeout)
+        main.removeCallbacks(turn.poll)
         if (current === turn) current = null
         release(turn)
         turn.onDone()
@@ -202,5 +269,11 @@ internal class CloudSpeaker(
         if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) finish(turn)
     }
 
-    private companion object { const val TAG = "CloudSpeaker" }
+    private companion object {
+        const val TAG = "CloudSpeaker"
+        const val POLL_MS = 40L
+        const val MAX_SECONDS = 20
+        /** 0.1 s of 24 kHz mono 16-bit audio: enough to start without a stutter, small enough to feel instant. */
+        const val PREBUFFER_BYTES = 4_800
+    }
 }
