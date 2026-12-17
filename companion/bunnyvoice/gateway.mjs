@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { MOODS } from './providers.mjs';
+import { SPEAK_LIMITS } from './speech.mjs';
 
 export const LIMITS = Object.freeze({
   maxInputChars: 300,
@@ -85,7 +86,7 @@ function validate(body) {
  * config: {tokens: string[], provider, rateLimitPerMin=20, dailyCap=300, now=Date.now, log=fn(obj)}
  * Logs carry only request id, latency, status, token counts, flags. Never content.
  */
-export function createGateway({ tokens, parentTokens = [], store, provider, rateLimitPerMin = 20, dailyCap = 300, parentRatePerMin = 120, now = Date.now, log = () => {} }) {
+export function createGateway({ tokens, parentTokens = [], store, provider, rateLimitPerMin = 20, dailyCap = 300, parentRatePerMin = 120, speech = null, speakRatePerMin = 30, speakDailyChars = 6000, now = Date.now, log = () => {} }) {
   if (!store) throw new Error('conversation store required');
   const tokenDigests = tokens.map(sha);
   const parentDigests = parentTokens.map(sha);
@@ -94,6 +95,9 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
   const windows = new Map(); // token index -> timestamps (ms)
   let day = '';
   let dayCount = 0;
+  const speakWindows = new Map();
+  let speakDay = '';
+  let speakChars = 0;
 
   function match(header, digests) {
     const m = /^Bearer (.+)$/.exec(header || '');
@@ -164,6 +168,54 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
     return true;
   }
 
+  function speakRateOk(idx) {
+    const t = now();
+    const w = (speakWindows.get(idx) || []).filter((x) => t - x < 60000);
+    const ok = w.length < speakRatePerMin;
+    if (ok) w.push(t);
+    speakWindows.set(idx, w);
+    return ok;
+  }
+
+  // Characters sent to the speech provider today. Audio served from the cache costs nothing and is not counted.
+  function speakCharsLeft(n) {
+    const today = new Date(now()).toISOString().slice(0, 10);
+    if (today !== speakDay) { speakDay = today; speakChars = 0; }
+    return speakChars + n <= speakDailyChars;
+  }
+
+  function validateSpeak(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+    if (typeof body.text !== 'string' || typeof body.friend !== 'string' || !FRIEND_RE.test(body.friend)) return null;
+    const text = clean(body.text);
+    if (!text || text.length > SPEAK_LIMITS.maxChars) return null;
+    return { text, friend: body.friend };
+  }
+
+  async function speakRoute(req, reply, binary, note) {
+    if (req.method !== 'POST') return reply(405, { error: 'method_not_allowed' });
+    const idx = authenticate(req.headers.authorization);
+    if (idx < 0) return reply(401, { error: 'unauthorized' });
+    if (!speech) return reply(404, { error: 'not_found' });
+    if (!speakRateOk(idx)) return reply(429, { error: 'rate_limited' });
+    let parsed = null;
+    try {
+      parsed = validateSpeak(JSON.parse(await readBody(req)));
+    } catch (e) {
+      if (e.code === 413) return reply(413, { error: 'too_large' });
+    }
+    if (!parsed) return reply(400, { error: 'bad_request' });
+    if (!speech.has(parsed.friend, parsed.text) && !speakCharsLeft(parsed.text.length)) return reply(429, { error: 'daily_cap' });
+    try {
+      const out = await speech.speak(parsed.friend, parsed.text);
+      if (!out.cached) speakChars += parsed.text.length;
+      note({ chars: parsed.text.length, cached: out.cached });
+      binary(out);
+    } catch {
+      reply(502, { error: 'speech_unavailable' });
+    }
+  }
+
   async function readBody(req) {
     const chunks = [];
     let size = 0;
@@ -216,12 +268,20 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       status = s;
       send(res, s, obj);
     };
+    const binary = (out) => {
+      status = 200;
+      res.writeHead(200, { 'content-type': out.contentType, 'content-length': out.audio.length, 'cache-control': 'no-store' });
+      res.end(out.audio);
+    };
+    const note = (o) => { extra = o; };
     try {
       const [url, qs = ''] = (req.url || '').split('?');
       if (url.startsWith('/v1/parent/')) {
         await parentRoute(req, url, new URLSearchParams(qs), reply);
       } else if (req.method === 'GET' && url === '/healthz') {
         reply(200, { ok: true });
+      } else if (url === '/v1/speak') {
+        await speakRoute(req, reply, binary, note);
       } else if (url === '/v1/talk') {
         if (req.method !== 'POST') {
           reply(405, { error: 'method_not_allowed' });

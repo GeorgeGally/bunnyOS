@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { createStore } from './store.mjs';
 import { createGateway } from './gateway.mjs';
 import { mockProvider, openaiProvider, MODEL_PLACEHOLDER } from './providers.mjs';
+import { createSpeech, mockSpeechProvider, openaiSpeechProvider, TTS_MODEL_PLACEHOLDER } from './speech.mjs';
 
 function readSecret(path, name) {
   if (!path) throw new Error(`${name} is not set`);
@@ -52,6 +53,19 @@ if (kind === 'mock') {
   throw new Error('BUNNYVOICE_PROVIDER must be mock or openai');
 }
 
+let speechProvider;
+if (kind === 'mock') {
+  speechProvider = mockSpeechProvider();
+} else {
+  const ttsModel = env.BUNNYVOICE_TTS_MODEL;
+  if (!ttsModel || ttsModel === TTS_MODEL_PLACEHOLDER) throw new Error('BUNNYVOICE_TTS_MODEL must be set');
+  speechProvider = openaiSpeechProvider({
+    apiKey: readSecret(env.BUNNYVOICE_OPENAI_KEY_FILE, 'BUNNYVOICE_OPENAI_KEY_FILE'),
+    model: ttsModel,
+  });
+}
+const speech = createSpeech({ provider: speechProvider, cacheBytes: num(env.BUNNYVOICE_TTS_CACHE_MB, 32) * 1024 * 1024 });
+
 const server = createGateway({
   tokens,
   parentTokens,
@@ -59,6 +73,9 @@ const server = createGateway({
   provider,
   rateLimitPerMin: num(env.BUNNYVOICE_RATE_PER_MIN, 20),
   dailyCap: num(env.BUNNYVOICE_DAILY_CAP, 300),
+  speech,
+  speakRatePerMin: num(env.BUNNYVOICE_TTS_RATE_PER_MIN, 30),
+  speakDailyChars: num(env.BUNNYVOICE_TTS_DAILY_CHARS, 6000),
   log: (o) => console.log(JSON.stringify(o)),
 });
 
