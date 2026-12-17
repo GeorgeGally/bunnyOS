@@ -36,4 +36,15 @@ class AccentTextTest {
         assertEquals(white, com.bunnyos.Accent.onColor(0xFF000000.toInt()))
         assertEquals(ink, com.bunnyos.Accent.onColor(0xFFFFFFFF.toInt()))
     }
+
+    @Test fun everyChoiceHasReadableText() {
+        for (c in com.bunnyos.Accent.choices) {
+            val text = com.bunnyos.Accent.onColor(c)
+            fun lum(x: Int): Double { fun l(v: Int): Double { val t = v / 255.0; return if (t <= 0.03928) t / 12.92 else Math.pow((t + 0.055) / 1.055, 2.4) }
+                return 0.2126 * l((x shr 16) and 255) + 0.7152 * l((x shr 8) and 255) + 0.0722 * l(x and 255) }
+            val a = lum(c); val b = lum(text)
+            val ratio = (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+            org.junit.Assert.assertTrue("colour %08x ratio %.2f".format(c, ratio), ratio >= 3.0)
+        }
+    }
 }

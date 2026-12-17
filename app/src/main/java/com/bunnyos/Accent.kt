@@ -72,9 +72,9 @@ object Accent {
     val soft: Int get() = tints().soft
     val glint: Int get() = tints().glint
 
-    /** White on dark and mid colours, ink on light ones. */
+    /** White while it keeps a contrast of 3:1 with [background]; ink on lighter colours. */
     fun onColor(background: Int): Int =
-        if (luminance(background) > 0.30) 0xFF1E1B19.toInt() else 0xFFFFFFFF.toInt()
+        if (1.05 / (luminance(background) + 0.05) >= 3.0) 0xFFFFFFFF.toInt() else 0xFF1E1B19.toInt()
 
     /** Text and icons on the accent colour itself. */
     val onBase: Int get() = onColor(state.intValue)
