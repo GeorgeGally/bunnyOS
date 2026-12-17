@@ -58,7 +58,23 @@ object WorldMask {
         val out = ByteArray(W * H)
         bmp.copyPixelsToBuffer(ByteBuffer.wrap(out))
         bmp.recycle()
-        return out
+        // a soft box blur rounds every coast and swallow the thinnest slivers: chubby, toy-like land
+        var a = out
+        a = blur(a)
+        return a
+    }
+
+    private fun blur(src: ByteArray): ByteArray {
+        val dst = ByteArray(src.size)
+        for (y in 0 until H) for (x in 0 until W) {
+            var sum = 0
+            for (dy in -2..2) {
+                val yy = (y + dy).coerceIn(0, H - 1)
+                for (dx in -2..2) sum += src[yy * W + (x + dx + W) % W].toInt() and 255
+            }
+            dst[y * W + x] = (sum / 25).toByte()
+        }
+        return dst
     }
 
     private val EURASIA = floatArrayOf(
