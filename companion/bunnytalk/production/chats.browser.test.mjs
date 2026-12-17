@@ -45,7 +45,7 @@ test('Friend chats page: list, flagged filter, escaping, two-tap delete, empty a
    await page.locator('#chats article.chat').nth(1).waitFor();
    assert.equal(await page.locator('#chats article.chat').count(),2);
    // Child and Friend lines are shown; chat text is inserted as text, never as markup.
-   const first=page.locator('#chats article.chat').nth(0);
+   const first=page.locator('#chats article.chat').nth(1); // newest first: the flagged chat is row 0
    assert.match(await first.innerText(),/Child.*onerror=.*hello/s);assert.match(await first.innerText(),/Friend\s*Hi there!/);
    assert.equal(await page.locator('#chats img').count(),0);assert.equal(await page.evaluate(()=>window.__xss),undefined);
    // Only the flagged chat carries the Flagged badge.
@@ -59,7 +59,7 @@ test('Friend chats page: list, flagged filter, escaping, two-tap delete, empty a
    assert.ok(calls.some(c=>c.startsWith('GET /v1/parent/flagged')),'flagged filter uses the flagged endpoint');
    await page.locator('#chats-all').click();await page.locator('#chats article.chat').nth(1).waitFor();
    // Delete needs two taps; the first only arms the button and removes nothing.
-   const del=page.locator('#chats article.chat').nth(0).locator('button.del');
+   const del=page.locator('#chats article.chat').nth(1).locator('button.del');
    assert.equal(await del.getAttribute('aria-label'),'Delete this chat');
    await del.click();assert.equal(await del.getAttribute('aria-pressed'),'true');assert.equal(calls.filter(c=>c.startsWith('DELETE')).length,0);
    await del.click();await page.locator('#chats article.chat').nth(1).waitFor({state:'detached'});

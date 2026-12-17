@@ -343,7 +343,7 @@ const friendVoice=initVoice({$,api,json,status});
 function showView(next,fromPop=false){
   if(!me||next===view)return;
   scrollAt[view]=window.scrollY;view=next;
-  $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';renderTabs();
+  $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';document.body.classList.toggle('wide',next==='chats');renderTabs();
   if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
   if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();}
   if(next==='chats')void showChats();
@@ -355,27 +355,58 @@ $('settings').onclick=()=>{if(view!=='settings')showView('settings');};
 $('tab-chats').onclick=()=>{if(view!=='chats')showView('chats');};
 $('tab-talk').onclick=()=>{if(view!=='home')closeOverlay();else window.scrollTo({top:0,behavior:reduced.matches?'auto':'smooth'});};
 window.addEventListener('popstate',()=>showView(['settings','chats'].includes(history.state?.view)?history.state.view:'home',true));
-let chatsFlagged=false;
-const chatTime=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+let chatsFlagged=false,chatDay=null;
+const chatClock=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+const dayKey=t=>{const d=new Date(t);return d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate();};
+function dayLabel(t){
+  const d=new Date(t),n=new Date(),y=new Date(n.getFullYear(),n.getMonth(),n.getDate()-1);
+  if(dayKey(d)===dayKey(n))return 'Today';if(dayKey(d)===dayKey(y))return 'Yesterday';
+  return d.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'});
+}
+const flagTone=c=>c.category==='safety: wellbeing'||c.category==='safety: secrets'?'alert':c.flagged?'mild':'';
+const flagText=c=>c.category?c.category.replace(/^safety:\s*/,'Safety: '):'Flagged';
+function chatCard(c,reload){
+  const tone=flagTone(c),a=mk('article','chat'+(c.flagged?' flagged':'')+(tone?' '+tone:''));
+  const head=mk('div','chat-head'),meta=mk('p','chat-meta');
+  const name=c.friend?String(c.friend).replace(/^./,x=>x.toUpperCase()):'Friend';
+  meta.textContent=chatClock(c.created)+' \u00b7 '+name;head.append(meta);
+  const rm=mk('button','del');rm.setAttribute('aria-label','Delete this chat');rm.append(ico('i-trash',22));
+  armed(rm,async()=>{try{await api('friend-chats/'+c.id,{method:'DELETE'});await reload();}catch(x){status(x.message);}});
+  head.append(rm);a.append(head);
+  if(c.flagged){const f=mk('p','chat-flag');f.append(ico('i-alert',20),mk('span',null,flagText(c)));a.append(f);}
+  else if(c.fallback)a.append(mk('p','chat-note','No reply'));
+  const line=(who,text,cls)=>{const l=mk('div','chat-line '+cls);l.append(mk('b',null,who),mk('p','chat-text',text));return l;};
+  a.append(line('Child',c.child,'child'),line('Friend',c.reply,'friend'));
+  return a;
+}
+function chatPills(days){
+  const bar=$('chats-days');bar.hidden=days.length<2;
+  const all=[[null,'Any day'],...days];
+  bar.replaceChildren(...all.map(([k,label])=>{const b=mk('button',null,label);b.setAttribute('aria-pressed',String(chatDay===k));b.onclick=()=>{chatDay=k;renderChats();};return b;}));
+}
+let chatRows=[],chatRetention=0;
+function renderChats(){
+  const box=$('chats'),days=[],seen=new Set();
+  for(const c of chatRows){const k=dayKey(c.created);if(!seen.has(k)){seen.add(k);days.push([k,dayLabel(c.created)]);}}
+  if(chatDay&&!seen.has(chatDay))chatDay=null;
+  chatPills(days);
+  const rows=chatDay?chatRows.filter(c=>dayKey(c.created)===chatDay):chatRows;
+  if(!rows.length){box.replaceChildren(mk('p','empty-note',chatsFlagged?'Nothing flagged':'No chats yet'));$('chats-keep').hidden=true;return;}
+  const out=[];let cur=null;
+  for(const c of rows){
+    const k=dayKey(c.created);
+    if(k!==cur){cur=k;out.push(mk('h3','day',dayLabel(c.created)));}
+    out.push(chatCard(c,showChats));
+  }
+  box.replaceChildren(...out);
+  const keep=$('chats-keep');keep.hidden=!chatRetention;if(chatRetention)keep.textContent='Chats are kept for '+chatRetention+' days, then deleted.';
+}
 async function showChats(){
   const box=$('chats'),e=epoch;
   try{
-    const {conversations}=await(await api('friend-chats'+(chatsFlagged?'?flagged=1':''))).json();if(e!==epoch)return;
-    if(!conversations.length){box.replaceChildren(mk('p','empty-note',chatsFlagged?'Nothing flagged':'No chats yet'));return;}
-    box.replaceChildren(...conversations.map(c=>{
-      const sev=c.category==='safety: wellbeing'||c.category==='safety: secrets'?' alert':c.category==='safety: feelings'?' mild':'';
-      const a=mk('article','chat'+(c.flagged?' flagged':'')+sev);
-      const head=mk('div','chat-head');head.append(mk('span','chat-time',chatTime(c.created)));
-      if(c.flagged)head.append(mk('span','chat-flag',c.category||'Flagged'));
-      else if(c.fallback)head.append(mk('span','chat-note','No reply'));
-      const rm=mk('button','del');rm.setAttribute('aria-label','Delete this chat');rm.append(ico('i-trash',22));
-      armed(rm,async()=>{try{await api('friend-chats/'+c.id,{method:'DELETE'});await showChats();}catch(x){status(x.message);}});
-      head.append(rm);
-      const you=mk('p','chat-line');you.append(mk('b',null,'Child'),document.createTextNode(c.child));
-      const fr=mk('p','chat-line');fr.append(mk('b',null,'Friend'),document.createTextNode(c.reply));
-      a.append(head,you,fr);return a;
-    }));
-  }catch(x){if(e===epoch)box.replaceChildren(mk('p','empty-note',x.message==='friend_chats_unavailable'||x.message==='http_503'?'Friend chats are not connected':'Could not load chats'));}
+    const j=await(await api('friend-chats'+(chatsFlagged?'?flagged=1':''))).json();if(e!==epoch)return;
+    chatRows=[...j.conversations].sort((x,y)=>y.created-x.created);chatRetention=Number(j.retentionDays)||0;renderChats();
+  }catch(x){if(e===epoch){chatRows=[];$('chats-days').hidden=true;$('chats-keep').hidden=true;box.replaceChildren(mk('p','empty-note',x.message==='friend_chats_unavailable'||x.message==='http_503'?'Friend chats are not connected':'Could not load chats'));}}
 }
 for(const [id,f] of [['chats-all',false],['chats-flagged',true]])$(id).onclick=()=>{chatsFlagged=f;$('chats-all').setAttribute('aria-pressed',String(!f));$('chats-flagged').setAttribute('aria-pressed',String(f));void showChats();};
 document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const code=await makeInvite(b.dataset.invite);$('invite').textContent=code;status('Code ready. Tap it to copy.');}catch(e){status(e.message);}});

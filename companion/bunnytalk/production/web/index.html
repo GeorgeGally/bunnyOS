@@ -102,8 +102,12 @@
 
 <section id="chats-panel" hidden aria-labelledby="chats-title">
   <h2 id="chats-title" class="sr">Friend chats</h2>
-  <div class="seg" role="group" aria-label="Filter"><button id="chats-all" aria-pressed="true">All</button><button id="chats-flagged" aria-pressed="false">Flagged</button></div>
+  <div class="filters">
+    <div class="pills" role="group" aria-label="Filter"><button id="chats-all" aria-pressed="true">All</button><button id="chats-flagged" aria-pressed="false">Flagged</button></div>
+    <div class="pills" id="chats-days" role="group" aria-label="Day" hidden></div>
+  </div>
   <div id="chats"></div>
+  <p id="chats-keep" class="keep" hidden></p>
 </section>
 
 <section id="settings-panel" hidden aria-labelledby="settings-title">
