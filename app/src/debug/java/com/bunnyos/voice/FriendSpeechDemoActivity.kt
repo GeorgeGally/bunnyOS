@@ -12,6 +12,7 @@ import android.media.AudioTrack
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
@@ -47,6 +48,7 @@ class FriendSpeechDemoActivity : Activity() {
     private var envelope: SpeechEnvelope? = null
     private var sampleCount = 0
     private var lastPose = -1
+    private var playbackDeadline = 0L
     private var timeout: Runnable? = null
     private val attrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -73,7 +75,6 @@ class FriendSpeechDemoActivity : Activity() {
         cacheDir.listFiles()?.filter { it.name.startsWith("friend-demo-") }?.forEach { it.delete() }
         status.text = "Preparing selected Friend…"
         val look = FriendStore.get(this).state.value.look
-        val g = generation
         worker.execute {
             val result = runCatching {
                 listOf(0f to 0f, .40f to 0f, .85f to 0f, .75f to 1f).map { (open, round) ->
@@ -85,7 +86,7 @@ class FriendSpeechDemoActivity : Activity() {
                 }
             }
             main.post {
-                if (isDestroyed || g != generation) return@post
+                if (isDestroyed) return@post
                 frames = result.getOrDefault(emptyList())
                 image.setImageBitmap(frames.firstOrNull())
                 refreshReady()
@@ -185,6 +186,7 @@ class FriendSpeechDemoActivity : Activity() {
             }
             lastPose = -1
             t.play()
+            playbackDeadline = SystemClock.elapsedRealtime() + wav.pcm.size * 1000L / wav.rate + 2500L
             status.text = "Speaking"
             animate(g)
         } catch (_: Exception) { stop("Playback unavailable") }
@@ -193,6 +195,7 @@ class FriendSpeechDemoActivity : Activity() {
     private fun animate(g: Int) {
         val t = track ?: return
         if (generation != g || !foreground || !hasWindowFocus() || quiet()) { stop("Cancelled"); return }
+        if (SystemClock.elapsedRealtime() > playbackDeadline) { stop("Playback timed out"); return }
         val played = t.playbackHeadPosition.toLong() and 0xffffffffL
         if (played >= sampleCount) { stop("Tap Speak"); return }
         val p = envelope?.at(played, true) ?: MouthPose.CLOSED
