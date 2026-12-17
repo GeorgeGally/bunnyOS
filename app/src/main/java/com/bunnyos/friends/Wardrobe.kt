@@ -33,8 +33,8 @@ internal enum class Glasses(val label: String) {
 
 internal enum class Picker(val label: String, val count: Int, val removable: Boolean = false) {
     FRIEND("Character", Animal.entries.size),
-    HAT("Hat", Hat.entries.size, true),
     COAT("Color", Coat.entries.size),
+    HAT("Hat", Hat.entries.size, true),
     EXTRA("Accessory", Accessory.entries.size, true),
     GLASSES("Glasses", Glasses.entries.size, true);
 

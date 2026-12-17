@@ -148,7 +148,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
         if (!expanded) {
             if (category == null) {
                 for (option in Picker.entries) {
-                    val angle = (option.ordinal - Picker.COAT.ordinal) * PI.toFloat() / 5.5f
+                    val angle = (option.ordinal - Picker.HAT.ordinal) * PI.toFloat() / 5.5f
                     val radius = diameter * .37f
                     ToyButton(
                         Modifier.offset(radius * sin(angle), radius * cos(angle)).size(diameter * .205f),
