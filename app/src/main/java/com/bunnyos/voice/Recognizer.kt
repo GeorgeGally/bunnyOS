@@ -58,7 +58,7 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
 
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) { if (!done) VoiceWorld.micLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -85,6 +85,7 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
     }
 
     private fun release() {
+        VoiceWorld.micLevel = 0f
         val old = engine ?: return
         engine = null
         try { old.cancel() } catch (e: RuntimeException) { }

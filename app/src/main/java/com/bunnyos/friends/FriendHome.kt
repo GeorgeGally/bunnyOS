@@ -8,6 +8,10 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -181,7 +185,14 @@ private fun FriendStage(running: Boolean) {
     val view = LocalView.current
     var hint by remember { mutableStateOf(false) }
     LaunchedEffect(hint) { if (hint) { delay(HINT_MS); hint = false } }
-    val listening = voice?.listening == true
+    val cueState = voice?.shownState?.value ?: com.bunnyos.voice.VoiceState.IDLE
+    // the microphone while she listens (a gentle breath when the device reports none), her mouth while she talks
+    val mic by animateFloatAsState(com.bunnyos.voice.VoiceWorld.micLevel, tween(110), label = "mic")
+    var shaking by remember { mutableStateOf(false) }
+    val shake by animateFloatAsState(if (shaking) 1f else 0f, tween(if (shaking) 460 else 0, easing = LinearEasing), label = "shake") { if (shaking) shaking = false }
+    val nothing = com.bunnyos.voice.VoiceWorld.nothingHeard
+    val seen = remember { nothing }
+    LaunchedEffect(nothing) { if (nothing > seen) { shaking = true; hint = true } }
     val pulse by rememberInfiniteTransition(label = "listening").animateFloat(
         0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "ring",
     )
@@ -268,7 +279,7 @@ private fun FriendStage(running: Boolean) {
                         onPress = {
                             tryAwaitRelease()
                             brain.longPressEnd()
-                            if (holding) { holding = false; talk?.release() }
+                            if (holding) { holding = false; talk?.release(); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                         },
                         onTap = { pos ->
                             // a brief tap never listens: it stops her if she is busy, else plays and hints
@@ -291,6 +302,7 @@ private fun FriendStage(running: Boolean) {
                 },
         ) {
             toyBackdrop()
+            val nudge = shakeOffset(shake) * size.minDimension
             val scale = .94f * size.minDimension / (FRAME_BOTTOM - FRAME_TOP)
             val top = (size.height - size.minDimension) / 2f
             val floorY = top + size.minDimension * .5f + (TOY_BOTTOM - (FRAME_TOP + FRAME_BOTTOM) * .5f) * scale
@@ -301,17 +313,27 @@ private fun FriendStage(running: Boolean) {
             withTransform({ scale(1f, .16f, floor) }) { drawCircle(shadow, radius, floor) }
             if (shown >= 0) {
                 val s = size.minDimension.roundToInt()
-                withTransform({ translate((size.width - s) / 2f, top) }) {
+                withTransform({ translate((size.width - s) / 2f + nudge, top) }) {
                     drawImage(images[shown], dstSize = IntSize(s, s))
                 }
             }
-            if (listening) listeningCue(pulse)
+            val breath = .22f + .12f * sin(pulse * 2f * PI.toFloat())
+            val level = when (cueState) {
+                com.bunnyos.voice.VoiceState.LISTENING -> maxOf(mic, breath)
+                com.bunnyos.voice.VoiceState.SPEAKING -> (face.mouth[com.bunnyos.friends.face.Mouth.OPEN] / com.bunnyos.friends.face.Viseme.A.shape[com.bunnyos.friends.face.Mouth.OPEN]).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            voiceCue(cueState, pulse, level)
         }
-        if (hint) BasicText(
-            "Hold to talk",
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),
-            style = TextStyle(color = Color(0xff5a3340), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
-        )
+        if (hint) Box(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp)
+                .background(Color(0xf2fff6e8), RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 9.dp),
+        ) {
+            BasicText(
+                if (nothing > seen && cueState == com.bunnyos.voice.VoiceState.IDLE) "Hold and talk" else "Hold to talk",
+                style = TextStyle(color = Color(0xff5a3340), fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+            )
+        }
     }
 }
 
@@ -433,28 +455,6 @@ private const val ASLEEP_GAP_MS = 140L
 private const val DOUBLE_TAP_MS = 320L
 private const val HINT_MS = 2200L
 private const val HINT_TIMES = 4
-
-/** A soft ring that breathes outward along the edge and a small microphone at the bottom, drawn while she listens. */
-private fun DrawScope.listeningCue(t: Float) {
-    val red = Color(0xffe0485f)
-    val edge = size.minDimension
-    val c = center
-    for (k in 0..1) {
-        val p = (t + k * .5f) % 1f
-        val r = edge * (.44f + .06f * p)
-        drawCircle(red.copy(alpha = (1f - p) * .55f), r, c, style = Stroke(width = edge * .018f))
-    }
-    drawCircle(red.copy(alpha = .9f), edge * .44f, c, style = Stroke(width = edge * .012f))
-    // microphone: capsule, cradle, stem
-    val mw = edge * .05f
-    val mh = edge * .09f
-    val cx = c.x
-    val top = size.height - edge * .2f
-    drawCircle(Color(0xf2fff9eb), edge * .075f, Offset(cx, top + mh * .72f))
-    drawRoundRect(red, Offset(cx - mw / 2, top), Size(mw, mh), CornerRadius(mw / 2))
-    drawArc(red, 0f, 180f, false, Offset(cx - mw * .95f, top + mh * .25f), Size(mw * 1.9f, mh * .95f), style = Stroke(edge * .009f, cap = StrokeCap.Round))
-    drawLine(red, Offset(cx, top + mh * 1.2f), Offset(cx, top + mh * 1.45f), edge * .009f, StrokeCap.Round)
-}
 
 /** What the page drives: a hold talks, a tap hints. */
 private class VoiceHold(

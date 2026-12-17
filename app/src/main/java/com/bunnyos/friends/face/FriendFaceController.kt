@@ -22,7 +22,7 @@ internal enum class FaceState(
 ) {
     IDLE,
     /** Taller eyes, ears up, head cocked, leaning in. */
-    LISTENING(eyeTall = 1.26f, eyeWide = 1.03f, roll = .12f, pitch = .03f, lean = -.06f, ears = .1f),
+    LISTENING(eyeTall = 1.38f, eyeWide = 1.08f, roll = .1f, pitch = .03f, lean = -.12f, ears = .14f),
     /** A small "o", eyes up and to the side. */
     THINKING(Viseme.U, gazeX = .032f, gazeY = -.036f, roll = -.07f, pitch = .07f, yaw = .1f),
     SPEAKING(eyeTall = 1.04f, lean = -.02f),

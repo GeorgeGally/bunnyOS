@@ -90,7 +90,7 @@ internal class VoiceSession(
         if (!holding) return
         holding = false
         if (state != VoiceState.LISTENING) return
-        if (clock() - pressedAt < MIN_HOLD_MS) { cancel(); return }
+        if (clock() - pressedAt < MIN_HOLD_MS) { cancel(); VoiceWorld.noticeNothing(); return }
         val mine = run
         job?.cancel()
         recognizer.stop()
@@ -261,6 +261,7 @@ internal class VoiceSession(
     }
 
     private fun fail() {
+        VoiceWorld.noticeNothing()
         run++
         job?.cancel()
         job = null
@@ -271,6 +272,7 @@ internal class VoiceSession(
 
     private fun rest() {
         holding = false
+        VoiceWorld.micLevel = 0f
         face.setState(FaceState.IDLE)
         state = VoiceState.IDLE
     }
@@ -296,6 +298,15 @@ internal object VoiceWorld {
 
     /** Debug receiver only: the sentence a hold "hears" on a device with no recognizer. Always null in release. */
     @Volatile var heardInstead: String? = null
+
+    /** The microphone loudness in 0..1 while she listens, for the ring on the page. Zero otherwise. */
+    var micLevel by androidx.compose.runtime.mutableFloatStateOf(0f)
+
+    /** Counts the holds that caught nothing, so the page can shake once and say "Hold and talk". */
+    var nothingHeard by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    fun noticeNothing() { nothingHeard++ }
 
     /** A slug for the gateway: lowercase letters and digits only, never a name. */
     fun slug(animal: String): String = animal.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.ifEmpty { "friend" }.take(32)
