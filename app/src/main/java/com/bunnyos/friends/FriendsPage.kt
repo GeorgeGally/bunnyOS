@@ -1,6 +1,5 @@
 package com.bunnyos.friends
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -50,26 +49,22 @@ internal object FriendsNav {
 @Composable
 internal fun FriendsPage(active: Boolean) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("bunnyos_friends", Context.MODE_PRIVATE) }
-    var wardrobe by remember { mutableStateOf(Wardrobe.load { prefs.getString(it, null) }) }
+    val store = remember(context) { FriendStore.get(context) }
+    val wardrobe by store.state.collectAsState()
     var picker by remember { mutableStateOf<Picker?>(null) }
     var expanded by remember { mutableStateOf(false) }
     val look = wardrobe.look
     val view = LocalView.current
 
-    fun select(next: Wardrobe) {
+    fun select(transform: (Wardrobe) -> Wardrobe) {
         expanded = false
-        if (next == wardrobe) return
-        wardrobe = next
-        val edit = prefs.edit()
-        wardrobe.save { key, value -> edit.putString(key, value) }
-        edit.apply()
+        store.update(transform)
     }
     DisposableEffect(active) {
         if (active) FriendsNav.step = { dir ->
             val category = picker ?: Picker.FRIEND
             picker = category
-            select(wardrobe.step(category, dir))
+            select { it.step(category, dir) }
         }
         onDispose { if (active) FriendsNav.step = null }
     }
@@ -167,7 +162,7 @@ internal fun FriendsPage(active: Boolean) {
             } else {
                 ChoiceRing(diameter, category, wardrobe, active) { index ->
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    select(wardrobe.tap(category, index))
+                    select { it.tap(category, index) }
                 }
                 ToyButton(
                     Modifier.offset(y = diameter * .379f).size(diameter * .2f),
