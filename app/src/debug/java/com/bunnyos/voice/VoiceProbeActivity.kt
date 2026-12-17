@@ -4,161 +4,163 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
+import android.net.ConnectivityManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
-import android.util.Log
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.Locale
 
 /**
- * Debug-only BV0 probe (never in release builds). Answers three questions on the real watch:
- * is on-device speech recognition available, what does it hear, and what does the mic record.
- *
- * It only ever uses the on-device recogniser. If that is unavailable it says so and does nothing;
- * it never falls back to the default recogniser, which may send audio off the watch.
- * Recordings go to the app's external files dir (`voiceprobe/`) for `adb pull`. Results are
- * logged under `bunnyOS.voiceprobe`. Run in airplane mode with lockdown applied.
- *
- * adb shell am start -n com.bunnyos/.voice.VoiceProbeActivity
+ * Debug-only offline feasibility probe. Adult scripted phrases first.
+ * No recordings, logs, persistence, uploads or default/cloud recognizer.
+ * Recognition content is shown transiently on the watch for manual scoring.
  */
 class VoiceProbeActivity : Activity() {
     private lateinit var out: TextView
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var generation = 0
     private var startedAt = 0L
-    private var take = 0
-    @Volatile private var recording = false
+    private var foreground = false
+    private var stopping = false
+    private var timeout: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         out = TextView(this).apply { textSize = 12f; gravity = Gravity.CENTER_HORIZONTAL }
-        val listen = Button(this).apply { text = "Listen"; setOnClickListener { listen() } }
-        val record = Button(this).apply { text = "Record 5s"; setOnClickListener { record() } }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(48, 64, 48, 96)
-            addView(listen); addView(record); addView(out)
+            setPadding(48, 48, 48, 60)
+            addView(Button(context).apply { text = "Listen offline"; setOnClickListener { listen() } })
+            addView(Button(context).apply { text = "Finish"; setOnClickListener { finishTurn() } })
+            addView(Button(context).apply { text = "Cancel"; setOnClickListener { cancelTurn("Cancelled") } })
+            addView(out)
         }
         setContentView(ScrollView(this).apply { addView(column) })
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-        }
         report()
     }
 
-    private fun onDevice(): Boolean =
-        Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+    private fun onDevice(): Boolean = Build.VERSION.SDK_INT >= 31 &&
+        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(this) }.getOrDefault(false)
+
+    private fun offline(): Boolean {
+        if (Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 1) return false
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+        return cm.activeNetwork == null
+    }
 
     private fun report() {
-        say("on-device recognition: ${onDevice()}\nany recognition service: ${SpeechRecognizer.isRecognitionAvailable(this)}\nlocale: ${Locale.getDefault().toLanguageTag()}")
+        out.text = "On-device ASR: ${onDevice()}\nAirplane/no active network: ${offline()}\nTurn off Wi-Fi and Bluetooth before testing."
         tts = TextToSpeech(this) { status ->
             val engine = tts ?: return@TextToSpeech
-            if (status != TextToSpeech.SUCCESS) { say("tts init failed: $status"); return@TextToSpeech }
-            val offline = engine.voices.orEmpty().filter {
+            if (isDestroyed || status != TextToSpeech.SUCCESS) return@TextToSpeech
+            val voices = runCatching { engine.voices.orEmpty().count {
                 !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features
-            }
-            say("tts engine: ${engine.defaultEngine}\noffline voices: ${offline.size} (${offline.map { it.locale.toLanguageTag() }.distinct().take(6)})")
+            } }.getOrDefault(0)
+            if (recognizer == null) out.append("\nInstalled offline voices: $voices")
+        }
+    }
+
+    private fun clearTimeout() {
+        timeout?.let { handler.removeCallbacks(it) }
+        timeout = null
+    }
+
+    private fun cancelTurn(message: String) {
+        generation++
+        clearTimeout()
+        stopping = false
+        val r = recognizer
+        recognizer = null
+        runCatching { r?.cancel() }
+        runCatching { r?.destroy() }
+        out.text = message
+    }
+
+    private fun finishTurn() {
+        val r = recognizer ?: return
+        if (stopping) return
+        stopping = true
+        clearTimeout()
+        out.text = "Recognizing…"
+        if (runCatching { r.stopListening() }.isFailure) {
+            cancelTurn("Could not stop recognition")
+            return
+        }
+        val g = generation
+        timeout = Runnable { if (g == generation) cancelTurn("Recognition timed out") }.also {
+            handler.postDelayed(it, 4000)
         }
     }
 
     private fun listen() {
-        if (Build.VERSION.SDK_INT < 31 || !onDevice()) { say("no on-device recogniser: not listening"); return }
-        recognizer?.destroy()
-        val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        if (!foreground || !hasWindowFocus() || recognizer != null) return
+        if (!offline()) { out.text = "Airplane mode and no active network required"; return }
+        if (Build.VERSION.SDK_INT < 31 || !onDevice()) { out.text = "No on-device recognizer"; return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            out.text = "Grant mic permission, then tap Listen again."
+            return
+        }
+        val r = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(this) }.getOrNull()
+        if (r == null) { out.text = "Recognizer unavailable"; return }
+        val g = ++generation
         recognizer = r
+        stopping = false
+        fun active() = g == generation && foreground && hasWindowFocus() && offline()
+        fun terminal(message: String) {
+            if (g != generation) return
+            cancelTurn(if (active()) message else "Cancelled")
+        }
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { say("listening…") }
+            override fun onReadyForSpeech(params: Bundle?) { if (active()) out.text = "Listening…" }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() { if (active()) finishTurn() }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
-            override fun onError(error: Int) { say("error $error after ${SystemClock.elapsedRealtime() - startedAt} ms") }
+            override fun onError(error: Int) { terminal("Recognition error $error") }
             override fun onResults(results: Bundle?) {
-                val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
-                say("heard: ${texts.firstOrNull() ?: "(nothing)"}\nconfidence: ${scores?.firstOrNull() ?: "n/a"}\n${SystemClock.elapsedRealtime() - startedAt} ms\nalternatives: ${texts.drop(1).take(3)}")
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                val score = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
+                terminal("Heard as: ${text?.take(300) ?: "(nothing)"}\nConfidence: ${score ?: "n/a"}\n${SystemClock.elapsedRealtime() - startedAt} ms")
             }
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 4)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.ENGLISH.toLanguageTag())
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         startedAt = SystemClock.elapsedRealtime()
-        r.startListening(intent)
+        out.text = "Starting offline recognition…"
+        if (runCatching { r.startListening(intent) }.isFailure) { cancelTurn("Recognition failed to start"); return }
+        timeout = Runnable { if (g == generation) finishTurn() }.also { handler.postDelayed(it, 10000) }
     }
 
-    /** Five seconds of 16 kHz mono PCM from the watch mic, written as WAV. */
-    private fun record() {
-        if (recording) return
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { say("no mic permission"); return }
-        recording = true
-        val n = ++take
-        say("recording $n…")
-        Thread {
-            val rate = 16_000
-            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val pcm = ShortArray(rate * 5)
-            var got = 0
-            var peak = 0
-            val rec = try {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 4096) * 2)
-            } catch (e: SecurityException) { null }
-            try {
-                if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) { runOnUiThread { say("mic unavailable") }; return@Thread }
-                rec.startRecording()
-                while (got < pcm.size) {
-                    val read = rec.read(pcm, got, minOf(1600, pcm.size - got))
-                    if (read <= 0) break
-                    for (i in got until got + read) peak = maxOf(peak, kotlin.math.abs(pcm[i].toInt()))
-                    got += read
-                }
-                rec.stop()
-                val dir = File(getExternalFilesDir(null), "voiceprobe").apply { mkdirs() }
-                val file = File(dir, "take-%02d.wav".format(n))
-                val data = got * 2
-                val buf = ByteBuffer.allocate(44 + data).order(ByteOrder.LITTLE_ENDIAN)
-                buf.put("RIFF".toByteArray()).putInt(36 + data).put("WAVE".toByteArray())
-                buf.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
-                buf.put("data".toByteArray()).putInt(data)
-                for (i in 0 until got) buf.putShort(pcm[i])
-                file.writeBytes(buf.array())
-                val percent = peak * 100 / 32767
-                runOnUiThread { say("saved ${file.name}\npeak $percent% of full scale") }
-            } finally {
-                rec?.release()
-                recording = false
-            }
-        }.start()
+    override fun onResume() { super.onResume(); foreground = true }
+    override fun onPause() { foreground = false; cancelTurn("Paused"); super.onPause() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && ::out.isInitialized) cancelTurn("Cancelled")
     }
-
-    private fun say(text: String) {
-        Log.i(TAG, text.replace('\n', ' '))
-        out.text = text
-    }
-
     override fun onDestroy() {
-        recognizer?.destroy(); recognizer = null
+        cancelTurn("Closed")
         tts?.shutdown(); tts = null
         super.onDestroy()
     }
-
-    private companion object { const val TAG = "bunnyOS.voiceprobe" }
 }
