@@ -363,9 +363,10 @@ async function showChats(){
     const {conversations}=await(await api('friend-chats'+(chatsFlagged?'?flagged=1':''))).json();if(e!==epoch)return;
     if(!conversations.length){box.replaceChildren(mk('p','empty-note',chatsFlagged?'Nothing flagged':'No chats yet'));return;}
     box.replaceChildren(...conversations.map(c=>{
-      const a=mk('article','chat'+(c.flagged?' flagged':''));
+      const sev=c.category==='safety: wellbeing'||c.category==='safety: secrets'?' alert':c.category==='safety: feelings'?' mild':'';
+      const a=mk('article','chat'+(c.flagged?' flagged':'')+sev);
       const head=mk('div','chat-head');head.append(mk('span','chat-time',chatTime(c.created)));
-      if(c.flagged)head.append(mk('span','chat-flag','Flagged'));
+      if(c.flagged)head.append(mk('span','chat-flag',c.category||'Flagged'));
       else if(c.fallback)head.append(mk('span','chat-note','No reply'));
       const rm=mk('button','del');rm.setAttribute('aria-label','Delete this chat');rm.append(ico('i-trash',22));
       armed(rm,async()=>{try{await api('friend-chats/'+c.id,{method:'DELETE'});await showChats();}catch(x){status(x.message);}});

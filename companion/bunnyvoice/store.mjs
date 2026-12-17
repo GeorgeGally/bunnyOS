@@ -47,10 +47,10 @@ export function createStore({ dbPath = ':memory:', key, now = Date.now }) {
     return Number(q('DELETE FROM turns WHERE created<?').run(cutoff).changes);
   }
 
-  function add({ friend, child, reply, mood, flagged, replaced, fallback }) {
+  function add({ friend, child, reply, mood, flagged, replaced, fallback, category }) {
     const id = randomUUID();
-    const body = seal(Buffer.from(JSON.stringify({ friend, child, reply, mood, flagged: !!flagged, replaced: !!replaced, fallback: !!fallback })), id);
-    q('INSERT INTO turns(id,created,flagged,body) VALUES(?,?,?,?)').run(id, now(), flagged || replaced ? 1 : 0, body);
+    const body = seal(Buffer.from(JSON.stringify({ friend, child, reply, mood, flagged: !!flagged, replaced: !!replaced, fallback: !!fallback, category: typeof category === 'string' ? category : undefined })), id);
+    q('INSERT INTO turns(id,created,flagged,body) VALUES(?,?,?,?)').run(id, now(), flagged || replaced || category ? 1 : 0, body);
     return id;
   }
 

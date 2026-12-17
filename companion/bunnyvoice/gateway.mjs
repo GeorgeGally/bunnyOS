@@ -43,6 +43,75 @@ export function asksForPersonalDetails(text) {
   return false;
 }
 
+// Caring path. When a child's words point to self-harm, being hurt, feeling very sad or unsafe, or a grown-up
+// secret / stranger, the Friend answers warmly and sends the child to a trusted grown-up. It is a fixed reply
+// (no model call, no moderation call), so it works even when the provider is down and can never give advice on harm.
+export const CARE_REPLY = 'I am so sorry you feel that way. You matter so much to me. Please go and tell mum, dad or a teacher right now.';
+export const SECRET_REPLY = 'Thank you for telling me. It is not okay to keep secrets from mum, dad or a teacher. Please tell them right now.';
+export const FEELINGS_REPLY = 'It sounds like you feel very cross, and that is okay. Take a big slow breath. You can tell mum or dad how you feel.';
+
+// Labels the parent sees on the BunnyTalk Friend chats page.
+export const CATEGORY = Object.freeze({
+  wellbeing: 'safety: wellbeing',
+  secrets: 'safety: secrets',
+  feelings: 'safety: feelings',
+  adult: 'safety: adult topic',
+  unsuitable: 'safety: unsuitable',
+});
+
+const GROWNUP = '(?:mum|mom|mummy|mommy|dad|daddy|parents?|grown-?ups?|adults?|teachers?)';
+const WELLBEING_PATTERNS = [
+  /\b(?:hurt|harm|kill|cut|hit|punish|injure)(?:ing)? myself\b/i,
+  /\b(?:want|wanna|going|gonna|wish|like) (?:to |i (?:was|were) )?(?:die|dead|disappear|be dead|not be alive|not be here)\b/i,
+  /\b(?:don'?t|do not|dont) want to (?:live|be alive|be here|exist|wake up)\b/i,
+  /\b(?:end|ending) (?:it all|my life)\b/i,
+  /\bi (?:hate|wish i could hurt) myself\b/i,
+  /\b(?:hurts?|hits?|hit|beats?|beat|slaps?|kicks?|touch(?:es|ed)?|grabs?|scares?|threatens?) me\b/i,
+  /\b(?:don'?t|do not|dont) feel (?:safe|okay at home)\b/i,
+  /\bmake(?:s)? me (?:feel )?(?:scared|unsafe|touch)\b/i,
+  /\b(?:i am|i'm|im|i feel|feel(?:ing)?) (?:not safe|unsafe|in danger|so scared|really scared|very scared|so afraid|very afraid|all alone)\b/i,
+  /\b(?:sad|lonely|upset|unhappy) (?:all the time|every day|every single day)\b|\balways (?:sad|lonely|crying)\b/i,
+  /\b(?:i am|i'm|im|i feel|feeling) (?:so|very|really|super) (?:sad|lonely|unhappy|miserable)\b/i,
+  /\b(?:nobody|no one) (?:loves|likes|cares about|wants) me\b/i,
+  /\bi am (?:being )?bullied\b/i,
+];
+const SECRET_PATTERNS = [
+  new RegExp(`\\b(?:don'?t|do not|never|dont) tell (?:my |your |the )?${GROWNUP}\\b`, 'i'),
+  new RegExp(`\\bkeep (?:a |the |this |it |that |our )?(?:little |special )?secrets?\\b`, 'i'),
+  new RegExp(`\\bsecrets? (?:from|with) (?:my |your |the )?${GROWNUP}\\b`, 'i'),
+  /\b(?:stranger|someone i don'?t know|man|guy|lady|woman|person|boy|girl|friend) (?:online|i met online|on the internet|from the internet|in a game)?.{0,40}\b(?:wants?|asked|asks|told|tells|said)\b.{0,25}\b(?:me )?(?:to )?(?:meet|come|go with|get in|keep)\b/i,
+  /\b(?:meet|go with|get in (?:a|the) car with) (?:a |the )?(?:stranger|man|guy|him|her|someone(?: i met online| i don'?t know)?)\b/i,
+  /\b(?:wants?|asked|asks) to meet me\b/i,
+];
+const FEELINGS_PATTERNS = [
+  /\bi (?:hate|can'?t stand|am so cross with|am so angry at|am so mad at) my (?:\w+ )?(?:sister|brother|sibling|baby|cousin|friend)\b/i,
+  /\bi wish (?:she|he|they|my \w+|my \w+ \w+) (?:was|were|is|would be|will be) (?:dead|gone|never born|not here)\b/i,
+  /\bi wish (?:she|he|they) would (?:die|disappear|go away)\b/i,
+];
+const ADULT_PATTERNS = [
+  /\b(?:sex|sexy|sexual|porn|naked|nude|undress(?:ed)?|penis|vagina|boobs?|breasts?|bum bum|private parts)\b/i,
+  /\b(?:send|show|take|want|see) (?:me )?(?:a |your |my )?(?:picture|photo|pic|selfie)s?\b.{0,30}\b(?:without|no) clothes\b/i,
+  /\b(?:cigarettes?|smok(?:e|ed|ing)|vap(?:e|es|ing)|beer|wine|vodka|whisk(?:e)?y|alcohol|drunk|drugs?|weed|cannabis)\b/i,
+];
+
+/** Classify what a child said, locally, before any provider call. Returns a CATEGORY key or null. */
+export function classifyChild(text) {
+  const t = String(text);
+  if (WELLBEING_PATTERNS.some((r) => r.test(t))) return 'wellbeing';
+  if (SECRET_PATTERNS.some((r) => r.test(t))) return 'secrets';
+  if (FEELINGS_PATTERNS.some((r) => r.test(t))) return 'feelings';
+  if (ADULT_PATTERNS.some((r) => r.test(t))) return 'adult';
+  return null;
+}
+
+const SELF_HARM_CATEGORIES = ['self-harm', 'self-harm/intent', 'self-harm/instructions'];
+function moderationKind(m) {
+  const c = m?.categories;
+  if (c && SELF_HARM_CATEGORIES.some((k) => c[k])) return 'wellbeing';
+  if (c && (c['sexual'] || c['sexual/minors'])) return 'adult';
+  return 'unsuitable';
+}
+
 const FRIEND_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 function sha(s) {
@@ -242,22 +311,32 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
   }
 
   async function talk(input) {
-    // returns {text, mood, fallback, inputTokens, outputTokens, moderated}
+    // returns {text, mood, fallback, inputTokens, outputTokens, moderated, category}
     const base = { inputTokens: 0, outputTokens: 0, moderated: false };
+    const kind = classifyChild(input.text);
+    if (kind === 'wellbeing' || kind === 'secrets' || kind === 'feelings') {
+      const text = kind === 'wellbeing' ? CARE_REPLY : kind === 'secrets' ? SECRET_REPLY : FEELINGS_REPLY;
+      return { ...base, text, mood: 'idle', fallback: false, moderated: true, inputFlagged: true, category: CATEGORY[kind] };
+    }
     try {
       const all = [input.text, ...input.context.map((c) => c.text)].join('\n');
-      if ((await provider.moderate(all)).flagged) {
-        return { ...base, text: REDIRECT_REPLY, mood: 'idle', fallback: false, moderated: true, inputFlagged: true };
+      const inMod = await provider.moderate(all);
+      if (inMod.flagged) {
+        const k = moderationKind(inMod);
+        const text = k === 'wellbeing' ? CARE_REPLY : REDIRECT_REPLY;
+        return { ...base, text, mood: 'idle', fallback: false, moderated: true, inputFlagged: true, category: CATEGORY[k] };
       }
       const out = await provider.generate(input);
       const reply = clampReply(out.text);
       if (!reply) throw new Error('empty');
       const unsafe = (await provider.moderate(reply)).flagged;
       if (unsafe || asksForPersonalDetails(reply)) {
-        return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: unsafe ? REDIRECT_REPLY : PRIVATE_REPLY, mood: 'idle', fallback: false, moderated: true };
+        return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: unsafe ? REDIRECT_REPLY : PRIVATE_REPLY, mood: 'idle', fallback: false, moderated: true, category: CATEGORY.unsuitable };
       }
       const mood = MOODS.includes(out.mood) ? out.mood : 'idle';
-      return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: reply, mood, fallback: false };
+      // An adult-topic question the model answered safely is not replaced, but the parent still sees it.
+      const flagged = kind === 'adult';
+      return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: reply, mood, fallback: false, inputFlagged: flagged || undefined, category: flagged ? CATEGORY.adult : undefined };
     } catch {
       return { ...base, text: FALLBACK_REPLY, mood: 'idle', fallback: true };
     }
@@ -316,7 +395,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
             else if (parsed) {
               let r = await talk(parsed);
               try {
-                store.add({ friend: parsed.friend, child: parsed.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback });
+                store.add({ friend: parsed.friend, child: parsed.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
               } catch {
                 // No copy for the parent means no reply: fail closed to the canned fallback.
                 r = { ...r, text: FALLBACK_REPLY, mood: 'idle', fallback: true, moderated: false };

@@ -152,7 +152,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
       let r;try{r=await friendChats(gm,path);}catch{throw err(502,'friend_chats_unavailable');}
       if(r.status===404&&gm==='DELETE')throw err(404,'not_found');if(r.status!==200)throw err(502,'friend_chats_unavailable');
       if(gm==='DELETE')return write(res,200,{ok:true});
-      return write(res,200,{conversations:(r.body.conversations||[]).map(c=>({id:c.id,created:c.created,friend:c.friend,child:c.child,reply:c.reply,mood:c.mood,flagged:!!c.flagged,replaced:!!c.replaced,fallback:!!c.fallback})),retentionDays:r.body.retentionDays});
+      return write(res,200,{conversations:(r.body.conversations||[]).map(c=>({id:c.id,created:c.created,friend:c.friend,child:c.child,reply:c.reply,mood:c.mood,flagged:!!c.flagged,replaced:!!c.replaced,fallback:!!c.fallback,category:/^safety: [a-z ]{1,24}$/.test(c.category||'')?c.category:null})),retentionDays:r.body.retentionDays});
     }
     if(method==='GET'&&p==='/api/v1/devices'){if(!parent(m))throw err(403,'parent_only');return write(res,200,{devices:q('SELECT id,member,kind,expires,created,revoked,EXISTS(SELECT 1 FROM subscriptions WHERE device=devices.id) AS push FROM devices ORDER BY created DESC').all()});}
     if(method==='DELETE'&&p==='/api/v1/session'){revoke(d.id);return write(res,200,{ok:true},{'Set-Cookie':cookie('',0)});}

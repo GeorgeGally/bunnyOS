@@ -178,6 +178,10 @@ nav{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));tran
 .chat-head{display:flex;align-items:center;gap:12px;min-height:48px}
 .chat-time{flex:1;font-size:14px;color:var(--muted)}
 .chat-flag{font-size:14px;font-weight:700;color:var(--danger)}
+.chat.alert{box-shadow:inset 6px 0 0 var(--danger)}
+.chat.alert .chat-flag{text-transform:uppercase;letter-spacing:.04em}
+.chat.mild{background:var(--panel);box-shadow:inset 6px 0 0 var(--focus)}
+.chat.mild .chat-flag{color:var(--muted)}
 .chat-note{font-size:14px;color:var(--muted)}
 .chat-line{margin:10px 14px 0 0;font-size:17px}
 .chat-line b{display:block;font-size:13px;color:var(--muted);margin-bottom:2px}

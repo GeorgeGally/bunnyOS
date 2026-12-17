@@ -8,6 +8,8 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 - Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no names, device ids, tokens, IPs or timestamps sent upstream, moderation on input and reply, fixed child-safe system prompt, logs carry no content.
 - **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. Nothing else is written to disk.
 - OpenAI may still retain abuse-monitoring data under default terms. `store:false` does not equal ZDR.
+- Caring path: when a child's words point to self-harm, being hurt, feeling very sad or unsafe, a stranger asking to meet, or a secret from grown-ups, the gateway skips the model and the "something fun" deflection and answers with a fixed warm reply that says they matter and to tell mum, dad or a teacher right now (never methods or advice about harm). It works even when the provider is down. Moderation self-harm categories take the same path. Violence, weapons and other unsuitable topics keep the deflection.
+- Parent flag labels (`category` on a turn, shown on BunnyTalk's Friend chats page): `safety: wellbeing` and `safety: secrets` (strong), `safety: feelings` (anger at a sibling, calm reply, mild), `safety: adult topic` (sexual, undressed-picture, cigarette/alcohol questions: answered safely and flagged), `safety: unsuitable` (moderation or reply replaced by the deflection).
 - Fail closed: moderation or provider failure returns a canned fallback with `fallback:true`, never the raw model text.
 - Not verified: no real OpenAI call has been made. First deploy needs an adult smoke test.
 
@@ -51,7 +53,7 @@ curl -s http://127.0.0.1:8789/healthz
 | `DELETE /v1/parent/conversations/<id>` | `{ok:true}` or 404 |
 | `GET` / `PUT /v1/parent/retention` | `{days}` |
 
-A turn is `{id,created,friend,child,reply,mood,flagged,replaced,fallback}`.
+A turn is `{id,created,friend,child,reply,mood,flagged,replaced,fallback,category?}`.
 
 **How the parent reads it:** BunnyTalk's parent web app has a Friend chats tab (speech bubble icon, between Talk and Settings). It lists chats newest first, flagged ones marked, with All and Flagged filters and tap-twice delete. BunnyTalk reads the gateway server to server over loopback with the parent token, so the parent token never reaches a browser. Set `BUNNYVOICE_GATEWAY_URL` and `BUNNYVOICE_PARENT_TOKEN_FILE` in BunnyTalk's `production.env` (the same parent token file contents as the gateway, readable by the `bunnytalk` user). Without them the tab shows "Friend chats are not connected".
 
