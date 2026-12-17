@@ -1,0 +1,106 @@
+package com.bunnyos.voice
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** What the Friend says back, and the face it says it with: idle, happy, surprised or thinking. */
+data class GatewayReply(val text: String, val mood: String, val fallback: Boolean)
+
+/**
+ * The only place a child's words leave the watch: `POST {baseUrl}/v1/talk` to the owner's gateway,
+ * with a bearer token. Every failure becomes a spoken [GatewayReply.fallback] so the Friend never
+ * goes silent; nothing here throws except cancellation.
+ */
+class GatewayClient(private val baseUrl: String, private val tokenProvider: () -> String?) {
+
+    suspend fun talk(text: String, friend: String, context: List<Pair<String, String>>): GatewayReply =
+        withContext(Dispatchers.IO) {
+            val token = tokenProvider()?.takeIf { it.isNotBlank() }
+            val base = baseUrl.trim().trimEnd('/')
+            if (token == null || !base.startsWith("https://") && !base.startsWith("http://")) {
+                return@withContext fallback(Failure.NOT_SET_UP)
+            }
+            try {
+                post("$base/v1/talk", token, requestBody(text, friend, context))
+            } catch (e: java.io.IOException) {
+                fallback(Failure.OFFLINE)
+            } catch (e: RuntimeException) {
+                fallback(Failure.BROKEN)
+            }
+        }
+
+    private fun post(url: String, token: String, body: ByteArray): GatewayReply {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.instanceFollowRedirects = false
+            c.useCaches = false
+            c.connectTimeout = TIMEOUT_MS
+            c.readTimeout = TIMEOUT_MS
+            c.doOutput = true
+            c.setRequestProperty("Authorization", "Bearer $token")
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("Accept", "application/json")
+            c.setFixedLengthStreamingMode(body.size)
+            c.outputStream.use { it.write(body) }
+            val status = c.responseCode
+            if (status !in 200..299) return fallback(failureFor(status))
+            return parseReply(readLimited(c.inputStream))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun readLimited(input: java.io.InputStream): String = input.use {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(2048)
+        while (true) {
+            val n = it.read(buffer)
+            if (n < 0) break
+            if (out.size() + n > MAX_REPLY_BYTES) throw java.io.IOException("reply too large")
+            out.write(buffer, 0, n)
+        }
+        out.toString(Charsets.UTF_8.name())
+    }
+
+    internal enum class Failure(val line: String) {
+        NOT_SET_UP("I need a grown-up to finish setting me up."),
+        OFFLINE("I can't reach my friends in the clouds right now."),
+        BUSY("I'm a little sleepy. Ask me again soon."),
+        BROKEN("Hmm, I lost my words. Try again."),
+    }
+
+    companion object {
+        const val TIMEOUT_MS = 10_000
+        private const val MAX_REPLY_BYTES = 16 * 1024
+        private val MOODS = setOf("idle", "happy", "surprised", "thinking")
+
+        internal fun failureFor(status: Int) = when (status) {
+            401, 403 -> Failure.NOT_SET_UP
+            429 -> Failure.BUSY
+            else -> Failure.BROKEN
+        }
+
+        internal fun fallback(why: Failure) = GatewayReply(why.line, "idle", true)
+
+        internal fun requestBody(text: String, friend: String, context: List<Pair<String, String>>): ByteArray {
+            val turns = JSONArray()
+            for ((role, said) in context) turns.put(JSONObject().put("role", role).put("text", said))
+            return JSONObject().put("text", text).put("friend", friend).put("context", turns)
+                .toString().toByteArray(Charsets.UTF_8)
+        }
+
+        /** A reply with no usable text, or text that is not JSON, is a broken gateway, not a silent Friend. */
+        internal fun parseReply(raw: String): GatewayReply {
+            val json = try { JSONObject(raw) } catch (e: org.json.JSONException) { return fallback(Failure.BROKEN) }
+            val text = json.optString("text").trim()
+            if (text.isEmpty()) return fallback(Failure.BROKEN)
+            val mood = json.optString("mood").takeIf { it in MOODS } ?: "idle"
+            return GatewayReply(text, mood, json.optBoolean("fallback", false))
+        }
+    }
+}

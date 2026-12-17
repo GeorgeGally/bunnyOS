@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +37,13 @@ import com.bunnyos.face.TiltEyes
 import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.location.rememberResumed
 import com.bunnyos.pages.PageContext
+import com.bunnyos.voice.ActionRouter
+import com.bunnyos.voice.AndroidRecognizer
+import com.bunnyos.voice.GatewayClient
+import com.bunnyos.voice.StubSpeaker
+import com.bunnyos.voice.VoiceSession
+import com.bunnyos.voice.VoiceSettings
+import com.bunnyos.voice.VoiceWorld
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -128,6 +137,8 @@ private fun FriendStage(running: Boolean) {
     val look = FriendStore.get(context).look
     val live = running && rememberResumed()
     FriendSensor(live)
+    val voice = rememberVoice(live)
+    val tapToTalk by rememberUpdatedState(voice)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val side = constraints.maxWidth.coerceAtMost(constraints.maxHeight).coerceIn(240, RENDER_MAX)
@@ -190,7 +201,10 @@ private fun FriendStage(running: Boolean) {
         Canvas(
             Modifier
                 .fillMaxSize()
-                .semantics { contentDescription = "Your friend, ${look.coat.label} ${look.animal.label}. Tap to play, swipe up to dress up" }
+                .semantics {
+                    contentDescription = "Your friend, ${look.coat.label} ${look.animal.label}. " +
+                        (if (voice != null) "Tap to talk, swipe up to dress up" else "Tap to play, swipe up to dress up")
+                }
                 .pointerInput(Unit) {
                     // follow the finger with the eyes and head; observe only, so swipes still work
                     awaitPointerEventScope {
@@ -207,6 +221,7 @@ private fun FriendStage(running: Boolean) {
                     detectTapGestures(
                         onPress = { tryAwaitRelease(); brain.longPressEnd() },
                         onTap = { pos ->
+                            tapToTalk?.let { it(); return@detectTapGestures }
                             val at = SystemClock.uptimeMillis()
                             val nx = pos.x / size.width * 2f - 1f
                             val ny = pos.y / size.height * 2f - 1f
@@ -233,6 +248,45 @@ private fun FriendStage(running: Boolean) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Talking to the friend. Returns what a tap does, or null while voice is off, so the friend then
+ * plays as before. The session stops the moment the page stops being the live, visible one (screen
+ * off, ambient, another app) and the microphone is only asked for on the first talk.
+ */
+@Composable
+private fun rememberVoice(live: Boolean): (() -> Unit)? {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val scope = rememberCoroutineScope()
+    val session = remember(app) {
+        VoiceSession(
+            scope = scope,
+            face = FriendWorld.face,
+            recognizer = AndroidRecognizer(app),
+            speaker = StubSpeaker(),
+            route = ActionRouter()::route,
+            friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
+            talk = { text, who, history ->
+                GatewayClient(VoiceSettings.gatewayUrl(app)) { VoiceSettings.gatewayToken(app) }.talk(text, who, history)
+            },
+        )
+    }
+    val asked = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && live) session.listen()
+    }
+    DisposableEffect(session) {
+        VoiceWorld.session = session
+        onDispose { session.cancel(); VoiceWorld.session = null }
+    }
+    LaunchedEffect(live) { if (!live) session.cancel() }
+    if (!live || !VoiceSettings.enabled(app)) return null
+    return {
+        if (session.state != com.bunnyos.voice.VoiceState.IDLE) session.cancel()
+        else if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) session.listen()
+        else asked.launch(android.Manifest.permission.RECORD_AUDIO)
     }
 }
 

@@ -1,0 +1,19 @@
+package com.bunnyos.voice
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+
+/**
+ * Debug-only: types a sentence to the Friend as if it had been heard, so the emulator needs no
+ * microphone. `adb shell am broadcast -n com.bunnyos/.voice.VoiceDebugReceiver --es text "hello"`.
+ * Use invented sentences only. Does nothing unless the Friend page is showing.
+ */
+class VoiceDebugReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val text = intent.getStringExtra("text") ?: return
+        Handler(Looper.getMainLooper()).post { VoiceWorld.session?.inject(text) }
+    }
+}

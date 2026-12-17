@@ -1,0 +1,177 @@
+package com.bunnyos.voice
+
+import com.bunnyos.friends.face.FaceState
+import com.bunnyos.friends.face.FriendFaceController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class FakeRecognizer : Recognizer {
+    var partial: (String) -> Unit = {}
+    var final: (String) -> Unit = {}
+    var error: (String) -> Unit = {}
+    var starts = 0
+    var stops = 0
+    var cancels = 0
+    var failStart = false
+    override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
+        starts++
+        if (failStart) throw IllegalStateException("no mic")
+        partial = onPartial; final = onFinal; error = onError
+    }
+    override fun stop() { stops++ }
+    override fun cancel() { cancels++ }
+}
+
+private class FakeSpeaker : Speaker {
+    val said = mutableListOf<String>()
+    var done: () -> Unit = {}
+    var stops = 0
+    var boom = false
+    override fun speak(text: String, face: FriendFaceController, onDone: () -> Unit) {
+        if (boom) throw IllegalStateException("tts dead")
+        said += text; done = onDone; face.setState(FaceState.SPEAKING)
+    }
+    override fun stop() { stops++ }
+}
+
+class VoiceSessionTest {
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val face = FriendFaceController()
+    private val mic = FakeRecognizer()
+    private val speaker = FakeSpeaker()
+    private var route: (String) -> RouteResult = { RouteResult.Cloud }
+    private val sent = mutableListOf<Triple<String, String, List<Pair<String, String>>>>()
+    private var reply: suspend () -> GatewayReply = { GatewayReply("Hi!", "idle", false) }
+    private val effects = mutableListOf<LocalEffect>()
+    private val states = mutableListOf<VoiceState>()
+
+    private fun session(listenMs: Long = 60_000, graceMs: Long = 60_000) = VoiceSession(
+        scope, face, mic, speaker,
+        { route(it) },
+        { "sprout" },
+        { t, f, c -> sent += Triple(t, f, c); reply() },
+        { effects += it }, listenMs, graceMs, moodMs = 40,
+    ).also { s -> s.onState = { states += it } }
+
+    @After fun end() = scope.cancel()
+
+    @Test fun happyPathWalksEveryStateAndEndsIdle() {
+        val s = session()
+        s.toggle()
+        assertEquals(VoiceState.LISTENING, s.state); assertEquals(FaceState.LISTENING, face.state)
+        mic.final("what is the moon")
+        assertEquals(VoiceState.SPEAKING, s.state); assertEquals(FaceState.SPEAKING, face.state)
+        assertEquals(listOf("Hi!"), speaker.said)
+        assertEquals("sprout", sent.single().second)
+        speaker.done()
+        assertEquals(VoiceState.IDLE, s.state); assertEquals(FaceState.IDLE, face.state)
+        assertEquals(listOf(VoiceState.LISTENING, VoiceState.THINKING, VoiceState.SPEAKING, VoiceState.IDLE), states)
+    }
+
+    @Test fun thinkingFaceShowsWhileTheGatewayIsOut() {
+        val gate = kotlinx.coroutines.CompletableDeferred<GatewayReply>()
+        reply = { gate.await() }
+        val s = session()
+        s.listen(); mic.final("hello")
+        assertEquals(VoiceState.THINKING, s.state); assertEquals(FaceState.THINKING, face.state)
+        gate.complete(GatewayReply("Hi", "idle", false))
+        assertEquals(VoiceState.SPEAKING, s.state)
+    }
+
+    @Test fun localRepliesNeverReachTheGatewayOrItsContext() {
+        route = { RouteResult.Local("Timer set.", object : LocalEffect {}) }
+        val s = session()
+        s.listen(); mic.final("set a timer"); speaker.done()
+        assertTrue(sent.isEmpty()); assertEquals(1, effects.size)
+        assertEquals(listOf("Timer set."), speaker.said)
+        route = { RouteResult.Cloud }
+        s.listen(); mic.final("hello"); speaker.done()
+        assertTrue(sent.single().third.isEmpty())
+    }
+
+    @Test fun keepsOnlyTheLastSixLines() {
+        val s = session()
+        repeat(5) { i -> s.listen(); mic.final("q$i"); speaker.done() }
+        val last = sent.last().third
+        assertEquals(6, last.size)
+        assertEquals("user" to "q1", last.first())
+        assertEquals("assistant" to "Hi!", last.last())
+    }
+
+    @Test fun fallbackRepliesAreSpokenButNotRemembered() {
+        reply = { GatewayReply("I can't reach the clouds.", "idle", true) }
+        val s = session()
+        s.listen(); mic.final("hi"); speaker.done()
+        assertEquals(listOf("I can't reach the clouds."), speaker.said)
+        s.listen(); mic.final("again"); assertTrue(sent.last().third.isEmpty())
+    }
+
+    @Test fun tapWhileListeningThinkingOrSpeakingCancels() {
+        val s = session()
+        s.toggle(); s.toggle()
+        assertEquals(VoiceState.IDLE, s.state); assertTrue(mic.cancels >= 1)
+        reply = { kotlinx.coroutines.awaitCancellation() }
+        s.toggle(); mic.final("hello"); assertEquals(VoiceState.THINKING, s.state)
+        s.toggle(); assertEquals(VoiceState.IDLE, s.state); assertEquals(FaceState.IDLE, face.state)
+        reply = { GatewayReply("Hi", "idle", false) }
+        s.toggle(); mic.final("hello"); assertEquals(VoiceState.SPEAKING, s.state)
+        s.toggle(); assertEquals(VoiceState.IDLE, s.state); assertTrue(speaker.stops >= 1)
+    }
+
+    @Test fun staleCallbacksAfterACancelAreIgnored() {
+        val s = session()
+        s.toggle(); val late = mic.final
+        s.cancel()
+        late("hello")
+        assertEquals(VoiceState.IDLE, s.state); assertTrue(sent.isEmpty())
+    }
+
+    @Test fun everyFailureRecoversToIdle() {
+        val s = session()
+        s.toggle(); mic.error("nothing heard"); assertEquals(VoiceState.IDLE, s.state)
+        mic.failStart = true; s.toggle(); assertEquals(VoiceState.IDLE, s.state); mic.failStart = false
+        reply = { throw IllegalStateException("boom") }
+        s.toggle(); mic.final("hi"); assertEquals(VoiceState.IDLE, s.state); assertEquals(FaceState.IDLE, face.state)
+        reply = { GatewayReply("Hi", "idle", false) }; speaker.boom = true
+        s.toggle(); mic.final("hi"); assertEquals(VoiceState.IDLE, s.state)
+        speaker.boom = false
+        s.toggle(); mic.final("   "); assertEquals(VoiceState.IDLE, s.state)
+        s.toggle(); assertEquals(VoiceState.LISTENING, s.state)
+    }
+
+    @Test fun listeningStopsAfterTheLimitAndUsesWhatWasHeard() {
+        val s = session(listenMs = 30, graceMs = 30)
+        s.toggle(); mic.partial("hello fri")
+        Thread.sleep(150)
+        assertTrue(mic.stops >= 1)
+        assertEquals(VoiceState.SPEAKING, s.state)
+        assertEquals("hello fri", sent.single().first)
+    }
+
+    @Test fun silenceAtTheLimitEndsInIdle() {
+        val s = session(listenMs = 30, graceMs = 30)
+        s.toggle(); Thread.sleep(150)
+        assertEquals(VoiceState.IDLE, s.state); assertTrue(sent.isEmpty())
+    }
+
+    @Test fun happyReplyShowsAHappyFaceThenRests() {
+        reply = { GatewayReply("Yay!", "happy", false) }
+        val s = session()
+        s.toggle(); mic.final("hi"); speaker.done()
+        assertEquals(FaceState.HAPPY, face.state)
+        Thread.sleep(150)
+        assertEquals(FaceState.IDLE, face.state); assertEquals(VoiceState.IDLE, s.state)
+    }
+
+    @Test fun injectedTextSkipsTheMicrophone() {
+        val s = session()
+        s.inject("a made up sentence")
+        assertEquals(0, mic.starts); assertEquals(VoiceState.SPEAKING, s.state)
+        assertEquals("a made up sentence", sent.single().first)
+    }
+}

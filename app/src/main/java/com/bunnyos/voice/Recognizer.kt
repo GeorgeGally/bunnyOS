@@ -1,0 +1,103 @@
+package com.bunnyos.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+
+/** Turns speech into text on the watch. One [start] listens to one phrase. */
+interface Recognizer {
+    /** Partials are best guesses so far; exactly one of [onFinal] or [onError] ends the phrase. */
+    fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit)
+
+    /** Stop listening and deliver what was heard, or cancel quietly when nothing was. Safe to repeat. */
+    fun stop()
+
+    /** Drop the phrase without a result and free the microphone at once. */
+    fun cancel() = stop()
+}
+
+/**
+ * Android's [SpeechRecognizer], asked to stay on the device. Main thread only, as the platform
+ * requires. A new recognizer is made for every phrase and destroyed at its end, so a failed
+ * session can never leave the microphone held.
+ */
+internal class AndroidRecognizer(private val context: Context) : Recognizer {
+    private var engine: SpeechRecognizer? = null
+    private var done = true
+
+    override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
+        release()
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) { onError("unavailable"); return }
+        val made = try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: RuntimeException) { null }
+        if (made == null) { onError("unavailable"); return }
+        engine = made
+        done = false
+        made.setRecognitionListener(object : RecognitionListener {
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (done) return
+                best(partialResults)?.let(onPartial)
+            }
+
+            override fun onResults(results: Bundle?) {
+                if (done) return
+                done = true
+                val text = best(results)
+                release()
+                if (text.isNullOrBlank()) onError("nothing heard") else onFinal(text)
+            }
+
+            override fun onError(error: Int) {
+                if (done) return
+                done = true
+                release()
+                onError(describe(error))
+            }
+
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        try { made.startListening(intent) } catch (e: RuntimeException) { done = true; release(); onError("unavailable") }
+    }
+
+    override fun stop() {
+        val live = engine ?: return
+        // asks for the result; the listener ends the phrase and releases the engine
+        try { live.stopListening() } catch (e: RuntimeException) { done = true; release() }
+    }
+
+    /** Drop the phrase without a result. */
+    override fun cancel() {
+        done = true
+        release()
+    }
+
+    private fun release() {
+        val old = engine ?: return
+        engine = null
+        try { old.cancel() } catch (e: RuntimeException) { }
+        try { old.destroy() } catch (e: RuntimeException) { }
+    }
+
+    private fun best(bundle: Bundle?): String? =
+        bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+
+    private fun describe(code: Int) = when (code) {
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "nothing heard"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "no microphone permission"
+        SpeechRecognizer.ERROR_AUDIO -> "microphone unavailable"
+        else -> "recognizer error $code"
+    }
+}
