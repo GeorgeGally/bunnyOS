@@ -194,9 +194,10 @@ internal class CloudSpeaker(
         val shorts = ShortArray(data.size / 2) { ((data[it * 2].toInt() and 0xff) or (data[it * 2 + 1].toInt() shl 8)).toShort() }
         if (shorts.isEmpty()) return
         turn.envelope?.append(shorts)
-        // the buffer holds MAX_SECONDS; a longer clip is cut rather than blocking the main thread
+        // the buffer holds MAX_SECONDS, so a sentence always fits; a longer clip is cut at that point
         val n = t.write(shorts, 0, shorts.size, AudioTrack.WRITE_NON_BLOCKING)
         if (n > 0) turn.written += n
+        if (n != shorts.size) Log.w(TAG, "audio buffer refused ${shorts.size - maxOf(n, 0)} of ${shorts.size} samples (write=$n)")
     }
 
     /** Open the connection and fetch the common lines ahead so they play at once later. Failures are ignored. */
