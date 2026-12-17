@@ -131,7 +131,14 @@ class VoiceProbeActivity : Activity() {
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { if (active()) finishTurn() }
+            override fun onEndOfSpeech() {
+                if (!active() || stopping) return
+                stopping = true
+                clearTimeout()
+                out.text = "Recognizing…"
+                timeout = Runnable { if (g == generation) cancelTurn("Recognition timed out") }
+                    .also { handler.postDelayed(it, 4000) }
+            }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(error: Int) { terminal("Recognition error $error") }
