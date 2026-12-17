@@ -57,6 +57,7 @@ internal class TtsSpeaker(
     private var queued: Job? = null
     private var job: Job? = null
     private var offline: List<Voice> = emptyList()
+    private var poolSize = 0
     private var focus: AudioFocusRequest? = null
 
     /** The engine never reported a word range, so sentences are measured instead. */
@@ -89,13 +90,16 @@ internal class TtsSpeaker(
         val engine = tts ?: return
         engine.setAudioAttributes(attrs)
         engine.setOnUtteranceProgressListener(listener)
-        offline = engine.voices.orEmpty()
-            .filter { !it.isNetworkConnectionRequired && !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-            .filter { it.locale.language == Locale.ENGLISH.language }
-            // installed voices first, American before the rest, then by name so a slot is always the same voice
-            .sortedWith(compareBy({ !it.name.endsWith("-local") }, { it.locale != Locale.US }, { it.name }))
+        val installed = engine.voices.orEmpty().associateBy { it.name }
+        val ranked = OfflineVoicePicker.rank(installed.values.map {
+            VoiceInfo(it.name, it.locale.language, it.locale.country, it.quality, it.isNetworkConnectionRequired,
+                it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
+        })
+        // best voices first; friends share out only those close to the best (see OfflineVoicePicker)
+        offline = OfflineVoicePicker.pool(ranked).mapNotNull { installed[it.name] } + ranked.drop(OfflineVoicePicker.pool(ranked).size).mapNotNull { installed[it.name] }
+        poolSize = OfflineVoicePicker.pool(ranked).size
         ready = true
-        if (offline.isEmpty()) Log.w(TAG, "no offline English voice installed") else Log.d(TAG, "offline voices: ${offline.map { it.name }}")
+        if (offline.isEmpty()) Log.w(TAG, "no offline English voice installed") else Log.d(TAG, "offline voices (best first, $poolSize shared): ${offline.map { it.name + '/' + it.quality }}")
     }
 
     override fun speak(text: String, face: FriendFaceController, onDone: () -> Unit) {
@@ -112,7 +116,7 @@ internal class TtsSpeaker(
 
     private fun begin(next: Job) {
         val engine = tts ?: return finish(next)
-        val voice = offline.getOrNull(next.voice.slot.coerceAtLeast(0).let { if (offline.isEmpty()) 0 else it % offline.size })
+        val voice = offline.getOrNull(next.voice.slot.coerceAtLeast(0).let { if (poolSize == 0) 0 else it % poolSize })
         if (voice == null) { Log.w(TAG, "speaking skipped: no offline voice"); return finish(next) }
         engine.voice = voice
         engine.setPitch(next.voice.pitch)

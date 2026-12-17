@@ -40,6 +40,8 @@ import com.bunnyos.pages.PageContext
 import com.bunnyos.voice.ActionRouter
 import com.bunnyos.voice.AndroidRecognizer
 import com.bunnyos.voice.GatewayClient
+import com.bunnyos.voice.CloudPrefetch
+import com.bunnyos.voice.CloudSpeaker
 import com.bunnyos.voice.TtsSpeaker
 import com.bunnyos.voice.VoiceSession
 import com.bunnyos.voice.VoiceSettings
@@ -261,12 +263,20 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
     val context = LocalContext.current
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
+    val speaker = remember(app) {
+        val offline = TtsSpeaker(app, friend = { FriendStore.get(app).look.animal })
+        CloudSpeaker(
+            app, friend = { FriendStore.get(app).look.animal }, fallback = offline,
+            enabled = { VoiceSettings.enabled(app) },
+            gateway = { VoiceSettings.gatewayToken(app)?.let { VoiceSettings.gatewayUrl(app) to it } },
+        )
+    }
     val session = remember(app) {
         VoiceSession(
             scope = scope,
             face = FriendWorld.face,
             recognizer = AndroidRecognizer(app),
-            speaker = TtsSpeaker(app, friend = { FriendStore.get(app).look.animal }),
+            speaker = speaker,
             route = ActionRouter()::route,
             friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
             talk = { text, who, history ->
@@ -282,6 +292,7 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
         onDispose { session.cancel(); VoiceWorld.session = null }
     }
     LaunchedEffect(live) { if (!live) session.cancel() }
+    LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal)) }
     val say = com.bunnyos.voice.VoiceWorld.sayRequest
     LaunchedEffect(say.seq, live) {
         if (live) com.bunnyos.voice.VoiceWorld.takeSay()?.let { session.speakAloud(it) }
