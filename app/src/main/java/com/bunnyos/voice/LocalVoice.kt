@@ -26,9 +26,9 @@ internal object LocalVoice {
         Animal.CAT to mapOf(LocalLine.GREETING to listOf("Meow! Hello, friend.")),
         Animal.BEAR to mapOf(LocalLine.GREETING to listOf("Hello, friend. A big bear hug for you!")),
         Animal.WOLF to mapOf(LocalLine.GREETING to listOf("Hello, pack mate! Ready for an adventure?")),
-        Animal.CUB to mapOf(LocalLine.GREETING to listOf("Hi hi hi! Can we play now?")),
+        Animal.CUB to mapOf(LocalLine.GREETING to listOf("Squeak squeak! Can we play now?")),
         Animal.CALICO to mapOf(LocalLine.GREETING to listOf("Hello, sweet friend. Purr purr.")),
-        Animal.PEAR to mapOf(LocalLine.GREETING to listOf("Hello! Something smells like pears.")),
+        Animal.PEAR to mapOf(LocalLine.GREETING to listOf("Hello! I saved some seeds for you.")),
         Animal.SPROUT to mapOf(LocalLine.GREETING to listOf("Hello! I am growing tall today.")),
         Animal.FOX to mapOf(LocalLine.GREETING to listOf("Hello! I have a secret game to show you.")),
     )

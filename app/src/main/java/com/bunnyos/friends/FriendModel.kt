@@ -20,9 +20,10 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     private val calico = look.animal == Animal.CALICO
     private val fox = look.animal == Animal.FOX
     private val wolf = look.animal == Animal.WOLF
-    private val cub = look.animal == Animal.CUB
+    private val mouse = look.animal == Animal.CUB
     private val sprout = look.animal == Animal.SPROUT
-    private val pear = look.animal == Animal.PEAR
+    private val hamster = look.animal == Animal.PEAR
+    private val bear = look.animal == Animal.BEAR
     private val rose = look.fur == Accent.ROSE and 0xFFFFFF
 
     private val lips = mutableListOf<ToyMesh.Surface>()
@@ -80,7 +81,8 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 Point(x, y, .35f + .47f * r * b, blush(CREAM, x, y))
             }
         } else if (!sprout) {
-            muzzle = oval(0f, .225f, .692f, .292f, .224f, if (wolf) .237f else .161f, CREAM, rings = 18)
+            muzzle = oval(0f, .225f, .692f, .292f, .224f, if (wolf) .237f else .161f,
+                if (mouse) mix(fur(0f, .2f), CREAM, .6f) else CREAM, rings = 18)
         }
     }
 
@@ -116,21 +118,22 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                         if (inside) inner else if (calico && side < 0) 0x734736 else outer)
                 }
             }
-            Animal.BEAR, Animal.CUB, Animal.PEAR -> {
-                val radius = when {
-                    cub -> .324f
-                    pear -> .295f
-                    else -> .375f
-                }
-                val x = side * when {
-                    cub -> .526f
-                    pear -> .608f
-                    else -> .701f
-                }
+            Animal.BEAR -> {
+                // Small, thick, round ears set wide on the crown.
+                val radius = .31f
                 val y = -1.18f + radius
-                oval(x, y, -.045f, radius, radius, .214f, outer, rings = 18)
-                oval(x, y, .101f, radius * .65f, radius * .65f, .096f,
-                    if (cub) CREAM else 0xffb2ae, rings = 14)
+                oval(side * .68f, y, -.045f, radius, radius, .22f, outer, rings = 18)
+                oval(side * .68f, y, .105f, radius * .6f, radius * .6f, .1f, 0xd9958c, rings = 14)
+            }
+            Animal.CUB -> {
+                // Mouse: big, thin, upright round ears with a pink lining.
+                oval(side * .62f, -.78f, -.02f, .35f, .4f, .075f, outer, rings = 18)
+                oval(side * .62f, -.76f, .05f, .25f, .3f, .06f, 0xffb3c4, rings = 14)
+            }
+            Animal.PEAR -> {
+                // Hamster: tiny ears tucked right against the head.
+                oval(side * .55f, -.72f, .02f, .17f, .19f, .13f, outer, rings = 14)
+                oval(side * .55f, -.72f, .1f, .1f, .12f, .07f, 0xffa6b5, rings = 12)
             }
             Animal.SPROUT -> Unit
         }
@@ -150,8 +153,11 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             oval(x, .073f, eyeZ, .108f, .132f, .074f, INK, rings = 14)
             oval(x - .033f, .018f, eyeZ + .063f, .024f, .026f, .012f, 0xffffff)
             mesh.part = Part.HEAD
-            if (pear) oval(side * .462f, -.014f, eyeZ + .014f, .016f, .048f, .016f, INK, side * .78f)
-            if (cat || calico) for (i in -1..1) {
+            if (hamster) {
+                // Puffy cheeks that stick out past the head.
+                oval(side * .62f, .33f, .43f, .31f, .29f, .28f, mix(fur(side * .6f, .33f), CREAM, .5f), rings = 16)
+            }
+            if (cat || calico || mouse) for (i in -1..1) {
                 cord(INK, .016f, rows = 8) { t ->
                     val u = if (side > 0f) t else 1f - t
                     Bend(side * (.674f + .212f * u), .24f + i * (.066f + .049f * u),
@@ -174,7 +180,9 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             return
         }
         if (!hopper) crease = oval(0f, .209f, noseZ - .007f, .018f, .063f, .021f, INK)
-        val noseColor = if (hopper) INK else if (bunny || cat || calico || fox) PINK else INK
+        if (mouse) oval(0f, .158f, noseZ + .05f, .068f, .062f, .105f, PINK, rings = 12) // pointed nose
+        if (bear) oval(0f, .168f, noseZ + .002f, .13f, .092f, .068f, INK, rings = 12) // big round nose
+        val noseColor = if (hopper) INK else if (bunny || cat || calico || fox || mouse || hamster) PINK else INK
         mesh.sweep(12, 20) { t, a, b ->
             val v = -cos(t * PI_F)
             val r = sin(t * PI_F)
@@ -193,7 +201,9 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             val shadow = ((1.11f - y) * .56f).coerceIn(0f, .26f)
             Point(x, y, .46f * b * r, mix(coat, 0x613452, shadow))
         }
-        if (!calico && !hopper) oval(0f, 1.177f, .271f, .355f, .426f, .235f, CREAM, rings = 28)
+        if (mouse) oval(0f, 1.2f, .3f, .25f, .36f, .2f, mix(fur(0f, 1.2f), CREAM, .7f), rings = 28)
+        else if (hamster) oval(0f, 1.2f, .27f, .46f, .5f, .26f, CREAM, rings = 28)
+        else if (!calico && !hopper && !bear) oval(0f, 1.177f, .271f, .355f, .426f, .235f, CREAM, rings = 28)
         for (side in listOf(-1f, 1f)) {
             mesh.part = if (side < 0f) Part.ARM_L else Part.ARM_R
             val sleeve = if (calico) CREAM else fur(.59f * side, 1.18f)
@@ -209,11 +219,11 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 }
                 else -> {
                     oval(side * .553f, 1.081f, 0f, .175f, .438f, .191f, sleeve, -side * .443f, 14)
-                    oval(side * .705f, 1.37f, .032f, .158f, .18f, .177f, if (hopper) sleeve else CREAM, -side * .32f)
+                    oval(side * .705f, 1.37f, .032f, .158f, .18f, .177f, if (hopper || bear) sleeve else if (mouse) PEACH_EAR else CREAM, -side * .32f)
                 }
             }
             mesh.part = if (side < 0f) Part.FOOT_L else Part.FOOT_R
-            val boot = if (calico) CREAM else if (hopper) TANGERINE else fur(.41f * side, 1.78f)
+            val boot = if (calico) CREAM else if (hopper) TANGERINE else if (mouse) mix(fur(.41f * side, 1.78f), PEACH_EAR, .6f) else fur(.41f * side, 1.78f)
             oval(side * .269f, 1.621f, 0f, .231f, .323f, .25f, boot, rings = 14)
             oval(side * .274f, 1.827f, .067f, .248f, .196f, .321f, boot, rings = 14)
         }
@@ -222,9 +232,18 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     private fun tail() {
         mesh.part = Part.TAIL
         if (sprout) return
+        if (mouse) {
+            // A long, thin, bare tail that curls up behind.
+            cord(0xffa3ad, .062f, rows = 34, sides = 8) { t ->
+                val dx = .42f * 4.6f * cos(4.6f * t)
+                Bend(.42f * sin(4.6f * t), 1.58f - .95f * t, -.46f - .12f * t, atan2(-dx, -.95f),
+                    (1f - .4f * t) * min(1f, min(t * 12f, (1f - t) * 12f)))
+            }
+            return
+        }
         if (!(cat || calico || wolf || fox)) {
-            val r = if (bunny) .235f else .16f
-            oval(0f, 1.37f, -.446f, r, r, r, if (bunny && !hopper) CREAM else fur(0f, 1.37f), rings = 14)
+            val r = if (bunny) .235f else if (hamster) .09f else .15f
+            oval(0f, 1.37f, -.446f, r, r, r, if (bunny && !hopper || hamster) CREAM else fur(0f, 1.37f), rings = 14)
             return
         }
         mesh.sweep(32, 22) { t, a, b ->
@@ -411,8 +430,8 @@ internal class FriendModel(private val look: Look) : ToyParts() {
         mesh.face = FaceRig(this, look.animal, lips, muzzle, crease)
         when (look.animal) {
             Animal.SPROUT -> curl()
-            Animal.CUB -> if (!hasHat) {
-                oval(-.019f, -.794f, .104f, .074f, .15f, .075f, fur(0f, -.82f), .84f)
+            Animal.PEAR -> {
+                if (!hasHat) oval(0f, -.875f, .1f, .27f, .3f, .24f, fur(0f, -.85f), .0f, 14) // soft top-knot
             }
             else -> Unit
         }

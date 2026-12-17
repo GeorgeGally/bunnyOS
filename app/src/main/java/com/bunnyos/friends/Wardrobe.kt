@@ -3,8 +3,8 @@ package com.bunnyos.friends
 import com.bunnyos.Accent
 
 internal enum class Animal(val label: String) {
-    BUNNY("Bunny"), HOPPER("Hopper"), CAT("Cat"), BEAR("Bear"), WOLF("Wolf"), CUB("Cub"),
-    CALICO("Calico"), PEAR("Pear bear"), SPROUT("Sprout"), FOX("Fox"),
+    BUNNY("Bunny"), HOPPER("Hopper"), CAT("Cat"), BEAR("Bear"), WOLF("Wolf"), CUB("Mouse"),
+    CALICO("Calico"), PEAR("Hamster"), SPROUT("Sprout"), FOX("Fox"),
 }
 
 internal enum class Accessory(val label: String) {

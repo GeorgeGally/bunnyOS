@@ -392,7 +392,7 @@ private const val DOUBLE_TAP_MS = 320L
 internal fun earRoot(animal: Animal): Pair<Float, Float> = when (animal) {
     Animal.BUNNY, Animal.HOPPER -> .3f to -.5f
     Animal.CAT, Animal.CALICO, Animal.WOLF, Animal.FOX -> .58f to -.3f
-    Animal.CUB -> .46f to -.7f
-    Animal.PEAR -> .5f to -.7f
+    Animal.CUB -> .56f to -.78f
+    Animal.PEAR -> .53f to -.68f
     else -> .52f to -.68f
 }

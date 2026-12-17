@@ -152,9 +152,9 @@ Each Friend is the same offline Android engine with its own pitch, speech rate a
 | Cat | 1.30 | 0.95 | 1 |
 | Bear | 0.80 | 0.85 | 2 |
 | Wolf | 0.70 | 0.92 | 3 |
-| Cub | 1.60 | 1.05 | 1 |
+| Mouse | 1.60 | 1.05 | 1 |
 | Calico | 1.20 | 0.90 | 0 |
-| Pear | 0.95 | 0.95 | 2 |
+| Hamster | 0.95 | 0.95 | 2 |
 | Sprout | 1.75 | 1.10 | 3 |
 | Fox | 1.10 | 1.12 | 1 |
 

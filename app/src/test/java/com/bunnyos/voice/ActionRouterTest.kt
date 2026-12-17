@@ -180,7 +180,7 @@ class ActionRouterTest {
     @Test fun saysGoodbye() = assertEquals("Hop along now! Goodbye!", local("goodbye").reply)
     @Test fun saysItsName() {
         assertEquals("I am Bunny, your friend!", local("what is your name").reply)
-        assertEquals("I am Pear Bear, your friend!", local("who are you", router("PEAR")).reply)
+        assertEquals("I am Hamster, your friend!", local("who are you", router("PEAR")).reply)
     }
     @Test fun howAreYou() = assertTrue(local("how are you").reply in RouterContent.HOW_ARE_YOU)
     @Test fun stopIsSilent() {

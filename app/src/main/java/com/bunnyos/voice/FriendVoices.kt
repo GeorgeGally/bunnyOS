@@ -16,9 +16,9 @@ internal object FriendVoices {
         Animal.CAT to FriendVoice(pitch = 1.20f, rate = 0.95f, slot = 1),    // soft, lilting
         Animal.BEAR to FriendVoice(pitch = 0.88f, rate = 0.88f, slot = 2),   // low and slow
         Animal.WOLF to FriendVoice(pitch = 0.82f, rate = 0.92f, slot = 3),   // deepest, steady
-        Animal.CUB to FriendVoice(pitch = 1.35f, rate = 1.04f, slot = 1),    // smallest, eager
+        Animal.CUB to FriendVoice(pitch = 1.35f, rate = 1.04f, slot = 1),    // squeaky mouse, eager
         Animal.CALICO to FriendVoice(pitch = 1.12f, rate = 0.92f, slot = 0), // warm, gentle
-        Animal.PEAR to FriendVoice(pitch = 0.96f, rate = 0.96f, slot = 2),   // round and cosy
+        Animal.PEAR to FriendVoice(pitch = 0.96f, rate = 0.96f, slot = 2),   // round, cosy hamster
         Animal.SPROUT to FriendVoice(pitch = 1.40f, rate = 1.06f, slot = 3), // tiny and chirpy
         Animal.FOX to FriendVoice(pitch = 1.08f, rate = 1.08f, slot = 1),    // sly, brisk
     )

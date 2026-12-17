@@ -57,16 +57,16 @@ internal object RouterContent {
             "Why do wolves love the moon? It is a great spot for a howl-iday!",
         ),
         "CUB" to listOf(
-            "Why did the little cub take a nap? Because it was bear-ly awake!",
-            "What is a cub's favourite game? Hide and snack!",
+            "What is a mouse's favourite game? Hide and squeak!",
+            "Why did the mouse take a nap? It was squeak-ing tired!",
         ),
         "CALICO" to listOf(
             "What is a calico cat's favourite blanket? A patch-purr-k quilt!",
             "Why do calico cats make good friends? They are purr-fectly colourful!",
         ),
         "PEAR" to listOf(
-            "What did the pear say to the bear? We make a perfect pair!",
-            "Why is a pear such a good friend? It is always there for you, pear and square!",
+            "Why did the hamster bring a snack? Its cheeks were already full!",
+            "What is a hamster's favourite exercise? Wheel-ly good running!",
         ),
         "SPROUT" to listOf(
             "How do you make a tree laugh? Tickle its leaves!",
@@ -141,9 +141,9 @@ internal object RouterContent {
         "CAT" to Flavour("Cat", "Meow! Hello!", "Meow, goodbye! Come back soon!"),
         "BEAR" to Flavour("Bear", "Hello! Big bear hug!", "Goodbye! Big bear hug!"),
         "WOLF" to Flavour("Wolf", "Awoo! Hello!", "Awoo, goodbye! See you under the moon!"),
-        "CUB" to Flavour("Cub", "Hello! Let us play!", "Bye bye! Come play again soon!"),
+        "CUB" to Flavour("Mouse", "Squeak! Hello!", "Squeak, goodbye! Come play again soon!"),
         "CALICO" to Flavour("Calico", "Meow! Hello, friend!", "Purr, goodbye! See you soon!"),
-        "PEAR" to Flavour("Pear Bear", "Hello! So pear-fect to see you!", "Goodbye! Pear-fect day to you!"),
+        "PEAR" to Flavour("Hamster", "Hello! Let me stuff my cheeks and say hi!", "Goodbye! Come back with seeds!"),
         "SPROUT" to Flavour("Sprout", "Hello! I am growing happier to see you!", "Goodbye! Keep growing and shining!"),
         "FOX" to Flavour("Fox", "Yip yip! Hello!", "Yip yip! Goodbye, see you soon!"),
     )
