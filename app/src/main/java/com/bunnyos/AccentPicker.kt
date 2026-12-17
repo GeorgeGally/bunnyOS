@@ -34,11 +34,11 @@ private fun swatchAt(i: Int, c: Offset, r: Float): Offset {
 }
 
 /**
- * Picks the accent colour: a ring of eight swatches round a preview of the choice. A tap on a
- * swatch applies it live; a tap anywhere else closes.
+ * The Colour page: a ring of eight swatches round a preview of the choice. A tap on a swatch
+ * applies it live.
  */
 @Composable
-fun AccentPicker(onClose: () -> Unit) {
+fun AccentPicker() {
     val context = LocalContext.current
     val chosen = Accent.base
     val pop = remember { Animatable(1f) }
@@ -51,7 +51,6 @@ fun AccentPicker(onClose: () -> Unit) {
                 val c = Offset(r, size.height / 2f)
                 val hit = Accent.choices.indices.minByOrNull { (swatchAt(it, c, r) - pos).getDistance() }
                 if (hit != null && (swatchAt(hit, c, r) - pos).getDistance() <= r * SWATCH * 1.35f) Accent.choose(context, Accent.choices[hit])
-                else onClose()
             }
         },
     ) {
@@ -84,7 +83,7 @@ fun AccentPicker(onClose: () -> Unit) {
         drawIntoCanvas {
             title.color = ClockPalette.INK
             title.textSize = r * 0.105f
-            it.nativeCanvas.drawText("Accent", c.x, c.y - r * 0.88f + title.textSize * 0.35f, title)
+            it.nativeCanvas.drawText("Colour", c.x, c.y - r * 0.88f + title.textSize * 0.35f, title)
         }
     }
 }
