@@ -40,7 +40,7 @@ import com.bunnyos.pages.PageContext
 import com.bunnyos.voice.ActionRouter
 import com.bunnyos.voice.AndroidRecognizer
 import com.bunnyos.voice.GatewayClient
-import com.bunnyos.voice.StubSpeaker
+import com.bunnyos.voice.TtsSpeaker
 import com.bunnyos.voice.VoiceSession
 import com.bunnyos.voice.VoiceSettings
 import com.bunnyos.voice.VoiceWorld
@@ -266,7 +266,7 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
             scope = scope,
             face = FriendWorld.face,
             recognizer = AndroidRecognizer(app),
-            speaker = StubSpeaker(),
+            speaker = TtsSpeaker(app, friend = { FriendStore.get(app).look.animal }),
             route = ActionRouter()::route,
             friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
             talk = { text, who, history ->
