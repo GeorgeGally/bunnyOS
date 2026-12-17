@@ -4,15 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
+import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import com.bunnyos.Accent
-import com.bunnyos.face.ClockDial
-import com.bunnyos.face.ClockPalette
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -24,22 +20,24 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The opening of the location page: a toy globe, drawn in code from a tiny land mask, that spins
- * until the watch has a fix, then turns to it, zooms in and says "You are here". The sphere is
- * shaded per pixel into a small bitmap (soft light, shallow shore, a pale rim of the accent) and
- * scaled up; it is only re-shaded when something moved.
+ * The opening of the location page, in the style of a children's picture book: a flat, cel-shaded
+ * cartoon globe (solid blue sea, chubby two-green continents, one soft shade band, a thick deep-blue
+ * outline, little clouds and sparkles) that spins until the watch has a fix, then bounces in
+ * on it and says "You are here". The flat colours are painted per pixel into a small bitmap that
+ * is scaled up; it is only repainted when something moved.
  */
 class GlobeSplash(context: Context) {
-    private val dial = ClockDial()
     private val bmp = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888)
     private val px = IntArray(N * N)
     private var key = FloatArray(8) { Float.NaN }
     private var scratch = FloatArray(8)
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; strokeJoin = Paint.Join.ROUND }
     private val dst = RectF()
-    private val sparkle = android.graphics.Path()
+    private val shape = Path()
+    init { Thread { WorldMask.warmUp() }.start() }
+
     private val type: Typeface = runCatching {
         Typeface.Builder(context.assets, "fonts/Fredoka.ttf").setFontVariationSettings("'wght' 700, 'wdth' 100").build()
     }.getOrDefault(Typeface.DEFAULT_BOLD) ?: Typeface.DEFAULT_BOLD
@@ -56,7 +54,8 @@ class GlobeSplash(context: Context) {
         val hasFix = fixAt >= 0f
         val zoomStart = GlobeTimeline.zoomStart(fixAt)
         val s = GlobeTimeline.zoom(t, fixAt)
-        val zk = GlobeTimeline.smooth((s - 0.1f) / 0.9f)
+        // a cartoon bounce: a little squat first, then a springy overshoot before it settles
+        val zk = bounce(s)
         val pk = GlobeTimeline.smooth(s)
 
         // where the camera looks: idle spin, then a sweep onto the fix
@@ -73,26 +72,45 @@ class GlobeSplash(context: Context) {
 
         val rs = r * exp(ln(IDLE_R) + (ln(ZOOM_R) - ln(IDLE_R)) * zk)
         val cx = c
-        val cy = c + r * (IDLE_Y + (ZOOM_Y - IDLE_Y) * zk)
+        val cy = c + r * (IDLE_Y + (ZOOM_Y - IDLE_Y) * zk.coerceIn(0f, 1.3f))
+        // idle bob keeps the waiting globe alive
+        val bob = if (hasFix) 0f else sin(t * 2.4f) * r * 0.012f
 
-        dial.drawDial(canvas, size, analog = 0f, night = 0f)
-        val ballShadow = 1f - GlobeTimeline.smooth(zk * 1.6f)
-        if (ballShadow > 0.01f) drawShadow(canvas, cx, cy, rs, ballShadow)
-        shade(size, cx, cy, rs, lon0, pitch)
+        canvas.drawColor(PAPER)
+        val ground = 1f - GlobeTimeline.smooth(zk * 1.6f)
+        if (ground > 0.01f) drawShadow(canvas, cx, cy + bob, rs, ground)
+        if (zk < 0.6f) drawSparkles(canvas, cx, cy + bob, rs, t, 1f - zk / 0.6f)
+        shade(size, cx, cy + bob, rs, lon0, pitch, r)
         dst.set(0f, 0f, size, size)
         canvas.drawBitmap(bmp, null, dst, bitmapPaint)
-        if (rs < r * 1.5f) drawRim(canvas, cx, cy, rs)
-        if (zk < 0.6f) drawSparkles(canvas, cx, cy, rs, t, 1f - zk / 0.6f)
+        drawClouds(canvas, cx, cy + bob, rs, lon0, pitch, t, 1f - GlobeTimeline.smooth(zk * 1.4f))
+        if (rs < r * 2.2f) {
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = rs * 0.05f
+            fill.color = OUTLINE
+            canvas.drawCircle(cx, cy + bob, rs, fill)
+            fill.style = Paint.Style.FILL
+        }
 
-        if (hasFix) drawMarker(canvas, r, cx, cy, rs, lon0, pitch, lat, lon, s, GlobeTimeline.landed(t, fixAt), t)
+        if (hasFix) drawMarker(canvas, r, cx, cy + bob, rs, lon0, pitch, lat, lon, s, GlobeTimeline.landed(t, fixAt), t)
 
         val landed = GlobeTimeline.landed(t, fixAt)
         if (hasFix && landed > 0f) drawArrival(canvas, size, landed, lat, lon)
         else if (!hasFix && t > 0.5f) {
-            val a = GlobeTimeline.smooth((t - 0.5f) / 0.5f) * (0.7f + 0.3f * sin(t * 3f))
-            drawText(canvas, "Finding you", c, c + r * 0.86f, size * 0.07f, NAVY, a)
+            val a = GlobeTimeline.smooth((t - 0.5f) / 0.5f)
+            val hop = abs(sin(t * 3f)) * size * 0.01f
+            drawText(canvas, "Finding you", c, c + r * 0.87f - hop, size * 0.085f, Color.WHITE, a)
         }
         if (opacity < 1f) canvas.restore()
+    }
+
+    /** 0..1 with a small anticipation dip first and a gentle overshoot near the end. */
+    private fun bounce(s: Float): Float {
+        val x = s.coerceIn(0f, 1f)
+        val k = 1.5f
+        val back = 1f + (k + 1f) * (x - 1f) * (x - 1f) * (x - 1f) + k * (x - 1f) * (x - 1f)
+        val dip = 0.05f * sin(Math.PI.toFloat() * (x / 0.18f).coerceIn(0f, 1f))
+        return back - dip
     }
 
     /** A few tiny four-point sparkles twinkling around the ball. */
@@ -103,44 +121,60 @@ class GlobeSplash(context: Context) {
             val x = cx + (cos(ang) * d).toFloat()
             val y = cy - (sin(ang) * d).toFloat()
             val tw = 0.5f + 0.5f * sin(t * 2.6f + i * 2.1f)
-            val sz = rs * SPARK_SIZE[i] * (0.45f + 0.55f * tw)
-            fill.color = withAlpha(Color.WHITE, alpha * (0.55f + 0.45f * tw))
+            val sz = rs * SPARK_SIZE[i] * (0.5f + 0.5f * tw)
+            shape.rewind()
+            shape.moveTo(x, y - sz); shape.quadTo(x, y, x + sz, y)
+            shape.quadTo(x, y, x, y + sz); shape.quadTo(x, y, x - sz, y)
+            shape.quadTo(x, y, x, y - sz)
+            fill.style = Paint.Style.STROKE; fill.strokeWidth = sz * 0.28f; fill.strokeJoin = Paint.Join.ROUND
+            fill.color = withAlpha(OUTLINE, alpha)
+            canvas.drawPath(shape, fill)
             fill.style = Paint.Style.FILL
-            sparkle.rewind()
-            sparkle.moveTo(x, y - sz); sparkle.quadTo(x, y, x + sz, y)
-            sparkle.quadTo(x, y, x, y + sz); sparkle.quadTo(x, y, x - sz, y)
-            sparkle.quadTo(x, y, x, y - sz)
-            // a soft shadow keeps white sparkles visible on the cream plate
-            fill.setShadowLayer(sz * 0.5f, 0f, 0f, withAlpha(0xFF6FA8E8.toInt(), alpha * 0.8f))
-            canvas.drawPath(sparkle, fill)
-            fill.clearShadowLayer()
+            fill.color = withAlpha(Color.WHITE, alpha)
+            canvas.drawPath(shape, fill)
         }
     }
 
+    /** White cartoon puffs riding on the sphere; they turn with it and fade as the camera dives in. */
+    private fun drawClouds(canvas: Canvas, cx: Float, cy: Float, rs: Float, lon0: Float, pitch: Float, t: Float, alpha: Float) {
+        if (alpha <= 0.01f) return
+        val p = Math.toRadians(pitch.toDouble())
+        for (i in CLOUD_LAT.indices) {
+            val phi = Math.toRadians(CLOUD_LAT[i].toDouble())
+            val dl = Math.toRadians((CLOUD_LON[i] + t * 2.5f * (1 + i % 2) - lon0).toDouble())
+            val x = cos(phi) * sin(dl)
+            val y = cos(p) * sin(phi) - sin(p) * cos(phi) * cos(dl)
+            val z = sin(p) * sin(phi) + cos(p) * cos(phi) * cos(dl)
+            if (z < 0.2) continue
+            val a = alpha * ((z - 0.2) / 0.3).coerceIn(0.0, 1.0).toFloat()
+            val mx = cx + (x * rs * 1.04).toFloat()
+            val my = cy - (y * rs * 1.04).toFloat()
+            val u = rs * 0.075f * (0.55f + 0.45f * z.toFloat())
+            puff(canvas, mx, my, u, a)
+        }
+    }
+
+    private fun puff(canvas: Canvas, x: Float, y: Float, u: Float, a: Float) {
+        // three bumps on a flat base, drawn once as a soft outline then once white
+        for (pass in 0..1) {
+            fill.style = if (pass == 0) Paint.Style.FILL_AND_STROKE else Paint.Style.FILL
+            fill.strokeWidth = u * 0.5f
+            fill.color = withAlpha(if (pass == 0) CLOUD_EDGE else Color.WHITE, a)
+            canvas.drawCircle(x - u * 1.0f, y + u * 0.2f, u * 0.8f, fill)
+            canvas.drawCircle(x + u * 1.0f, y + u * 0.25f, u * 0.7f, fill)
+            canvas.drawCircle(x, y - u * 0.2f, u * 1.1f, fill)
+        }
+        fill.style = Paint.Style.FILL
+    }
+
     private fun drawShadow(canvas: Canvas, cx: Float, cy: Float, rs: Float, alpha: Float) {
-        canvas.save()
-        canvas.translate(cx, cy + rs * 1.02f)
-        canvas.scale(1f, 0.2f)
-        fill.shader = RadialGradient(0f, 0f, rs * 0.85f, intArrayOf(withAlpha(ClockPalette.INK, 0.3f * alpha), withAlpha(ClockPalette.INK, 0f)), floatArrayOf(0.2f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawCircle(0f, 0f, rs * 0.85f, fill)
-        canvas.restore()
-        fill.shader = null
+        // a flat, hard-edged ground shadow
+        fill.color = withAlpha(0xFF2B6FC0.toInt(), 0.2f * alpha)
+        dst.set(cx - rs * 0.72f, cy + rs * 0.98f, cx + rs * 0.72f, cy + rs * 1.16f)
+        canvas.drawOval(dst, fill)
     }
 
-    /** A thin glow of the accent just outside the ball. */
-    private fun drawRim(canvas: Canvas, cx: Float, cy: Float, rs: Float) {
-        val outer = rs * 1.1f
-        val soft = RIM
-        fill.shader = RadialGradient(
-            cx, cy, outer,
-            intArrayOf(0, 0, withAlpha(soft, 0.55f), 0),
-            floatArrayOf(0f, 0.955f / 1.1f, 1.012f / 1.1f, 1f), Shader.TileMode.CLAMP,
-        )
-        canvas.drawCircle(cx, cy, outer, fill)
-        fill.shader = null
-    }
-
-    /** The pulsing dot, where the fix is on the sphere (only while that side faces us). */
+    /** The marker: where the fix is on the sphere (only while that side faces us). */
     private fun drawMarker(canvas: Canvas, r: Float, cx: Float, cy: Float, rs: Float, lon0: Float, pitch: Float, lat: Double, lon: Double, s: Float, landed: Float, t: Float) {
         val phi = Math.toRadians(lat)
         val dl = Math.toRadians(lon - lon0)
@@ -149,58 +183,57 @@ class GlobeSplash(context: Context) {
         val y = cos(p) * sin(phi) - sin(p) * cos(phi) * cos(dl)
         val z = sin(p) * sin(phi) + cos(p) * cos(phi) * cos(dl)
         if (z <= 0.02) return
-        val appear = GlobeTimeline.smooth((s - 0.35f) / 0.4f)
+        val appear = bounce(((s - 0.45f) / 0.45f).coerceIn(0f, 1f)).coerceAtLeast(0f)
         if (appear <= 0f) return
         val mx = cx + (x * rs).toFloat()
         val my = cy - (y * rs).toFloat()
-        val base = r * (0.045f + 0.03f * GlobeTimeline.smooth(s)) * appear * (0.6f + 0.4f * z.toFloat())
+        val base = r * (0.05f + 0.03f * GlobeTimeline.smooth(s)) * appear * (0.6f + 0.4f * z.toFloat())
         // two ripples that grow and fade, once the globe has settled
         if (landed > 0f) for (k in 0..1) {
             val ph = ((t * 0.75f + k * 0.5f) % 1f)
             fill.style = Paint.Style.STROKE
-            fill.strokeWidth = base * 0.25f
-            fill.color = withAlpha(Color.WHITE, (1f - ph) * 0.8f)
-            canvas.drawCircle(mx, my, base * (1.2f + 2.6f * ph), fill)
+            fill.strokeWidth = base * 0.3f
+            fill.color = withAlpha(Color.WHITE, (1f - ph) * 0.9f)
+            canvas.drawCircle(mx, my, base * (1.3f + 2.6f * ph), fill)
         }
         fill.style = Paint.Style.FILL
-        fill.color = withAlpha(ClockPalette.INK, 0.28f * appear)
-        canvas.drawCircle(mx + base * 0.1f, my + base * 0.28f, base * 1.12f, fill)
+        val bounceUp = if (landed > 0f) abs(sin(t * 4.5f)) * base * 0.12f else 0f
+        fill.color = OUTLINE
+        canvas.drawCircle(mx, my - bounceUp, base * 1.32f, fill)
         fill.color = Color.WHITE
-        canvas.drawCircle(mx, my, base * 1.12f, fill)
-        val pulse = 1f + 0.08f * sin(t * 5f)
+        canvas.drawCircle(mx, my - bounceUp, base * 1.08f, fill)
         fill.color = Accent.base
-        canvas.drawCircle(mx, my, base * 0.78f * pulse, fill)
+        canvas.drawCircle(mx, my - bounceUp, base * 0.78f, fill)
     }
 
     private fun drawArrival(canvas: Canvas, size: Float, landed: Float, lat: Double, lon: Double) {
         val r = size / 2f
-        val a1 = GlobeTimeline.smooth((landed - 0.1f) / 0.4f)
-        val a2 = GlobeTimeline.smooth((landed - 0.35f) / 0.4f)
-        // a soft ink shade rising from the bottom so the cream text reads on sea or land
-        fill.shader = LinearGradient(0f, r + r * 0.05f, 0f, size, withAlpha(NAVY, 0f), withAlpha(NAVY, 0.85f * a1), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, size, size, fill)
-        fill.shader = null
-        val rise = (1f - a1) * r * 0.06f
-        drawText(canvas, "You are here", r, r + r * 0.54f + rise, size * 0.115f, ClockPalette.DIAL_LIT, a1)
+        val a1 = bounce(((landed - 0.05f) / 0.5f).coerceIn(0f, 1f)).coerceIn(0f, 1.2f)
+        val a2 = GlobeTimeline.smooth((landed - 0.35f) / 0.35f)
+        val drop = (1f - a1.coerceAtMost(1f)) * r * 0.1f
+        drawText(canvas, "You are here", r, r + r * 0.56f - drop, size * 0.125f * (0.85f + 0.15f * a1.coerceAtMost(1.1f)), Color.WHITE, a1.coerceIn(0f, 1f))
         val coords = String.format(Locale.US, "%.4f %s  %.4f %s", abs(lat), if (lat >= 0) "N" else "S", abs(lon), if (lon >= 0) "E" else "W")
-        drawText(canvas, coords, r, r + r * 0.81f + rise, size * 0.058f, ClockPalette.DIAL_LIT, a2 * 0.92f)
+        drawText(canvas, coords, r, r + r * 0.82f, size * 0.056f, Color.WHITE, a2)
     }
 
+    /** Chunky white lettering with a thick deep-blue outline, like a picture-book title. */
     private fun drawText(canvas: Canvas, s: String, x: Float, y: Float, px: Float, color: Int, alpha: Float) {
         if (alpha <= 0.01f) return
         text.typeface = type
         text.textSize = px
-        text.color = withAlpha(NAVY, 0.4f * alpha)
-        canvas.drawText(s, x, y + px * 0.05f, text)
+        text.style = Paint.Style.STROKE
+        text.strokeWidth = px * 0.24f
+        text.color = withAlpha(OUTLINE, alpha)
+        canvas.drawText(s, x, y, text)
+        text.style = Paint.Style.FILL
         text.color = withAlpha(color, alpha)
         canvas.drawText(s, x, y, text)
     }
 
-    /** Shades the sphere into the small bitmap, unless nothing moved since the last frame. */
-    private fun shade(size: Float, cx: Float, cy: Float, rs: Float, lon0: Float, pitch: Float) {
-        val accent = RIM
+    /** Paints the flat sphere into the small bitmap, unless nothing moved since the last frame. */
+    private fun shade(size: Float, cx: Float, cy: Float, rs: Float, lon0: Float, pitch: Float, r: Float) {
         val now = scratch
-        now[0] = size; now[1] = cx; now[2] = cy; now[3] = rs; now[4] = lon0; now[5] = pitch; now[6] = accent.toFloat(); now[7] = Accent.base.toFloat()
+        now[0] = size; now[1] = cx; now[2] = cy; now[3] = rs; now[4] = lon0; now[5] = pitch
         if (now.contentEquals(key)) return
         scratch = key
         key = now
@@ -209,12 +242,13 @@ class GlobeSplash(context: Context) {
         val cxB = cx / k
         val cyB = cy / k
         val inv = 1f / rsB
+        // the shade band is painted as if the ball kept its idle size, so it is still there zoomed in
+        // half-width of the soft step at a coast, about one painted pixel, so the edges are smooth at any zoom
+        val hw = min(0.1f, 6f / rsB) + 0.004f
+        val shadeScale = rs / (IDLE_R * r)
         val pr = Math.toRadians(pitch.toDouble())
         val sinP = sin(pr).toFloat()
         val cosP = cos(pr).toFloat()
-        val rimR = Color.red(RIM); val rimG = Color.green(RIM); val rimB = Color.blue(RIM)
-        val sea0R = SEA_R; val sea0G = SEA_G; val sea0B = SEA_B
-        val sea1R = SHORE_R; val sea1G = SHORE_G; val sea1B = SHORE_B
         var idx = 0
         for (j in 0 until N) {
             val v0 = (cyB - (j + 0.5f)) * inv
@@ -231,33 +265,26 @@ class GlobeSplash(context: Context) {
                 val lat = asin(w * sinP + v * cosP) * RAD
                 val lon = lon0 + atan2(u, w * cosP - v * sinP) * RAD
                 val m = WorldMask.sample(lon, lat)
-                val cover = smoothstep(0.34f, 0.66f, m)
-                val shallow = smoothstep(0.04f, 0.4f, m) * (1f - cover)
 
-                val diff = max(0f, LX * u + LY * v + LZ * w)
-                val hx = LX; val hy = LY; val hz = LZ + 1f
-                val hl = 1f / sqrt(hx * hx + hy * hy + hz * hz)
-                val sp = max(0f, (u * hx + v * hy + w * hz) * hl)
-                val sp2 = sp * sp; val sp4 = sp2 * sp2; val sp8 = sp4 * sp4; val sp16 = sp8 * sp8
-                val spec = sp16 * sp16 * 0.34f * (1f - cover)
+                // flat regions: sea, a coastal outline, then two greens (a pale shore ring and the inland)
+                val land = smoothstep(T_LAND - hw, T_LAND + hw, m)
+                val rim = smoothstep(T_RIM - hw, T_RIM + hw, m) * (1f - land)
+                val inland = smoothstep(T_INLAND - hw, T_INLAND + hw, m)
+                // shade band on the lower right, flat with a soft edge
+                var us = u * shadeScale; var vs = v * shadeScale
+                val ds2 = us * us + vs * vs
+                if (ds2 > 1f) { val q = 1f / sqrt(ds2); us *= q; vs *= q }
+                val ws = sqrt(max(0f, 1f - us * us - vs * vs))
+                val lit = LX * us + LY * vs + LZ * ws
+                val dark = 1f - smoothstep(0.2f, 0.34f, lit)
 
-                // sea: deep to shallow ink; land: cream, shaded toward the dial's shade
-                val sr = lerp(sea0R, sea1R, shallow); val sg = lerp(sea0G, sea1G, shallow); val sb = lerp(sea0B, sea1B, shallow)
-                val lit = 0.62f + 0.55f * diff
-                val seaR = sr * lit; val seaG = sg * lit; val seaB = sb * lit
-                val ld = min(1f, diff * 1.15f)
-                var landR = lerp(SHADE_R, LAND_R, ld); var landG = lerp(SHADE_G, LAND_G, ld); var landB = lerp(SHADE_B, LAND_B, ld)
-                // snow on the poles, and a paler fringe where the land is thin (hills toward the middle stay greener)
-                val snow = smoothstep(66f, 76f, abs(lat))
-                landR = lerp(landR, 250f, snow); landG = lerp(landG, 252f, snow); landB = lerp(landB, 255f, snow)
-                val gloss = sp16 * sp16 * 0.34f
-                var rr = lerp(seaR, landR, cover) + (spec + gloss * cover * 0.7f) * 255f
-                var gg = lerp(seaG, landG, cover) + (spec + gloss * cover * 0.7f) * 255f
-                var bb = lerp(seaB, landB, cover) + (spec + gloss * cover * 0.7f) * 255f
-                // thin atmosphere on the limb
-                val limb = 1f - w
-                val rim = limb * limb * 0.6f
-                rr += (rimR - rr) * rim; gg += (rimG - gg) * rim; bb += (rimB - bb) * rim
+                var rr = lerp(SEA_R, SEA_DARK_R, dark); var gg = lerp(SEA_G, SEA_DARK_G, dark); var bb = lerp(SEA_B, SEA_DARK_B, dark)
+                val shoreR = lerp(G1_R, G1_DARK_R, dark); val shoreG = lerp(G1_G, G1_DARK_G, dark); val shoreB = lerp(G1_B, G1_DARK_B, dark)
+                val inR = lerp(G2_R, G2_DARK_R, dark); val inG = lerp(G2_G, G2_DARK_G, dark); val inB = lerp(G2_B, G2_DARK_B, dark)
+                // outline ring first, then land over it
+                rr = lerp(rr, OUT_R, rim); gg = lerp(gg, OUT_G, rim); bb = lerp(bb, OUT_B, rim)
+                val lr = lerp(shoreR, inR, inland); val lg = lerp(shoreG, inG, inland); val lb = lerp(shoreB, inB, inland)
+                rr = lerp(rr, lr, land); gg = lerp(gg, lg, land); bb = lerp(bb, lb, land)
                 val a = (edge * 255f).toInt()
                 px[idx++] = (a shl 24) or (clamp255(rr) shl 16) or (clamp255(gg) shl 8) or clamp255(bb)
             }
@@ -290,29 +317,37 @@ class GlobeSplash(context: Context) {
     }
 
     companion object {
-        /** The shaded bitmap is this many pixels square, scaled up to the screen. */
+        /** The painted bitmap is this many pixels square, scaled up to the screen. */
         private const val N = 216
-        private const val SPARKS = 4
-        private val SPARK_ANGLE = floatArrayOf(40f, 150f, 215f, 320f)
-        private val SPARK_DIST = floatArrayOf(1.12f, 1.1f, 1.14f, 1.12f)
-        private val SPARK_SIZE = floatArrayOf(0.13f, 0.09f, 0.11f, 0.08f)
         private const val RAD = 57.29578f
+        private const val T_LAND = 0.3f
+        private const val T_RIM = 0.19f
+        private const val T_INLAND = 0.62f
         private const val START_LON = 20f
         private const val IDLE_PITCH = 18f
         private const val IDLE_R = 0.74f
         private const val ZOOM_R = 2.35f
         private const val IDLE_Y = -0.08f
         private const val ZOOM_Y = -0.22f
+        private const val SPARKS = 4
+        private val SPARK_ANGLE = floatArrayOf(40f, 150f, 215f, 320f)
+        private val SPARK_DIST = floatArrayOf(1.14f, 1.12f, 1.16f, 1.14f)
+        private val SPARK_SIZE = floatArrayOf(0.14f, 0.1f, 0.12f, 0.09f)
+        private val CLOUD_LAT = floatArrayOf(22f, -8f, 42f, -30f, 8f, 55f)
+        private val CLOUD_LON = floatArrayOf(-40f, 70f, 110f, -110f, 175f, -75f)
         // light from the upper left, a little in front
         private const val LX = -0.42f
         private const val LY = 0.5f
         private const val LZ = 0.76f
-        // friendly blue sea, minty land
-        private val SEA_R = 0x2E.toFloat(); private val SEA_G = 0x9B.toFloat(); private val SEA_B = 0xF2.toFloat()
-        private val SHORE_R = 0x7C.toFloat(); private val SHORE_G = 0xD4.toFloat(); private val SHORE_B = 0xFF.toFloat()
-        private val LAND_R = 0xB2.toFloat(); private val LAND_G = 0xE8.toFloat(); private val LAND_B = 0x7A.toFloat()
-        private val SHADE_R = 0x4A.toFloat(); private val SHADE_G = 0xB4.toFloat(); private val SHADE_B = 0x6A.toFloat()
-        private const val RIM = 0xFFCFEFFF.toInt()
-        private const val NAVY = 0xFF17407A.toInt()
+        private const val PAPER = 0xFFFFF1D3.toInt()
+        private const val OUTLINE = 0xFF1B56B0.toInt()
+        private const val CLOUD_EDGE = 0xFFBFE0FF.toInt()
+        private val OUT_R = 0x1B.toFloat(); private val OUT_G = 0x56.toFloat(); private val OUT_B = 0xB0.toFloat()
+        private val SEA_R = 0x3F.toFloat(); private val SEA_G = 0xAE.toFloat(); private val SEA_B = 0xFF.toFloat()
+        private val SEA_DARK_R = 0x2C.toFloat(); private val SEA_DARK_G = 0x8B.toFloat(); private val SEA_DARK_B = 0xEE.toFloat()
+        private val G1_R = 0xA8.toFloat(); private val G1_G = 0xE5.toFloat(); private val G1_B = 0x6B.toFloat()
+        private val G1_DARK_R = 0x7F.toFloat(); private val G1_DARK_G = 0xC9.toFloat(); private val G1_DARK_B = 0x5A.toFloat()
+        private val G2_R = 0x5F.toFloat(); private val G2_G = 0xCF.toFloat(); private val G2_B = 0x5B.toFloat()
+        private val G2_DARK_R = 0x3F.toFloat(); private val G2_DARK_G = 0xAE.toFloat(); private val G2_DARK_B = 0x4F.toFloat()
     }
 }

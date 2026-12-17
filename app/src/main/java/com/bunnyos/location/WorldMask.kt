@@ -19,6 +19,9 @@ object WorldMask {
 
     private val mask: ByteArray by lazy { build() }
 
+    /** Builds the mask now, off the draw path. */
+    fun warmUp() { mask.size }
+
     /** Land coverage at a longitude/latitude in degrees, bilinear, 0..1. */
     fun sample(lonDeg: Float, latDeg: Float): Float {
         var x = (lonDeg + 180f) / 360f * W - 0.5f
@@ -58,24 +61,30 @@ object WorldMask {
         val out = ByteArray(W * H)
         bmp.copyPixelsToBuffer(ByteBuffer.wrap(out))
         bmp.recycle()
-        // a soft box blur rounds every coast and swallow the thinnest slivers: chubby, toy-like land
+        // three soft box blurs round every coast and swallow the thinnest slivers: chubby, toy-like land
         var a = out
-        a = blur(a)
+        repeat(3) { a = blur(a) }
         return a
     }
 
     private fun blur(src: ByteArray): ByteArray {
+        val tmp = ByteArray(src.size)
         val dst = ByteArray(src.size)
+        val n = 2 * RADIUS + 1
         for (y in 0 until H) for (x in 0 until W) {
             var sum = 0
-            for (dy in -2..2) {
-                val yy = (y + dy).coerceIn(0, H - 1)
-                for (dx in -2..2) sum += src[yy * W + (x + dx + W) % W].toInt() and 255
-            }
-            dst[y * W + x] = (sum / 25).toByte()
+            for (d in -RADIUS..RADIUS) sum += src[y * W + (x + d + W) % W].toInt() and 255
+            tmp[y * W + x] = (sum / n).toByte()
+        }
+        for (y in 0 until H) for (x in 0 until W) {
+            var sum = 0
+            for (d in -RADIUS..RADIUS) sum += tmp[(y + d).coerceIn(0, H - 1) * W + x].toInt() and 255
+            dst[y * W + x] = (sum / n).toByte()
         }
         return dst
     }
+
+    private const val RADIUS = 5
 
     private val EURASIA = floatArrayOf(
         -9.5f, 37f, -9f, 43f, -1.8f, 43.4f, -1.2f, 46f, -4.7f, 48.4f, 1.5f, 50.5f, 4f, 52f, 8.5f, 54f, 8.5f, 57f, 10.5f, 57.7f,
