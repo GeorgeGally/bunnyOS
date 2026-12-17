@@ -140,7 +140,8 @@ export function openaiProvider({
       const body = await post('/v1/moderations', { model: moderationModel, input: text });
       const flagged = body?.results?.[0]?.flagged;
       if (typeof flagged !== 'boolean') throw new Error('bad moderation reply');
-      return { flagged };
+      const categories = body.results[0].categories;
+      return { flagged, categories: categories && typeof categories === 'object' ? categories : undefined };
     },
   };
 }
