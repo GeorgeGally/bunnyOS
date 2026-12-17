@@ -82,6 +82,7 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
      db.close();return items.length===1&&items[0].encrypted instanceof ArrayBuffer&&!('blob'in items[0]);
    }),true);
    await page.reload({waitUntil:'domcontentloaded'});await context.setOffline(false);
+   await page.evaluate(()=>window.dispatchEvent(new Event('online'))); // newer Chrome does not emit 'online' to a page that reloaded while emulated-offline
    await page.locator('#family').waitFor({state:'visible',timeout:20000});
    await page.locator('#refresh').click();
    await page.locator('#notes article.own').waitFor();
@@ -111,7 +112,7 @@ test('installed PWA shell, real browser recorder, encrypted offline queue, sessi
  {
    // Fallback refresh every 30 s while visible, so a missed push never leaves the list stale.
    const p2=await context.newPage();await p2.clock.install();await p2.goto(origin+'/app/');await p2.locator('#family').waitFor({state:'visible'});
-   await p2.waitForFunction(()=>document.getElementById('status').textContent==='Up to date');
+   await p2.locator('#status').filter({hasText:/^Up to date$/}).waitFor({state:'attached'});
    const n0=await p2.locator('#notes article').count();
    const late=await call('messages',{method:'POST',token,headers:{'Content-Type':'audio/wav','X-Client-Id':randomUUID(),'X-Recipients':'parent-a'},body:tone()});assert.equal(late.status,201);
    await p2.clock.runFor(31000);

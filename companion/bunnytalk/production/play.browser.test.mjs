@@ -45,7 +45,7 @@ test('tapping a bubble plays it in place: sync keeps bubbles, scroll and playbac
    const ids=[];
    for(let i=0;i<8;i++){const r=await call('messages',{method:'POST',token,headers:{'Content-Type':'audio/wav','X-Client-Id':randomUUID(),'X-Recipients':'parent-a'},body:tone()});assert.equal(r.status,201);ids.push(JSON.parse(r.body.toString()).id);}
    await page.reload({waitUntil:'domcontentloaded'});await page.locator('#family').waitFor({state:'visible'});
-   await page.waitForFunction(()=>document.querySelectorAll('#notes article').length===8);
+   await page.locator('#notes article').nth(7).waitFor();assert.equal(await page.locator('#notes article').count(),8);
    await page.evaluate(()=>{window.__plays=[];const P=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.__plays.push(this.src);return P.call(this);};});
    const target=page.locator('#notes article').nth(5);const lenBefore=0;
    await target.scrollIntoViewIfNeeded();
@@ -53,7 +53,7 @@ test('tapping a bubble plays it in place: sync keeps bubbles, scroll and playbac
    await page.evaluate(()=>{for(const a of document.querySelectorAll('#notes article'))a._kept=true;});
    const y0=await page.evaluate(()=>scrollY);assert.ok(y0>0,'page should be scrolled');
    await target.locator('.bubble').click();
-   const sync=()=>page.evaluate(()=>{document.getElementById('status').textContent='';document.getElementById('refresh').click();}).then(()=>page.waitForFunction(()=>document.getElementById('status').textContent==='Up to date'));
+   const sync=()=>page.evaluate(()=>{document.getElementById('status').textContent='';document.getElementById('refresh').click();}).then(()=>page.locator('#status').filter({hasText:/^Up to date$/}).waitFor({state:'attached'}));
    // A listened receipt for another unread note changes the list mid-playback: the playing bubble must stay put.
    await sync();await sync();
    assert.equal(await page.evaluate(id=>{const a=document.querySelector('#notes article[data-note="'+id+'"]');return !!a._kept&&a.classList.contains('playing');},targetId),true,'playing bubble must survive a sync');

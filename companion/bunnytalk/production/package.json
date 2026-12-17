@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node main.mjs",
     "test": "node --test family.test.mjs",
-    "test:browser": "node --test browser.test.mjs play.browser.test.mjs"
+    "test:browser": "node --test browser.test.mjs play.browser.test.mjs chats.browser.test.mjs"
   },
   "dependencies": {
     "firebase-admin": "13.4.0",

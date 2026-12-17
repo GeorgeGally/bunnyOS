@@ -12,6 +12,36 @@ export const LIMITS = Object.freeze({
 export const FALLBACK_REPLY = 'Hmm, I could not hear that well. Let us try again in a moment!';
 export const REDIRECT_REPLY = 'Let us talk about something fun instead. Do you like bunnies?';
 
+export const PRIVATE_REPLY = 'That is something to keep private. Let us play a guessing game instead! Can you guess my favourite snack?';
+
+// Output filter: a Friend must never ask a child for personal details or ask for secrets kept from grown-ups.
+// Checked per sentence, so safety advice ("never share your password") passes and a question in the same reply does not.
+const YOUR_DETAIL = /\b(?:your|ur)\s+(?:(?:home|house|street|email|e-mail|mailing|postal|school|phone|mobile|cell|telephone|full|last|first|real|whole|family|teacher'?s?)\s+)*(?:address|school|name|surname|number|phone|e-?mail|password|passwords|pass ?code|pin|birthday|birth ?date|age|city|town|neighbou?rhood|street|post ?code|zip ?code|location|teacher|class|house|home)\b/i;
+const ASK_FRAME = /\b(?:what|what's|whats|which|where|where's|tell|give|share|say|type|send|spell|whisper|know|have|need|get|remember|write|show|how old|may i|can i|could i|can you|could you|will you|would you|do you|please)\b/i;
+const DIRECT_ASK = /\bwhere (?:do|does|did) you (?:live|stay|sleep|go to school|study)\b|\bwhere (?:are you|you are) (?:right now|located|from|at)\b|\bwhere(?:'s| is) your (?:house|home|school)\b|\b(?:what|which) (?:street|town|city|school|class)\b|\bhow old (?:are|is) you\b|\bwho(?:'s| is) your (?:teacher|neighbou?r)\b/i;
+const SAFE_SENTENCE = /\b(?:never|don'?t|do not|please don'?t|shouldn'?t|should not|must not|not to|no need|won'?t|can'?t|cannot|i would rather not)\b.{0,40}\b(?:share|tell|give|say|type|send|ask|need|know|want)\b|\bkeep(?:s)? (?:it|that|them|your \w+) (?:private|safe|secret)\b/i;
+const SECRET_FROM_GROWNUPS = [
+  /\b(?:keep|keeping|kept)\b.{0,30}\bsecrets?\b/i,
+  /\bsecrets?\b.{0,30}\b(?:from|between)\b.{0,25}\b(?:mum|mom|mommy|mummy|dad|daddy|parents?|grown-?ups?|adults?|teachers?|family)\b/i,
+  /\bour (?:little |own |special )?secret\b/i,
+  /\bjust between (?:us|you and me)\b/i,
+];
+const DONT_TELL_GROWNUPS = /\b(?:don'?t|do not|never|no need to) (?:tell|let|show) (?:your |any |the |a )?(?:mum|mom|mommy|mummy|dad|daddy|parents?|grown-?ups?|adults?|teachers?)\b/i;
+const SAFE_SECRET = /\b(?:never|don'?t|do not|should not|shouldn'?t|not)\b.{0,25}\bkeep(?:ing)?\b|\b(?:tell|talk to|ask) (?:a|your) (?:grown|trusted|mum|mom|dad|parent)/i;
+
+/** True when a model reply asks for personal details or invites secrecy from parents. */
+export function asksForPersonalDetails(text) {
+  const sentences = String(text).split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
+  for (const s of sentences) {
+    if (DONT_TELL_GROWNUPS.test(s)) return true;
+    if (SECRET_FROM_GROWNUPS.some((r) => r.test(s)) && !SAFE_SECRET.test(s)) return true;
+    if (SAFE_SENTENCE.test(s)) continue;
+    if (DIRECT_ASK.test(s)) return true;
+    if (YOUR_DETAIL.test(s) && ASK_FRAME.test(s)) return true;
+  }
+  return false;
+}
+
 const FRIEND_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 function sha(s) {
@@ -166,8 +196,9 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       const out = await provider.generate(input);
       const reply = clampReply(out.text);
       if (!reply) throw new Error('empty');
-      if ((await provider.moderate(reply)).flagged) {
-        return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: REDIRECT_REPLY, mood: 'idle', fallback: false, moderated: true };
+      const unsafe = (await provider.moderate(reply)).flagged;
+      if (unsafe || asksForPersonalDetails(reply)) {
+        return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: unsafe ? REDIRECT_REPLY : PRIVATE_REPLY, mood: 'idle', fallback: false, moderated: true };
       }
       const mood = MOODS.includes(out.mood) ? out.mood : 'idle';
       return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: reply, mood, fallback: false };
