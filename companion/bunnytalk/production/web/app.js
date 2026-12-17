@@ -1,3 +1,4 @@
+import {initVoice} from '/voice.js';
 const $=id=>document.getElementById(id), apiBase='/api/v1/';
 let lastNotes='',playingId=null,view='home',held=new Set(),sentNote=null,away=false,again=false,pollTimer=null,pendingTarget=null,freshIds=new Set(),pushOn=false,testSent=false,setupWarn='',watchCode='',me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
 let toastTimer=0;
@@ -338,12 +339,13 @@ async function showDevices(){try{const {devices}=await(await api('devices')).jso
   return row;
 }));}catch(e){status(e.message);}}
 const scrollAt={home:0,settings:0};
+const friendVoice=initVoice({$,api,json,status});
 function showView(next,fromPop=false){
   if(!me||next===view)return;
   scrollAt[view]=window.scrollY;view=next;
   $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';renderTabs();
   if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
-  if(next==='settings'){void showDevices();void reconcilePush();}
+  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();}
   if(next==='chats')void showChats();
   window.scrollTo(0,scrollAt[next]||0);
   if(next==='home')void sync();

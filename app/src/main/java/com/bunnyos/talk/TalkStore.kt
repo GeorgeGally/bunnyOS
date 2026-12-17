@@ -93,6 +93,11 @@ internal class TalkStore(context: Context) {
             if(it.name.startsWith("env-")||id !in keep)it.delete() // env- files are the old format without a gain byte
         }; Unit
     }
+    /** Friend voice switch and gateway token, owned by com.bunnyos.voice.VoiceSettings. Wiped with [clear]. */
+    fun voice():String? = runCatching { read(File(dir,"voice"))?.let {String(it,Charsets.UTF_8)} }.getOrNull()
+    fun setVoice(value:String,device:String) = synchronized(lock) {
+        if(identity()?.id==device)write(File(dir,"voice"),value.toByteArray())
+    }
     fun snapshot():String? = runCatching { read(File(dir,"inbox"))?.let {String(it,Charsets.UTF_8)} }.getOrNull()
     fun snapshot(value:String,device:String) = synchronized(lock) {
         if(identity()?.id==device)write(File(dir,"inbox"),value.toByteArray())

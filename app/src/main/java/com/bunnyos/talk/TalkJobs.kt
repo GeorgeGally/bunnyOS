@@ -126,7 +126,7 @@ class TalkApplication:Application(){
         com.bunnyos.Accent.load(this)
         // Raw recording/playing scratch files never survive a process restart.
         cacheDir.listFiles()?.filter{it.name.startsWith("bunnytalk-raw-")||it.name.startsWith("bunnytalk-play-")}?.forEach{it.delete()}
-        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkJobs.resume(this);TalkJobs.push(this)}
+        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkJobs.resume(this);TalkJobs.push(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
     }
 }
 class TalkPushService:FirebaseMessagingService(){

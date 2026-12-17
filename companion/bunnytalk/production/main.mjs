@@ -18,7 +18,14 @@ if(env.BUNNYVOICE_GATEWAY_URL){
   if(!token||!['http:','https:'].includes(base.protocol))throw Error('Invalid BunnyVoice gateway settings');
   friendChats=async(method,path)=>{const r=await fetch(new URL(path,base),{method,headers:{authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(8000)});return {status:r.status,body:r.status===200?await r.json():null};};
 }
-const {server,invite,backupTo,rotateKey,reset}=createFamily({friendChats,dbPath:resolve(dir,'family.sqlite'),key:Buffer.from(env.BUNNY_KEY,'hex'),origin:env.BUNNY_ORIGIN,normalize,deliver,vapidPublic:env.VAPID_PUBLIC,autoWorker:!cli});
+// Friend voice: the child gateway token handed to the watch while a parent has the switch on. Read from a file, kept out of the database.
+let voice=null;
+if(env.BUNNYVOICE_CHILD_TOKEN_FILE){
+  const url=env.BUNNYVOICE_PUBLIC_URL||'',token=readFileSync(env.BUNNYVOICE_CHILD_TOKEN_FILE,'utf8').trim();
+  if(!token||!/^https:\/\/[^/\s]+$/.test(url))throw Error('Invalid BunnyVoice child token settings');
+  voice={token,url};
+}
+const {server,invite,backupTo,rotateKey,reset}=createFamily({friendChats,voice,dbPath:resolve(dir,'family.sqlite'),key:Buffer.from(env.BUNNY_KEY,'hex'),origin:env.BUNNY_ORIGIN,normalize,deliver,vapidPublic:env.VAPID_PUBLIC,autoWorker:!cli});
 if(cli){
   if(command==='invite')console.log(invite(process.argv[3]));
   if(command==='backup'){if(!process.argv[3])throw Error('Specify new backup file');backupTo(resolve(process.argv[3]));}
