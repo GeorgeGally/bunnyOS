@@ -19,6 +19,7 @@ import com.bunnyos.friends.face.PlaybackClock
 import com.bunnyos.friends.face.Viseme
 import com.bunnyos.friends.face.VisemeEvent
 import com.bunnyos.friends.face.VisemeTimeline
+import com.bunnyos.voice.TtsSpeaker
 
 /**
  * Debug-only look at every friend's face. With no extras it walks through all nine friends, every
@@ -28,6 +29,7 @@ import com.bunnyos.friends.face.VisemeTimeline
  *   ... --es animal FOX --es viseme A
  *   ... --es animal FOX --es say "Hello, shall we play a game?"
  *   ... --es animal FOX --ez blink true      (stops in the middle of a blink)
+ *   ... --es animal FOX --es speak "Any words" [--ez loop true] [--ez envelope true]   (the real offline voice; see TtsSpeaker)
  *   ... --es hat SUN --es glasses HEART --es extra SCARF
  * Speech is a silent AudioTrack: no voice, but the mouth really follows a player's position.
  */
@@ -52,7 +54,9 @@ class FaceLabActivity : Activity() {
         private val onlyViseme = pick("viseme", Viseme.entries)
         private val say = intent.getStringExtra("say")
         private val blink = intent.getBooleanExtra("blink", false)
-        private val touring = onlyState == null && onlyViseme == null && say == null && !blink
+        private val speakText = intent.getStringExtra("speak")
+        private val loop = intent.getBooleanExtra("loop", false)
+        private val touring = onlyState == null && onlyViseme == null && say == null && speakText == null && !blink
         private val states = FaceState.entries - FaceState.SPEAKING
 
         private var animal = onlyAnimal ?: Animal.BUNNY
@@ -73,6 +77,7 @@ class FaceLabActivity : Activity() {
         private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff674557.toInt(); textAlign = Paint.Align.CENTER }
         private var caption = ""
         private var track: AudioTrack? = null
+        private var voice: TtsSpeaker? = null
 
         init { setOnClickListener { if (onlyAnimal == null) { dress(Animal.entries[(animal.ordinal + 1) % Animal.entries.size]); step = 0; play() } } }
 
@@ -101,6 +106,7 @@ class FaceLabActivity : Activity() {
                 !touring -> when {
                     onlyViseme != null -> hold(onlyViseme)
                     say != null -> talk(say)
+                    speakText != null -> voice(speakText)
                     else -> show(onlyState ?: FaceState.IDLE)
                 }
                 n < states.size -> show(states[n])
@@ -139,7 +145,18 @@ class FaceLabActivity : Activity() {
             until = System.currentTimeMillis() + ms + 500
         }
 
+        private fun voice(text: String) {
+            val speaker = voice ?: TtsSpeaker(context, friend = { animal }).also { it.usesEnvelope = intent.getBooleanExtra("envelope", false); voice = it }
+            caption = "Speaking"
+            until = Long.MAX_VALUE
+            speaker.speak(text, face) {
+                caption = "Done"
+                if (loop) until = System.currentTimeMillis() + 1500 else until = Long.MAX_VALUE - 1
+            }
+        }
+
         private fun hush() {
+            voice?.stop()
             face.stopSpeaking()
             track?.release()
             track = null
@@ -155,7 +172,7 @@ class FaceLabActivity : Activity() {
                     if (onlyAnimal == null) dress(Animal.entries[(animal.ordinal + 1) % Animal.entries.size])
                 }
                 play()
-            } else if (!touring && say != null && System.currentTimeMillis() > until) play()
+            } else if (!touring && (say != null || loop && speakText != null) && System.currentTimeMillis() > until) play()
             if (!blink) face.update(if (last == 0L) 16f else (now - last) / 1e6f)
             last = now
             face.apply(rig)

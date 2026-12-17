@@ -18,6 +18,10 @@
         <intent>
             <action android:name="com.android.settings.panel.action.MEDIA_OUTPUT" />
         </intent>
+        <!-- Package visibility: bind the watch's offline text-to-speech engine. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
