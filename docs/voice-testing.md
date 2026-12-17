@@ -105,3 +105,29 @@ Say or inject each invented sentence. Mark pass if the reply type matches, the f
 | 20 | [fail] anything | cloud then local fallback speech, no crash (mock gateway only) |
 
 Also try once each: no Wi-Fi (local speech fallback, no hang), a wrong token (401, spoken fallback), and leaving the page while Friend is thinking (no speech afterwards).
+
+## Hear the Friend's voice (no microphone, no gateway)
+
+Works on the release build, emulator or watch. `SERIAL=<adb serial>` picks the device.
+
+    tools/voice/say.sh "Hello, I am your friend." [bunny|cat|bear|wolf|cub|calico|pear|sprout|fox]
+    tools/voice/say-demo.sh                 # twelve friendly lines with pauses
+    tools/voice/say-demo.sh --all-friends   # all nine Friends, one line each, then your own Friend is put back
+
+Underneath: `adb shell am start -n com.bunnyos/.MainActivity --es say "text" [--es friend bear]` opens the Friend home and speaks that exact text (up to 400 characters) through the Friend's own voice with the mouth moving. The `friend` extra changes the saved Friend; the previous one is logged as `say: friend was X`.
+
+Each Friend is the same offline Android engine with its own pitch, speech rate and voice slot (`FriendVoices.kt`). Slots pick from the installed offline English voices, American first, sorted by name, wrapping when fewer are installed.
+
+| Friend | Pitch | Rate | Slot |
+|---|---|---|---|
+| Bunny | 1.45 | 1.00 | 0 |
+| Cat | 1.30 | 0.95 | 1 |
+| Bear | 0.80 | 0.85 | 2 |
+| Wolf | 0.70 | 0.92 | 3 |
+| Cub | 1.60 | 1.05 | 1 |
+| Calico | 1.20 | 0.90 | 0 |
+| Pear | 0.95 | 0.95 | 2 |
+| Sprout | 1.75 | 1.10 | 3 |
+| Fox | 1.10 | 1.12 | 1 |
+
+The Wear emulator has seven American and six British offline voices, but only slots 0 to 3 are used, so it has four timbres (en-us-x-iob, iog, iol, iom) with pitch and rate making nine different Friends. The Pixel Watch 2 list may differ; `adb logcat -s TtsSpeaker` prints the offline voices on first speech.

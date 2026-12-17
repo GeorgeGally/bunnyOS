@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 internal enum class VoiceState { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -53,6 +55,17 @@ internal class VoiceSession(
         state = VoiceState.LISTENING
         face.setState(FaceState.LISTENING)
         heard(mine, text)
+    }
+
+    /** Say exactly [text] aloud with the mouth moving; no microphone, no gateway. For the adb `say` tool. */
+    fun speakAloud(text: String) {
+        if (state != VoiceState.IDLE) cancel()
+        val clean = text.trim().take(MAX_SAY)
+        if (clean.isEmpty()) return
+        val mine = ++run
+        state = VoiceState.SPEAKING
+        face.setState(FaceState.SPEAKING)
+        say(mine, clean, "happy")
     }
 
     /** Stop everything now: tap, screen off, page left. Safe when already idle. */
@@ -168,6 +181,7 @@ internal class VoiceSession(
         const val MOOD_MS = 1_400L
         const val MAX_TURNS = 6
         const val MAX_TEXT = 300
+        const val MAX_SAY = 400
     }
 }
 
@@ -180,4 +194,21 @@ internal object VoiceWorld {
     fun slug(animal: String): String = animal.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.ifEmpty { "friend" }.take(32)
 
     fun enabled(context: Context) = VoiceSettings.enabled(context)
+
+    /** A request from the adb `say` extra: the Friend page speaks [text] once it is the live page. */
+    data class SayRequest(val seq: Long, val text: String)
+
+    var sayRequest by androidx.compose.runtime.mutableStateOf(SayRequest(0, ""))
+        private set
+    private var said = 0L
+
+    fun requestSay(text: String) { sayRequest = SayRequest(sayRequest.seq + 1, text) }
+
+    /** Hands the pending request to the page once, so a recomposition never repeats a line. */
+    fun takeSay(): String? {
+        val r = sayRequest
+        if (r.seq == said) return null
+        said = r.seq
+        return r.text
+    }
 }

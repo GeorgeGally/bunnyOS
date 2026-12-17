@@ -84,7 +84,7 @@ class VoiceSessionTest {
     }
 
     @Test fun localRepliesNeverReachTheGatewayOrItsContext() {
-        route = { RouteResult.Local("Timer set.", object : LocalEffect {}) }
+        route = { RouteResult.Local("Timer set.", LocalEffect.StopSpeaking) }
         val s = session()
         s.listen(); mic.final("set a timer"); speaker.done()
         assertTrue(sent.isEmpty()); assertEquals(1, effects.size)

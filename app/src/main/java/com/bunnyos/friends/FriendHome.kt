@@ -282,6 +282,10 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
         onDispose { session.cancel(); VoiceWorld.session = null }
     }
     LaunchedEffect(live) { if (!live) session.cancel() }
+    val say = com.bunnyos.voice.VoiceWorld.sayRequest
+    LaunchedEffect(say.seq, live) {
+        if (live) com.bunnyos.voice.VoiceWorld.takeSay()?.let { session.speakAloud(it) }
+    }
     if (!live || !VoiceSettings.enabled(app)) return null
     return {
         if (session.state != com.bunnyos.voice.VoiceState.IDLE) session.cancel()

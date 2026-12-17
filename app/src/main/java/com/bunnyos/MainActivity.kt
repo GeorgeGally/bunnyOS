@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() { goHome() }
         })
         applyDemoExtras(intent)
+        sayAloud(intent)
         openLittleNotes(intent)
         if (intent.action == OPEN_CLOCK) showClock()
         if (intent.action == OPEN_BUNNYTALK) showBunnyTalk()
@@ -218,7 +219,29 @@ class MainActivity : ComponentActivity() {
             nextAppRequest++
         }
         applyDemoExtras(intent)
+        sayAloud(intent)
         openLittleNotes(intent)
+    }
+
+    /**
+     * Test aid, works in every build and has no on-screen control:
+     * `adb shell am start -n com.bunnyos/.MainActivity --es say "Hello" [--es friend bear]`
+     * opens the Friend home and speaks exactly that text through the Friend's own voice with the mouth moving.
+     * It uses no microphone and no network, and the friend extra changes the saved Friend (the old one is logged).
+     */
+    private fun sayAloud(intent: Intent) {
+        val text = intent.getStringExtra("say")?.trim().orEmpty()
+        if (text.isEmpty()) return
+        intent.getStringExtra("friend")?.let { name ->
+            val animal = com.bunnyos.friends.Animal.values().firstOrNull { it.name.equals(name.trim(), true) }
+            val now = com.bunnyos.friends.FriendStore.get(applicationContext)
+            if (animal != null && animal != now.current) {
+                Log.i(TAG, "say: friend was ${now.current.name}")
+                com.bunnyos.friends.FriendStore.set(applicationContext, now.copy(current = animal))
+            }
+        }
+        goHome()
+        com.bunnyos.voice.VoiceWorld.requestSay(text)
     }
 
     private fun goHome() {
