@@ -9,7 +9,26 @@ import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.CornerRadius
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -158,7 +177,14 @@ private fun FriendStage(running: Boolean) {
     val live = running && rememberResumed()
     FriendSensor(live)
     val voice = rememberVoice(live)
-    val tapToTalk by rememberUpdatedState(voice)
+    val talk by rememberUpdatedState(voice)
+    val view = LocalView.current
+    var hint by remember { mutableStateOf(false) }
+    LaunchedEffect(hint) { if (hint) { delay(HINT_MS); hint = false } }
+    val listening = voice?.listening == true
+    val pulse by rememberInfiniteTransition(label = "listening").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "ring",
+    )
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val side = constraints.maxWidth.coerceAtMost(constraints.maxHeight).coerceIn(240, RENDER_MAX)
@@ -222,7 +248,7 @@ private fun FriendStage(running: Boolean) {
                 .fillMaxSize()
                 .semantics {
                     contentDescription = "Your friend, ${look.animal.label}. " +
-                        (if (voice != null) "Tap to talk, swipe up to dress up" else "Tap to play, swipe up to dress up")
+                        (if (voice != null) "Hold to talk, swipe up to dress up" else "Tap to play, swipe up to dress up")
                 }
                 .pointerInput(Unit) {
                     // follow the finger with the eyes and head; observe only, so swipes still work
@@ -237,17 +263,30 @@ private fun FriendStage(running: Boolean) {
                 }
                 .pointerInput(Unit) {
                     var lastTap = 0L
+                    var holding = false
                     detectTapGestures(
-                        onPress = { tryAwaitRelease(); brain.longPressEnd() },
+                        onPress = {
+                            tryAwaitRelease()
+                            brain.longPressEnd()
+                            if (holding) { holding = false; talk?.release() }
+                        },
                         onTap = { pos ->
-                            tapToTalk?.let { it(); return@detectTapGestures }
+                            // a brief tap never listens: it stops her if she is busy, else plays and hints
+                            talk?.let { v ->
+                                if (v.busy) { v.stop(); return@detectTapGestures }
+                                if (v.hintDue()) hint = true
+                            }
                             val at = SystemClock.uptimeMillis()
                             val nx = pos.x / size.width * 2f - 1f
                             val ny = pos.y / size.height * 2f - 1f
                             if (at - lastTap < DOUBLE_TAP_MS) { brain.doubleTap(); lastTap = 0L }
                             else { brain.tap(nx, ny); lastTap = at }
                         },
-                        onLongPress = { brain.longPress() },
+                        onLongPress = {
+                            val v = talk
+                            if (v == null) brain.longPress()
+                            else if (v.press()) { holding = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                        },
                     )
                 },
         ) {
@@ -266,17 +305,23 @@ private fun FriendStage(running: Boolean) {
                     drawImage(images[shown], dstSize = IntSize(s, s))
                 }
             }
+            if (listening) listeningCue(pulse)
         }
+        if (hint) BasicText(
+            "Hold to talk",
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),
+            style = TextStyle(color = Color(0xff5a3340), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+        )
     }
 }
 
 /**
- * Talking to the friend. Returns what a tap does, or null while voice is off, so the friend then
+ * Talking to the friend. Returns the hold-to-talk handle, or null while voice is off, so the friend then
  * plays as before. The session stops the moment the page stops being the live, visible one (screen
  * off, ambient, another app) and the microphone is only asked for on the first talk.
  */
 @Composable
-private fun rememberVoice(live: Boolean): (() -> Unit)? {
+private fun rememberVoice(live: Boolean): VoiceHold? {
     val context = LocalContext.current
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
@@ -293,7 +338,7 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
         VoiceSession(
             scope = scope,
             face = FriendWorld.face,
-            recognizer = AndroidRecognizer(app),
+            recognizer = com.bunnyos.voice.StandInRecognizer(AndroidRecognizer(app)),
             speaker = speaker,
             route = ActionRouter(friend = { FriendStore.get(app).look.animal.name })::route,
             onEffect = effects::apply,
@@ -305,8 +350,11 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
             },
         )
     }
-    val asked = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && live) session.listen()
+    val asked = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val voiceState = remember(session) { mutableStateOf(session.state) }
+    DisposableEffect(session) {
+        session.onState = { voiceState.value = it }
+        onDispose { session.onState = {} }
     }
     DisposableEffect(session) {
         VoiceWorld.session = session
@@ -320,11 +368,7 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
     }
     VoiceSettings.revision // read so the answer below is re-asked when a parent changes the switch
     if (!live || !VoiceSettings.enabled(app)) return null
-    return {
-        if (session.state != com.bunnyos.voice.VoiceState.IDLE) session.cancel()
-        else if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) session.listen()
-        else asked.launch(android.Manifest.permission.RECORD_AUDIO)
-    }
+    return remember(session) { VoiceHold(session, context, { asked.launch(android.Manifest.permission.RECORD_AUDIO) }, voiceState) }
 }
 
 /**
@@ -387,6 +431,61 @@ private const val RENDER_MAX = 454
 private const val IDLE_GAP_MS = 40L
 private const val ASLEEP_GAP_MS = 140L
 private const val DOUBLE_TAP_MS = 320L
+private const val HINT_MS = 2200L
+private const val HINT_TIMES = 4
+
+/** A soft ring that breathes outward along the edge and a small microphone at the bottom, drawn while she listens. */
+private fun DrawScope.listeningCue(t: Float) {
+    val red = Color(0xffe0485f)
+    val edge = size.minDimension
+    val c = center
+    for (k in 0..1) {
+        val p = (t + k * .5f) % 1f
+        val r = edge * (.44f + .06f * p)
+        drawCircle(red.copy(alpha = (1f - p) * .55f), r, c, style = Stroke(width = edge * .018f))
+    }
+    drawCircle(red.copy(alpha = .9f), edge * .44f, c, style = Stroke(width = edge * .012f))
+    // microphone: capsule, cradle, stem
+    val mw = edge * .05f
+    val mh = edge * .09f
+    val cx = c.x
+    val top = size.height - edge * .2f
+    drawCircle(Color(0xf2fff9eb), edge * .075f, Offset(cx, top + mh * .72f))
+    drawRoundRect(red, Offset(cx - mw / 2, top), Size(mw, mh), CornerRadius(mw / 2))
+    drawArc(red, 0f, 180f, false, Offset(cx - mw * .95f, top + mh * .25f), Size(mw * 1.9f, mh * .95f), style = Stroke(edge * .009f, cap = StrokeCap.Round))
+    drawLine(red, Offset(cx, top + mh * 1.2f), Offset(cx, top + mh * 1.45f), edge * .009f, StrokeCap.Round)
+}
+
+/** What the page drives: a hold talks, a tap hints. */
+private class VoiceHold(
+    val session: VoiceSession,
+    val context: Context,
+    val askMic: () -> Unit,
+    val shownState: androidx.compose.runtime.State<com.bunnyos.voice.VoiceState>,
+) {
+    val listening get() = shownState.value == com.bunnyos.voice.VoiceState.LISTENING
+    val busy get() = shownState.value != com.bunnyos.voice.VoiceState.IDLE
+
+    fun stop() = session.cancel()
+
+    /** Starts listening, or asks for the microphone first (nothing listens this time). Returns whether it listens now. */
+    fun press(): Boolean {
+        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) { askMic(); return false }
+        session.press()
+        return true
+    }
+
+    fun release() = session.release()
+
+    /** True for the first few taps, then never: the child has learned it. */
+    fun hintDue(): Boolean {
+        val prefs = context.getSharedPreferences("bunnyos_friends", Context.MODE_PRIVATE)
+        val n = prefs.getInt("hold_hint", 0)
+        if (n >= HINT_TIMES) return false
+        prefs.edit().putInt("hold_hint", n + 1).apply()
+        return true
+    }
+}
 
 /** Where each animal's ears join the head, so they swing from the root and never leave a gap. */
 internal fun earRoot(animal: Animal): Pair<Float, Float> = when (animal) {

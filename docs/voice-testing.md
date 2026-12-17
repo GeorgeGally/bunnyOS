@@ -54,9 +54,10 @@ Debug-only hooks it uses (a release build ignores all of them):
 | Voice on for this run, gateway and token (memory only) | `am start -n com.bunnyos.voicelab/com.bunnyos.MainActivity --es voiceurl URL --es voicetoken T` |
 | Voice off (what a watch without the parent switch does) | `--ez voiceoff true` |
 | Type a sentence instead of speaking | `am broadcast -n com.bunnyos.voicelab/com.bunnyos.voice.VoiceDebugReceiver --es text "a child sentence"` |
-| Show the listening face for 4 s | same receiver, `--el listenms 4000` (the emulator has no speech recognizer, so a tap cannot listen there) |
+| Show the listening face for 4 s | same receiver, `--el listenms 4000` |
+| Make a real hold "hear" a sentence on the emulator (no recognizer there) | same receiver, `--es holdtext "a child sentence"`; then hold the Friend with `input swipe 227 227 227 227 3000` (finger down 3 s). Listening shows while held, thinking after release. Empty `--es holdtext ""` clears it |
 
-Quote anything with spaces for the device shell, as the script does. With voice off the Friend just plays when tapped; no message is shown.
+Quote anything with spaces for the device shell, as the script does. With voice off the Friend just plays when tapped; no message is shown. With voice on, a brief tap plays and shows "Hold to talk" the first few times; only holding the Friend listens.
 
 What the emulator cannot prove: real speech recognition and the real microphone. That needs the watch.
 
@@ -78,7 +79,7 @@ adb -s <serial> install -r app/build/outputs/apk/release/app-release.apk
 
 The release build is signed with the debug key, so it installs without a keystore and replaces any earlier `com.bunnyos`. Settings, the Play Store and the Assistant stay disabled if `tools/lockdown.sh` was run; `tools/unlock.sh` restores them.
 
-Open the Friend (the home page). With voice off, tapping plays as before.
+Open the Friend (the home page). With voice off, tapping plays as before. With voice on, hold the Friend to talk and let go to send.
 
 ## 4b. Hear her first
 
@@ -91,7 +92,7 @@ The watch does not need a token typed in. A parent switches Friend voice on in B
 1. Parent phone: open the BunnyTalk web app, tap Settings (the sliders tab), switch **Friend voice** on. The switch only works if the server has `BUNNYVOICE_CHILD_TOKEN_FILE` and `BUNNYVOICE_PUBLIC_URL` set.
 2. The watch must be paired to BunnyTalk (Settings in the parent app, add the watch, enter the code on the watch's BunnyTalk page). Unpairing removes the token from the watch.
 3. The watch reads the switch when bunnyOS starts and each time its BunnyTalk page refreshes. Force-stop and reopen bunnyOS, or open the BunnyTalk page once, then go back to the Friend.
-4. Tap the Friend once. The first tap asks for the microphone; allow it, then say a sentence. While voice is off, a tap just plays.
+4. Hold the Friend. The first hold asks for the microphone; allow it, then hold again, say a sentence and let go. A tap only plays and shows "Hold to talk". While voice is off, a tap just plays.
 
 Check the gateway itself first: `tools/voice/check-gateway.sh ~/bunnyvoice-token https://bunnyvoice.example.invalid` must print `OK`. The token is the file `/etc/bunnyvoice/token` on the server; copy it to a file on the Mac with mode 600, never into chat, a commit or a screenshot.
 

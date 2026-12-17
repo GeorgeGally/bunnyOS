@@ -15,6 +15,7 @@ class VoiceDebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val hold = intent.getLongExtra("listenms", 0L)
         if (hold > 0) { Handler(Looper.getMainLooper()).post { VoiceWorld.session?.holdListening(hold.coerceAtMost(30_000)) }; return }
+        if (intent.hasExtra("holdtext")) { VoiceWorld.heardInstead = intent.getStringExtra("holdtext")?.takeIf { it.isNotBlank() }; return }
         val text = intent.getStringExtra("text") ?: return
         Handler(Looper.getMainLooper()).post { VoiceWorld.session?.inject(text) }
     }

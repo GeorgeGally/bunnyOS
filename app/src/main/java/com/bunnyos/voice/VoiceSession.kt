@@ -40,6 +40,8 @@ internal class VoiceSession(
     private val fillerMs: Long = FILLER_MS,
     private val filler: () -> String? = { null },
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
+    /** The longest one hold may listen for, a safety so a stuck finger never leaves the microphone open. */
+    private val holdMaxMs: Long = HOLD_MAX_MS,
 ) {
     var state = VoiceState.IDLE
         private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onState(value) }
@@ -69,8 +71,35 @@ internal class VoiceSession(
     private var job: Job? = null
     private var latest = ""
 
-    /** A tap on the Friend: start talking when quiet, otherwise stop whatever is going on. */
+    private var holding = false
+    private var pressedAt = 0L
+
+    /** A tap on the Friend: start talking when quiet, otherwise stop whatever is going on. Kept for the tools; the page uses [press] and [release]. */
     fun toggle() { if (state == VoiceState.IDLE) listen() else cancel() }
+
+    /** The child holds the Friend: stop whatever she is doing and listen until [release] (or [holdMaxMs]). */
+    fun press() {
+        if (state != VoiceState.IDLE) cancel()
+        holding = true
+        pressedAt = clock()
+        listen(holdMaxMs)
+    }
+
+    /** The child lets go: send what was heard. A hold that caught no speech just returns to idle. */
+    fun release() {
+        if (!holding) return
+        holding = false
+        if (state != VoiceState.LISTENING) return
+        if (clock() - pressedAt < MIN_HOLD_MS) { cancel(); return }
+        val mine = run
+        job?.cancel()
+        recognizer.stop()
+        job = scope.launch {
+            delay(graceMs)
+            // the recognizer never answered: use what was caught, or give up
+            if (mine == run) heard(mine, latest)
+        }
+    }
 
     /** Skip the microphone and say [text], for the emulator and tests. */
     fun inject(text: String) {
@@ -111,15 +140,16 @@ internal class VoiceSession(
         rest()
     }
 
-    fun listen() {
+    fun listen(maxMs: Long = listenMs) {
         if (state != VoiceState.IDLE) return
         val mine = ++run
         latest = ""
         state = VoiceState.LISTENING
         face.setState(FaceState.LISTENING)
         job = scope.launch {
-            delay(listenMs)
+            delay(maxMs)
             if (mine != run) return@launch
+            holding = false
             recognizer.stop()
             delay(graceMs)
             // the recognizer never answered: use what was caught, or give up
@@ -240,12 +270,16 @@ internal class VoiceSession(
     }
 
     private fun rest() {
+        holding = false
         face.setState(FaceState.IDLE)
         state = VoiceState.IDLE
     }
 
     companion object {
         const val LISTEN_MS = 8_000L
+        const val HOLD_MAX_MS = 15_000L
+        /** A hold shorter than this was a slip, not a question. */
+        const val MIN_HOLD_MS = 250L
         const val GRACE_MS = 1_500L
         const val MOOD_MS = 1_400L
         const val FILLER_MS = 1_200L
@@ -259,6 +293,9 @@ internal class VoiceSession(
 internal object VoiceWorld {
     /** The live session while the Friend page exists; null otherwise. */
     @Volatile var session: VoiceSession? = null
+
+    /** Debug receiver only: the sentence a hold "hears" on a device with no recognizer. Always null in release. */
+    @Volatile var heardInstead: String? = null
 
     /** A slug for the gateway: lowercase letters and digits only, never a name. */
     fun slug(animal: String): String = animal.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.ifEmpty { "friend" }.take(32)

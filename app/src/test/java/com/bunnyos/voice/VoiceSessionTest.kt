@@ -74,6 +74,45 @@ class VoiceSessionTest {
         assertEquals(listOf(VoiceState.LISTENING, VoiceState.THINKING, VoiceState.SPEAKING, VoiceState.IDLE), states)
     }
 
+    @Test fun holdListensUntilReleaseThenSends() {
+        var now = 0L
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { t, f, c -> sent += Triple(t, f, c); reply() },
+            listenMs = 60_000, graceMs = 60_000, moodMs = 40, clock = { now })
+        s.press()
+        assertEquals(VoiceState.LISTENING, s.state)
+        mic.partial("what is the moon"); now = 2_000
+        s.release()
+        assertEquals(1, mic.stops)
+        mic.final("what is the moon")
+        assertEquals(VoiceState.SPEAKING, s.state); assertEquals("what is the moon", sent.single().first)
+    }
+
+    @Test fun holdReleasedWithoutSpeechReturnsToIdle() {
+        var now = 0L
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { t, f, c -> sent += Triple(t, f, c); reply() },
+            listenMs = 60_000, graceMs = 60_000, moodMs = 40, clock = { now })
+        s.press(); now = 1_500
+        s.release()
+        mic.error("nothing heard")
+        assertEquals(VoiceState.IDLE, s.state); assertTrue(sent.isEmpty())
+    }
+
+    @Test fun holdAgainWhileSpeakingStopsHerAndListens() {
+        val s = session()
+        s.press(); mic.final("hi")
+        assertEquals(VoiceState.SPEAKING, s.state)
+        s.press()
+        assertEquals(1, speaker.stops); assertEquals(VoiceState.LISTENING, s.state); assertEquals(2, mic.starts)
+    }
+
+    @Test fun holdStopsItselfAtTheMaximum() {
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { _, _, _ -> reply() },
+            listenMs = 60_000, holdMaxMs = 30, graceMs = 20, moodMs = 40)
+        s.press()
+        Thread.sleep(200)
+        assertTrue(mic.stops >= 1)
+    }
+
     @Test fun thinkingFaceShowsWhileTheGatewayIsOut() {
         val gate = kotlinx.coroutines.CompletableDeferred<GatewayReply>()
         reply = { gate.await() }

@@ -101,3 +101,28 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
         else -> "recognizer error $code"
     }
 }
+
+/**
+ * For the emulator, which has no speech recognizer: when the debug receiver has set
+ * [VoiceWorld.heardInstead], a hold listens quietly and delivers that sentence on release, so the
+ * hold can be tested end to end. Release builds never set it, so this is [inner] unchanged.
+ */
+internal class StandInRecognizer(private val inner: Recognizer) : Recognizer {
+    private var finalCb: ((String) -> Unit)? = null
+    private var said = ""
+
+    override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
+        said = VoiceWorld.heardInstead.orEmpty()
+        if (said.isEmpty()) { finalCb = null; inner.start(onPartial, onFinal, onError); return }
+        finalCb = onFinal
+    }
+
+    override fun stop() {
+        val cb = finalCb
+        if (cb == null) { inner.stop(); return }
+        finalCb = null
+        cb(said)
+    }
+
+    override fun cancel() { finalCb = null; inner.cancel() }
+}
