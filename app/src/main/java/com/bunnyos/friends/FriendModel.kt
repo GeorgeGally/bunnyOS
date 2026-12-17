@@ -4,7 +4,13 @@ import com.bunnyos.friends.ToyMesh.Point
 import kotlin.math.*
 
 /** Original vinyl figures. The face, ears, feet and accessories all share the same depth buffer. */
-internal class FriendModel(private val look: Look) : ToyParts() {
+internal class FriendModel(
+    private val look: Look,
+    mouthOpen: Float = 0f,
+    mouthRound: Float = 0f,
+) : ToyParts() {
+    private val open = mouthOpen.coerceIn(0f, 1f)
+    private val round = mouthRound.coerceIn(0f, 1f)
     private val hasHat = look.hat != Hat.NONE
     private val bunny = look.animal == Animal.BUNNY
     private val cat = look.animal == Animal.CAT
@@ -144,7 +150,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 oval(side * (.527f + .058f * i), .217f + .039f * i, .625f - .031f * i,
                     .018f, .013f, .014f, 0x9c5c53)
             }
-            if (!sprout) cord(INK, .0195f) { t ->
+            if (!sprout && open < .05f) cord(INK, .0195f) { t ->
                 val a = .12f + (PI_F - .38f) * t
                 val u = .061f * (1f - cos(a))
                 Bend(side * u, .242f + .052f * sin(a),
@@ -152,9 +158,11 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             }
         }
         if (sprout) {
-            smile(.257f, .707f, .127f, .05f)
+            if (open < .05f) smile(.257f, .707f, .127f, .05f)
+            else speakingMouth(.28f, .735f, .125f)
             return
         }
+        if (open >= .05f) speakingMouth(.285f + .025f * open, noseZ + .006f, .12f)
         oval(0f, .209f, noseZ - .007f, .018f, .063f, .021f, INK)
         val noseColor = if (bunny || cat || calico || fox) PINK else INK
         mesh.sweep(12, 20) { t, a, b ->
@@ -162,6 +170,14 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             val r = sin(t * PI_F)
             Point(a * r * .092f * (1f - .25f * v), .149f + v * .062f, noseZ + b * r * .058f, noseColor)
         }
+    }
+
+    /** Debug baseline: shaded geometry in the same depth buffer, with neutral mesh unchanged.
+     * Anchors and proportions need visual calibration for each animal on the actual watch. */
+    private fun speakingMouth(y: Float, z: Float, width: Float) {
+        val halfWidth = width * (1f - .38f * round)
+        val halfHeight = .018f + .075f * open
+        oval(0f, y, z, halfWidth, halfHeight, .024f, INK, rings = 12)
     }
 
     private fun body() {
