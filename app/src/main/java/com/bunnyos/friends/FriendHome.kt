@@ -313,7 +313,7 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
 }
 
 /**
- * The accelerometer, at game rate, registered only while the home friend is the settled page, the
+ * The accelerometer, at game rate, and the step sensor, registered only while the home friend is the settled page, the
  * editor is closed and the app is in front. Ambient mode and a dark screen drop the page, which
  * unregisters this, so a sleeping watch never runs the sensor.
  */
@@ -340,8 +340,28 @@ private fun FriendSensor(on: Boolean) {
             override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
         }
         sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        // footsteps: the step detector fires once per step; a step counter only reports its total
+        val walker = if (context.checkSelfPermission(android.Manifest.permission.ACTIVITY_RECOGNITION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            val detector = sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
+            val counter = if (detector == null) sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) else null
+            val stepper = detector ?: counter
+            if (stepper == null) null else object : SensorEventListener {
+                private var total = -1f
+                override fun onSensorChanged(e: SensorEvent) {
+                    if (e.sensor.type == Sensor.TYPE_STEP_COUNTER) {
+                        val now = e.values[0]
+                        val gained = if (total < 0f) 0 else (now - total).toInt().coerceIn(0, 3)
+                        total = now
+                        repeat(gained) { brain.step() }
+                    } else brain.step()
+                }
+                override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
+            }.also { sm.registerListener(it, stepper, SensorManager.SENSOR_DELAY_NORMAL) }
+        } else null
         onDispose {
             sm.unregisterListener(listener)
+            walker?.let { sm.unregisterListener(it) }
             tilt.reset()
             brain.tilt(0f, 0f)
         }

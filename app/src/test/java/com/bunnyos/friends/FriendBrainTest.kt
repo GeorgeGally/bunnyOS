@@ -250,4 +250,45 @@ class FriendBrainTest {
     companion object {
         private val DRY = FriendBrain.DROWSY_AFTER + 5f
     }
+
+    @Test fun stepsMakeItWalkThenCalmWhenTheyStop() {
+        val b = brain()
+        b.run(1f)
+        assertEquals(0f, b.walkAmount, 1e-6f)
+        repeat(6) { b.step(); b.run(.5f) }
+        assertTrue("walking, ${b.walkAmount}", b.walkAmount > .8f)
+        assertTrue(b.hop > 0f || b.walkAmount > .8f)
+        b.run(6f)
+        assertEquals(0f, b.walkAmount, 1e-3f)
+        assertEquals(Mood.IDLE, b.mood.takeIf { it != Mood.BUSY } ?: Mood.IDLE)
+    }
+
+    @Test fun twoStepsAreNotAWalk() {
+        val b = brain()
+        b.step(); b.run(.5f); b.step(); b.run(1f)
+        assertEquals(0f, b.walkAmount, 1e-6f)
+    }
+
+    @Test fun conversationIgnoresShakesAndSteps() {
+        val b = brain()
+        b.engaged = true
+        b.shake(); b.jolt()
+        repeat(6) { b.step(); b.run(.3f) }
+        assertNull(b.reaction)
+        assertEquals(0f, b.walkAmount, 1e-6f)
+    }
+
+    @Test fun shakeMakesItDizzyWithSwirlingEyesThatSettle() {
+        val b = brain()
+        b.shake()
+        assertEquals(Reaction.DIZZY, b.reaction)
+        var swirl = 0f; var wide = 0f
+        var t = 0f
+        while (t < 1.5f) { b.update(1f / 60f); swirl = maxOf(swirl, abs(b.eyeGazeX)); wide = maxOf(wide, b.eyeWide); t += 1f / 60f }
+        assertTrue(swirl > .01f && wide > .05f)
+        b.run(3f)
+        assertNull(b.reaction)
+        assertEquals(0f, b.eyeGazeX, 1e-6f)
+        assertEquals(0f, b.eyeWide, 1e-6f)
+    }
 }

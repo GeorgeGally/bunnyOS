@@ -140,6 +140,24 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     private var oEarL = 0f
     private var oEarR = 0f
     private var oSpin = 0f
+    private var oGazeX = 0f
+    private var oGazeY = 0f
+    private var oEyeWide = 0f
+
+    // walking: steps heard lately make it bounce along, and it calms when they stop
+    private val stepTimes = FloatArray(STEPS_KEPT)
+    private var stepCount = 0
+    private var walkPhase = 0f
+    private var walkGate = 0f
+
+    /** 0 when still, up to 1 while walking along. */
+    var walkAmount = 0f
+        private set
+
+    /** Extra eye motion for the face to add: a swirl while dizzy, and how much wider they are. */
+    val eyeGazeX get() = oGazeX
+    val eyeGazeY get() = oGazeY
+    val eyeWide get() = oEyeWide
 
     /** Vertical lift in model units; the page uses it to shrink the shadow. */
     var hop = 0f
@@ -191,13 +209,32 @@ internal class FriendBrain(private val random: Random = Random.Default) {
 
     fun longPressEnd() { held = false }
 
+    /** One footstep from the step sensor. Ignored in conversation, where the friend stays put. */
+    fun step() {
+        if (engaged) return
+        stepTimes[stepCount % STEPS_KEPT] = time
+        stepCount++
+        wakeUp()
+    }
+
+    /** True while at least [WALK_STEPS] steps landed within the last [WALK_WINDOW] seconds. */
+    val walking: Boolean
+        get() {
+            if (engaged) return false
+            var recent = 0
+            for (i in 0 until min(stepCount, STEPS_KEPT)) if (time - stepTimes[i] <= WALK_WINDOW) recent++
+            return recent >= WALK_STEPS
+        }
+
     fun shake() {
+        if (engaged) return
         play(Reaction.DIZZY, if (random.nextBoolean()) 1f else -1f)
         wakeUp()
     }
 
     /** A small knock: the friend is startled if asleep, otherwise just stays awake. */
     fun jolt() {
+        if (engaged) return
         if (sleep > .6f) play(Reaction.STARTLE, 1f)
         wakeUp()
     }
@@ -245,6 +282,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         updateLook(dt)
         updateFidget(dt)
         updateReaction(dt)
+        updateWalk(dt)
 
         val follow = 1f - sleep * .7f
         val wander = if (engaged) .2f else 1f
@@ -273,7 +311,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         hop = max(0f, oHop)
         eyeOpen = ((1f - max(blink.amount, oClose)) * (1f - sleep * .94f)).coerceIn(.06f, 1f)
         mood = when {
-            reaction != null || touching || idle < BUSY_AFTER_INPUT || sinceTap < 1f || springsMoving() -> Mood.BUSY
+            reaction != null || walkAmount > .01f || touching || idle < BUSY_AFTER_INPUT || sinceTap < 1f || springsMoving() -> Mood.BUSY
             sleep > .95f -> Mood.ASLEEP
             else -> Mood.IDLE
         }
@@ -323,6 +361,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     private fun updateReaction(dt: Float) {
         oRoll = 0f; oHeadRoll = 0f; oHeadPitch = 0f; oHeadYaw = 0f; oHop = 0f; oSquash = 0f
         oClose = 0f; oArmL = 0f; oArmR = 0f; oEarL = 0f; oEarR = 0f; oSpin = 0f
+        oGazeX = 0f; oGazeY = 0f; oEyeWide = 0f
         val r = reaction ?: return
         reactionTime += dt
         if (r == Reaction.HUG && held) reactionTime = min(reactionTime, HUG_HOLD)
@@ -387,8 +426,11 @@ internal class FriendBrain(private val random: Random = Random.Default) {
                 oHeadRoll = .45f * sin(w) * env; oHeadPitch = .2f * cos(w) * env
                 oHeadYaw = .5f * sin(tau * 1.4f * t + 1f) * env
                 oRoll = .13f * sin(w + .8f) * env
-                oClose = (.5f + .35f * sin(tau * 3f * t)) * env
+                oClose = (.25f + .2f * sin(tau * 3f * t)) * env
                 oArmL = .4f * sin(w + 2f) * env; oArmR = .4f * sin(w + 4f) * env
+                // eyes swirl round and swell, as if the room were turning
+                oGazeX = .03f * cos(tau * 2.6f * t) * env; oGazeY = .03f * sin(tau * 2.6f * t) * env
+                oEyeWide = (.16f + .1f * sin(tau * 2.6f * t)) * env
             }
             Reaction.STARTLE -> {
                 val pop = sin(PI.toFloat() * min(1f, u / .3f))
@@ -412,6 +454,30 @@ internal class FriendBrain(private val random: Random = Random.Default) {
                 oEarL = .25f * bell; oEarR = .25f * bell
             }
         }
+    }
+
+    private fun updateWalk(dt: Float) {
+        val target = if (walking && sleep < .6f && reaction == null) 1f else 0f
+        walkAmount += (target - walkAmount) * (1f - exp(-dt * (if (target > walkAmount) 5f else 2.2f)))
+        if (target == 0f && walkAmount < .004f) { walkAmount = 0f; walkPhase = 0f }
+        // a reaction takes over the body; the walk eases back in after it
+        val allow = if (reaction == null) 1f else 0f
+        walkGate += (allow - walkGate) * (1f - exp(-dt * 7f))
+        val a = walkAmount * walkGate
+        if (a <= 0f) return
+        walkPhase += dt * WALK_HZ
+        val tau = 2f * PI.toFloat()
+        val swing = sin(tau * walkPhase)
+        val bounce = abs(swing)
+        oHop += bounce * .13f * a
+        oSquash -= .05f * abs(cos(tau * walkPhase)).pow(6) * a
+        oRoll += .05f * swing * a
+        oHeadRoll += -.07f * swing * a
+        oHeadPitch += -.05f * a
+        oArmL += .65f * swing * a
+        oArmR -= .65f * swing * a
+        oEarL += .22f * bounce * a
+        oEarR += .22f * bounce * a
     }
 
     /** Write the pose. Called every frame, allocates nothing. */
@@ -451,6 +517,10 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         const val MOVED = .12f
         const val RAPID_WINDOW = 1.0f
         const val HUG_HOLD = .4f
+        const val STEPS_KEPT = 4
+        const val WALK_STEPS = 3
+        const val WALK_WINDOW = 2.4f
+        const val WALK_HZ = 1f
 
         private fun smooth(x: Float) = x * x * (3f - 2f * x)
     }

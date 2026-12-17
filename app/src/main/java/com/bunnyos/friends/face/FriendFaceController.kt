@@ -166,9 +166,10 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
 
         val ease = 1f - exp(-ms / POSE_MS)
         posing = false
+        val goal = goal().pose
         for (c in pose.indices) {
-            val left = state.pose[c] - pose[c]
-            if (abs(left) < 1e-3f) pose[c] = state.pose[c] else { pose[c] += left * ease; posing = true }
+            val left = goal[c] - pose[c]
+            if (abs(left) < 1e-3f) pose[c] = goal[c] else { pose[c] += left * ease; posing = true }
         }
         val talking = speaking && stalled < STALL_MS
         voice += ((if (talking) 1f else 0f) - voice) * ease
@@ -176,8 +177,11 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
         energy += (min(1f, mouth[Mouth.OPEN] / Viseme.A.shape[Mouth.OPEN]) - energy) * (1f - exp(-ms / 150f))
     }
 
+    /** Walking along makes the resting face smile; a voice conversation keeps its own. */
+    private fun goal() = if (state == FaceState.IDLE && brain.walkAmount > .4f) FaceState.HAPPY else state
+
     private fun aimMouth(ms: Float) {
-        state.mouth.shape.copyInto(target)
+        goal().mouth.shape.copyInto(target)
         if (!speaking) return
         val at = clock.positionMs()
         if (at != heard) { heard = at; stalled = 0f } else stalled += ms
@@ -214,9 +218,9 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
         val lids = brain.eyeOpen + (1f - brain.eyeOpen) * arc
         for (eye in Part.EYE_L..Part.EYE_R) {
             rig[eye, Ch.SY] = lids * (pose[FaceState.EYE_TALL] + (1f - pose[FaceState.EYE_TALL]) * arc)
-            rig[eye, Ch.SX] = pose[FaceState.EYE_WIDE]
-            rig[eye, Ch.TX] = pose[FaceState.GAZE_X]
-            rig[eye, Ch.TY] = pose[FaceState.GAZE_Y]
+            rig[eye, Ch.SX] = pose[FaceState.EYE_WIDE] + brain.eyeWide
+            rig[eye, Ch.TX] = pose[FaceState.GAZE_X] + brain.eyeGazeX
+            rig[eye, Ch.TY] = pose[FaceState.GAZE_Y] + brain.eyeGazeY
         }
         // small and slow while talking, with a dip of the head on loud syllables
         val sway = voice * sin(time * 1.7f)
