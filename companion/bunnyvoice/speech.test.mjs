@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { createGateway } from './gateway.mjs';
 import { mockProvider } from './providers.mjs';
 import { createStore } from './store.mjs';
-import { createSpeech, mockSpeechProvider, openaiSpeechProvider, FRIEND_VOICES, voiceFor } from './speech.mjs';
+import { createSpeech, mockSpeechProvider, openaiSpeechProvider, FRIEND_VOICES, voiceFor, PCM_TYPE } from './speech.mjs';
+
+const collect = async (open) => Buffer.concat(await Array.fromAsync((await open).chunks));
 
 const TOKEN = 'test-token-aaaaaaaaaaaaaaaa';
 const PARENT = 'parent-token-bbbbbbbbbbbb';
@@ -44,17 +46,33 @@ test('speak: needs the child token, a POST and a good body', async () => {
   s.close();
 });
 
-test('speak: returns a mono 16-bit wav the watch can read', async () => {
+test('speak: streams 24 kHz mono 16-bit PCM in chunks the watch can play as they arrive', async () => {
   const s = await setup();
   const r = await s.call(line);
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get('content-type'), 'audio/wav');
-  const b = Buffer.from(await r.arrayBuffer());
-  assert.equal(b.toString('latin1', 0, 4), 'RIFF');
-  assert.equal(b.readUInt16LE(22), 1);
-  assert.equal(b.readUInt16LE(34), 16);
-  assert.equal(b.readUInt32LE(24), 24000);
-  assert.ok(b.length > 20000 && b.length < 400000);
+  assert.equal(r.headers.get('content-type'), PCM_TYPE);
+  assert.equal(r.headers.get('content-length'), null, 'streamed, no length up front');
+  let chunks = 0, total = 0;
+  for await (const c of r.body) { chunks++; total += c.length; }
+  assert.ok(chunks >= 2, 'more than one chunk');
+  assert.equal(total % 2, 0);
+  assert.ok(total > 20000 && total < 400000);
+  s.close();
+});
+
+test('speak: the first chunk leaves before the provider has finished', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const provider = { name: 'slow', open: async () => ({ contentType: PCM_TYPE, chunks: (async function* () { yield Buffer.alloc(4800); await gate; yield Buffer.alloc(4800); })() }) };
+  const s = await setup({ speechProvider: provider });
+  const r = await s.call(line);
+  const reader = r.body.getReader();
+  const first = await reader.read();
+  assert.equal(first.value.length, 4800);
+  release();
+  let rest = 0;
+  for (let x = await reader.read(); !x.done; x = await reader.read()) rest += x.value.length;
+  assert.equal(rest, 4800);
   s.close();
 });
 
@@ -72,7 +90,7 @@ test('voice map: nine Friends, nine distinct voices, each with a style and a sma
 
 test('speak: the provider gets the voice for that Friend and only the reply text', async () => {
   const seen = [];
-  const provider = { name: 'spy', synthesize: async (a) => { seen.push(a); return mockSpeechProvider().synthesize(a); } };
+  const provider = { name: 'spy', open: async (a) => { seen.push(a); return mockSpeechProvider().open(a); } };
   const s = await setup({ speechProvider: provider });
   await s.call({ text: 'A wolf voice line.', friend: 'wolf' });
   await s.call({ text: 'A fox voice line.', friend: 'fox' });
@@ -83,7 +101,7 @@ test('speak: the provider gets the voice for that Friend and only the reply text
 
 test('cache: a repeated line is served from memory, per voice, and does not use the daily characters', async () => {
   let n = 0;
-  const provider = { name: 'count', synthesize: async (a) => { n++; return mockSpeechProvider().synthesize(a); } };
+  const provider = { name: 'count', open: async (a) => { n++; return mockSpeechProvider().open(a); } };
   const s = await setup({ speechProvider: provider, gw: { speakDailyChars: 100 } });
   const a = Buffer.from(await (await s.call(line)).arrayBuffer());
   const b = Buffer.from(await (await s.call(line)).arrayBuffer());
@@ -97,7 +115,7 @@ test('cache: a repeated line is served from memory, per voice, and does not use 
 
 test('cache: capped in bytes, oldest line goes first', async () => {
   const speech = createSpeech({ provider: mockSpeechProvider(), cacheBytes: 100000 });
-  for (const t of ['one two three four five six', 'seven eight nine ten eleven', 'twelve thirteen fourteen fifteen']) await speech.speak('bunny', t);
+  for (const t of ['one two three four five six', 'seven eight nine ten eleven', 'twelve thirteen fourteen fifteen']) await collect(speech.open('bunny', t));
   assert.ok(speech.stats().bytes <= 100000);
   assert.ok(speech.stats().entries < 3);
 });
@@ -128,7 +146,7 @@ test('speaking does not use up the talk limits', async () => {
 
 test('provider failure: 502 with nothing leaked, and logs hold no text or key', async () => {
   const secretText = 'purple umbrella marmalade';
-  const provider = { name: 'broken', synthesize: async () => { throw new Error(`boom ${secretText} ${KEY}`); } };
+  const provider = { name: 'broken', open: async () => { throw new Error(`boom ${secretText} ${KEY}`); } };
   const s = await setup({ speechProvider: provider });
   const r = await s.call({ text: secretText, friend: 'bunny' });
   assert.equal(r.status, 502);
@@ -164,39 +182,48 @@ async function fakeOpenAI(handler) {
   return { seen, port, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
-test('openai adapter: plain fetch, wav format, style only for models that take it', async () => {
-  const wavBytes = await mockSpeechProvider().synthesize({ text: 'hi there', voice: 'coral', speed: 1 });
-  const fake = await fakeOpenAI(() => ({ status: 200, type: 'audio/wav', body: wavBytes.audio }));
+test('openai adapter: plain fetch, streamed pcm, style only for models that take it', async () => {
+  const pcm = await collect(mockSpeechProvider().open({ text: 'hi there', voice: 'coral', speed: 1 }));
+  const fake = await fakeOpenAI(() => ({ status: 200, type: 'audio/pcm', body: pcm }));
   const base = `http://127.0.0.1:${fake.port}`;
   const styled = openaiSpeechProvider({ apiKey: KEY, model: 'tts-model-x', baseUrl: base });
-  await styled.synthesize({ text: 'hello', voice: 'coral', speed: 1.04, style: 'warm' });
+  const got = await collect(styled.open({ text: 'hello', voice: 'coral', speed: 1.04, style: 'warm' }));
+  assert.deepEqual(got, pcm);
   const plain = openaiSpeechProvider({ apiKey: KEY, model: 'tts-1', baseUrl: base });
-  await plain.synthesize({ text: 'hello', voice: 'coral', speed: 1.04, style: 'warm' });
+  await collect(plain.open({ text: 'hello', voice: 'coral', speed: 1.04, style: 'warm' }));
   assert.equal(fake.seen[0].path, '/v1/audio/speech');
   assert.equal(fake.seen[0].auth, `Bearer ${KEY}`);
-  assert.deepEqual(fake.seen[0].body, { model: 'tts-model-x', voice: 'coral', input: 'hello', speed: 1.04, response_format: 'wav', instructions: 'warm' });
+  assert.deepEqual(fake.seen[0].body, { model: 'tts-model-x', voice: 'coral', input: 'hello', speed: 1.04, response_format: 'pcm', instructions: 'warm' });
   assert.equal('instructions' in fake.seen[1].body, false);
+  const dflt = openaiSpeechProvider({ apiKey: KEY, baseUrl: base });
+  await collect(dflt.open({ text: 'hello', voice: 'coral', speed: 1, style: 's' }));
+  assert.equal(fake.seen[2].body.model, 'gpt-4o-mini-tts');
   fake.close();
 });
 
-test('openai adapter: retries once on 5xx, fails closed on a bad answer without leaking', async () => {
-  const wavBytes = await mockSpeechProvider().synthesize({ text: 'hi there', voice: 'coral', speed: 1 });
-  const flaky = await fakeOpenAI((n) => (n === 1 ? { status: 503, body: '{}' } : { status: 200, type: 'audio/wav', body: wavBytes.audio }));
+test('openai adapter: retries once on 5xx, fails closed on a refusal without leaking', async () => {
+  const pcm = Buffer.alloc(9600);
+  const flaky = await fakeOpenAI((n) => (n === 1 ? { status: 503, body: '{}' } : { status: 200, type: 'audio/pcm', body: pcm }));
   const p = openaiSpeechProvider({ apiKey: KEY, model: 'm', baseUrl: `http://127.0.0.1:${flaky.port}` });
-  assert.equal((await p.synthesize({ text: 'hello', voice: 'coral', speed: 1, style: 's' })).contentType, 'audio/wav');
+  assert.equal((await collect(p.open({ text: 'hello', voice: 'coral', speed: 1, style: 's' }))).length, 9600);
   assert.equal(flaky.seen.length, 2);
   flaky.close();
 
   const rejected = await fakeOpenAI(() => ({ status: 400, body: `{"error":"model ${KEY}"}` }));
   const q = openaiSpeechProvider({ apiKey: KEY, model: 'm', baseUrl: `http://127.0.0.1:${rejected.port}` });
-  await assert.rejects(q.synthesize({ text: 'hello', voice: 'coral', speed: 1, style: 's' }), (e) => !e.message.includes(KEY));
+  await assert.rejects(q.open({ text: 'hello', voice: 'coral', speed: 1, style: 's' }), (e) => !e.message.includes(KEY));
   assert.equal(rejected.seen.length, 1);
   rejected.close();
+});
 
-  const junk = await fakeOpenAI(() => ({ status: 200, type: 'text/html', body: '<html>not audio, padding padding padding padding padding padding padding</html>' }));
-  const r = openaiSpeechProvider({ apiKey: KEY, model: 'm', baseUrl: `http://127.0.0.1:${junk.port}` });
-  await assert.rejects(r.synthesize({ text: 'hello', voice: 'coral', speed: 1, style: 's' }));
-  junk.close();
+test('an empty provider answer is a 502, and a clip that fails midway is not cached', async () => {
+  const empty = { name: 'empty', open: async () => ({ contentType: PCM_TYPE, chunks: (async function* () {})() }) };
+  const s = await setup({ speechProvider: empty });
+  assert.equal((await s.call(line)).status, 502);
+  s.close();
+  const speech = createSpeech({ provider: { name: 'cut', open: async () => ({ contentType: PCM_TYPE, chunks: (async function* () { yield Buffer.alloc(4800); throw new Error('cut'); })() }) } });
+  await assert.rejects(collect(speech.open('bunny', 'hello there')));
+  assert.equal(speech.has('bunny', 'hello there'), false);
 });
 
 test('startup: openai mode refuses the text-to-speech placeholder', () => {

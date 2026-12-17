@@ -1,11 +1,15 @@
 // Natural Friend voices. The watch asks POST /v1/speak {text, friend}; the gateway returns short audio.
 // Only the reply text goes to the speech provider: never what the child said, never names or ids.
-// Audio is 16-bit mono WAV so the watch can decode it with no libraries and measure its loudness
-// to move the mouth. Nothing about content is logged.
+// Audio is raw 16-bit little-endian mono PCM at 24 kHz, streamed as it is made: the watch needs no decoder,
+// starts playing from the first chunk and measures the loudness of what it plays to move the mouth.
+// Nothing about content is logged.
 import crypto from 'node:crypto';
 
-// Placeholder only. The owner sets BUNNYVOICE_TTS_MODEL to a text-to-speech model the OpenAI project allows.
+// The default text-to-speech model; BUNNYVOICE_TTS_MODEL overrides it. The old placeholder is still refused.
 export const TTS_MODEL_PLACEHOLDER = 'SET-BUNNYVOICE_TTS_MODEL-FROM-ALLOWED-LIST';
+export const DEFAULT_TTS_MODEL = 'gpt-4o-mini-tts';
+export const PCM_RATE = 24000;
+export const PCM_TYPE = `audio/pcm; rate=${PCM_RATE}`;
 
 export const SPEAK_LIMITS = Object.freeze({ maxChars: 240, maxAudioBytes: 4 * 1024 * 1024 });
 
@@ -30,33 +34,18 @@ export function voiceFor(friend, table = FRIEND_VOICES) {
   return table[friend] || table[DEFAULT_FRIEND];
 }
 
-// ---- mock provider: a short speech-like wav so tests and the emulator run offline ----
-const RATE = 24000;
-
-function wav(samples) {
+// ---- mock provider: speech-like PCM in small chunks so tests and the emulator run offline ----
+function pcm(samples) {
   const data = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) data.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32767))), i * 2);
-  const head = Buffer.alloc(44);
-  head.write('RIFF', 0);
-  head.writeUInt32LE(36 + data.length, 4);
-  head.write('WAVEfmt ', 8);
-  head.writeUInt32LE(16, 16);
-  head.writeUInt16LE(1, 20);
-  head.writeUInt16LE(1, 22);
-  head.writeUInt32LE(RATE, 24);
-  head.writeUInt32LE(RATE * 2, 28);
-  head.writeUInt16LE(2, 32);
-  head.writeUInt16LE(16, 34);
-  head.write('data', 36);
-  head.writeUInt32LE(data.length, 40);
-  return Buffer.concat([head, data]);
+  return data;
 }
 
 /** One burst per word with silence between, pitch from the voice name: it moves the mouth like speech does. */
-export function mockSpeechProvider() {
+export function mockSpeechProvider({ delayMs = 0 } = {}) {
   return {
     name: 'mock',
-    async synthesize({ text, voice, speed }) {
+    async open({ text, voice, speed }) {
       let h = 0;
       for (const ch of voice) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       const base = 140 + (h % 120);
@@ -64,25 +53,32 @@ export function mockSpeechProvider() {
       const out = [];
       let phase = 0;
       for (const w of words) {
-        const len = Math.round((0.12 + 0.035 * w.length) / speed * RATE);
+        const len = Math.round((0.12 + 0.035 * w.length) / speed * PCM_RATE);
         for (let i = 0; i < len; i++) {
           const t = i / len;
           const env = Math.sin(Math.PI * t) ** 0.7 * (0.55 + 0.45 * Math.sin(2 * Math.PI * 4 * t));
-          phase += 2 * Math.PI * (base * (1 + 0.15 * Math.sin(2 * Math.PI * t))) / RATE;
+          phase += 2 * Math.PI * (base * (1 + 0.15 * Math.sin(2 * Math.PI * t))) / PCM_RATE;
           out.push(0.45 * env * (Math.sin(phase) + 0.4 * Math.sin(2 * phase)) / 1.4);
         }
-        for (let i = 0; i < Math.round(0.07 * RATE); i++) out.push(0);
+        for (let i = 0; i < Math.round(0.07 * PCM_RATE); i++) out.push(0);
       }
-      if (!out.length) for (let i = 0; i < RATE / 10; i++) out.push(0);
-      return { audio: wav(out), contentType: 'audio/wav' };
+      if (!out.length) for (let i = 0; i < PCM_RATE / 10; i++) out.push(0);
+      const all = pcm(out);
+      return {
+        contentType: PCM_TYPE,
+        chunks: (async function* () {
+          if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+          for (let at = 0; at < all.length; at += 9600) yield all.subarray(at, at + 9600);
+        })(),
+      };
     },
   };
 }
 
-// ---- OpenAI text-to-speech over plain fetch ----
+// ---- OpenAI text-to-speech over plain fetch, streamed ----
 export function openaiSpeechProvider({
   apiKey,
-  model,
+  model = DEFAULT_TTS_MODEL,
   baseUrl = 'https://api.openai.com',
   fetchImpl = fetch,
   timeoutMs = 10000,
@@ -90,14 +86,15 @@ export function openaiSpeechProvider({
   const takesStyle = !/^tts-1/.test(model); // tts-1 and tts-1-hd reject `instructions`
   return {
     name: 'openai',
-    async synthesize({ text, voice, speed, style }) {
+    /** Resolves once OpenAI has started answering; the audio then arrives as `chunks`. */
+    async open({ text, voice, speed, style }) {
       let lastErr;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const res = await fetchImpl(`${baseUrl}/v1/audio/speech`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({ model, voice, input: text, speed, response_format: 'wav', ...(takesStyle ? { instructions: style } : {}) }),
+            body: JSON.stringify({ model, voice, input: text, speed, response_format: 'pcm', ...(takesStyle ? { instructions: style } : {}) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
           if (res.status === 429 || res.status >= 500) {
@@ -105,13 +102,16 @@ export function openaiSpeechProvider({
             lastErr = new Error(`speech status ${res.status}`);
             continue;
           }
-          if (!res.ok) {
+          if (!res.ok || !res.body) {
             await res.arrayBuffer().catch(() => {});
             throw Object.assign(new Error(`speech status ${res.status}`), { final: true });
           }
-          const audio = Buffer.from(await res.arrayBuffer());
-          if (audio.length < 64 || audio.length > SPEAK_LIMITS.maxAudioBytes || audio.toString('latin1', 0, 4) !== 'RIFF') throw Object.assign(new Error('bad audio'), { final: true });
-          return { audio, contentType: 'audio/wav' };
+          return {
+            contentType: PCM_TYPE,
+            chunks: (async function* () {
+              for await (const c of res.body) yield Buffer.from(c);
+            })(),
+          };
         } catch (e) {
           if (e.final) throw e;
           lastErr = e;
@@ -125,34 +125,52 @@ export function openaiSpeechProvider({
 /**
  * Voice map, provider and an in-memory cache keyed by voice + speed + text (never by child or token),
  * capped in bytes so repeated jokes and greetings are free. Least recently used goes first.
+ * `open` returns {contentType, cached, chunks}: a hit is one chunk; a miss streams from the provider and is
+ * cached only if the whole clip arrived and is not over the size cap.
  */
 export function createSpeech({ provider, voices = FRIEND_VOICES, cacheBytes = 32 * 1024 * 1024 }) {
   const cache = new Map();
   let size = 0;
   const key = (v, text) => crypto.createHash('sha256').update(`${v.voice}|${v.speed}|${text}`).digest('hex');
 
+  function store(k, audio) {
+    if (audio.length > cacheBytes || audio.length < 2) return;
+    cache.set(k, audio);
+    size += audio.length;
+    while (size > cacheBytes) {
+      const [oldKey, old] = cache.entries().next().value;
+      cache.delete(oldKey);
+      size -= old.length;
+    }
+  }
+
   return {
     name: provider.name,
-    async speak(friend, text) {
+    async open(friend, text) {
       const v = voiceFor(friend, voices);
       const k = key(v, text);
       const hit = cache.get(k);
       if (hit) {
         cache.delete(k);
         cache.set(k, hit);
-        return { ...hit, cached: true };
+        return { contentType: PCM_TYPE, cached: true, chunks: (async function* () { yield hit; })() };
       }
-      const out = await provider.synthesize({ text, voice: v.voice, speed: v.speed, style: v.style });
-      if (out.audio.length <= cacheBytes) {
-        cache.set(k, out);
-        size += out.audio.length;
-        while (size > cacheBytes) {
-          const [oldKey, old] = cache.entries().next().value;
-          cache.delete(oldKey);
-          size -= old.audio.length;
-        }
-      }
-      return { ...out, cached: false };
+      const out = await provider.open({ text, voice: v.voice, speed: v.speed, style: v.style });
+      return {
+        contentType: out.contentType,
+        cached: false,
+        chunks: (async function* () {
+          const parts = [];
+          let total = 0;
+          for await (const c of out.chunks) {
+            total += c.length;
+            if (total > SPEAK_LIMITS.maxAudioBytes) throw new Error('audio too large');
+            parts.push(c);
+            yield c;
+          }
+          store(k, Buffer.concat(parts));
+        })(),
+      };
     },
     has: (friend, text) => cache.has(key(voiceFor(friend, voices), text)),
     stats: () => ({ entries: cache.size, bytes: size }),

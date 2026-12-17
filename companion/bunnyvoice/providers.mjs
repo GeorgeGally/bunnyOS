@@ -5,8 +5,9 @@
 
 export const MOODS = ['idle', 'happy', 'surprised', 'thinking'];
 
-// Placeholder only. The owner must set BUNNYVOICE_MODEL from the project's allowed list.
+// Default chat model; BUNNYVOICE_MODEL overrides it. The old placeholder is still refused.
 export const MODEL_PLACEHOLDER = 'SET-BUNNYVOICE_MODEL-FROM-ALLOWED-LIST';
+export const DEFAULT_MODEL = 'gpt-5.4-mini';
 
 export const SYSTEM_PROMPT = [
   'You are a Friend: one warm, gentle, playful character talking with a young child through a small watch.',

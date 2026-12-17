@@ -3,8 +3,8 @@ import { mkdirSync, chmodSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createStore } from './store.mjs';
 import { createGateway } from './gateway.mjs';
-import { mockProvider, openaiProvider, MODEL_PLACEHOLDER } from './providers.mjs';
-import { createSpeech, mockSpeechProvider, openaiSpeechProvider, TTS_MODEL_PLACEHOLDER } from './speech.mjs';
+import { mockProvider, openaiProvider, MODEL_PLACEHOLDER, DEFAULT_MODEL } from './providers.mjs';
+import { createSpeech, mockSpeechProvider, openaiSpeechProvider, TTS_MODEL_PLACEHOLDER, DEFAULT_TTS_MODEL } from './speech.mjs';
 
 function readSecret(path, name) {
   if (!path) throw new Error(`${name} is not set`);
@@ -40,8 +40,8 @@ let provider;
 if (kind === 'mock') {
   provider = mockProvider();
 } else if (kind === 'openai') {
-  const model = env.BUNNYVOICE_MODEL;
-  if (!model || model === MODEL_PLACEHOLDER) throw new Error('BUNNYVOICE_MODEL must be set');
+  const model = env.BUNNYVOICE_MODEL || DEFAULT_MODEL;
+  if (model === MODEL_PLACEHOLDER) throw new Error('BUNNYVOICE_MODEL must be set');
   provider = openaiProvider({
     apiKey: readSecret(env.BUNNYVOICE_OPENAI_KEY_FILE, 'BUNNYVOICE_OPENAI_KEY_FILE'),
     model,
@@ -57,8 +57,8 @@ let speechProvider;
 if (kind === 'mock') {
   speechProvider = mockSpeechProvider();
 } else {
-  const ttsModel = env.BUNNYVOICE_TTS_MODEL;
-  if (!ttsModel || ttsModel === TTS_MODEL_PLACEHOLDER) throw new Error('BUNNYVOICE_TTS_MODEL must be set');
+  const ttsModel = env.BUNNYVOICE_TTS_MODEL || DEFAULT_TTS_MODEL;
+  if (ttsModel === TTS_MODEL_PLACEHOLDER) throw new Error('BUNNYVOICE_TTS_MODEL must be set');
   speechProvider = openaiSpeechProvider({
     apiKey: readSecret(env.BUNNYVOICE_OPENAI_KEY_FILE, 'BUNNYVOICE_OPENAI_KEY_FILE'),
     model: ttsModel,

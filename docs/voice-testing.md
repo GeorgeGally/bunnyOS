@@ -20,7 +20,7 @@ Start a child sentence with a tag to force a case, no restart needed:
 | `[flag]` | moderated kind redirect |
 | `[error]` | HTTP 500 |
 
-`POST /v1/speak` returns a short speech-like WAV (the same mock the gateway tests use). `--speak-delay-ms 3000` holds it past the watch's 2.5 s limit so the offline voice takes that sentence.
+`POST /v1/speak` streams short speech-like 24 kHz PCM (the same mock the gateway tests use). `--speak-delay-ms 3000` holds it past the watch's 2.5 s limit so the offline voice takes that sentence.
 
 `--mode slow|fail|flagged|error` makes that the default. A wrong token returns 401, a bad body 400. The log shows method, path, status and mode, never text.
 
@@ -161,13 +161,13 @@ The Wear emulator has seven American and six British offline voices, but only sl
 
 ## Natural voices (text-to-speech)
 
-The watch asks `POST /v1/speak {text, friend}` for audio of the Friend saying the reply, plays it, and moves the mouth with the loudness of that real audio. Without the network, a token, voice on, or if the first audio takes longer than 2.5 s, that sentence is said with the offline Android voice instead. Two failures in a row rest the cloud voice for a minute. Repeated lines (jokes, greetings) are cached on the watch and in the gateway, and a few common ones are fetched ahead when the Friend page opens.
+The watch asks `POST /v1/speak {text, friend}` for audio of the Friend saying the reply. The gateway streams raw 24 kHz mono 16-bit PCM as OpenAI makes it; the watch starts playing from the first chunk and moves the mouth with the loudness of what it is playing. The connection to the gateway is opened ahead when the Friend page opens. Without the network, a token, voice on, or if the first audio takes longer than 2 s, that sentence is said with the offline Android voice instead. Two failures in a row rest the cloud voice for a minute. Repeated lines (jokes, greetings) are cached on the watch and in the gateway, and a few common ones are fetched ahead when the Friend page opens.
 
 Owner setup, in the gateway env (see `companion/bunnyvoice/deploy/production.env.example`):
 
 | Name | Meaning |
 |---|---|
-| `BUNNYVOICE_TTS_MODEL` | Required in openai mode. A text-to-speech model the OpenAI project allows. The placeholder is refused at start |
+| `BUNNYVOICE_TTS_MODEL` | Default `gpt-4o-mini-tts`; the OpenAI project must allow it. Chat default is `gpt-5.4-mini` (`BUNNYVOICE_MODEL`) |
 | `BUNNYVOICE_TTS_RATE_PER_MIN` | `/v1/speak` calls per minute per token, default 30 |
 | `BUNNYVOICE_TTS_DAILY_CHARS` | Characters sent to OpenAI per day, default 6000. Cached lines do not count |
 | `BUNNYVOICE_TTS_CACHE_MB` | In-memory audio cache, default 32 |

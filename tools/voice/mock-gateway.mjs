@@ -8,7 +8,7 @@
 //   POST /v1/talk  Authorization: Bearer <token>
 //     {text:1-300 chars, friend:[a-z0-9_-]{1,32}, context?:[{role:user|assistant,text}] up to 6}
 //     -> {text, mood:idle|happy|surprised|thinking, fallback?:true}
-//   POST /v1/speak Authorization: Bearer <token>   {text:1-240 chars, friend}  -> audio/wav (a synthesized speech-like tone)
+//   POST /v1/speak Authorization: Bearer <token>   {text:1-240 chars, friend}  -> streamed 24 kHz mono 16-bit PCM (a synthesized speech-like tone)
 //   GET /healthz -> {"ok":true}
 // Modes (all can also be chosen per request by starting the child text with a tag):
 //   normal   canned friendly reply                         tag: none
@@ -21,7 +21,7 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import { mockSpeechProvider, voiceFor } from '../../companion/bunnyvoice/speech.mjs';
+import { mockSpeechProvider, voiceFor, PCM_TYPE } from '../../companion/bunnyvoice/speech.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : fallback; };
@@ -85,10 +85,11 @@ const server = createServer(async (req, res) => {
           mode = 'speak';
           if (speakDelayMs) await sleep(speakDelayMs);
           const v = voiceFor(b.friend);
-          const out = await speechMock.synthesize({ text: b.text, voice: v.voice, speed: v.speed });
+          const out = await speechMock.open({ text: b.text, voice: v.voice, speed: v.speed });
           status = 200;
-          res.writeHead(200, { 'content-type': out.contentType, 'content-length': out.audio.length });
-          res.end(out.audio);
+          res.writeHead(200, { 'content-type': PCM_TYPE });
+          for await (const c of out.chunks) { res.write(c); await sleep(40); }
+          res.end();
         }
       }
     }

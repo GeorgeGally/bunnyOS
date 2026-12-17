@@ -192,7 +192,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
     return { text, friend: body.friend };
   }
 
-  async function speakRoute(req, reply, binary, note) {
+  async function speakRoute(req, reply, stream, note) {
     if (req.method !== 'POST') return reply(405, { error: 'method_not_allowed' });
     const idx = authenticate(req.headers.authorization);
     if (idx < 0) return reply(401, { error: 'unauthorized' });
@@ -207,10 +207,14 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
     if (!parsed) return reply(400, { error: 'bad_request' });
     if (!speech.has(parsed.friend, parsed.text) && !speakCharsLeft(parsed.text.length)) return reply(429, { error: 'daily_cap' });
     try {
-      const out = await speech.speak(parsed.friend, parsed.text);
+      const out = await speech.open(parsed.friend, parsed.text);
+      const it = out.chunks[Symbol.asyncIterator]();
+      // The first chunk decides the answer: a failure before it is a clean 502, after it the stream just ends.
+      const first = await it.next();
+      if (first.done || !first.value.length) throw new Error('no audio');
       if (!out.cached) speakChars += parsed.text.length;
       note({ chars: parsed.text.length, cached: out.cached });
-      binary(out);
+      stream(out.contentType, first.value, it);
     } catch {
       reply(502, { error: 'speech_unavailable' });
     }
@@ -268,10 +272,18 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       status = s;
       send(res, s, obj);
     };
-    const binary = (out) => {
+    const stream = (type, first, it) => {
       status = 200;
-      res.writeHead(200, { 'content-type': out.contentType, 'content-length': out.audio.length, 'cache-control': 'no-store' });
-      res.end(out.audio);
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.write(first);
+      (async () => {
+        try {
+          for (let n = await it.next(); !n.done; n = await it.next()) res.write(n.value);
+          res.end();
+        } catch {
+          res.destroy(); // cut short: the watch sees a broken stream and says the rest offline
+        }
+      })();
     };
     const note = (o) => { extra = o; };
     try {
@@ -281,7 +293,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       } else if (req.method === 'GET' && url === '/healthz') {
         reply(200, { ok: true });
       } else if (url === '/v1/speak') {
-        await speakRoute(req, reply, binary, note);
+        await speakRoute(req, reply, stream, note);
       } else if (url === '/v1/talk') {
         if (req.method !== 'POST') {
           reply(405, { error: 'method_not_allowed' });

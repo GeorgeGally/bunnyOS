@@ -68,9 +68,9 @@ Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/t
 | `BUNNYVOICE_DATA_KEY_FILE` | required | 64 hex chars, `head -c 32 /dev/urandom \| xxd -p -c 64` |
 | `BUNNYVOICE_DATA_DIR` | `/var/lib/bunnyvoice` | Encrypted database location |
 | `BUNNYVOICE_OPENAI_KEY_FILE` | required for openai | File with the API key. Never read from env text, never logged |
-| `BUNNYVOICE_TTS_MODEL` | none | Required for openai. Text-to-speech model for `POST /v1/speak`. Placeholder `SET-BUNNYVOICE_TTS_MODEL-FROM-ALLOWED-LIST` is refused |
+| `BUNNYVOICE_TTS_MODEL` | `gpt-4o-mini-tts` | Text-to-speech model for `POST /v1/speak`; the project must allow it. The old placeholder is refused |
 | `BUNNYVOICE_TTS_RATE_PER_MIN` / `_DAILY_CHARS` / `_CACHE_MB` | 30 / 6000 / 32 | Speak limits and audio cache |
-| `BUNNYVOICE_MODEL` | none | Required for openai. Set from the project's allowed model list. The placeholder `SET-BUNNYVOICE_MODEL-FROM-ALLOWED-LIST` is refused |
+| `BUNNYVOICE_MODEL` | `gpt-5.4-mini` | Chat model for openai. The old placeholder is refused |
 | `BUNNYVOICE_MODERATION_MODEL` | `omni-moderation-latest` | Moderation model |
 | `BUNNYVOICE_RATE_PER_MIN` | `20` | Per token |
 | `BUNNYVOICE_DAILY_CAP` | `300` | Requests per UTC day, in-memory counter, resets on restart |
@@ -104,7 +104,7 @@ curl -s -X POST 127.0.0.1:8789/v1/talk -H 'authorization: Bearer smoke-token' -d
    `install -m 0640 -o root -g bunnyvoice /root/secrets/bunnyvoice-openai-key /etc/bunnyvoice/openai-key`
 5. Make the child token, parent token and data key: `head -c 32 /dev/urandom | base64 | tr -d '\n' | install -m 0640 -o root -g bunnyvoice /dev/stdin /etc/bunnyvoice/token`
    Parent token and key: same pattern into `/etc/bunnyvoice/parent-token` and `/etc/bunnyvoice/data-key` (`head -c 32 /dev/urandom | xxd -p -c 64`). Copy the parent token root-only to `/etc/bunnytalk/bunnyvoice-parent-token` (`root:bunnytalk 0640`) and set the two BunnyTalk env lines from its `production.env.example`.
-6. `install -m 0640 -o root -g bunnyvoice deploy/production.env.example /etc/bunnyvoice/production.env`, then set `BUNNYVOICE_MODEL`.
+6. `install -m 0640 -o root -g bunnyvoice deploy/production.env.example /etc/bunnyvoice/production.env`, then change the model names only if the project needs others.
 7. `install -m 0644 deploy/bunnyvoice.service /etc/systemd/system/`, `systemctl daemon-reload`, `systemctl enable --now bunnyvoice`.
 8. Caddy: add `deploy/Caddyfile.example` (host `bunnyvoice.example.invalid`, same pattern as BunnyTalk), reload Caddy. Keep body logging off.
 9. Adult smoke test with curl before any watch build points at it.
