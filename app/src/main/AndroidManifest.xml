@@ -6,6 +6,7 @@
     <uses-feature android:name="android.hardware.sensor.heartrate" android:required="false" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -13,6 +14,8 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Package visibility: see whether YouTube Music is installed and open it. -->
     <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="com.google.android.wearable.healthservices" />
         <package android:name="com.google.android.apps.youtube.music" />
         <intent>
