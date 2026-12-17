@@ -5,7 +5,7 @@ Observed over ADB on 2026-12-10. The USB serial and other device identifiers are
 | Item | Observation |
 |---|---|
 | Device | Google Pixel Watch 2, codename `aurora` |
-| Wear OS / Android | Wear OS 6 / Android 15 (API 35) |
+| Wear OS / Android | Wear OS 5.1 / Android 15 (API 35) |
 | Build | `BW1A.250605.004` |
 | Bootloader | Locked; no unlock, root, flash or wipe performed |
 | Display | 384 × 384 pixels, 192 dp short dimension |
