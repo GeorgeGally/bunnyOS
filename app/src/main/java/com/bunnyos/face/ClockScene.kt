@@ -11,7 +11,7 @@ import kotlin.math.sqrt
 
 /**
  * The clock app: one moulded dial with a vertical stack of faces the crown scrolls through,
- * analog (the default) → digital → stopwatch → timer, looping back to analog. The clock is only a clock; the creature
+ * analog (the default) → digital → alarms → timer → stopwatch, looping back to analog. The clock is only a clock; the creature
  * lives on the Face page. Stopwatch and timer state lives in [Chrono], so both keep running
  * while you are elsewhere.
  */
@@ -19,7 +19,7 @@ class ClockScene {
     val hands = ClockHands()
     private val dial = ClockDial()
 
-    /** Unbounded step count through the stack; it loops, so timer goes on to analog. */
+    /** Unbounded step count through the stack; it loops, so stopwatch goes on to analog. */
     private var goal = ANALOG
     /** Requested face in the stack; the drawing springs towards it. */
     var mode: Int
@@ -112,6 +112,10 @@ class ClockScene {
     /** Signed distance of face [i] from the stack's position, around the loop. */
     private fun offset(i: Int) = com.bunnyos.pages.Loop.distance(i, p, FACES)
     private fun weight(i: Int) = (1f - abs(offset(i)) * 1.25f).coerceIn(0f, 1f)
+    /** How present face [i] is in the stack right now, 0..1 (the alarms layer fades with it). */
+    fun faceWeight(i: Int) = weight(i)
+    /** Signed distance of face [i] from the stack's position, in faces. */
+    fun faceOffset(i: Int) = offset(i)
 
     fun draw(canvas: Canvas, size: Float) {
         val r = size / 2f
@@ -325,9 +329,14 @@ class ClockScene {
         private const val SW_TENTHS_S = 0.36f
         const val ANALOG = 0
         const val DIGITAL = 1
-        const val STOPWATCH = 2
+        const val ALARMS = 2
         const val TIMER = 3
-        const val FACES = 4
+        const val STOPWATCH = 4
+        const val FACES = 5
+
+        /** Layout of the timer and stopwatch openings, shared with [TimeSplash]. */
+        const val SPLASH_BTN_Y = 0.5f
+        const val SPLASH_BTN_R = 0.19f
 
         private const val BTN_Y = 0.47f
         private const val TIMER_BTN_Y = 0.55f

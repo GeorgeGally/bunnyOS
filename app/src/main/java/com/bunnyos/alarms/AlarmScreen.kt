@@ -139,6 +139,11 @@ private fun ScrollBody(content: @Composable ColumnScope.() -> Unit) {
     val focus = remember { FocusRequester() }
     val active = LocalAlarmActive.current
     LaunchedEffect(active) { if (active) focus.requestFocus() }
+    // the clock stack asks before it moves on: the list keeps the crown while it can still scroll
+    DisposableEffect(scroll) {
+        AlarmNav.scrollStep = { dir -> if (dir > 0) scroll.value < scroll.maxValue else scroll.value > 0 }
+        onDispose { AlarmNav.scrollStep = null }
+    }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).onRotaryScrollEvent {
             val target = (scroll.value + it.verticalScrollPixels).toInt()
@@ -211,6 +216,8 @@ internal fun AlarmScreen(
     }
     BackHandler(enabled = LocalAlarmActive.current) { if (page == "list") onClose() else back() }
     DisposableEffect(Unit) { onDispose { AlarmPreview.stop() } }
+    SideEffect { AlarmNav.onList = page == "list" && error == null }
+    DisposableEffect(Unit) { onDispose { AlarmNav.onList = true } }
 
     if (error != null) {
         RoundScreen("Alarms", onBack = { pendingSave = null; error = null }, footer = { PrimaryAction("Try again", { pendingSave?.let { persist(it) } ?: run { error = null } }, Modifier.width(104.dp)) }) {

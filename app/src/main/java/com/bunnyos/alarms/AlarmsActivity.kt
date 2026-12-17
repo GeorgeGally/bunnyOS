@@ -17,18 +17,28 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.bunnyos.MainActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import com.bunnyos.pages.PageContext
+import com.bunnyos.MainActivity
 import kotlinx.coroutines.delay
 
-@Composable
-internal fun AlarmsPage(ctx: PageContext) {
-    val activity = LocalActivity.current as MainActivity
-    AlarmApp(ctx.active, onClose = { activity.showClock() })
+/**
+ * Where the alarms layer of the clock section tells the crown and swipes whether it wants them.
+ * The list scrolls itself while it has somewhere to go; at its ends, or once nothing scrolls,
+ * the step moves on to the next face. Inside an alarm's editor every step belongs to the editor.
+ */
+internal object AlarmNav {
+    var onList = true
+    var scrollStep: ((Int) -> Boolean)? = null
+
+    /** True when the alarms took this step (+1 down, -1 up) and the clock stack should stay put. */
+    fun take(dir: Int): Boolean = if (!onList) true else scrollStep?.invoke(dir) ?: false
 }
+
+/** The alarms, as a layer of the clock section's vertical stack. */
+@Composable
+internal fun AlarmsLayer(active: Boolean, onClose: () -> Unit) = AlarmApp(active, onClose)
 
 @Composable
 private fun AlarmApp(active: Boolean, onClose: () -> Unit) {

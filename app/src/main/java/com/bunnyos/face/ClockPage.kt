@@ -12,12 +12,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import com.bunnyos.pages.AppIntro
 import com.bunnyos.pages.PageContext
 import java.time.LocalTime
 
@@ -30,8 +28,11 @@ object ClockWorld {
     var timeOverride: Float? = null
 
     /** Crown down / swipe up shows digital; crown up / swipe down returns to the dial. */
-    /** Crown or vertical swipe: down (+1) or up (-1) the stack analog → digital → stopwatch → timer. */
-    fun scroll(dir: Int) = scene.scroll(dir, context)
+    /** Crown or vertical swipe: down (+1) or up (-1) the stack analog → digital → alarms → timer → stopwatch. */
+    fun scroll(dir: Int) {
+        if (scene.mode == ClockScene.ALARMS && com.bunnyos.alarms.AlarmNav.take(dir)) return
+        scene.scroll(dir, context)
+    }
 
     fun now(): Triple<Int, Int, Float> {
         timeOverride?.let { h ->
@@ -51,19 +52,30 @@ fun ClockPage(ctx: PageContext) {
         if (ctx.active) ClockWorld.context?.let { SpeakingClock.warm(it) }
         onDispose { SpeakingClock.cancel("left the clock") }
     }
-    // the timer opens on its intro each time you arrive, unless a countdown is already under way
+    // the timer and the stopwatch each open on a splash every time you arrive, unless one is already under way
     var onTimer by remember { mutableStateOf(false) }
-    var started by remember { mutableStateOf(false) }
-    val eyes = remember { FaceBrain(seed = 47L).apply { hour = 12f } }
-    val face = remember { FaceRenderer(cells = 300) }
+    var onStopwatch by remember { mutableStateOf(false) }
+    var timerOpen by remember { mutableStateOf(false) }
+    var stopwatchOpen by remember { mutableStateOf(false) }
+    var timerIdle by remember { mutableStateOf(true) }
+    var stopwatchIdle by remember { mutableStateOf(true) }
+    var alarmsWeight by remember { mutableStateOf(0f) }
+    var alarmsOffset by remember { mutableStateOf(0f) }
     val frame = rememberFrames(ctx.active) { dt ->
         val (h, m, s) = ClockWorld.now()
         scene.update(dt, h, m, s.toInt(), s - s.toInt())
         onTimer = scene.mode == ClockScene.TIMER
-        if (onTimer) eyes.update(dt) else started = false
+        onStopwatch = scene.mode == ClockScene.STOPWATCH
+        if (!onTimer) timerOpen = false
+        if (!onStopwatch) stopwatchOpen = false
+        timerIdle = !Chrono.timerRunning && Chrono.finishedAt == 0L && Chrono.timerLeftMs() == Chrono.timerTotalMs()
+        stopwatchIdle = !Chrono.swRunning && Chrono.stopwatchMs() == 0L && Chrono.laps.isEmpty()
+        val w = scene.faceWeight(ClockScene.ALARMS)
+        if (w != alarmsWeight) alarmsWeight = w
+        val off = scene.faceOffset(ClockScene.ALARMS)
+        if (off != alarmsOffset) alarmsOffset = off
     }
-    LaunchedEffect(ctx.active) { if (!ctx.active) started = false }
-    val underWay = Chrono.timerRunning || Chrono.finishedAt != 0L || Chrono.timerLeftMs() != Chrono.timerTotalMs()
+    LaunchedEffect(ctx.active) { if (!ctx.active) { timerOpen = false; stopwatchOpen = false } }
     Box {
     Canvas(
         Modifier
@@ -79,23 +91,39 @@ fun ClockPage(ctx: PageContext) {
         if (!ctx.active) ClockWorld.now().let { (h, m, sec) -> scene.snap(h, m, sec.toInt(), scene.digital) }
         drawIntoCanvas { c -> scene.draw(c.nativeCanvas, size.minDimension) }
     }
-    // the intro sits on the timer's own cream dial
-    val dial = remember { ClockDial() }
-    AppIntro(
-        "Timer", shown = onTimer && !started && !underWay, active = ctx.active, onStart = { started = true },
-        backdrop = { drawIntoCanvas { c -> dial.drawDial(c.nativeCanvas, size.minDimension, 0f, 0f) } },
-        ink = Color(ClockPalette.INK),
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            @Suppress("UNUSED_EXPRESSION") frame
-            val s = size.minDimension * 2.6f
-            translate((size.width - s) / 2f, (size.height - s) / 2f) {
-                drawIntoCanvas { c -> face.draw(c.nativeCanvas, s, eyes, scale = 0.6f, eyesAt = 0f, clear = false) }
+    // the alarms are the third face of the stack: they slide in over the dial like the others
+    if (alarmsWeight > 0.01f) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = alarmsWeight
+                translationY = alarmsOffset * size.height * 0.16f
             }
+        ) {
+            com.bunnyos.alarms.AlarmsLayer(
+                active = ctx.active && onAlarms(scene),
+                onClose = { scene.mode = ClockScene.ANALOG },
+            )
         }
+    }
+    val context = ClockWorld.context
+    TimeSplash(
+        "Timer", "${Chrono.timerMinutes}:00", ring = 1f,
+        shown = onTimer && !timerOpen && timerIdle, active = ctx.active,
+    ) { start ->
+        timerOpen = true
+        if (start && context != null) Chrono.timerToggle(context)
+    }
+    TimeSplash(
+        "Stopwatch", "0:00", ring = 0f,
+        shown = onStopwatch && !stopwatchOpen && stopwatchIdle, active = ctx.active,
+    ) { start ->
+        stopwatchOpen = true
+        if (start) Chrono.stopwatchToggle()
     }
     }
 }
+
+private fun onAlarms(scene: ClockScene) = scene.mode == ClockScene.ALARMS
 
 /** The low-power clock shown while the watch is in ambient mode; redrawn once a minute. */
 @Composable
