@@ -93,7 +93,7 @@ class FaceLabActivity : Activity() {
 
         private fun dress(next: Animal) {
             animal = next
-            toy = FriendModel(Look(next, next.defaultCoat, pick("extra", Accessory.entries) ?: Accessory.NONE,
+            toy = FriendModel(Look(next, com.bunnyos.Accent.base and 0xFFFFFF, pick("extra", Accessory.entries) ?: Accessory.NONE,
                 pick("hat", Hat.entries) ?: Hat.NONE, pick("glasses", Glasses.entries) ?: Glasses.NONE)).build()
             val (x, y) = earRoot(next)
             rig.earRoot(x, y)

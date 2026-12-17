@@ -206,7 +206,7 @@ private fun FriendStage(running: Boolean) {
             Modifier
                 .fillMaxSize()
                 .semantics {
-                    contentDescription = "Your friend, ${look.coat.label} ${look.animal.label}. " +
+                    contentDescription = "Your friend, ${look.animal.label}. " +
                         (if (voice != null) "Tap to talk, swipe up to dress up" else "Tap to play, swipe up to dress up")
                 }
                 .pointerInput(Unit) {

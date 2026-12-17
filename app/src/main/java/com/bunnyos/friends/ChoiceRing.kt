@@ -1,6 +1,7 @@
 package com.bunnyos.friends
 
 import android.graphics.Bitmap
+import com.bunnyos.Accent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -48,10 +49,8 @@ private class Icon(val look: Look) {
     }
 }
 
-private val faces = Animal.entries.map { Icon(Look(it, it.defaultCoat, Accessory.NONE)) }
-private val base = Look(Animal.BUNNY, Coat.SORBET)
+private val base = Look(Animal.BUNNY, Accent.DEFAULT and 0xFFFFFF)
 private val icons = mapOf(
-    Picker.FRIEND to faces,
     Picker.EXTRA to Accessory.entries.map { Icon(base.copy(accessory = it)) },
     Picker.HAT to Hat.entries.map { Icon(base.copy(hat = it)) },
     Picker.GLASSES to Glasses.entries.map { Icon(base.copy(glasses = it)) },
@@ -59,8 +58,9 @@ private val icons = mapOf(
 
 @Composable
 internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active: Boolean, choose: (Int) -> Unit) {
-    val previews = icons[picker]
-    LaunchedEffect(active, picker) {
+    val fur = Accent.base and 0xFFFFFF
+    val previews = if (picker == Picker.FRIEND) remember(fur) { Animal.entries.map { Icon(Look(it, fur, Accessory.NONE)) } } else icons[picker]
+    LaunchedEffect(active, picker, fur) {
         if (active && previews != null) for (i in picker.ringIndices) previews[i].load()
     }
 
@@ -68,7 +68,6 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
     val radius = diameter * .402f
     val button = diameter * when (picker) {
         Picker.FRIEND -> .19f
-        Picker.COAT -> .188f
         else -> .196f
     }
     val indices = picker.ringIndices
@@ -77,7 +76,6 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
         val selected = wardrobe.selected(picker) == i
         val label = when (picker) {
             Picker.FRIEND -> Animal.entries[i].label
-            Picker.COAT -> Coat.entries[i].label
             Picker.EXTRA -> Accessory.entries[i].label
             Picker.HAT -> Hat.entries[i].label
             Picker.GLASSES -> Glasses.entries[i].label
@@ -102,7 +100,6 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
                 drawCircle(Color.White, r * 1.015f)
             }
             when (picker) {
-                Picker.COAT -> swatch(Coat.entries[i], if (selected) r * .9f else r)
                 else -> portrait(previews?.get(i)?.bitmap, r, picker == Picker.FRIEND)
             }
         }
@@ -117,16 +114,4 @@ private fun DrawScope.portrait(icon: ImageBitmap?, r: Float, face: Boolean) {
         val offset = ((size.width - side) / 2f).roundToInt()
         drawImage(icon, dstOffset = IntOffset(offset, offset), dstSize = IntSize(side, side))
     }
-}
-
-private fun DrawScope.swatch(coat: Coat, r: Float) {
-    if (coat == Coat.SORBET) {
-        val d = Offset(r * .56f, r * .83f)
-        drawCircle(Brush.linearGradient(listOf(Color(0xffffa9c7), Color(0xff99f4d7),
-            Color(0xff8acbff), Color(0xffcc91fd)), center - d, center + d), r)
-    } else {
-        drawCircle(Color(0xff000000.toInt() or coat.rgb), r)
-    }
-    drawCircle(Brush.radialGradient(listOf(Color(0x74ffffff), Color(0x10ffffff),
-        Color(0x00ffffff), Color(0x42593254)), center - Offset(.32f * r, .42f * r), 1.54f * r), r)
 }

@@ -130,7 +130,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
             .size(diameter * .59f, diameter * (if (expanded) .92f else previewSize))
             .semantics {
                 contentDescription = listOfNotNull(
-                    "${look.coat.label} ${look.animal.label}",
+                    look.animal.label,
                     look.hat.takeUnless { it == Hat.NONE }?.label,
                     look.glasses.takeUnless { it == Glasses.NONE }?.label,
                     look.accessory.takeUnless { it == Accessory.NONE }?.label,
@@ -148,7 +148,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
         if (!expanded) {
             if (category == null) {
                 for (option in Picker.entries) {
-                    val angle = (option.ordinal - Picker.HAT.ordinal) * PI.toFloat() / 5.5f
+                    val angle = (option.ordinal - (Picker.entries.size - 1) / 2f) * PI.toFloat() / 5.5f
                     val radius = diameter * .37f
                     ToyButton(
                         Modifier.offset(radius * sin(angle), radius * cos(angle)).size(diameter * .205f),

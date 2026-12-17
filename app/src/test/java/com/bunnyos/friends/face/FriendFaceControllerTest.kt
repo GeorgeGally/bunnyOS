@@ -166,7 +166,7 @@ class FriendFaceControllerTest {
     @Test fun everyFriendMovesOnlyItsFaceAndComesBackExactly() {
         val size = 200; val rgb = IntArray(size * size); val depth = FloatArray(rgb.size)
         for (animal in Animal.entries) {
-            val toy = FriendModel(Look(animal, animal.defaultCoat, Accessory.SCARF, Hat.CAP)).build()
+            val toy = FriendModel(Look(animal, 0xff9ebf, Accessory.SCARF, Hat.CAP)).build()
             val face = toy.face!!
             fun draw(shape: FloatArray, arc: Float = 0f): IntArray {
                 face.pose(shape, arc); toy.render(0f, size, rgb, depth); return rgb.copyOf()
@@ -191,7 +191,7 @@ class FriendFaceControllerTest {
         val bytes = Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", Long::class.java)
         fun used() = bytes.invoke(bean, Thread.currentThread().id) as Long
         val f = controller(); val clock = FakeClock(); val rig = Rig()
-        val toy = FriendModel(Look(Animal.CAT, Coat.ROSE)).build()
+        val toy = FriendModel(Look(Animal.CAT, 0xff9ebf)).build()
         f.speak(VisemeTimeline.fromText("Happy bunnies eat very big purple berries. ".repeat(8), 30_000), clock)
         fun frames(n: Int) { for (i in 0 until n) { clock.ms += 16; f.update(16f); f.apply(rig); f.shape(toy) } }
         frames(600)

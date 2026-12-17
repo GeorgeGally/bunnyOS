@@ -73,7 +73,7 @@ internal class FriendEffects(private val app: Context) {
             DressSlot.GLASSES -> look.copy(glasses = if (none) Glasses.NONE else Glasses.valueOf(effect.item))
             DressSlot.ACCESSORY -> look.copy(accessory = if (none) Accessory.NONE else Accessory.valueOf(effect.item))
         }
-        FriendStore.set(app, wardrobe.copy(looks = wardrobe.looks + (wardrobe.current to next)))
+        FriendStore.set(app, wardrobe.wearing(next))
     }
 
     private companion object {

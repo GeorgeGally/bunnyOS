@@ -225,7 +225,7 @@ class FriendBrainTest {
     }
 
     @Test fun posingMovesOnlyTheBonesAskedFor() {
-        val look = Look(Animal.BEAR, Coat.SKY, Accessory.NONE)
+        val look = Look(Animal.BEAR, 0x85ceff, Accessory.NONE)
         val toy = FriendModel(look).build()
         val side = 160
         val rgb = IntArray(side * side)

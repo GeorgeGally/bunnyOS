@@ -79,11 +79,6 @@ internal fun DrawScope.symbol(option: Picker) {
             }
             drawCircle(plum, .255f, Offset(0f, .126f))
         }
-        Picker.COAT -> {
-            drawCircle(Color(0xfff35d7d), .326f, Offset(-.247f, -.164f))
-            drawCircle(Color(0xfffcb533), .326f, Offset(.247f, -.164f))
-            drawCircle(Color(0xff44cdb5), .326f, Offset(0f, .258f))
-        }
         Picker.EXTRA -> {
             for (side in listOf(-1f, 1f)) {
                 rotate(-side * 28f, Offset.Zero) {

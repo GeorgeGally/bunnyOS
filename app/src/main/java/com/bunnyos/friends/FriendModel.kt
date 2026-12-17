@@ -1,10 +1,13 @@
 package com.bunnyos.friends
 
+import com.bunnyos.Accent
 import com.bunnyos.friends.ToyMesh.Point
 import com.bunnyos.friends.face.FaceRig
 import kotlin.math.*
 
 /** Original vinyl figures. The face, ears, feet and accessories all share the same depth buffer. */
+private const val SORBET = Accent.SORBET and 0xFFFFFF
+
 internal class FriendModel(private val look: Look) : ToyParts() {
     private val hasHat = look.hat != Hat.NONE
     private val bunny = look.animal == Animal.BUNNY
@@ -15,13 +18,14 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     private val cub = look.animal == Animal.CUB
     private val sprout = look.animal == Animal.SPROUT
     private val pear = look.animal == Animal.PEAR
+    private val rose = look.fur == Accent.ROSE and 0xFFFFFF
 
     private val lips = mutableListOf<ToyMesh.Surface>()
     private var muzzle: ToyMesh.Surface? = null
     private var crease: ToyMesh.Surface? = null
 
     private fun fur(x: Float, y: Float): Int {
-        if (look.coat != Coat.SORBET) return look.coat.rgb
+        if (look.fur != SORBET) return look.fur
         val aqua = mix(0x95efc5, 0x81caff, .48f + .58f * x)
         return mix(aqua, 0xc897fb, .45f * y + .32f * x)
     }
@@ -46,7 +50,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 val bib = min(dx * dx + dy * dy, (x / .7f).pow(2) + ((y - .32f) / .26f).pow(2))
                 val accent = when {
                     fox -> mix(0xffe4a7, CREAM, y * 2.1f + .24f)
-                    look.coat == Coat.ROSE -> 0xb7edda
+                    rose -> 0xb7edda
                     else -> mix(color, CREAM, .67f)
                 }
                 color = mix(color, accent, (1.17f - bib) * 3f)
@@ -82,8 +86,8 @@ internal class FriendModel(private val look: Look) : ToyParts() {
 
     private fun ear(side: Float) {
         mesh.part = if (side < 0f) Part.EAR_L else Part.EAR_R
-        val outer = if (bunny && side < 0 && look.coat == Coat.SORBET) 0xffaac4 else fur(side * .63f, -.8f)
-        val inner = if (cat && look.coat == Coat.ROSE) 0x8ce4ce else 0xffa6b5
+        val outer = if (bunny && side < 0 && look.fur == SORBET) 0xffaac4 else fur(side * .63f, -.8f)
+        val inner = if (cat && rose) 0x8ce4ce else 0xffa6b5
         when (look.animal) {
             Animal.BUNNY -> {
                 // Roll the rim into the recessed pink part of the ear.

@@ -1,16 +1,10 @@
 package com.bunnyos.friends
 
-internal enum class Coat(val label: String, val rgb: Int) {
-    SORBET("Sorbet", 0x86e8cd), ROSE("Rose", 0xff9ebf), PEACH("Peach", 0xffb388),
-    HONEY("Honey", 0xffd36c), MINT("Mint", 0x7cdec3), SKY("Sky", 0x85ceff),
-    LILAC("Lilac", 0xc3a3fa), COCOA("Cocoa", 0xbe896e), CORAL("Coral", 0xff5946),
-    VANILLA("Vanilla", 0xffdbad), SLATE("Slate", 0x749bbb),
-}
+import com.bunnyos.Accent
 
-internal enum class Animal(val label: String, val defaultCoat: Coat) {
-    BUNNY("Bunny", Coat.SORBET), CAT("Cat", Coat.ROSE), BEAR("Bear", Coat.SKY),
-    WOLF("Wolf", Coat.SLATE), CUB("Cub", Coat.VANILLA), CALICO("Calico", Coat.PEACH),
-    PEAR("Pear bear", Coat.LILAC), SPROUT("Sprout", Coat.CORAL), FOX("Fox", Coat.LILAC),
+internal enum class Animal(val label: String) {
+    BUNNY("Bunny"), CAT("Cat"), BEAR("Bear"), WOLF("Wolf"), CUB("Cub"),
+    CALICO("Calico"), PEAR("Pear bear"), SPROUT("Sprout"), FOX("Fox"),
 }
 
 internal enum class Accessory(val label: String) {
@@ -33,7 +27,6 @@ internal enum class Glasses(val label: String) {
 
 internal enum class Picker(val label: String, val count: Int, val removable: Boolean = false) {
     FRIEND("Character", Animal.entries.size),
-    COAT("Color", Coat.entries.size),
     HAT("Hat", Hat.entries.size, true),
     EXTRA("Accessory", Accessory.entries.size, true),
     GLASSES("Glasses", Glasses.entries.size, true);
@@ -44,7 +37,8 @@ internal enum class Picker(val label: String, val count: Int, val removable: Boo
 
 internal data class Look(
     val animal: Animal,
-    val coat: Coat,
+    /** The system colour, as RGB. Not stored: every Friend wears the one colour. */
+    val fur: Int,
     val accessory: Accessory = Accessory.NONE,
     val hat: Hat = Hat.NONE,
     val glasses: Glasses = Glasses.NONE,
@@ -52,11 +46,10 @@ internal data class Look(
 
 /** Switching animals brings back each one's outfit. Only the looks and current animal persist. */
 internal data class Wardrobe(val current: Animal, val looks: Map<Animal, Look>) {
-    val look get() = looks.getValue(current)
+    val look get() = looks.getValue(current).copy(fur = Accent.base and 0xFFFFFF)
 
     fun selected(picker: Picker): Int = when (picker) {
         Picker.FRIEND -> current.ordinal
-        Picker.COAT -> look.coat.ordinal
         Picker.EXTRA -> look.accessory.ordinal
         Picker.HAT -> look.hat.ordinal
         Picker.GLASSES -> look.glasses.ordinal
@@ -73,18 +66,19 @@ internal data class Wardrobe(val current: Animal, val looks: Map<Animal, Look>) 
     private fun choose(picker: Picker, index: Int): Wardrobe {
         val next = when (picker) {
             Picker.FRIEND -> return copy(current = Animal.entries[index])
-            Picker.COAT -> look.copy(coat = Coat.entries[index])
             Picker.EXTRA -> look.copy(accessory = Accessory.entries[index])
             Picker.HAT -> look.copy(hat = Hat.entries[index])
             Picker.GLASSES -> look.copy(glasses = Glasses.entries[index])
         }
-        return copy(looks = looks + (current to next))
+        return wearing(next)
     }
+
+    /** Keeps [next] as the current Friend's outfit; the colour is never stored per Friend. */
+    fun wearing(next: Look) = copy(looks = looks + (current to next.copy(fur = 0)))
 
     fun save(put: (String, String) -> Unit) {
         put("current", current.name)
         for ((animal, outfit) in looks) {
-            put("$animal.coat", outfit.coat.name)
             put("$animal.extra", outfit.accessory.name)
             put("$animal.hat", outfit.hat.name)
             put("$animal.glasses", outfit.glasses.name)
@@ -95,7 +89,6 @@ internal data class Wardrobe(val current: Animal, val looks: Map<Animal, Look>) 
         fun load(get: (String) -> String?) = Wardrobe(
             get("current").let { name -> Animal.entries.find { it.name == name } ?: Animal.BUNNY },
             Animal.entries.associateWith { animal ->
-                val coat = get("$animal.coat")
                 val extra = get("$animal.extra")
                 // Older outfits stored crowns, top hats and both pairs of glasses as extras.
                 val hat = get("$animal.hat") ?: when (extra) {
@@ -105,7 +98,7 @@ internal data class Wardrobe(val current: Animal, val looks: Map<Animal, Look>) 
                 val glasses = get("$animal.glasses") ?: extra
                 Look(
                     animal,
-                    Coat.entries.find { it.name == coat } ?: animal.defaultCoat,
+                    0,
                     Accessory.entries.find { it.name == extra } ?: Accessory.NONE,
                     Hat.entries.find { it.name == hat } ?: Hat.NONE,
                     Glasses.entries.find { it.name == glasses } ?: Glasses.NONE,

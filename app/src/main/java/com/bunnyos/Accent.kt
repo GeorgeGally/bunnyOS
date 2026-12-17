@@ -29,17 +29,35 @@ class AccentTints(
  */
 object Accent {
     const val DEFAULT = 0xFFFF5A1F.toInt()
-    /** The swatches of the picker, default first. */
-    val choices = intArrayOf(
-        DEFAULT,
-        0xFFF2A81D.toInt(),
-        0xFF2FAE5B.toInt(),
-        0xFF14A6A6.toInt(),
-        0xFF2E7DE6.toInt(),
-        0xFF8E5BE8.toInt(),
-        0xFFEE4C8B.toInt(),
-        0xFFD6343A.toInt(),
+    /** Pearly mint that the bunny wears as a rainbow sheen; Rose turns the cat's bib minty. */
+    const val SORBET = 0xFF86E8CD.toInt()
+    const val ROSE = 0xFFFF9EBF.toInt()
+    /** The colours of the picker, with the name each is known by; default first. */
+    private val named = listOf(
+        "Orange" to DEFAULT,
+        "Amber" to 0xFFF2A81D.toInt(),
+        "Green" to 0xFF2FAE5B.toInt(),
+        "Teal" to 0xFF14A6A6.toInt(),
+        "Blue" to 0xFF2E7DE6.toInt(),
+        "Violet" to 0xFF8E5BE8.toInt(),
+        "Pink" to 0xFFEE4C8B.toInt(),
+        "Red" to 0xFFD6343A.toInt(),
+        "Sorbet" to SORBET,
+        "Rose" to ROSE,
+        "Peach" to 0xFFFFB388.toInt(),
+        "Honey" to 0xFFFFD36C.toInt(),
+        "Mint" to 0xFF7CDEC3.toInt(),
+        "Sky" to 0xFF85CEFF.toInt(),
+        "Lilac" to 0xFFC3A3FA.toInt(),
+        "Cocoa" to 0xFFBE896E.toInt(),
+        "Coral" to 0xFFFF5946.toInt(),
+        "Vanilla" to 0xFFFFDBAD.toInt(),
+        "Slate" to 0xFF749BBB.toInt(),
     )
+    val choices = named.map { it.second }.toIntArray()
+
+    /** The name of a choice, or an empty string for a colour that is not one of them. */
+    fun nameOf(color: Int): String = named.firstOrNull { it.second == color }?.first.orEmpty()
 
     private const val PREFS = "bunnyos_accent"
     private const val KEY = "accent"
@@ -63,8 +81,28 @@ object Accent {
 
     /** Loads the saved choice once at start-up (safe to call again from any entry point). */
     fun load(context: Context) {
-        val saved = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY, DEFAULT)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = if (prefs.contains(KEY)) prefs.getInt(KEY, DEFAULT) else migrated(context.applicationContext)
         if (saved != state.intValue) state.intValue = saved
+    }
+
+    /** Friends used to have their own colour: the one the current Friend wore becomes the system colour. */
+    private fun migrated(context: Context): Int {
+        val friends = context.getSharedPreferences("bunnyos_friends", Context.MODE_PRIVATE)
+        val color = fromFriendColour(friends.getString("current", null), friends.getString(friends.getString("current", null) + ".coat", null))
+        if (color == null) return DEFAULT
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY, color).apply()
+        return color
+    }
+
+    /** The system colour for a Friend's saved colour name (or, if none was saved, the animal's own). */
+    fun fromFriendColour(animal: String?, saved: String?): Int? {
+        val name = saved ?: when (animal) {
+            "BUNNY" -> "SORBET"; "CAT" -> "ROSE"; "BEAR" -> "SKY"; "WOLF" -> "SLATE"; "CUB" -> "VANILLA"
+            "CALICO" -> "PEACH"; "PEAR", "FOX" -> "LILAC"; "SPROUT" -> "CORAL"
+            else -> return null
+        }
+        return named.firstOrNull { it.first.equals(name, ignoreCase = true) && it.second != DEFAULT }?.second
     }
 
     /** Applies and saves a new accent; the app repaints with it at once. */

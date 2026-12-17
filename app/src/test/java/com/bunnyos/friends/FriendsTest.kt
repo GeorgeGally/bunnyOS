@@ -1,16 +1,17 @@
 package com.bunnyos.friends
 
+import com.bunnyos.Accent
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
 
 class FriendsTest {
+    private val FUR = Accent.DEFAULT and 0xFFFFFF
     private val initial = Wardrobe.load { null }
 
     @Test fun everyPickerWrapsInBothDirections() {
         for ((picker, count) in listOf(
             Picker.FRIEND to Animal.entries.size,
-            Picker.COAT to Coat.entries.size,
             Picker.EXTRA to Accessory.entries.size,
             Picker.HAT to Hat.entries.size,
             Picker.GLASSES to Glasses.entries.size,
@@ -34,14 +35,14 @@ class FriendsTest {
             }
         }
         for (category in listOf(Picker.EXTRA, Picker.HAT, Picker.GLASSES)) {
-            assertEquals(Coat.entries.size, category.ringIndices.count())
+            assertEquals(Hat.entries.size - 1, category.ringIndices.count())
             assertFalse(0 in category.ringIndices)
         }
     }
 
     @Test fun theRingShowsDistinctPortraitsAndAccessoryIcons() {
         val icons = mutableSetOf<Int>()
-        val looks = Animal.entries.map { Look(it, it.defaultCoat, Accessory.NONE) } +
+        val looks = Animal.entries.map { Look(it, FUR, Accessory.NONE) } +
             listOf(Picker.EXTRA, Picker.HAT, Picker.GLASSES).flatMap { category ->
                 category.ringIndices.map { initial.tap(category, it).look }
             }
@@ -53,13 +54,13 @@ class FriendsTest {
     }
 
     @Test fun restoringAnOutfitKeepsTheOtherAnimalsIndependent() {
-        val dressed = initial.step(Picker.COAT, 1).step(Picker.EXTRA, 1)
+        val dressed = initial.step(Picker.EXTRA, 1)
         val cat = dressed.step(Picker.FRIEND, 1)
-        assertEquals(Look(Animal.CAT, Coat.ROSE, Accessory.NONE), cat.look)
+        assertEquals(Look(Animal.CAT, FUR, Accessory.NONE), cat.look)
         val prefs = mutableMapOf<String, String>()
         cat.step(Picker.HAT, -1).save { key, value -> prefs[key] = value }
         val restored = Wardrobe.load(prefs::get)
-        assertEquals(Look(Animal.CAT, Coat.ROSE, hat = Hat.TOP_HAT), restored.look)
+        assertEquals(Look(Animal.CAT, FUR, hat = Hat.TOP_HAT), restored.look)
         assertEquals(dressed.look, restored.step(Picker.FRIEND, -1).look)
     }
 
@@ -95,20 +96,36 @@ class FriendsTest {
 
     @Test fun unknownOptionsFallBackWithoutDiscardingValidChoices() {
         val prefs = mapOf("current" to "UNKNOWN", "BUNNY.coat" to "OLD", "BUNNY.extra" to "BOW")
-        assertEquals(Look(Animal.BUNNY, Coat.SORBET, Accessory.BOW), Wardrobe.load(prefs::get).look)
+        assertEquals(Look(Animal.BUNNY, FUR, Accessory.BOW), Wardrobe.load(prefs::get).look)
     }
 
-    @Test fun everyCharacterHasDistinctCoatChoices() {
+    @Test fun everyCharacterHasDistinctColourChoices() {
         val pixels = IntArray(128 * 128)
         val depth = FloatArray(pixels.size)
         for (animal in Animal.entries) {
             val images = mutableSetOf<Int>()
-            for (coat in Coat.entries) {
-                val mesh = FriendModel(Look(animal, coat, Accessory.NONE)).build()
+            for (colour in Accent.choices) {
+                val mesh = FriendModel(Look(animal, colour and 0xFFFFFF, Accessory.NONE)).build()
                 mesh.render(0f, 128, pixels, depth)
-                assertTrue("Distinct $coat on $animal", images.add(pixels.contentHashCode()))
+                assertTrue("Distinct ${Accent.nameOf(colour)} on $animal", images.add(pixels.contentHashCode()))
             }
         }
+    }
+
+    @Test fun everyOldFriendColourIsASystemColour() {
+        val old = listOf("SORBET", "ROSE", "PEACH", "HONEY", "MINT", "SKY", "LILAC", "COCOA", "CORAL", "VANILLA", "SLATE")
+        for (name in old) {
+            val colour = Accent.fromFriendColour("BUNNY", name)
+            assertNotNull(name, colour)
+            assertTrue(name, colour in Accent.choices.toList())
+        }
+        assertEquals(Accent.choices.size, Accent.choices.toSet().size)
+    }
+
+    @Test fun aSavedFriendColourBecomesTheSystemColour() {
+        assertEquals(Accent.fromFriendColour("CAT", "COCOA"), Accent.choices[Accent.choices.indexOfFirst { Accent.nameOf(it) == "Cocoa" }])
+        assertEquals(Accent.ROSE, Accent.fromFriendColour("CAT", null))
+        assertNull(Accent.fromFriendColour(null, null))
     }
 
     @Test fun changingFriendsOrAccessoriesPreservesScaleAndBaseline() {
@@ -131,8 +148,8 @@ class FriendsTest {
         val headphoneWidth = widthAt(size / 3)
         assertTrue(headphoneWidth > faceWidth)
         val looks = Animal.entries.flatMap { animal ->
-            Accessory.entries.map { Look(animal, animal.defaultCoat, it) } +
-                Hat.entries.map { Look(animal, animal.defaultCoat, hat = it) }
+            Accessory.entries.map { Look(animal, FUR, it) } +
+                Hat.entries.map { Look(animal, FUR, hat = it) }
         }
         for (look in looks) {
             render(look)
@@ -150,7 +167,7 @@ class FriendsTest {
         val z = FloatArray(rgb.size)
         for (animal in Animal.entries) {
             val images = mutableSetOf<Int>()
-            val look = Look(animal, animal.defaultCoat, Accessory.SCARF, Hat.CROWN)
+            val look = Look(animal, FUR, Accessory.SCARF, Hat.CROWN)
             for (style in Glasses.entries) {
                 val model = FriendModel(look.copy(glasses = style)).build()
                 model.render(0f, size, rgb, z)
@@ -166,7 +183,7 @@ class FriendsTest {
         for (animal in Animal.entries) {
             val fronts = mutableSetOf<Int>()
             for (extra in Accessory.entries) {
-                val model = FriendModel(Look(animal, animal.defaultCoat, extra)).build()
+                val model = FriendModel(Look(animal, FUR, extra)).build()
                 val angles = mutableSetOf<Int>()
                 for (i in 0..7) {
                     model.render((i * PI / 4).toFloat(), size, pixels, depth)
