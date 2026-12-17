@@ -1,0 +1,83 @@
+package com.bunnyos.friends
+
+import android.content.Context
+import android.util.Log
+import com.bunnyos.alarms.Alarm
+import com.bunnyos.alarms.AlarmNav
+import com.bunnyos.alarms.AlarmStore
+import com.bunnyos.face.Chrono
+import com.bunnyos.face.ClockWorld
+import com.bunnyos.game.GamesWorld
+import com.bunnyos.location.CompassWorld
+import com.bunnyos.pages.PageNav
+import com.bunnyos.voice.Destination
+import com.bunnyos.voice.DressSlot
+import com.bunnyos.voice.EffectMap
+import com.bunnyos.voice.LocalEffect
+import com.bunnyos.voice.toAlarm
+import java.util.UUID
+
+/**
+ * What the Friend does after the router understood a phrase. [apply] changes state at once (timer,
+ * alarm, outfit) and may return a line to say instead when it could not; [arrive] then takes the
+ * screen to the page, once the Friend has finished its sentence.
+ */
+internal class FriendEffects(private val app: Context) {
+    fun apply(effect: LocalEffect): String? = when (effect) {
+        is LocalEffect.SetTimer -> startTimer(effect)
+        is LocalEffect.SetAlarm -> addAlarm(effect)
+        is LocalEffect.Dress -> { dress(effect); null }
+        LocalEffect.CancelTimer -> { Chrono.resetTimer(app); Chrono.dismiss(); null }
+        is LocalEffect.OpenPage, is LocalEffect.OpenGame, LocalEffect.StopSpeaking -> null
+    }
+
+    fun arrive(effect: LocalEffect) {
+        val to = EffectMap.destination(effect) ?: return
+        if (effect is LocalEffect.SetAlarm) AlarmNav.holdList = true
+        show(to)
+    }
+
+    private fun show(to: Destination) {
+        Log.d(TAG, "arrive $to")
+        to.clockFace?.let { ClockWorld.scene.snapMode(it) }
+        to.compassLevel?.let { CompassWorld.level = it }
+        to.game?.let { GamesWorld.show(it) }
+        PageNav.open(to.app)
+    }
+
+    private fun startTimer(effect: LocalEffect.SetTimer): String? {
+        if (effect.seconds <= MAX_CLOCK_TIMER_SECONDS) {
+            Chrono.startSeconds(app, effect.seconds)
+            return null
+        }
+        // longer than the timer face can show: ring through the alarm code instead
+        return runCatching { AlarmStore(app).save(effect.toAlarm(UUID.randomUUID().toString(), System.currentTimeMillis())) }
+            .fold({ null }, { couldNotRing(it) })
+    }
+
+    private fun addAlarm(effect: LocalEffect.SetAlarm): String? =
+        runCatching { AlarmStore(app).save(Alarm(UUID.randomUUID().toString(), effect.hour, effect.minute)) }
+            .fold({ AlarmNav.external++; null }, { couldNotRing(it) })
+
+    private fun couldNotRing(e: Throwable): String {
+        Log.w(TAG, "could not set alarm: ${e.message}")
+        return "I could not set that one. Ask a grown-up to let alarms ring."
+    }
+
+    private fun dress(effect: LocalEffect.Dress) {
+        val wardrobe = FriendStore.get(app)
+        val look = wardrobe.look
+        val none = effect.item == "NONE"
+        val next = when (effect.slot) {
+            DressSlot.HAT -> look.copy(hat = if (none) Hat.NONE else Hat.valueOf(effect.item))
+            DressSlot.GLASSES -> look.copy(glasses = if (none) Glasses.NONE else Glasses.valueOf(effect.item))
+            DressSlot.ACCESSORY -> look.copy(accessory = if (none) Accessory.NONE else Accessory.valueOf(effect.item))
+        }
+        FriendStore.set(app, wardrobe.copy(looks = wardrobe.looks + (wardrobe.current to next)))
+    }
+
+    private companion object {
+        const val TAG = "FriendEffects"
+        const val MAX_CLOCK_TIMER_SECONDS = 99 * 60
+    }
+}

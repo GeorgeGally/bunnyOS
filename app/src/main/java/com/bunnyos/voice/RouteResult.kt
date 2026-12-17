@@ -21,6 +21,11 @@ sealed class LocalEffect {
     /** Put [item] on the Friend, or take that slot's item off when [item] is "NONE". [item] is an enum name of Hat, Glasses or Accessory. */
     data class Dress(val slot: DressSlot, val item: String) : LocalEffect()
 
+    /** Stop and clear the running timer. */
+    object CancelTimer : LocalEffect() {
+        override fun toString() = "CancelTimer"
+    }
+
     /** Stop speaking at once. */
     object StopSpeaking : LocalEffect() {
         override fun toString() = "StopSpeaking"

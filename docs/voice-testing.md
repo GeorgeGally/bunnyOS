@@ -40,6 +40,7 @@ Start the Wear emulator, then:
 ```sh
 tools/voice/e2e-emulator.sh                                   # local mock gateway, includes a slow thinking state
 tools/voice/e2e-emulator.sh --gateway-url https://bunnyvoice.example.invalid --token-file ~/bunnyvoice-token
+tools/voice/e2e-phrases.sh --gateway-url https://bunnyvoice.example.invalid --token-file ~/bunnyvoice-token   # twelve typed requests: page reached, screenshots, delays
 ```
 
 It builds a **debug** build and installs it as `com.bunnyos.voicelab`, so the release build on the emulator and other lanes' apps are left alone. Then it shows the Friend with voice off, turns voice on for the run, holds the listening face, types one sentence, and saves screenshots named after the session state (`04-frame-NN-THINKING`, `-SPEAKING`). It prints the state timeline from logcat (LISTENING, THINKING, SPEAKING, IDLE) and fails if one is missing. Everything lands in a fresh folder it prints. Open the PNGs and look at them. `--no-build` reuses the last APK.

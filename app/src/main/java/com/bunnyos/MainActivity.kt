@@ -64,6 +64,8 @@ import com.bunnyos.face.Expression
 import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.ReelRecorder
 import com.bunnyos.pages.PageContext
+import com.bunnyos.pages.PageNav
+import com.bunnyos.pages.PageRequest
 import com.bunnyos.pages.PageRegistry
 import com.bunnyos.pages.Vertical
 import kotlinx.coroutines.delay
@@ -82,7 +84,7 @@ class MainActivity : ComponentActivity() {
     /** Incremented to ask the pager for the next app (side button). */
     private var nextAppRequest by mutableLongStateOf(0L)
     /** Ask the pager to slide to an app: home on back, any app from the debug `page` extra. */
-    private var pageRequest by mutableStateOf(PageRequest(0L, PageRegistry.HOME))
+    private var pageRequest: PageRequest by PageNav::request
     /** Resumed and focused: a slide started now is actually seen, not hidden behind a system transition. */
     private var interactive by mutableStateOf(false)
     /** The pager's settled virtual page, kept here so leaving ambient returns to the same app. */
@@ -595,5 +597,3 @@ private const val SLIDE_MS = 320
 /** How often the settled page's lock and vertical stack are re-read. */
 private const val POLL_MS = 50L
 
-/** A request to slide to app [app]; [seq] makes a repeated request for the same app count. */
-private data class PageRequest(val seq: Long, val app: Int)

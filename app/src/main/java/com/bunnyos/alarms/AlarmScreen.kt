@@ -170,7 +170,8 @@ internal fun AlarmScreen(
     val context = LocalContext.current
     val store = remember { AlarmStore(context) }
     var revision by remember { mutableIntStateOf(0) }
-    val alarms = remember(revision) { store.all().sortedWith(compareBy({ it.hour }, { it.minute })) }
+    val outside = AlarmNav.external
+    val alarms = remember(revision, outside) { store.all().sortedWith(compareBy({ it.hour }, { it.minute })) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var hour by rememberSaveable { mutableIntStateOf(7) }
     var minute by rememberSaveable { mutableIntStateOf(0) }
@@ -211,6 +212,7 @@ internal fun AlarmScreen(
         commit(alarm)
     }
     LaunchedEffect(startNew) { if (startNew) edit(Alarm(UUID.randomUUID().toString())) }
+    LaunchedEffect(outside) { if (outside > 0) { page = "list"; error = null; pendingSave = null } }
     LaunchedEffect(canNotify, accessRevision) {
         pendingSave?.let { if (canNotify && store.canSchedule()) commit(it) }
     }

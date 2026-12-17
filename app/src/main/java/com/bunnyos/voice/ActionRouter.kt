@@ -28,6 +28,7 @@ class ActionRouter(
         if (SpeechText.tooLong(tokens)) return RouteResult.Cloud
         PhraseTable.intent(tokens)?.let { return answer(it) }
         PhraseTable.target(tokens)?.let { return local(open(it.label), it.effect) }
+        cancelTimer(tokens)?.let { return it }
         timer(tokens)?.let { return it }
         alarm(tokens)?.let { return it }
         wardrobe(tokens)?.let { return it }
@@ -161,11 +162,18 @@ class ActionRouter(
         return if (counted) Duration.Seconds(total) else Duration.Missing
     }
 
+    /** "stop the timer", "cancel my timer": only when no length is named, so "timer for five minutes" still sets one. */
+    private fun cancelTimer(tokens: List<String>): RouteResult? {
+        if ("timer" !in tokens && "timers" !in tokens) return null
+        if (tokens.none { it in CANCEL_WORDS } || tokens.any { it.toIntOrNull() != null }) return null
+        return local("Okay, the timer is off!", LocalEffect.CancelTimer)
+    }
+
     private fun timer(tokens: List<String>): RouteResult? {
         if ("timer" !in tokens && "timers" !in tokens) return null
         return when (val d = parseDuration(tokens, TIMER_FILLER)) {
             Duration.Unknown -> null
-            Duration.Missing -> local("For how long? Say, set a timer for five minutes.")
+            Duration.Missing -> local("For how long? Say, set a timer for five minutes.", LocalEffect.OpenPage("timer"))
             is Duration.Seconds -> when {
                 d.value <= 0 -> local("Zero is no time at all! Try five minutes.")
                 d.value > MAX_TIMER_SECONDS -> local("That is too long for me to count! Try less than a day.")
@@ -200,7 +208,7 @@ class ActionRouter(
             }
         }
         val rest = tokens.filterNot { it in ALARM_FILLER }
-        if (rest.isEmpty()) return local("What time? Say, set an alarm for seven thirty.")
+        if (rest.isEmpty()) return local("What time? Say, set an alarm for seven thirty.", LocalEffect.OpenPage("alarms"))
         val time = parseClock(rest) ?: return null
         val (h, m) = time
         return local(
@@ -296,6 +304,7 @@ class ActionRouter(
 
     private companion object {
         const val MAX_TIMER_SECONDS = 86_400L
+        val CANCEL_WORDS = setOf("stop", "cancel", "end", "clear", "delete", "remove", "off", "quit", "abort", "reset")
         val UNIT_SECONDS: Map<String, Int> = mapOf(
             "second" to 1, "seconds" to 1, "sec" to 1, "secs" to 1,
             "minute" to 60, "minutes" to 60, "min" to 60, "mins" to 60,

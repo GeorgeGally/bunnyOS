@@ -54,7 +54,7 @@ class ActionRouterTest {
     @Test fun timerAndAHalf() = assertEquals(LocalEffect.SetTimer(150), effect("set a timer for 2 and a half minutes"))
     @Test fun timerWithoutDurationAsks() {
         val l = local("set a timer")
-        assertNull(l.effect)
+        assertEquals(LocalEffect.OpenPage("timer"), l.effect)
         assertTrue(l.reply.startsWith("For how long"))
     }
     @Test fun timerTooLongIsRefusedGently() {
@@ -75,7 +75,7 @@ class ActionRouterTest {
         assertEquals(LocalEffect.SetAlarm(7, 15), local("set an alarm for seven fifteen", router(now = at.withHour(23))).effect)
     @Test fun alarmInMinutesIsATimer() = assertEquals(LocalEffect.SetTimer(600), effect("set an alarm in ten minutes"))
     @Test fun alarmNonsenseGoesToCloud() { cloud("set an alarm for banana"); cloud("set an alarm for 25 pm") }
-    @Test fun alarmWithoutTimeAsks() = assertNull(local("set an alarm").effect)
+    @Test fun alarmWithoutTimeAsks() = assertEquals(LocalEffect.OpenPage("alarms"), effect("set an alarm"))
     @Test fun alarmsPageIsNotAnAlarm() = assertEquals(LocalEffect.OpenPage("alarms"), effect("open the alarms"))
 
     // ---- pages and games ------------------------------------------------------------------
@@ -90,6 +90,50 @@ class ActionRouterTest {
     @Test fun opensEightBall() = assertEquals(LocalEffect.OpenPage("magic-eight-ball"), effect("take me to the magic eight ball"))
     @Test fun boredOpensGames() = assertEquals(LocalEffect.OpenPage("games"), effect("I'm bored"))
     @Test fun bareWordWorks() = assertEquals(LocalEffect.OpenPage("compass"), effect("compass"))
+
+    // ---- spoken requests that open things -------------------------------------------------
+
+    private fun opens(page: String, vararg phrases: String) = phrases.forEach { assertEquals("'$it'", LocalEffect.OpenPage(page), effect(it)) }
+    private fun plays(game: Int, vararg phrases: String) = phrases.forEach { assertEquals("'$it'", LocalEffect.OpenGame(game), effect(it)) }
+
+    @Test fun compassPhrases() = opens("compass", "open the compass", "can you open the compass please", "show me the compass", "which way is north")
+    @Test fun whereAmIOpensLocation() = opens("location", "where am I", "Where am I right now?", "show my location", "hey bunny where am i", "find me")
+    @Test fun weatherPhrases() = opens("weather", "what's the weather", "what is the weather today", "how's the weather", "is it raining", "I want to see the weather", "um open the weather please")
+    @Test fun stepsPhrases() = opens("steps", "how many steps", "how many steps have I taken", "how many steps today", "show my steps")
+    @Test fun heartPhrases() = opens("heart", "show my heart rate", "what is my heart rate", "check my pulse", "open the heart")
+    @Test fun colourPhrases() = opens("colour", "change my colour", "change my color", "pick a colour", "can you change the colour")
+    @Test fun musicPhrases() = opens("music", "play music", "play some music", "put on some music", "open the music", "I want to hear a song")
+    @Test fun gamesPhrases() = opens("games", "play a game", "open the games", "I want to play a game", "let's play a game", "something to play")
+    @Test fun goHomePhrases() = opens("friend", "go home", "go back", "take me home", "back home", "go to the home screen", "home")
+    @Test fun clockFacePhrases() {
+        opens("clock", "open the clock", "show me the clock")
+        opens("alarms", "open the alarms", "show my alarms")
+        opens("timer", "open the timer", "show me the timer", "start a timer")
+        opens("stopwatch", "open the stopwatch", "start the stopwatch", "stopwatch")
+    }
+    @Test fun everyGameByName() {
+        plays(GamesWorld.SKI, "play the ski game", "play ski", "let's play the skiing game")
+        plays(GamesWorld.STAR_GARDEN, "play star garden", "open the star garden", "play the garden game")
+        plays(GamesWorld.POCKET_MEMORY, "play pocket memory", "play peekaboo", "play the memory game")
+        plays(GamesWorld.MOONSHOT, "play moonshot", "play the math race", "play the rocket game")
+        plays(GamesWorld.RACE, "play race", "play the racing game", "let's play the car game")
+        plays(GamesWorld.HURDLES, "play hurdles", "play the hurdle game", "play the jumping game")
+        plays(GamesWorld.MAZE, "play the maze", "open the maze game")
+        plays(GamesWorld.OOTD, "play dress up", "play the dress up game")
+        plays(GamesWorld.ORBIT, "play orbit", "play the orbit game", "play the planet game")
+    }
+    @Test fun settingAnAlarmForSevenFromNoon() = assertEquals(LocalEffect.SetAlarm(19, 0), effect("set an alarm for seven"))
+    @Test fun timerForFiveMinutesWithFiller() = assertEquals(LocalEffect.SetTimer(300), effect("hey bunny can you start a timer for five minutes please"))
+    @Test fun stopTheTimerCancelsIt() {
+        for (p in listOf("stop the timer", "cancel the timer", "cancel my timer", "turn off the timer")) assertEquals("'$p'", LocalEffect.CancelTimer, effect(p))
+    }
+    @Test fun stopAloneStillOnlyStopsSpeaking() = assertEquals(LocalEffect.StopSpeaking, effect("stop"))
+    @Test fun openQuestionsStillGoToTheCloud() {
+        cloud("why is the sky blue")
+        cloud("how do airplanes fly")
+        cloud("what is the biggest animal in the sea")
+        cloud("who is the president")
+    }
 
     // ---- wardrobe -------------------------------------------------------------------------
 

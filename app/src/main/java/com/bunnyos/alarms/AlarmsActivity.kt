@@ -32,6 +32,12 @@ internal object AlarmNav {
     var onList = true
     var scrollStep: ((Int) -> Boolean)? = null
 
+    /** Bumped when something outside the screen (the Friend's voice) saved an alarm, so the list reads the store again. */
+    var external by androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Set when the Friend just set an alarm: the page greets, then shows the list instead of opening a blank new alarm. Cleared on leaving. */
+    var holdList by androidx.compose.runtime.mutableStateOf(false)
+
     /** True when the alarms took this step (+1 down, -1 up) and the clock stack should stay put. */
     fun take(dir: Int): Boolean = if (!onList) true else scrollStep?.invoke(dir) ?: false
 }
@@ -79,11 +85,11 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
         // the intro greets every arrival, then opens a new alarm by itself; leaving the page brings it back
         var started by remember { mutableStateOf(false) }
         LaunchedEffect(active) {
-            if (!active) started = false
+            if (!active) { started = false; AlarmNav.holdList = false }
             else if (!started) { delay(1600); started = true }
         }
         Box {
-        AlarmScreen(canNotify, accessRevision, startNew = started,
+        AlarmScreen(canNotify, accessRevision, startNew = started && !AlarmNav.holdList,
             onRequestNotifications = {
                 if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     if (prefs.getBoolean("asked", false) && !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {

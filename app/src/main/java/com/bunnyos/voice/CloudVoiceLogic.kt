@@ -77,6 +77,8 @@ internal class AudioCache(private val capBytes: Int = 3 * 1024 * 1024) {
 internal object CloudPrefetch {
     fun lines(animal: com.bunnyos.friends.Animal): List<String> {
         val flavour = RouterContent.FLAVOUR[animal.name] ?: RouterContent.GENERIC
-        return listOf(flavour.hello, flavour.bye) + RouterContent.DID_NOT_HEAR + RouterContent.ACK + RouterContent.THANKS
+        // the "let me think" fillers first: they are the lines that must play with no wait
+        return LocalVoice.lines(animal, LocalLine.THINKING) + listOf(flavour.hello, flavour.bye) + RouterContent.DID_NOT_HEAR +
+            RouterContent.ACK + RouterContent.THANKS
     }
 }

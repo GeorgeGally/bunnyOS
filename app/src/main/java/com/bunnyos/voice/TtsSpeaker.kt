@@ -45,6 +45,9 @@ internal class TtsSpeaker(
 ) : Speaker {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
+    private var firstAudio: () -> Unit = {}
+
+    override fun onFirstAudio(listener: () -> Unit) { firstAudio = listener }
     private val audio = app.getSystemService(AudioManager::class.java)
     private val attrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -177,6 +180,7 @@ internal class TtsSpeaker(
             main.post {
                 val current = job?.takeIf { it.id == utteranceId && !it.envelope } ?: return@post
                 current.started = true
+                firstAudio()
                 current.clock.start()
                 current.face.speak(current.timing.timeline(), current.clock)
             }
@@ -241,6 +245,7 @@ internal class TtsSpeaker(
         if (pcm.size <= rate * 20 && rate in 8000..48000) current.face.speak(SpeechEnvelope.fromPcm(pcm, rate), rate, head)
         else current.face.speak(VisemeTimeline.fromText(current.text, pcm.size * 1000L / rate), head)
         player.play()
+        firstAudio()
     }
 
     private fun takeFocus(): Boolean {

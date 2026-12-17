@@ -11,4 +11,10 @@ import com.bunnyos.friends.face.FriendFaceController
 internal interface Speaker {
     fun speak(text: String, face: FriendFaceController, onDone: () -> Unit)
     fun stop()
+
+    /** [listener] runs on the main thread when sound first reaches the speaker for a sentence; for latency timing only. */
+    fun onFirstAudio(listener: () -> Unit) {}
+
+    /** Fetch [text] ahead so a following [speak] of it starts at once; may do nothing. */
+    fun preload(text: String) {}
 }

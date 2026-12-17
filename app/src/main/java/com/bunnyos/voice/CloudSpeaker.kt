@@ -42,6 +42,17 @@ internal class CloudSpeaker(
 ) : Speaker {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
+    private var firstAudio: () -> Unit = {}
+    private val prefetching = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override fun preload(text: String) {
+        val gw = gateway() ?: return
+        if (!enabled()) return
+        val slug = VoiceWorld.slug(friend().name)
+        io.execute { fetchLine(gw, slug, text.trim()) }
+    }
+
+    override fun onFirstAudio(listener: () -> Unit) { firstAudio = listener; fallback.onFirstAudio(listener) }
     private val audio = app.getSystemService(AudioManager::class.java)
     private val network = app.getSystemService(ConnectivityManager::class.java)
     private val breaker = CloudBreaker(now)
@@ -67,6 +78,8 @@ internal class CloudSpeaker(
         var carry = -1                         // a lone byte left by an odd-sized chunk
         @Volatile var written = 0L
         var started = false
+        var lastHead = -1L
+        var movedAt = SystemClock.uptimeMillis()
         var done = false
         var fromCache = false
         var envelope: StreamingEnvelope? = null
@@ -79,6 +92,10 @@ internal class CloudSpeaker(
                 if (current !== this@Turn || finished) return
                 val head = t.playbackHeadPosition.toLong() and 0xffffffffL
                 if (done && head >= written) return finish(this@Turn)
+                // sound is waiting but the output never drains (a stuck audio sink): give up instead of speaking for ever
+                val now = SystemClock.uptimeMillis()
+                if (head != lastHead || head >= written) { lastHead = head; movedAt = now }
+                else if (now - movedAt > STALL_MS) { Log.w(TAG, "audio output stalled, ending the sentence"); return finish(this@Turn) }
                 main.postDelayed(this, POLL_MS)
             }
         }
@@ -182,6 +199,7 @@ internal class CloudSpeaker(
         val head = PlaybackClock { (player.playbackHeadPosition.toLong() and 0xffffffffL) * 1000 / rate }
         turn.face.speak(env, rate, head)
         player.play()
+        firstAudio()
         main.postDelayed(turn.poll, POLL_MS)
     }
 
@@ -200,22 +218,32 @@ internal class CloudSpeaker(
         if (n != shorts.size) Log.w(TAG, "audio buffer refused ${shorts.size - maxOf(n, 0)} of ${shorts.size} samples (write=$n)")
     }
 
-    /** Open the connection and fetch the common lines ahead so they play at once later. Failures are ignored. */
+    /**
+     * Open the connection and fetch the common lines ahead so they play at once later, one after the other
+     * (a burst of parallel requests made the gateway drop some). Failures are ignored.
+     */
     fun prefetch(lines: List<String>) {
         val gw = gateway() ?: return
         if (!enabled()) return
         val slug = VoiceWorld.slug(friend().name)
-        io.execute { if (online()) SpeakClient(gw.first, gw.second).warm() }
-        for (line in lines) {
-            val text = line.trim()
-            if (text.isEmpty() || cache.get(cache.key(slug, text)) != null) continue
-            io.execute {
-                if (!online() || breaker.isOpen()) return@execute
-                val all = ByteArrayOutputStream()
-                val ok = runCatching { SpeakClient(gw.first, gw.second).stream(text, slug, { false }, {}, { all.write(it) }) }.isSuccess
-                if (ok && all.size() > 0) cache.put(cache.key(slug, text), all.toByteArray())
-            }
+        if (!prefetching.compareAndSet(false, true)) return // the page coming and going must not start a second round
+        io.execute {
+            try {
+                if (online()) SpeakClient(gw.first, gw.second).warm()
+                for (line in lines) if (fetchLine(gw, slug, line.trim())) Thread.sleep(PREFETCH_GAP_MS)
+            } finally { prefetching.set(false) }
         }
+    }
+
+    /** True when a request was made (so the caller paces the next one). */
+    private fun fetchLine(gw: Pair<String, String>, slug: String, text: String): Boolean {
+        if (text.isEmpty() || cache.get(cache.key(slug, text)) != null) return false
+        if (!online() || breaker.isOpen()) return false
+        val all = ByteArrayOutputStream()
+        val ok = runCatching { SpeakClient(gw.first, gw.second).stream(text, slug, { false }, {}, { all.write(it) }) }.isSuccess
+        if (ok && all.size() > 0) cache.put(cache.key(slug, text), all.toByteArray())
+        Log.d(TAG, "prefetch ${if (ok) "ok" else "failed"} ${all.size()}B: ${text.take(30)}")
+        return true
     }
 
     private fun useOffline(turn: Turn) {
@@ -291,6 +319,9 @@ internal class CloudSpeaker(
     private companion object {
         const val TAG = "CloudSpeaker"
         const val POLL_MS = 40L
+        const val STALL_MS = 3_000L
+        /** The gateway allows 30 spoken lines a minute: leave room for the child's own sentences. */
+        const val PREFETCH_GAP_MS = 2_600L
         const val MAX_SECONDS = 20
         /** 0.1 s of 24 kHz mono 16-bit audio: enough to start without a stutter, small enough to feel instant. */
         const val PREBUFFER_BYTES = 4_800

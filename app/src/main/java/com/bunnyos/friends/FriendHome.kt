@@ -40,6 +40,8 @@ import com.bunnyos.pages.PageContext
 import com.bunnyos.voice.ActionRouter
 import com.bunnyos.voice.AndroidRecognizer
 import com.bunnyos.voice.GatewayClient
+import com.bunnyos.voice.LocalLine
+import com.bunnyos.voice.LocalVoice
 import com.bunnyos.voice.CloudPrefetch
 import com.bunnyos.voice.CloudSpeaker
 import com.bunnyos.voice.TtsSpeaker
@@ -271,13 +273,17 @@ private fun rememberVoice(live: Boolean): (() -> Unit)? {
             gateway = { VoiceSettings.gatewayToken(app)?.let { VoiceSettings.gatewayUrl(app) to it } },
         )
     }
+    val effects = remember(app) { FriendEffects(app) }
     val session = remember(app) {
         VoiceSession(
             scope = scope,
             face = FriendWorld.face,
             recognizer = AndroidRecognizer(app),
             speaker = speaker,
-            route = ActionRouter()::route,
+            route = ActionRouter(friend = { FriendStore.get(app).look.animal.name })::route,
+            onEffect = effects::apply,
+            onArrive = effects::arrive,
+            filler = { LocalVoice.pick(FriendStore.get(app).look.animal, LocalLine.THINKING) },
             friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
             talk = { text, who, history ->
                 GatewayClient(VoiceSettings.gatewayUrl(app)) { VoiceSettings.gatewayToken(app) }.talk(text, who, history)

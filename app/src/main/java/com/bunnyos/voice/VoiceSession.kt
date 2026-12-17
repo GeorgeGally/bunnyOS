@@ -29,16 +29,40 @@ internal class VoiceSession(
     private val route: (String) -> RouteResult,
     private val friend: () -> String,
     private val talk: suspend (text: String, friend: String, context: List<Pair<String, String>>) -> GatewayReply,
-    private val onEffect: (LocalEffect) -> Unit = {},
+    /** Does what [LocalEffect] asks, at once; a returned line is said instead of the usual reply (when it could not be done). */
+    private val onEffect: (LocalEffect) -> String? = { null },
+    /** Takes the child to the page the effect opens. Runs when the Friend has finished saying the reply. */
+    private val onArrive: (LocalEffect) -> Unit = {},
     private val listenMs: Long = LISTEN_MS,
     private val graceMs: Long = GRACE_MS,
     private val moodMs: Long = MOOD_MS,
+    /** A cloud answer slower than this gets one short spoken "hmm, let me think" ([filler]); 0 turns it off. */
+    private val fillerMs: Long = FILLER_MS,
+    private val filler: () -> String? = { null },
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     var state = VoiceState.IDLE
         private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onState(value) }
 
     /** Called with every state change, for the page to show. */
     var onState: (VoiceState) -> Unit = {}
+
+    /** When the words were heard (end of speech) and how long each stage took, logged as `timing ...` for the e2e script. */
+    private var heardAt = 0L
+    private var fillerPlaying = false
+    private var afterFiller: (() -> Unit)? = null
+    private var firstAudioFor = ""
+
+    init {
+        speaker.onFirstAudio { onAudio() }
+    }
+
+    private fun onAudio() {
+        val what = firstAudioFor
+        if (what.isEmpty() || heardAt == 0L) return
+        firstAudioFor = ""
+        android.util.Log.d("VoiceSession", "timing end_of_speech_to_first_audio_ms=${clock() - heardAt} kind=$what")
+    }
 
     private val turns = ArrayDeque<Pair<String, String>>()
     private var run = 0
@@ -119,20 +143,32 @@ internal class VoiceSession(
         if (text.isEmpty()) { fail(); return }
         state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
+        heardAt = clock()
+        fillerPlaying = false
+        afterFiller = null
         job = scope.launch {
             try {
                 val routed = route(text)
                 if (mine != run) return@launch
                 when (routed) {
                     is RouteResult.Local -> {
-                        routed.effect?.let { effect -> runCatching { onEffect(effect) } }
-                        say(mine, routed.reply, "idle")
+                        val effect = routed.effect
+                        if (effect === LocalEffect.StopSpeaking) { cancel(); return@launch }
+                        val instead = effect?.let { runCatching { onEffect(it) }.getOrNull() }
+                        say(mine, instead ?: routed.reply, "idle", if (instead == null) effect else null, kind = "local")
                     }
                     RouteResult.Cloud -> {
-                        val reply = talk(text, friend(), turns.toList())
+                        val cue = if (fillerMs > 0) launch { delay(fillerMs); if (mine == run) startFiller(mine) } else null
+                        val reply = try { talk(text, friend(), turns.toList()) } finally { cue?.cancel() }
                         if (mine != run) return@launch
                         if (!reply.fallback) remember(text, reply.text)
-                        say(mine, reply.text, reply.mood)
+                        android.util.Log.d("VoiceSession", "timing end_of_speech_to_answer_ms=${clock() - heardAt}")
+                        // the answer came while the filler was still being said: let it finish, then answer
+                        if (fillerPlaying) {
+                            speaker.preload(reply.text)
+                            afterFiller = { say(mine, reply.text, reply.mood, kind = "cloud") }
+                        }
+                        else say(mine, reply.text, reply.mood, kind = "cloud")
                     }
                 }
             } catch (e: CancellationException) {
@@ -143,18 +179,42 @@ internal class VoiceSession(
         }
     }
 
-    private fun say(mine: Int, reply: String, mood: String) {
+    /** Once per turn, when the cloud is slow: a short authored "hmm, let me think" so the child is never left in silence. */
+    private fun startFiller(mine: Int) {
+        if (mine != run || state != VoiceState.THINKING || fillerPlaying) return
+        val line = filler() ?: return
+        fillerPlaying = true
+        firstAudioFor = "filler"
+        try {
+            speaker.speak(line, face) {
+                scope.launch {
+                    if (mine != run) return@launch
+                    fillerPlaying = false
+                    val next = afterFiller
+                    afterFiller = null
+                    if (next != null) next() else face.setState(FaceState.THINKING)
+                }
+            }
+        } catch (e: RuntimeException) {
+            fillerPlaying = false
+            firstAudioFor = ""
+        }
+    }
+
+    private fun say(mine: Int, reply: String, mood: String, arrive: LocalEffect? = null, kind: String = "") {
         if (mine != run) return
         state = VoiceState.SPEAKING
+        firstAudioFor = kind
         try {
-            speaker.speak(reply, face) { scope.launch { if (mine == run) after(mine, mood) } }
+            speaker.speak(reply, face) { scope.launch { if (mine == run) after(mine, mood, arrive) } }
         } catch (e: RuntimeException) {
             fail()
         }
     }
 
-    /** Speech is over: a happy or surprised face for a moment, then rest. */
-    private fun after(mine: Int, mood: String) {
+    /** Speech is over: go where the effect says, a happy or surprised face for a moment, then rest. */
+    private fun after(mine: Int, mood: String, arrive: LocalEffect? = null) {
+        arrive?.let { runCatching { onArrive(it) } }
         val feel = when (mood) { "happy" -> FaceState.HAPPY; "surprised" -> FaceState.SURPRISED; else -> null }
         if (feel == null) { rest(); return }
         face.setState(feel)
@@ -188,6 +248,7 @@ internal class VoiceSession(
         const val LISTEN_MS = 8_000L
         const val GRACE_MS = 1_500L
         const val MOOD_MS = 1_400L
+        const val FILLER_MS = 1_200L
         const val MAX_TURNS = 6
         const val MAX_TEXT = 300
         const val MAX_SAY = 400

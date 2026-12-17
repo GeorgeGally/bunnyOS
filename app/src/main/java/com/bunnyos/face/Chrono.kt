@@ -52,7 +52,10 @@ object Chrono {
     /** True while the minutes are being set with the crown. */
     var editing = false
 
-    fun timerTotalMs() = timerMinutes * 60_000L
+    /** A length that is not whole minutes (a spoken "ninety seconds"); 0 = use [timerMinutes]. */
+    private var customMs = 0L
+
+    fun timerTotalMs() = if (customMs > 0L) customMs else timerMinutes * 60_000L
 
     fun timerLeftMs(now: Long = clock()): Long = when {
         timerRunning -> (timerEndsAt - now).coerceAtLeast(0L)
@@ -62,7 +65,17 @@ object Chrono {
 
     fun setMinutes(context: Context, m: Int) {
         resetTimer(context)
+        customMs = 0L
         timerMinutes = m.coerceIn(1, 99)
+    }
+
+    /** Start the timer now for [seconds] (1 second to 99 minutes), replacing whatever was set; the voice uses this. */
+    fun startSeconds(context: Context, seconds: Int) {
+        val s = seconds.coerceIn(1, 99 * 60)
+        resetTimer(context)
+        timerMinutes = ((s + 59) / 60).coerceIn(1, 99)
+        customMs = if (s % 60 == 0) 0L else s * 1000L
+        timerToggle(context)
     }
 
     fun nudgeMinutes(context: Context, dir: Int) = setMinutes(context, timerMinutes + dir)
@@ -99,7 +112,7 @@ object Chrono {
         finishedAt = now
     }
 
-    fun dismiss() { finishedAt = 0L }
+    fun dismiss() { finishedAt = 0L; customMs = 0L }
 
     private fun pending(context: Context) = PendingIntent.getBroadcast(
         context, 7, Intent(context, TimerDoneReceiver::class.java),

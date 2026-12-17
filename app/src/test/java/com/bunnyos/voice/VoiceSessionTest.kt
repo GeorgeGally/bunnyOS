@@ -48,14 +48,15 @@ class VoiceSessionTest {
     private val sent = mutableListOf<Triple<String, String, List<Pair<String, String>>>>()
     private var reply: suspend () -> GatewayReply = { GatewayReply("Hi!", "idle", false) }
     private val effects = mutableListOf<LocalEffect>()
+    private val arrived = mutableListOf<LocalEffect>()
     private val states = mutableListOf<VoiceState>()
 
-    private fun session(listenMs: Long = 60_000, graceMs: Long = 60_000) = VoiceSession(
+    private fun session(listenMs: Long = 60_000, graceMs: Long = 60_000, fillerMs: Long = 0, onEffect: (LocalEffect) -> String? = { effects += it; null }) = VoiceSession(
         scope, face, mic, speaker,
         { route(it) },
         { "sprout" },
         { t, f, c -> sent += Triple(t, f, c); reply() },
-        { effects += it }, listenMs, graceMs, moodMs = 40,
+        onEffect, { arrived += it }, listenMs, graceMs, moodMs = 40, fillerMs = fillerMs, filler = { "Hmm, let me think." },
     ).also { s -> s.onState = { states += it } }
 
     @After fun end() = scope.cancel()
@@ -84,7 +85,7 @@ class VoiceSessionTest {
     }
 
     @Test fun localRepliesNeverReachTheGatewayOrItsContext() {
-        route = { RouteResult.Local("Timer set.", LocalEffect.StopSpeaking) }
+        route = { RouteResult.Local("Timer set.", LocalEffect.SetTimer(60)) }
         val s = session()
         s.listen(); mic.final("set a timer"); speaker.done()
         assertTrue(sent.isEmpty()); assertEquals(1, effects.size)
@@ -173,5 +174,77 @@ class VoiceSessionTest {
         s.inject("a made up sentence")
         assertEquals(0, mic.starts); assertEquals(VoiceState.SPEAKING, s.state)
         assertEquals("a made up sentence", sent.single().first)
+    }
+
+    @Test fun effectRunsAtOnceAndThePageOpensAfterTheFriendHasSpoken() {
+        route = { RouteResult.Local("Okay, the weather!", LocalEffect.OpenPage("weather")) }
+        val s = session()
+        s.inject("open the weather")
+        assertEquals(listOf(LocalEffect.OpenPage("weather")), effects)
+        assertTrue("page must not open while the reply is still being said", arrived.isEmpty())
+        assertEquals(listOf("Okay, the weather!"), speaker.said)
+        speaker.done()
+        assertEquals(listOf<LocalEffect>(LocalEffect.OpenPage("weather")), arrived)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun anEffectThatCouldNotBeDoneIsSaidInsteadAndDoesNotNavigate() {
+        route = { RouteResult.Local("Okay! Alarm for seven.", LocalEffect.SetAlarm(7, 0)) }
+        val s = session(onEffect = { "I could not set that one." })
+        s.inject("set an alarm for seven")
+        assertEquals(listOf("I could not set that one."), speaker.said)
+        speaker.done()
+        assertTrue(arrived.isEmpty())
+    }
+
+    @Test fun aCrashingEffectStillLetsTheFriendAnswer() {
+        route = { RouteResult.Local("Okay!", LocalEffect.SetTimer(60)) }
+        val s = session(onEffect = { throw IllegalStateException("boom") })
+        s.inject("timer for a minute")
+        assertEquals(listOf("Okay!"), speaker.said)
+    }
+
+    @Test fun stopSpeakingIsHandledByTheSessionItself() {
+        route = { RouteResult.Local("", LocalEffect.StopSpeaking) }
+        val s = session()
+        s.inject("stop")
+        assertEquals(VoiceState.IDLE, s.state); assertTrue(speaker.said.isEmpty()); assertTrue(arrived.isEmpty())
+    }
+
+    @Test fun aSlowCloudAnswerGetsOneShortFillerThenTheAnswerAfterIt() {
+        val gate = kotlinx.coroutines.CompletableDeferred<GatewayReply>()
+        reply = { gate.await() }
+        val s = session(fillerMs = 30)
+        s.inject("why is the sky blue")
+        Thread.sleep(150)
+        assertEquals(listOf("Hmm, let me think."), speaker.said)
+        assertEquals(VoiceState.THINKING, s.state)
+        gate.complete(GatewayReply("Because of sunlight!", "idle", false))
+        assertEquals("the answer waits for the filler to end", listOf("Hmm, let me think."), speaker.said)
+        speaker.done()
+        assertEquals(listOf("Hmm, let me think.", "Because of sunlight!"), speaker.said)
+        assertEquals(VoiceState.SPEAKING, s.state)
+    }
+
+    @Test fun aQuickCloudAnswerGetsNoFiller() {
+        val s = session(fillerMs = 300)
+        s.inject("why is the sky blue")
+        assertEquals(listOf("Hi!"), speaker.said)
+        Thread.sleep(400)
+        assertEquals(listOf("Hi!"), speaker.said)
+    }
+
+    @Test fun fillerIsOncePerTurnAndLocalAnswersNeverGetOne() {
+        val gate = kotlinx.coroutines.CompletableDeferred<GatewayReply>()
+        reply = { gate.await() }
+        val s = session(fillerMs = 20)
+        s.inject("a slow question"); Thread.sleep(150)
+        assertEquals(1, speaker.said.size)
+        speaker.done(); Thread.sleep(100)
+        assertEquals(1, speaker.said.size)
+        s.cancel()
+        route = { RouteResult.Local("Hello!", null) }
+        s.inject("hello"); Thread.sleep(100)
+        assertEquals(listOf("Hmm, let me think.", "Hello!"), speaker.said)
     }
 }
