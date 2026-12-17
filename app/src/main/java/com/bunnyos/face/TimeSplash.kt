@@ -109,7 +109,7 @@ fun TimeSplash(
                 val e = parts[0].value
                 canvas.save()
                 canvas.translate(0f, (1f - e) * r * 0.12f)
-                dial.drawPuffyText(canvas, size.minDimension, numerals, r, r - r * 0.2f, 1.0f, a, 1f, orange = true)
+                dial.drawPuffyText(canvas, size.minDimension, numerals, r, r - r * 0.27f, 0.8f, a, 1f, orange = true)
                 canvas.restore()
                 // the start button: pops with its own spring
                 val b = parts[2].value
@@ -131,7 +131,7 @@ fun TimeSplash(
                 .graphicsLayer {
                     val v = parts[1].value
                     alpha = v.coerceIn(0f, 1f)
-                    translationY = size.height * 0.07f + (1f - v) * 20.dp.toPx()
+                    translationY = size.height * 0.1f + (1f - v) * 20.dp.toPx()
                 },
             style = TextStyle(color = ink, fontSize = 20.sp, fontWeight = FontWeight.Bold),
         )
