@@ -171,8 +171,7 @@ private fun FriendStage(running: Boolean) {
         LaunchedEffect(live, mesh, side) {
             val toy = mesh ?: return@LaunchedEffect
             val rig = Rig()
-            val (ex, ey) = earRoot(look.animal)
-            rig.earRoot(ex, ey)
+            rig.fit(look.animal)
             val rgb = IntArray(side * side)
             val depth = FloatArray(side * side)
             var next = 0

@@ -235,7 +235,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             val base = fur(.6f, 1.48f)
             val color = when {
                 calico -> mix(mix(CREAM, base, (u - .31f) * 20f), 0x734736, (u - .68f) * 14f)
-                fox -> mix(base, 0xa2e5fa, (u - .55f) * 8f)
+                fox -> mix(base, 0xa2e5fa, (u - .72f) * 9f)
                 else -> mix(base, CREAM, (u - .61f) * 9f)
             }
             Point(.135f + (.806f + radius * a) * sin(angle), .741f + (.759f + radius * a) * cos(angle),

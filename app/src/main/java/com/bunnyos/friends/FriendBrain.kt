@@ -148,6 +148,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     private val stepTimes = FloatArray(STEPS_KEPT)
     private var stepCount = 0
     private var walkPhase = 0f
+    private var walkHz = WALK_HZ
     private var walkGate = 0f
 
     /** 0 when still, up to 1 while walking along. */
@@ -458,26 +459,25 @@ internal class FriendBrain(private val random: Random = Random.Default) {
 
     private fun updateWalk(dt: Float) {
         val target = if (walking && sleep < .6f && reaction == null) 1f else 0f
-        walkAmount += (target - walkAmount) * (1f - exp(-dt * (if (target > walkAmount) 5f else 2.2f)))
+        walkAmount += (target - walkAmount) * (1f - exp(-dt * (if (target > walkAmount) 5f else 2.6f)))
         if (target == 0f && walkAmount < .004f) { walkAmount = 0f; walkPhase = 0f }
         // a reaction takes over the body; the walk eases back in after it
         val allow = if (reaction == null) 1f else 0f
         walkGate += (allow - walkGate) * (1f - exp(-dt * 7f))
-        val a = walkAmount * walkGate
-        if (a <= 0f) return
-        walkPhase += dt * WALK_HZ
-        val tau = 2f * PI.toFloat()
-        val swing = sin(tau * walkPhase)
-        val bounce = abs(swing)
-        oHop += bounce * .13f * a
-        oSquash -= .05f * abs(cos(tau * walkPhase)).pow(6) * a
-        oRoll += .05f * swing * a
-        oHeadRoll += -.07f * swing * a
-        oHeadPitch += -.05f * a
-        oArmL += .65f * swing * a
-        oArmR -= .65f * swing * a
-        oEarL += .22f * bounce * a
-        oEarR += .22f * bounce * a
+        if (walkAmount * walkGate <= 0f) return
+        // the stride follows the walker's own pace: two steps to a stride
+        val pace = (stepRate() / 2f).coerceIn(WALK_HZ_MIN, WALK_HZ_MAX)
+        walkHz += (pace - walkHz) * (1f - exp(-dt * 2f))
+        walkPhase = (walkPhase + dt * walkHz) % 1f
+    }
+
+    /** Steps per second over the recent steps, or a gentle default. */
+    private fun stepRate(): Float {
+        val n = min(stepCount, STEPS_KEPT)
+        if (n < 2) return 2f * WALK_HZ
+        var first = Float.MAX_VALUE; var last = -Float.MAX_VALUE
+        for (i in 0 until n) { first = min(first, stepTimes[i]); last = max(last, stepTimes[i]) }
+        return if (last - first < .1f) 2f * WALK_HZ else (n - 1) / (last - first)
     }
 
     /** Write the pose. Called every frame, allocates nothing. */
@@ -505,6 +505,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         rig[Part.TAIL, Ch.RZ] = tail.x
         rig[Part.EYE_L, Ch.SY] = eyeOpen
         rig[Part.EYE_R, Ch.SY] = eyeOpen
+        Gait.apply(rig, walkPhase, walkAmount * walkGate)
         rig.solve()
     }
 
@@ -521,6 +522,8 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         const val WALK_STEPS = 3
         const val WALK_WINDOW = 2.4f
         const val WALK_HZ = 1f
+        const val WALK_HZ_MIN = .7f
+        const val WALK_HZ_MAX = 1.5f
 
         private fun smooth(x: Float) = x * x * (3f - 2f * x)
     }

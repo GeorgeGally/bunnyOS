@@ -263,6 +263,45 @@ class FriendBrainTest {
         assertEquals(Mood.IDLE, b.mood.takeIf { it != Mood.BUSY } ?: Mood.IDLE)
     }
 
+    @Test fun walkAlternatesTheFeetBobsTheBodyAndComesBackToRest() {
+        val b = brain()
+        val rig = Rig().also { it.fit(Animal.FOX) }
+        b.run(.2f, rig)
+        repeat(6) { b.step(); b.run(.5f, rig) }
+        var leftHigh = false; var rightHigh = false; var bobbed = false
+        var t = 0f
+        while (t < 2f) {
+            b.step(); b.run(.5f / 30f, rig); t += .5f / 30f
+            val l = -rig[Part.FOOT_L, Ch.TY]; val r = -rig[Part.FOOT_R, Ch.TY]
+            // one foot is in the air while the other is planted
+            if (l > .03f) { leftHigh = true; assertTrue("right planted, $r", r < .03f) }
+            if (r > .03f) { rightHigh = true; assertTrue("left planted, $l", l < .03f) }
+            if (rig[Part.BODY, Ch.TY] < -.03f) bobbed = true
+            for (i in rig.pose.indices) assertTrue(rig.pose[i].isFinite())
+            // no bone ever leaves its joint: arms and feet stay within a stride's reach
+            assertTrue(abs(rig[Part.ARM_L, Ch.RX]) < .7f && abs(rig[Part.FOOT_L, Ch.RX]) < .5f)
+        }
+        assertTrue("both feet lift in turn", leftHigh && rightHigh)
+        assertTrue("the body bobs", bobbed)
+        b.run(8f, rig)
+        for (part in listOf(Part.FOOT_L, Part.FOOT_R, Part.TAIL)) {
+            assertEquals(0f, rig[part, Ch.TY], 1e-4f)
+            assertEquals(0f, rig[part, Ch.RX], 1e-4f)
+        }
+        assertEquals(0f, rig[Part.BODY, Ch.TY], 1e-4f)
+        assertEquals(0f, rig[Part.TAIL, Ch.RY], 1e-4f)
+    }
+
+    @Test fun everyFriendSeatsItsJointsInsideItsBody() {
+        for (animal in Animal.values()) {
+            val rig = Rig().also { it.fit(animal) }
+            // the legs hang from inside the torso, the shoulders sit at its edge
+            for (foot in listOf(Part.FOOT_L, Part.FOOT_R)) assertTrue(rig.pivot[foot * 3 + 1] in 1.4f..1.7f)
+            for (arm in listOf(Part.ARM_L, Part.ARM_R)) assertTrue(rig.pivot[arm * 3 + 1] in .6f..1.2f)
+            assertTrue(abs(rig.pivot[Part.TAIL * 3 + 2]) in .3f..0.45f)
+        }
+    }
+
     @Test fun twoStepsAreNotAWalk() {
         val b = brain()
         b.step(); b.run(.5f); b.step(); b.run(1f)

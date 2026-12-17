@@ -22,18 +22,18 @@ internal object Part {
     /** The bone each one hangs from. Parents come first, so one pass solves the skeleton. */
     val parent = intArrayOf(-1, ROOT, BODY, HEAD, HEAD, BODY, BODY, ROOT, ROOT, BODY, HEAD, HEAD)
 
-    /** Where each bone turns, in model units: floor, hip, neck, ear roots, shoulders, ankles, tail root, eyes. */
+    /** Where each bone turns, in model units: floor, hip, neck, ear roots, shoulders, hips of the legs, tail root, eyes. */
     val pivot = floatArrayOf(
         0f, 2.02f, 0f,
         0f, 1.72f, 0f,
         0f, .66f, 0f,
         -.5f, -.56f, 0f,
         .5f, -.56f, 0f,
-        -.43f, .8f, 0f,
-        .43f, .8f, 0f,
-        -.27f, 1.95f, .05f,
-        .27f, 1.95f, .05f,
-        .1f, 1.42f, -.4f,
+        -.38f, .74f, 0f,
+        .38f, .74f, 0f,
+        -.27f, 1.6f, 0f,
+        .27f, 1.6f, 0f,
+        0f, 1.37f, -.4f,
         -.365f, .073f, .69f,
         .365f, .073f, .69f,
     )
@@ -67,6 +67,38 @@ internal class Rig {
     fun earRoot(x: Float, y: Float) {
         pivot[Part.EAR_L * 3] = -x; pivot[Part.EAR_L * 3 + 1] = y
         pivot[Part.EAR_R * 3] = x; pivot[Part.EAR_R * 3 + 1] = y
+    }
+
+    /** How far each arm, the tail and the ears take part in a walk; a held wand or a wave stays nearly still. */
+    var armSwingL = 1f
+        private set
+    var armSwingR = 1f
+        private set
+    var tailSwing = 1f
+        private set
+
+    /**
+     * Seat every joint where this animal's art puts it: ear roots, shoulders where the sleeves meet the
+     * torso, the tail root where the tail leaves the back. Call once after making the rig.
+     */
+    fun fit(animal: Animal) {
+        val (ex, ey) = earRoot(animal)
+        earRoot(ex, ey)
+        armSwingL = 1f; armSwingR = 1f; tailSwing = 1f
+        fun joint(part: Int, x: Float, y: Float, z: Float = 0f) {
+            pivot[part * 3] = x; pivot[part * 3 + 1] = y; pivot[part * 3 + 2] = z
+        }
+        when (animal) {
+            // the left arm holds the wand out to the side; its sleeve starts under the chest
+            Animal.FOX -> { joint(Part.ARM_L, -.3f, .93f); armSwingL = .3f }
+            // the right arm is raised in a wave
+            Animal.SPROUT -> { joint(Part.ARM_R, .42f, 1.05f); armSwingR = .25f; tailSwing = 0f }
+            else -> Unit
+        }
+        when (animal) {
+            Animal.CAT, Animal.CALICO, Animal.WOLF, Animal.FOX -> joint(Part.TAIL, .135f, 1.46f, -.38f)
+            else -> Unit
+        }
     }
 
     /** Row-major 3x4 per bone: x' = m0 x + m1 y + m2 z + m3, and so on. */

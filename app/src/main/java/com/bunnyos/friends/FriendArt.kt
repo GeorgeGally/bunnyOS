@@ -23,10 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** What the chosen Friend is doing when another page borrows it. */
 internal enum class Figure {
@@ -63,8 +60,7 @@ private object Frames {
     fun render(key: Key): List<ImageBitmap> {
         val toy = FriendModel(key.look).build()
         val rig = Rig()
-        val (ex, ey) = earRoot(key.look.animal)
-        rig.earRoot(ex, ey)
+        rig.fit(key.look.animal)
         val side = key.side
         val rgb = IntArray(side * side)
         val depth = FloatArray(rgb.size)
@@ -78,27 +74,9 @@ private object Frames {
         }
         if (key.figure != Figure.WALK) return listOf(shot())
         return List(WALK_FRAMES) { frame ->
-            walk(rig, frame * 2f * PI.toFloat() / WALK_FRAMES)
+            Gait.stepsPose(rig, frame * 2f * PI.toFloat() / WALK_FRAMES)
             shot()
         }
-    }
-
-    /** One stride: opposite arms and feet swing, the near foot lifts, the body bobs and sways. */
-    private fun walk(rig: Rig, phase: Float) {
-        rig.reset()
-        rig[Part.ROOT, Ch.RY] = .5f
-        rig[Part.ROOT, Ch.TY] = -.025f * (1f - cos(2f * phase))
-        rig[Part.BODY, Ch.RZ] = .05f * cos(phase)
-        for ((i, side) in listOf(Part.FOOT_L to -1f, Part.FOOT_R to 1f).withIndex()) {
-            val (foot, s) = side
-            val swing = cos(phase) * s
-            val lift = max(0f, -sin(phase) * s)
-            rig[foot, Ch.RX] = -.55f * swing + .5f * lift
-            rig[foot, Ch.TY] = -.22f * lift
-            rig[if (i == 0) Part.ARM_L else Part.ARM_R, Ch.RX] = .7f * swing
-        }
-        rig[Part.EAR_L, Ch.RZ] = .06f * cos(2f * phase - .45f)
-        rig[Part.EAR_R, Ch.RZ] = -.06f * cos(2f * phase - .45f)
     }
 }
 
