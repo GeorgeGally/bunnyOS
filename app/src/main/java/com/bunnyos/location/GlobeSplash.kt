@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
-import com.bunnyos.Accent
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -56,16 +55,17 @@ class GlobeSplash(context: Context) {
         val s = GlobeTimeline.zoom(t, fixAt)
         // a cartoon bounce: a little squat first, then a springy overshoot before it settles
         val zk = bounce(s)
-        val pk = GlobeTimeline.smooth(s)
+        val ts = GlobeTimeline.turn(t, fixAt)
+        val pk = GlobeTimeline.smooth(ts)
 
-        // where the camera looks: idle spin, then a sweep onto the fix
-        val spinTime = min(t, zoomStart)
+        // where the camera looks: idle spin, then a turn onto the fix at full view, then the zoom
+        val spinTime = min(t, GlobeTimeline.turnStart(fixAt))
         val lon0Idle = START_LON - GlobeTimeline.SPIN * spinTime
         var lon0 = lon0Idle
         var pitch = IDLE_PITCH
         if (hasFix) {
             val total = GlobeTimeline.sweep(lon0Idle, lon.toFloat())
-            lon0 = lon0Idle - GlobeTimeline.turned(s, total)
+            lon0 = lon0Idle - GlobeTimeline.turned(ts, total)
             pitch = IDLE_PITCH + (lat.toFloat() - IDLE_PITCH) * pk
         }
         lon0 = GlobeTimeline.wrap(lon0)
@@ -92,7 +92,7 @@ class GlobeSplash(context: Context) {
             fill.style = Paint.Style.FILL
         }
 
-        if (hasFix) drawMarker(canvas, r, cx, cy + bob, rs, lon0, pitch, lat, lon, s, GlobeTimeline.landed(t, fixAt), t)
+        if (hasFix) drawMarker(canvas, r, cx, cy + bob, rs, lon0, pitch, lat, lon, ts, t)
 
         val landed = GlobeTimeline.landed(t, fixAt)
         if (hasFix && landed > 0f) drawArrival(canvas, size, landed, lat, lon)
@@ -175,7 +175,7 @@ class GlobeSplash(context: Context) {
     }
 
     /** The marker: where the fix is on the sphere (only while that side faces us). */
-    private fun drawMarker(canvas: Canvas, r: Float, cx: Float, cy: Float, rs: Float, lon0: Float, pitch: Float, lat: Double, lon: Double, s: Float, landed: Float, t: Float) {
+    private fun drawMarker(canvas: Canvas, r: Float, cx: Float, cy: Float, rs: Float, lon0: Float, pitch: Float, lat: Double, lon: Double, ts: Float, t: Float) {
         val phi = Math.toRadians(lat)
         val dl = Math.toRadians(lon - lon0)
         val p = Math.toRadians(pitch.toDouble())
@@ -183,13 +183,15 @@ class GlobeSplash(context: Context) {
         val y = cos(p) * sin(phi) - sin(p) * cos(phi) * cos(dl)
         val z = sin(p) * sin(phi) + cos(p) * cos(phi) * cos(dl)
         if (z <= 0.02) return
-        val appear = bounce(((s - 0.45f) / 0.45f).coerceIn(0f, 1f)).coerceAtLeast(0f)
+        val appear = bounce(((ts - 0.15f) / 0.45f).coerceIn(0f, 1f)).coerceAtLeast(0f)
+        // pulse once it has popped in, through the turn, the zoom and the hold
+        val pulse = ts > 0.5f
         if (appear <= 0f) return
         val mx = cx + (x * rs).toFloat()
         val my = cy - (y * rs).toFloat()
-        val base = r * (0.05f + 0.03f * GlobeTimeline.smooth(s)) * appear * (0.6f + 0.4f * z.toFloat())
+        val base = r * 0.065f * appear * (0.6f + 0.4f * z.toFloat())
         // two ripples that grow and fade, once the globe has settled
-        if (landed > 0f) for (k in 0..1) {
+        if (pulse) for (k in 0..1) {
             val ph = ((t * 0.75f + k * 0.5f) % 1f)
             fill.style = Paint.Style.STROKE
             fill.strokeWidth = base * 0.3f
@@ -197,12 +199,12 @@ class GlobeSplash(context: Context) {
             canvas.drawCircle(mx, my, base * (1.3f + 2.6f * ph), fill)
         }
         fill.style = Paint.Style.FILL
-        val bounceUp = if (landed > 0f) abs(sin(t * 4.5f)) * base * 0.12f else 0f
+        val bounceUp = if (pulse) abs(sin(t * 4.5f)) * base * 0.12f else 0f
         fill.color = OUTLINE
         canvas.drawCircle(mx, my - bounceUp, base * 1.32f, fill)
         fill.color = Color.WHITE
         canvas.drawCircle(mx, my - bounceUp, base * 1.08f, fill)
-        fill.color = Accent.base
+        fill.color = PIN
         canvas.drawCircle(mx, my - bounceUp, base * 0.78f, fill)
     }
 
@@ -341,6 +343,7 @@ class GlobeSplash(context: Context) {
         private const val LZ = 0.76f
         private const val PAPER = 0xFFFFF1D3.toInt()
         private const val OUTLINE = 0xFF1B56B0.toInt()
+        private const val PIN = 0xFFFF4D5E.toInt()
         private const val CLOUD_EDGE = 0xFFBFE0FF.toInt()
         private val OUT_R = 0x1B.toFloat(); private val OUT_G = 0x56.toFloat(); private val OUT_B = 0xB0.toFloat()
         private val SEA_R = 0x3F.toFloat(); private val SEA_G = 0xAE.toFloat(); private val SEA_B = 0xFF.toFloat()

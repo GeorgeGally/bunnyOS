@@ -11,17 +11,20 @@ class GlobeTimelineTest {
         assertFalse(GlobeTimeline.finished(100f, -1f))
     }
 
-    @Test fun aKnownFixStillSpinsFirstThenTakesAboutFourSeconds() {
+    @Test fun aKnownFixSpinsThenTurnsThenZoomsInAboutFiveSeconds() {
         val end = GlobeTimeline.zoomStart(0f) + GlobeTimeline.ZOOM + GlobeTimeline.HOLD + GlobeTimeline.FADE
-        assertTrue(end in 3.5f..4.2f)
-        assertEquals(0f, GlobeTimeline.zoom(GlobeTimeline.MIN_SPIN, 0f), 0f)
+        assertTrue(end in 4f..5f)
+        assertEquals(0f, GlobeTimeline.turn(GlobeTimeline.MIN_SPIN, 0f), 0f)
+        assertEquals(1f, GlobeTimeline.turn(GlobeTimeline.zoomStart(0f), 0f), 0f)
+        assertEquals(0f, GlobeTimeline.zoom(GlobeTimeline.zoomStart(0f), 0f), 0f)
         assertEquals(1f, GlobeTimeline.opacity(end - GlobeTimeline.FADE - 0.01f, 0f), 0f)
         assertTrue(GlobeTimeline.finished(end, 0f))
     }
 
     @Test fun aLateFixZoomsFromWhenItArrives() {
-        assertEquals(7f, GlobeTimeline.zoomStart(7f), 0f)
-        assertEquals(0.5f, GlobeTimeline.zoom(7f + GlobeTimeline.ZOOM / 2f, 7f), 1e-5f)
+        val z = 7f + GlobeTimeline.TURN
+        assertEquals(z, GlobeTimeline.zoomStart(7f), 0f)
+        assertEquals(0.5f, GlobeTimeline.zoom(z + GlobeTimeline.ZOOM / 2f, 7f), 1e-5f)
     }
 
     @Test fun turnStartsAtTheIdleRateAndStopsOnTheTarget() {
@@ -30,7 +33,7 @@ class GlobeTimelineTest {
         assertEquals(0f, GlobeTimeline.turned(0f, total), 1e-4f)
         assertEquals(total, GlobeTimeline.turned(1f, total), 1e-3f)
         val eps = 1e-3f
-        val rate = (GlobeTimeline.turned(eps, total) - GlobeTimeline.turned(0f, total)) / (eps * GlobeTimeline.ZOOM)
+        val rate = (GlobeTimeline.turned(eps, total) - GlobeTimeline.turned(0f, total)) / (eps * GlobeTimeline.TURN)
         assertEquals(GlobeTimeline.SPIN, rate, 0.5f)
         var last = 0f
         for (i in 1..100) { val v = GlobeTimeline.turned(i / 100f, total); assertTrue(v >= last); last = v }
