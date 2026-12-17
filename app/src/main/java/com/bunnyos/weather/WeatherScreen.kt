@@ -225,7 +225,7 @@ fun WeatherScreen(
                 when {
                     day > 0 -> DayCard(days[day - 1], today, r, onPickTown)
                     forecast == null && state.where != Where.KNOWN -> LocationPage(state.where, r, onAskLocation, onPickTown)
-                    fresh -> TodayPage(forecast!!, today, stale(state, nowMillis, zone) ?: state.town?.name, r, onPickTown)
+                    fresh -> TodayPage(forecast!!, today, stale(state, nowMillis, zone) ?: "Weather today", r, onPickTown)
                     else -> AsleepPage(state, zone, loading = !state.offline && forecast == null, r)
                 }
             }
