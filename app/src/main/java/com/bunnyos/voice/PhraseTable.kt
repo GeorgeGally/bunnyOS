@@ -1,0 +1,244 @@
+package com.bunnyos.voice
+
+import com.bunnyos.LITTLE_NOTES_PAGE_ID
+import com.bunnyos.game.GamesWorld
+
+/**
+ * The data the router matches against. To teach the Friend a new phrase, add a line here: phrases
+ * are written naturally and run through the same cleaning as speech (lowercase, no punctuation,
+ * number words as digits, fillers and the friend's name dropped), and must then match the whole
+ * utterance, so a longer sentence that merely contains a phrase goes to the cloud instead.
+ */
+internal enum class Intent {
+    TIME, DATE, JOKE, HELLO, GOODBYE, GOOD_NIGHT, STOP, NAME, HOW_ARE_YOU, THANKS, LOVE,
+    CAPABILITIES, CHEER, ACK, PRESENT, BORED,
+}
+
+internal object PhraseTable {
+    private val PHRASES: Map<Intent, List<String>> = mapOf(
+        Intent.TIME to listOf(
+            "what time is it", "what is the time", "tell me the time", "tell me what time it is", "time",
+            "the time", "what time do you have", "do you know the time", "have you got the time",
+            "what is the time now", "tell me the time", "what time is it there",
+        ),
+        Intent.DATE to listOf(
+            "what day is it", "what is the day", "what day is today", "what is the date",
+            "what is todays date", "what is the date today", "which day is it", "tell me the day",
+        ),
+        Intent.JOKE to listOf(
+            "tell me a joke", "joke", "a joke", "jokes", "tell a joke", "tell me jokes", "tell me another joke",
+            "another joke", "another one", "one more joke", "make me laugh", "say something funny",
+            "tell me something funny", "do you know a joke", "do you know any jokes", "know any jokes",
+            "got any jokes", "tell me a funny joke", "i want a joke", "i want to hear a joke", "be funny",
+            "say a joke", "give me a joke", "funny", "i want another joke", "more jokes", "do you have a joke",
+        ),
+        Intent.HELLO to listOf(
+            "hello", "hi", "hey", "hiya", "yo", "howdy", "good morning", "morning", "good afternoon",
+            "good evening", "hello there", "hi there", "hey there", "hello friend", "wake up", "i am back",
+            "hello again", "greetings",
+        ),
+        Intent.GOODBYE to listOf(
+            "goodbye", "bye", "bye bye", "see you later", "see you", "see you soon", "see you tomorrow",
+            "later", "i have to go", "i need to go", "i am going now", "talk to you later", "good bye",
+            "bye for now", "see you next time",
+        ),
+        Intent.GOOD_NIGHT to listOf(
+            "good night", "night night", "nighty night", "night", "sleep well", "i am going to bed",
+            "i am going to sleep", "time for bed", "it is bedtime", "sweet dreams",
+        ),
+        Intent.STOP to listOf(
+            "stop", "be quiet", "quiet", "shh", "shhh", "shhhh", "sh", "shush", "hush", "silence", "enough", "that is enough",
+            "stop talking", "stop it", "be silent", "no more", "be still", "stop speaking", "quiet down",
+            "shut up",
+        ),
+        Intent.NAME to listOf(
+            "what is your name", "who are you", "what are you called", "what should i call you",
+            "tell me your name", "your name", "do you have a name", "what is you name", "who am i talking to",
+        ),
+        Intent.HOW_ARE_YOU to listOf(
+            "how are you", "how are you doing", "how do you feel", "how is it going", "how is your day",
+            "what is up", "how are things", "are you okay", "are you good", "how have you been",
+            "how you doing", "are you happy",
+        ),
+        Intent.THANKS to listOf(
+            "thank you", "thanks", "thank you very much", "thanks a lot", "thank you so much",
+            "many thanks", "thanks a bunch",
+        ),
+        Intent.LOVE to listOf("i love you", "love you", "i like you", "you are the best", "you are my best friend"),
+        Intent.CAPABILITIES to listOf(
+            "what can you do", "what do you do", "what can you help with", "what can i ask you",
+            "what can i say", "what do you know", "how do you work",
+        ),
+        Intent.CHEER to listOf(
+            "cheer me up", "say something nice", "tell me something nice", "make me smile",
+            "give me a compliment", "compliment me", "say something kind", "i need a smile",
+        ),
+        Intent.ACK to listOf("okay", "cool", "wow", "great", "nice", "awesome", "yay", "yippee", "hooray", "super"),
+        Intent.PRESENT to listOf(
+            "are you there", "are you awake", "can you hear me", "do you hear me", "hear me", "are you listening",
+            "are you still there",
+        ),
+        Intent.BORED to listOf("i am bored", "bored", "i am so bored", "i am a bit bored", "i have nothing to do"),
+    )
+
+    private val INDEX: Map<String, Intent> = buildMap {
+        for ((intent, phrases) in PHRASES) for (p in phrases) {
+            val key = SpeechText.clean(p).joinToString(" ")
+            val old = putIfAbsent(key, intent)
+            check(old == null || old == intent) { "phrase '$p' is in both $old and $intent" }
+        }
+    }
+
+    fun intent(tokens: List<String>): Intent? = INDEX[tokens.joinToString(" ")]
+
+    // ---- pages and games ------------------------------------------------------------------
+
+    class Target(val label: String, val effect: LocalEffect, val aliases: List<String>)
+
+    private fun page(id: String, label: String, vararg aliases: String) = Target(label, LocalEffect.OpenPage(id), aliases.toList())
+    private fun game(index: Int, label: String, vararg aliases: String) = Target(label, LocalEffect.OpenGame(index), aliases.toList())
+
+    val TARGETS: List<Target> = listOf(
+        page("friend", "home", "home", "home screen", "back home"),
+        page("clock", "the clock", "clock", "watch face", "faces", "watch faces"),
+        page("alarms", "the alarms", "alarm", "alarms", "alarm clock", "alarm page"),
+        page(
+            "weather", "the weather", "weather", "forecast", "weather like", "what is the weather", "what is the weather like",
+            "how is the weather", "what is the weather like outside", "how is the weather outside", "is it raining",
+            "is it sunny", "is it snowing", "is it cold", "is it hot", "is it warm", "is it cold outside",
+            "is it hot outside", "will it rain", "is it going to rain", "what is it like outside",
+        ),
+        page(
+            "compass", "the compass", "compass", "north", "where is north", "which way is north",
+            "which way am i facing", "which way is north please",
+        ),
+        page("music", "the music", "music", "song", "songs", "tunes", "music player", "some tunes"),
+        page("games", "the games", "game", "games", "arcade", "play", "something to play"),
+        game(GamesWorld.STAR_GARDEN, "Star Garden", "star garden", "garden", "stars", "the garden"),
+        game(GamesWorld.POCKET_MEMORY, "Pocket Memory", "pocket memory", "memory", "memory game", "matching game"),
+        game(GamesWorld.MOONSHOT, "Moonshot", "moonshot", "moon shot", "rocket", "moon rocket"),
+        game(GamesWorld.SKI, "Ski", "ski", "skiing", "skis"),
+        game(GamesWorld.RACE, "Race", "race", "racing", "race car", "racecar", "car race"),
+        game(GamesWorld.HURDLES, "Hurdles", "hurdles", "hurdle", "jumping", "running game"),
+        game(GamesWorld.MAZE, "Maze", "maze", "the maze", "maze game"),
+        game(GamesWorld.OOTD, "Dress Up", "dress up", "dressing up", "dress up game", "outfits", "outfit of the day"),
+        game(GamesWorld.ORBIT, "Orbit", "orbit", "planets", "orbit game"),
+        page(LITTLE_NOTES_PAGE_ID, "Little Notes", "notes", "little notes", "my notes", "love notes", "sweet notes"),
+        page("magic-eight-ball", "the Magic Eight Ball", "eight ball", "magic eight ball", "magic ball", "magic 8 ball", "8 ball"),
+        page(
+            "steps", "your steps", "steps", "step count", "how many steps", "how many steps have i taken",
+            "how many steps did i take", "step counter",
+        ),
+        page("heart", "your heart", "heart", "heart rate", "heartbeat", "pulse", "how is my heart"),
+        page("colour", "the colours", "colour", "color", "change colour", "change color", "pick a colour", "pick a color", "accent colour"),
+    )
+
+    /** Words that point at a thing without being part of its name. */
+    val DETERMINERS = setOf("a", "an", "the", "my", "your", "some", "any", "that", "this")
+
+    val OPEN_VERBS: List<List<String>> = listOf(
+        "open", "go to", "go", "show me", "show", "take me to", "take me", "launch", "start", "play with", "play",
+        "let us play", "i want to play", "i want to see", "i want to go to", "i want to open", "see",
+        "check", "look at", "switch to", "i want", "how about", "can i play", "can i see", "let me see",
+        "let me play", "i want to look at", "bring up", "pull up",
+    ).map { it.split(' ') }.sortedByDescending { it.size }
+
+    /** Spoken after the name: "the weather page", "ski game". */
+    val OPEN_NOUNS = setOf("page", "app", "screen", "game")
+
+    private fun dropDeterminers(tokens: List<String>) = tokens.filterNot { it in DETERMINERS }
+
+    private val TARGET_INDEX: Map<String, Target> = buildMap {
+        for (t in TARGETS) for (a in t.aliases) {
+            val key = dropDeterminers(SpeechText.clean(a)).joinToString(" ")
+            val old = putIfAbsent(key, t)
+            check(old == null || old === t) { "alias '$a' belongs to both ${old?.label} and ${t.label}" }
+        }
+    }
+
+    fun target(tokens: List<String>): Target? {
+        val t = dropDeterminers(tokens)
+        if (t.isEmpty()) return null
+        val verb = OPEN_VERBS.firstOrNull { t.size >= it.size && t.subList(0, it.size) == it }
+        val rest = if (verb != null) t.subList(verb.size, t.size) else null
+        for (candidate in listOfNotNull(t, rest)) {
+            if (candidate.isEmpty()) continue
+            TARGET_INDEX[candidate.joinToString(" ")]?.let { return it }
+            if (candidate.size > 1 && candidate.last() in OPEN_NOUNS) {
+                TARGET_INDEX[candidate.dropLast(1).joinToString(" ")]?.let { return it }
+            }
+        }
+        return null
+    }
+
+    // ---- wardrobe -------------------------------------------------------------------------
+
+    /** [item] is an enum name of com.bunnyos.friends Hat, Glasses or Accessory. */
+    class Wearable(val slot: DressSlot, val item: String, val spoken: String, val aliases: List<String>)
+
+    private fun hat(item: String, spoken: String, vararg aliases: String) = Wearable(DressSlot.HAT, item, spoken, aliases.toList())
+    private fun glasses(item: String, spoken: String, vararg aliases: String) = Wearable(DressSlot.GLASSES, item, spoken, aliases.toList())
+    private fun extra(item: String, spoken: String, vararg aliases: String) = Wearable(DressSlot.ACCESSORY, item, spoken, aliases.toList())
+
+    val WEARABLES: List<Wearable> = listOf(
+        hat("CAP", "a baseball cap", "baseball cap", "cap", "ball cap"),
+        hat("BEANIE", "a beanie", "beanie", "woolly hat", "winter hat"),
+        hat("CHEF", "a chef hat", "chef hat", "chef", "chefs hat"),
+        hat("BERET", "a beret", "beret"),
+        hat("SUN", "a sun hat", "sun hat", "summer hat"),
+        hat("CROWN", "a crown", "crown", "royal crown"),
+        hat("PARTY", "a party hat", "party hat", "birthday hat"),
+        hat("BUCKET", "a bucket hat", "bucket hat"),
+        hat("WITCH", "a witch hat", "witch hat", "witchs hat"),
+        hat("SAILOR", "a sailor hat", "sailor hat", "sailors hat"),
+        hat("TOP_HAT", "a top hat", "top hat", "fancy hat"),
+        glasses("GLASSES", "round glasses", "round glasses", "glasses", "spectacles"),
+        glasses("SQUARE", "square glasses", "square glasses"),
+        glasses("HEART", "heart glasses", "heart glasses", "heart shaped glasses"),
+        glasses("OVAL", "oval glasses", "oval glasses"),
+        glasses("AVIATOR", "aviators", "aviators", "aviator glasses", "pilot glasses"),
+        glasses("SUNGLASSES", "sunglasses", "sunglasses", "sun glasses", "shades"),
+        glasses("STAR", "star glasses", "star glasses", "star shaped glasses"),
+        glasses("CAT_EYE", "cat eye glasses", "cat eyes", "cat eye glasses"),
+        glasses("GOGGLES", "goggles", "goggles", "swimming goggles"),
+        glasses("HEX", "hexagon glasses", "hexagon glasses", "hexagonal glasses"),
+        glasses("VISOR", "a visor", "visor"),
+        extra("BOW", "a bow", "bow", "ribbon", "hair bow"),
+        extra("DAISY", "a daisy", "daisy", "flower"),
+        extra("BELL", "a bell", "bell"),
+        extra("SCARF", "a scarf", "scarf"),
+        extra("HEADPHONES", "headphones", "headphones"),
+        extra("WINGS", "wings", "wings"),
+        extra("CHERRIES", "cherries", "cherries"),
+        extra("SATCHEL", "a satchel", "satchel", "bag"),
+        extra("BOW_TIE", "a bow tie", "bow tie"),
+        extra("CAMERA", "a camera", "camera"),
+        extra("RAINBOW", "a rainbow", "rainbow"),
+    )
+
+    /** "take off your hat": the whole slot. */
+    val SLOT_WORDS: Map<String, DressSlot> = mapOf(
+        "hat" to DressSlot.HAT, "hats" to DressSlot.HAT,
+        "glasses" to DressSlot.GLASSES, "sunglasses" to DressSlot.GLASSES,
+        "accessory" to DressSlot.ACCESSORY,
+    )
+
+    val WEAR_VERBS: List<List<String>> = listOf(
+        "put on", "wear", "try on", "i want to wear", "give me", "add", "put", "i want", "show me", "dress up as",
+        "i want you to wear", "put on for me",
+    ).map { it.split(' ') }.sortedByDescending { it.size }
+
+    val REMOVE_VERBS: List<List<String>> = listOf(
+        "take off", "remove", "get rid of", "no more", "i do not want", "i do not want you to wear",
+    ).map { it.split(' ') }.sortedByDescending { it.size }
+
+    val WEARABLE_INDEX: Map<String, Wearable> = buildMap {
+        for (w in WEARABLES) for (a in w.aliases) {
+            val key = dropDeterminers(SpeechText.clean(a)).joinToString(" ")
+            val old = putIfAbsent(key, w)
+            check(old == null || old === w) { "wearable '$a' belongs to both ${old?.item} and ${w.item}" }
+        }
+    }
+
+    fun dropDeterminerWords(tokens: List<String>) = dropDeterminers(tokens)
+}

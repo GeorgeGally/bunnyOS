@@ -1,0 +1,53 @@
+package com.bunnyos.voice
+
+import com.bunnyos.alarms.Alarm
+import java.time.Instant
+import java.time.ZoneId
+
+/** What the watch should do locally after a phrase was understood. Nothing here leaves the watch. */
+sealed class LocalEffect {
+    /** Go to a page of the app by its [com.bunnyos.pages.PageRegistry] id: "weather", "compass", "music", "games". */
+    data class OpenPage(val pageId: String) : LocalEffect()
+
+    /** Go to the games page and open one game; [game] is a [com.bunnyos.game.GamesWorld] index. */
+    data class OpenGame(val game: Int) : LocalEffect()
+
+    /** Count down [seconds] (1..86400), then ring. See [toAlarm]. */
+    data class SetTimer(val seconds: Int) : LocalEffect()
+
+    /** Ring at the next [hour]:[minute] (24-hour clock). See [toAlarm]. */
+    data class SetAlarm(val hour: Int, val minute: Int) : LocalEffect()
+
+    /** Put [item] on the Friend, or take that slot's item off when [item] is "NONE". [item] is an enum name of Hat, Glasses or Accessory. */
+    data class Dress(val slot: DressSlot, val item: String) : LocalEffect()
+
+    /** Stop speaking at once. */
+    object StopSpeaking : LocalEffect() {
+        override fun toString() = "StopSpeaking"
+    }
+}
+
+enum class DressSlot { HAT, GLASSES, ACCESSORY }
+
+sealed class RouteResult {
+    /** Handled on the watch. An empty [reply] means say nothing. */
+    data class Local(val reply: String, val effect: LocalEffect?) : RouteResult()
+
+    /** No rule matched: the caller may send the text to the gateway. */
+    object Cloud : RouteResult() {
+        override fun toString() = "Cloud"
+    }
+}
+
+/** An alarm for the app's existing [com.bunnyos.alarms.AlarmStore]; the caller gives it a unique [id]. */
+fun LocalEffect.SetAlarm.toAlarm(id: String) = Alarm(id, hour, minute)
+
+/**
+ * A timer built from the app's existing alarm code: a one-shot alarm that is off for the day
+ * schedule and rings once at the exact moment through [Alarm.snoozedUntil].
+ */
+fun LocalEffect.SetTimer.toAlarm(id: String, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): Alarm {
+    val at = nowMs + seconds * 1000L
+    val time = Instant.ofEpochMilli(at).atZone(zone)
+    return Alarm(id, time.hour, time.minute, enabled = false, snoozedUntil = at)
+}
