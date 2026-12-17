@@ -58,6 +58,11 @@ internal fun DrawScope.backArrow() {
 
 internal fun DrawScope.symbol(option: Picker) {
     when (option) {
+        Picker.COLOR -> {
+            drawCircle(Color(0xfff35d7d), .326f, Offset(-.247f, -.164f))
+            drawCircle(Color(0xfffcb533), .326f, Offset(.247f, -.164f))
+            drawCircle(Color(0xff44cdb5), .326f, Offset(0f, .258f))
+        }
         Picker.HAT -> {
             drawRoundRect(Color(0xff563780), Offset(-.413f, -.486f), Size(.826f, .84f),
                 androidx.compose.ui.geometry.CornerRadius(.14f))

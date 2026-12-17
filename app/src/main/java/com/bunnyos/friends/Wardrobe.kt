@@ -27,6 +27,8 @@ internal enum class Glasses(val label: String) {
 
 internal enum class Picker(val label: String, val count: Int, val removable: Boolean = false) {
     FRIEND("Character", Animal.entries.size),
+    /** The one system colour; choosing it dresses the Friend and the whole app. */
+    COLOR("Colour", Accent.choices.size),
     HAT("Hat", Hat.entries.size, true),
     EXTRA("Accessory", Accessory.entries.size, true),
     GLASSES("Glasses", Glasses.entries.size, true);
@@ -50,6 +52,7 @@ internal data class Wardrobe(val current: Animal, val looks: Map<Animal, Look>) 
 
     fun selected(picker: Picker): Int = when (picker) {
         Picker.FRIEND -> current.ordinal
+        Picker.COLOR -> Accent.choices.indexOf(Accent.base)
         Picker.EXTRA -> look.accessory.ordinal
         Picker.HAT -> look.hat.ordinal
         Picker.GLASSES -> look.glasses.ordinal
@@ -66,6 +69,7 @@ internal data class Wardrobe(val current: Animal, val looks: Map<Animal, Look>) 
     private fun choose(picker: Picker, index: Int): Wardrobe {
         val next = when (picker) {
             Picker.FRIEND -> return copy(current = Animal.entries[index])
+            Picker.COLOR -> return this
             Picker.EXTRA -> look.copy(accessory = Accessory.entries[index])
             Picker.HAT -> look.copy(hat = Hat.entries[index])
             Picker.GLASSES -> look.copy(glasses = Glasses.entries[index])

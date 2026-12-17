@@ -11,9 +11,10 @@ class EffectMapTest {
     private fun to(effect: LocalEffect) = EffectMap.destination(effect)
 
     @Test fun plainPagesLandOnTheirOwnApp() {
-        for (id in listOf("weather", "music", "games", "steps", "heart", "colour", "friend")) {
+        for (id in listOf("weather", "music", "games", "steps", "heart", "friend")) {
             assertEquals(Destination(id), to(LocalEffect.OpenPage(id)))
         }
+        assertEquals(Destination("friend", colours = true), to(LocalEffect.OpenPage("colour")))
     }
 
     @Test fun clockFacesLandInsideTheClockApp() {

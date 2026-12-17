@@ -68,6 +68,7 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
     val radius = diameter * .402f
     val button = diameter * when (picker) {
         Picker.FRIEND -> .19f
+        Picker.COLOR -> .125f
         else -> .196f
     }
     val indices = picker.ringIndices
@@ -76,6 +77,7 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
         val selected = wardrobe.selected(picker) == i
         val label = when (picker) {
             Picker.FRIEND -> Animal.entries[i].label
+            Picker.COLOR -> Accent.nameOf(Accent.choices[i])
             Picker.EXTRA -> Accessory.entries[i].label
             Picker.HAT -> Hat.entries[i].label
             Picker.GLASSES -> Glasses.entries[i].label
@@ -100,10 +102,23 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
                 drawCircle(Color.White, r * 1.015f)
             }
             when (picker) {
+                Picker.COLOR -> swatch(Accent.choices[i], if (selected) r * .9f else r)
                 else -> portrait(previews?.get(i)?.bitmap, r, picker == Picker.FRIEND)
             }
         }
     }
+}
+
+private fun DrawScope.swatch(color: Int, r: Float) {
+    val t = Accent.tints(color)
+    if (color == Accent.SORBET) {
+        val d = Offset(r * .56f, r * .83f)
+        drawCircle(Brush.linearGradient(listOf(Color(0xffffa9c7), Color(0xff99f4d7),
+            Color(0xff8acbff), Color(0xffcc91fd)), center - d, center + d), r)
+    } else drawCircle(Brush.radialGradient(listOf(Color(t.lit), Color(t.base), Color(t.shade)),
+        center - Offset(r * .38f, r * .5f), r * 1.75f), r)
+    drawCircle(Brush.radialGradient(listOf(Color(0x74ffffff), Color(0x10ffffff),
+        Color(0x00ffffff), Color(0x42593254)), center - Offset(.32f * r, .42f * r), 1.54f * r), r)
 }
 
 private fun DrawScope.portrait(icon: ImageBitmap?, r: Float, face: Boolean) {

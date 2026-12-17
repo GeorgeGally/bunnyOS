@@ -12,6 +12,8 @@ internal data class Destination(
     val clockFace: Int? = null,
     val compassLevel: Int? = null,
     val game: Int? = null,
+    /** Open the Friend editor on its colour ring. */
+    val colours: Boolean = false,
 )
 
 internal object EffectMap {
@@ -28,6 +30,7 @@ internal object EffectMap {
     /** Page ids that are really a face of the clock or a level of the compass. */
     private fun page(id: String): Destination = when (id) {
         "friend" -> Destination("friend")
+        "colour" -> Destination("friend", colours = true)
         "clock" -> Destination("clock", clockFace = ClockScene.ANALOG)
         "alarms" -> Destination("clock", clockFace = ClockScene.ALARMS)
         "timer" -> Destination("clock", clockFace = ClockScene.TIMER)

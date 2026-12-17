@@ -52,14 +52,19 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     val wardrobe = FriendStore.get(context)
     var picker by remember { mutableStateOf<Picker?>(null) }
-    var expanded by remember { mutableStateOf(false) }
+    val expanded = FriendHome.expanded
+    fun setExpanded(value: Boolean) { FriendHome.expanded = value }
     val look = wardrobe.look
     val view = LocalView.current
 
     fun select(next: Wardrobe) {
-        expanded = false
+        setExpanded(false)
         if (next == FriendStore.get(context)) return
         FriendStore.set(context, next)
+    }
+    // a voice request to change the colour opens the editor on its ring
+    LaunchedEffect(FriendHome.pickerRequest, active) {
+        FriendHome.pickerRequest?.let { if (active) { picker = it; FriendHome.pickerRequest = null } }
     }
     // the crown handler outlives one composition, so it must read the latest wardrobe and picker
     val latest by rememberUpdatedState(wardrobe)
@@ -69,12 +74,13 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
             val category = latestPicker ?: Picker.FRIEND
             picker = category
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            select(latest.step(category, dir))
+            if (category == Picker.COLOR) chooseColour(context, latest.selected(category) + dir)
+            else select(latest.step(category, dir))
         }
         onDispose { if (active) FriendsNav.step = null }
     }
     BackHandler(active) {
-        if (expanded) expanded = false else if (picker != null) picker = null else onClose()
+        if (expanded) setExpanded(false) else if (picker != null) picker = null else onClose()
     }
     val zoom = remember { Animatable(0f) }
     val spin = remember { Animatable(0f) }
@@ -82,7 +88,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
     var yaw by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(expanded, look, active) {
         if (!active) {
-            expanded = false
+            setExpanded(false)
             picker = null
             zoom.snapTo(0f)
             spin.snapTo(0f)
@@ -146,7 +152,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
                 onDragStopped = { dragging = false })
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
                 role = Role.Button, onClickLabel = if (expanded) "Edit" else "Enlarge and spin") {
-                expanded = !expanded
+                setExpanded(!expanded)
             })
 
         if (!expanded) {
@@ -166,7 +172,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
             } else {
                 ChoiceRing(diameter, category, wardrobe, active) { index ->
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    select(wardrobe.tap(category, index))
+                    if (category == Picker.COLOR) chooseColour(context, index) else select(wardrobe.tap(category, index))
                 }
                 ToyButton(
                     Modifier.offset(y = diameter * .379f).size(diameter * .2f),
@@ -179,6 +185,12 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** The colour is the whole system's, not one Friend's, so choosing it never touches the wardrobe. */
+private fun chooseColour(context: Context, index: Int) {
+    val choices = com.bunnyos.Accent.choices
+    com.bunnyos.Accent.choose(context, choices[index.mod(choices.size)])
 }
 
 private data class Pose(val yaw: Float, val moving: Boolean, val scale: Float)

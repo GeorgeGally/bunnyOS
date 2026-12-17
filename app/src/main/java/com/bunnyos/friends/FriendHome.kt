@@ -84,10 +84,26 @@ internal object FriendHome {
     var editing by mutableStateOf(false)
         private set
 
-    fun open() { editing = true }
-    fun close() { editing = false }
+    /** The friend enlarged on its own, the editor's controls fallen away. Tapping it and scrolling up share this. */
+    var expanded by mutableStateOf(false)
 
-    fun swipe(dir: Int) { if (dir > 0) open() else close() }
+    /** A picker the editor should open on, asked for from outside (the voice). */
+    var pickerRequest by mutableStateOf<Picker?>(null)
+
+    fun open() { editing = true }
+
+    fun openColours() { pickerRequest = Picker.COLOR; editing = true }
+    fun close() { expanded = false; editing = false }
+
+    /** Up opens the editor, then enlarges the friend; down shrinks it, then closes the editor. */
+    fun swipe(dir: Int) {
+        when {
+            dir > 0 && !editing -> open()
+            dir > 0 -> expanded = true
+            expanded -> expanded = false
+            else -> close()
+        }
+    }
 
     /** Crown: steps the wardrobe while editing, otherwise turns the friend round. */
     fun crown(dir: Int) {

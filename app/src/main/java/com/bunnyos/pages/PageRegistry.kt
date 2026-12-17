@@ -88,8 +88,7 @@ object PageRegistry {
         BunnyPage("heart", vertical = { Vertical(2, heartPage.intValue) }) { ctx ->
             HeartPage(ctx.active) { heartPage.intValue = it }
         },
-    ) + (if (com.bunnyos.BuildConfig.DEBUG || com.bunnyos.talk.TalkApi.configured()) listOf(BunnyPage("bunnytalk") { ctx -> com.bunnyos.talk.TalkPage(ctx) }) else emptyList()) +
-        BunnyPage("colour") { com.bunnyos.AccentPicker() }
+    ) + (if (com.bunnyos.BuildConfig.DEBUG || com.bunnyos.talk.TalkApi.configured()) listOf(BunnyPage("bunnytalk") { ctx -> com.bunnyos.talk.TalkPage(ctx) }) else emptyList())
 
     const val HOME = 0
 }

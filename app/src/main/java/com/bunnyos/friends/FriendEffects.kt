@@ -42,6 +42,7 @@ internal class FriendEffects(private val app: Context) {
         to.clockFace?.let { ClockWorld.scene.snapMode(it) }
         to.compassLevel?.let { CompassWorld.level = it }
         to.game?.let { GamesWorld.show(it) }
+        if (to.colours) FriendHome.openColours()
         PageNav.open(to.app)
     }
 

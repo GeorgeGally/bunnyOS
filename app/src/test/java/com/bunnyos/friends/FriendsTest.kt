@@ -26,7 +26,8 @@ class FriendsTest {
     }
 
     @Test fun everyRingChoiceIsDirectlySelectableAndAccessoriesToggleOff() {
-        for (category in Picker.entries) {
+        // the colour is the whole system's, so it never goes through the wardrobe
+        for (category in Picker.entries - Picker.COLOR) {
             for (i in category.ringIndices) {
                 val changed = initial.tap(category, i)
                 assertEquals(i, changed.selected(category))
