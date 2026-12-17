@@ -141,7 +141,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(method==='POST'&&p==='/api/v1/invites'){if(!parent(m))throw err(403,'parent_only');limit('invite:'+d.id,10,DAY);const {member}=await json(req);return write(res,201,{code:invite(member),expires:now()+15*60000});}
     if(p==='/api/v1/voice'){
       if(method==='GET')return write(res,200,voiceSettings.read(m));
-      if(method==='PUT'){if(!parent(m))throw err(403,'parent_only');limit('voice:'+d.id,30,60000);const {enabled}=await json(req);if(typeof enabled!=='boolean')throw err(400,'invalid_voice');const f=voiceSettings.write(enabled);if(f)throw err(f.status,f.code);return write(res,200,voiceSettings.read(m));}
+      if(method==='PUT'){if(!parent(m))throw err(403,'parent_only');limit('voice:'+d.id,30,60000);const f=voiceSettings.write(await json(req));if(f)throw err(f.status,f.code);return write(res,200,voiceSettings.read(m));}
       throw err(405,'method_not_allowed');
     }
     if(p.startsWith('/api/v1/friend-chats')){

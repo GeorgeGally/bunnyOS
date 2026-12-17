@@ -9,7 +9,13 @@ import org.json.JSONObject
 import java.net.URI
 
 /** What a parent has allowed. Off unless the server says on and hands over a token. */
-internal data class VoiceConfig(val enabled: Boolean, val gatewayUrl: String?, val gatewayToken: String?) {
+internal data class VoiceConfig(
+    val enabled: Boolean,
+    val gatewayUrl: String?,
+    val gatewayToken: String?,
+    /** What the parent lets the Friend call the child; only ever spoken by the greeting, never sent to the chat model. */
+    val names: List<String> = emptyList(),
+) {
     companion object {
         const val DEFAULT_URL = "https://bunnyvoice.example.invalid"
         val OFF = VoiceConfig(false, null, null)
@@ -23,23 +29,36 @@ internal data class VoiceConfig(val enabled: Boolean, val gatewayUrl: String?, v
             return "https://" + u.authority
         }
 
+        private val nameShape = Regex("^\\p{L}[\\p{L} '\u2019-]{0,23}$")
+        const val MAX_NAMES = 3
+
+        /** At most [MAX_NAMES] plain short names; anything odd is dropped. */
+        fun cleanNames(raw: List<String>): List<String> =
+            raw.map { it.trim() }.filter { nameShape.matches(it) }.distinctBy { it.lowercase() }.take(MAX_NAMES)
+
+        private fun namesOf(j: JSONObject): List<String> {
+            val a = j.optJSONArray("names") ?: return emptyList()
+            return cleanNames((0 until a.length()).mapNotNull { a.optString(it, "").takeIf { s -> s.isNotEmpty() } })
+        }
+
         /** Parses the BunnyTalk `GET voice` reply for the watch. Any doubt means off. */
         fun parse(raw: String): VoiceConfig = runCatching {
             val j = JSONObject(raw)
             if (!j.optBoolean("enabled", false)) return OFF
             val token = j.optString("gatewayToken", "")
             if (!tokenShape.matches(token)) return OFF
-            VoiceConfig(true, cleanUrl(j.optString("gatewayUrl", "")), token)
+            VoiceConfig(true, cleanUrl(j.optString("gatewayUrl", "")), token, namesOf(j))
         }.getOrDefault(OFF)
 
         fun encode(c: VoiceConfig): String =
-            JSONObject().put("enabled", c.enabled).put("url", c.gatewayUrl ?: JSONObject.NULL).put("token", c.gatewayToken ?: JSONObject.NULL).toString()
+            JSONObject().put("enabled", c.enabled).put("url", c.gatewayUrl ?: JSONObject.NULL).put("token", c.gatewayToken ?: JSONObject.NULL)
+                .put("names", org.json.JSONArray(c.names)).toString()
 
         fun decode(raw: String?): VoiceConfig = runCatching {
             val j = JSONObject(raw ?: return OFF)
             val token = j.optString("token", "")
             if (!j.optBoolean("enabled", false) || !tokenShape.matches(token)) OFF
-            else VoiceConfig(true, cleanUrl(j.optString("url", "")), token)
+            else VoiceConfig(true, cleanUrl(j.optString("url", "")), token, namesOf(j))
         }.getOrDefault(OFF)
     }
 }
@@ -64,6 +83,9 @@ object VoiceSettings {
 
     /** True only while a parent has switched Friend voice on for a paired watch. The microphone must not start otherwise. */
     fun enabled(ctx: Context): Boolean = config(ctx).enabled
+
+    /** The names the parent set for the greeting; empty while voice is off. */
+    fun names(ctx: Context): List<String> = config(ctx).takeIf { it.enabled }?.names.orEmpty()
 
     fun gatewayToken(ctx: Context): String? = config(ctx).gatewayToken
 

@@ -120,6 +120,12 @@
     <div class="grow"><b id="voice-label">Friend voice</b><p id="voice-state" class="sub"></p></div>
     <button id="voice" class="switch" role="switch" aria-checked="false" aria-labelledby="voice-label"><i></i></button>
   </div>
+  <div id="voice-names" class="tile names" hidden>
+    <label class="tile-title" for="voice-name-0"><b>Names your Friend calls your child</b></label>
+    <input id="voice-name-0" class="name-input" maxlength="24" autocomplete="off" autocapitalize="words" aria-label="First name">
+    <input id="voice-name-1" class="name-input" maxlength="24" autocomplete="off" autocapitalize="words" aria-label="Second name">
+    <input id="voice-name-2" class="name-input" maxlength="24" autocomplete="off" autocapitalize="words" aria-label="Third name">
+  </div>
   <button id="test-push" class="row action"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-send"/></svg></span><b class="grow">Send a test</b></button>
 
   <form id="pair-form" class="tile">

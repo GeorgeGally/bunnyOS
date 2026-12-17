@@ -98,6 +98,17 @@ internal class TalkStore(context: Context) {
     fun setVoice(value:String,device:String) = synchronized(lock) {
         if(identity()?.id==device)write(File(dir,"voice"),value.toByteArray())
     }
+    private val greetPattern = Regex("^[0-9a-f]{16,64}$")
+    /** A spoken greeting kept for instant replay, encrypted and wiped with [clear] (so unpairing removes it). */
+    fun greeting(key:String):ByteArray? = runCatching { require(greetPattern.matches(key)); read(File(dir,"greet-$key")) }.getOrNull()
+    fun saveGreeting(key:String,bytes:ByteArray) = synchronized(lock) {
+        require(greetPattern.matches(key)&&bytes.isNotEmpty()&&bytes.size<=2*1024*1024)
+        if(identity()!=null)write(File(dir,"greet-$key"),bytes)
+    }
+    /** Drops greetings whose key is not in [keep]: a renamed or removed name leaves nothing behind. */
+    fun trimGreetings(keep:Set<String>) = synchronized(lock) {
+        dir.listFiles()?.filter{it.isFile&&it.name.startsWith("greet-")&&it.name.removePrefix("greet-").substringBefore('.') !in keep}?.forEach{it.delete()}; Unit
+    }
     fun snapshot():String? = runCatching { read(File(dir,"inbox"))?.let {String(it,Charsets.UTF_8)} }.getOrNull()
     fun snapshot(value:String,device:String) = synchronized(lock) {
         if(identity()?.id==device)write(File(dir,"inbox"),value.toByteArray())

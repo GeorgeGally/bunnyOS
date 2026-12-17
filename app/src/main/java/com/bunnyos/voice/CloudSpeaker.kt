@@ -52,6 +52,36 @@ internal class CloudSpeaker(
         io.execute { fetchLine(gw, slug, text.trim()) }
     }
 
+    /**
+     * Makes every greeting in [lines] play at once: kept ones are read from the watch into memory, missing ones are
+     * fetched one by one (each name leaves the watch only for that single request) and kept. Files for lines no longer
+     * wanted (a name the parent changed) are removed. Best effort; works off the main thread.
+     */
+    fun prepareGreetings(lines: List<String>, store: com.bunnyos.talk.TalkStore) {
+        val slug = VoiceWorld.slug(friend().name)
+        io.execute {
+            val keep = lines.map { GreetingAudio.key(slug, it) }.toSet()
+            runCatching { store.trimGreetings(keep) }
+            for (line in lines) {
+                val memKey = cache.key(slug, line)
+                if (cache.get(memKey) != null) continue
+                val file = GreetingAudio.key(slug, line)
+                val kept = store.greeting(file)
+                if (kept != null) { cache.put(memKey, kept); continue }
+                val gw = gateway() ?: continue
+                if (!enabled() || !online() || breaker.isOpen()) continue
+                val all = ByteArrayOutputStream()
+                val ok = runCatching { SpeakClient(gw.first, gw.second).stream(line, slug, { false }, {}, { all.write(it) }) }.isSuccess
+                if (ok && all.size() > 0) {
+                    cache.put(memKey, all.toByteArray())
+                    runCatching { store.saveGreeting(file, all.toByteArray()) }
+                }
+                Log.d(TAG, "greeting ${if (ok) "ready" else "failed"} ${all.size()}B")
+                Thread.sleep(PREFETCH_GAP_MS)
+            }
+        }
+    }
+
     override fun onFirstAudio(listener: () -> Unit) { firstAudio = listener; fallback.onFirstAudio(listener) }
     private val audio = app.getSystemService(AudioManager::class.java)
     private val network = app.getSystemService(ConnectivityManager::class.java)

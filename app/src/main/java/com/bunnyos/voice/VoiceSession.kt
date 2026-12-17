@@ -42,6 +42,10 @@ internal class VoiceSession(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
     /** The longest one hold may listen for, a safety so a stuck finger never leaves the microphone open. */
     private val holdMaxMs: Long = HOLD_MAX_MS,
+    /** The short line to say when a hold starts from quiet (a name from the parent), or null for none. Speak-only: it never goes to [talk]. */
+    private val greeting: () -> String? = { null },
+    /** Called when a turn of conversation happens, so the greeting leaves an ongoing one alone. */
+    private val onConversation: () -> Unit = {},
 ) {
     var state = VoiceState.IDLE
         private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onState(value) }
@@ -79,10 +83,37 @@ internal class VoiceSession(
 
     /** The child holds the Friend: stop whatever she is doing and listen until [release] (or [holdMaxMs]). */
     fun press() {
-        if (state != VoiceState.IDLE) cancel()
+        val fresh = state == VoiceState.IDLE
+        if (!fresh) cancel()
         holding = true
         pressedAt = clock()
+        // interrupting the Friend gets no greeting, only her attention
+        val line = if (fresh) runCatching { greeting() }.getOrNull() else null
+        if (line != null && greet(line)) return
         listen(holdMaxMs)
+    }
+
+    /** Says [line] first, mouth moving, and listens when it ends if the finger is still down. False when it could not be said. */
+    private fun greet(line: String): Boolean {
+        val mine = ++run
+        state = VoiceState.SPEAKING
+        face.setState(FaceState.SPEAKING)
+        try {
+            speaker.speak(line, face) {
+                scope.launch {
+                    if (mine != run) return@launch
+                    if (!holding) { rest(); return@launch }
+                    pressedAt = clock()
+                    startListening(holdMaxMs)
+                }
+            }
+        } catch (e: RuntimeException) {
+            run++
+            state = VoiceState.IDLE
+            face.setState(FaceState.IDLE)
+            return false
+        }
+        return true
     }
 
     /** The child lets go: send what was heard. A hold that caught no speech just returns to idle. */
@@ -142,6 +173,10 @@ internal class VoiceSession(
 
     fun listen(maxMs: Long = listenMs) {
         if (state != VoiceState.IDLE) return
+        startListening(maxMs)
+    }
+
+    private fun startListening(maxMs: Long) {
         val mine = ++run
         latest = ""
         state = VoiceState.LISTENING
@@ -171,6 +206,7 @@ internal class VoiceSession(
         job?.cancel()
         val text = said.trim().take(MAX_TEXT)
         if (text.isEmpty()) { fail(); return }
+        onConversation()
         state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
         heardAt = clock()
@@ -245,6 +281,7 @@ internal class VoiceSession(
     /** Speech is over: go where the effect says, a happy or surprised face for a moment, then rest. */
     private fun after(mine: Int, mood: String, arrive: LocalEffect? = null) {
         arrive?.let { runCatching { onArrive(it) } }
+        onConversation()
         val feel = when (mood) { "happy" -> FaceState.HAPPY; "surprised" -> FaceState.SURPRISED; else -> null }
         if (feel == null) { rest(); return }
         face.setState(feel)

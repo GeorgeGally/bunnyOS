@@ -63,6 +63,7 @@ import com.bunnyos.pages.PageContext
 import com.bunnyos.voice.ActionRouter
 import com.bunnyos.voice.AndroidRecognizer
 import com.bunnyos.voice.GatewayClient
+import com.bunnyos.voice.GreetingPlanner
 import com.bunnyos.voice.LocalLine
 import com.bunnyos.voice.LocalVoice
 import com.bunnyos.voice.CloudPrefetch
@@ -356,6 +357,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         )
     }
     val effects = remember(app) { FriendEffects(app) }
+    val greeter = remember(app) { GreetingPlanner(names = { VoiceSettings.names(app) }, clock = SystemClock::elapsedRealtime, start = (System.nanoTime() and 0xff).toInt()) }
     val session = remember(app) {
         VoiceSession(
             scope = scope,
@@ -367,6 +369,8 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             onArrive = effects::arrive,
             filler = { LocalVoice.pick(FriendStore.get(app).look.animal, LocalLine.THINKING) },
             friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
+            greeting = greeter::next,
+            onConversation = greeter::noteActivity,
             talk = { text, who, history ->
                 GatewayClient(VoiceSettings.gatewayUrl(app)) { VoiceSettings.gatewayToken(app) }.talk(text, who, history)
             },
@@ -384,6 +388,9 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
     }
     LaunchedEffect(live) { if (!live) session.cancel() }
     LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal)) }
+    VoiceSettings.revision
+    val greetNames = if (live) VoiceSettings.names(app) else emptyList()
+    LaunchedEffect(live, greetNames) { if (live && VoiceSettings.enabled(app)) speaker.prepareGreetings(GreetingPlanner.lines(greetNames), com.bunnyos.talk.TalkStore(app)) }
     val say = com.bunnyos.voice.VoiceWorld.sayRequest
     LaunchedEffect(say.seq, live) {
         if (live) com.bunnyos.voice.VoiceWorld.takeSay()?.let { session.speakAloud(it) }
