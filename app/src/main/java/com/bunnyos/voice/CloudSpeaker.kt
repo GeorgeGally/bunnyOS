@@ -60,11 +60,12 @@ internal class CloudSpeaker(
         var track: AudioTrack? = null
         var offline = false
         var finished = false
-        var rate = SpeakClient.DEFAULT_RATE
+        @Volatile var rate = SpeakClient.DEFAULT_RATE
+        var beginPosted = false
         val held = ByteArrayOutputStream()     // everything received, for the cache
         val waiting = ByteArrayOutputStream()  // received before playback started
         var carry = -1                         // a lone byte left by an odd-sized chunk
-        var written = 0L
+        @Volatile var written = 0L
         var started = false
         var done = false
         var fromCache = false
@@ -104,8 +105,8 @@ internal class CloudSpeaker(
         io.execute {
             val ok = runCatching {
                 SpeakClient(gw!!.first, gw.second).stream(clean, slug, { turn.cancelled },
-                    onRate = { r -> main.post { turn.rate = r } },
-                    onChunk = { bytes -> main.post { if (current === turn && !turn.finished && !turn.cancelled) feed(turn, bytes) } })
+                    onRate = { r -> turn.rate = r },
+                    onChunk = { bytes -> feed(turn, bytes) })
             }.onFailure { Log.w(TAG, "cloud voice failed: ${it.javaClass.simpleName}") }.isSuccess
             main.post {
                 if (turn.cancelled) return@post
@@ -115,15 +116,26 @@ internal class CloudSpeaker(
         }
     }
 
-    /** More audio for [turn]: kept until a tenth of a second is in hand, then the voice starts. */
+    /**
+     * More audio for [turn], on the network thread: once the voice has started it goes straight into the
+     * AudioTrack, so a busy main thread cannot starve it. Before that it is kept until a tenth of a second
+     * is in hand, then the main thread starts the voice.
+     */
     private fun feed(turn: Turn, bytes: ByteArray) {
-        turn.held.write(bytes)
-        if (turn.started) return push(turn, bytes)
-        turn.waiting.write(bytes)
-        if (turn.waiting.size() < PREBUFFER_BYTES) return
-        if (turn.race.audio() == null) return // the deadline passed: this sentence went to the offline voice
-        main.removeCallbacks(turn.timeout)
-        begin(turn)
+        var start = false
+        synchronized(turn) {
+            if (turn.cancelled || turn.finished) return
+            turn.held.write(bytes)
+            if (turn.started) return push(turn, bytes)
+            turn.waiting.write(bytes)
+            if (turn.waiting.size() >= PREBUFFER_BYTES && !turn.beginPosted) { turn.beginPosted = true; start = true }
+        }
+        if (start) main.post {
+            if (current !== turn || turn.finished || turn.started) return@post
+            if (turn.race.audio() == null) return@post // the deadline passed: this sentence went to the offline voice
+            main.removeCallbacks(turn.timeout)
+            begin(turn)
+        }
     }
 
     /** The stream ended ([ok]) or broke. A clip too short to fill the prebuffer starts here. */
@@ -138,7 +150,7 @@ internal class CloudSpeaker(
             else if (turn.race.failed() != null) useOffline(turn)
             return
         }
-        turn.envelope?.finish()
+        synchronized(turn) { turn.envelope?.finish() }
     }
 
     private fun begin(turn: Turn) {
@@ -156,12 +168,15 @@ internal class CloudSpeaker(
             return useOffline(turn)
         }
         if (!takeFocus()) { player.release(); turn.cancelled = true; return finish(turn) }
-        turn.started = true
-        turn.track = player
-        val env = StreamingEnvelope(rate).also { turn.envelope = it }
-        val first = turn.waiting.toByteArray()
-        turn.waiting.reset()
-        push(turn, first)
+        val env = StreamingEnvelope(rate)
+        synchronized(turn) {
+            turn.track = player
+            turn.envelope = env
+            val first = turn.waiting.toByteArray()
+            turn.waiting.reset()
+            push(turn, first)
+            turn.started = true
+        }
         if (turn.done) env.finish()
         turn.face.setState(FaceState.SPEAKING)
         val head = PlaybackClock { (player.playbackHeadPosition.toLong() and 0xffffffffL) * 1000 / rate }
@@ -170,6 +185,7 @@ internal class CloudSpeaker(
         main.postDelayed(turn.poll, POLL_MS)
     }
 
+    /** Caller holds the turn's lock. */
     private fun push(turn: Turn, bytes: ByteArray) {
         val t = turn.track ?: return
         var data = bytes
@@ -220,8 +236,10 @@ internal class CloudSpeaker(
     }
 
     private fun release(turn: Turn) {
-        turn.track?.let { runCatching { it.stop() }; it.release() }
-        turn.track = null
+        synchronized(turn) {
+            turn.track?.let { runCatching { it.stop() }; it.release() }
+            turn.track = null
+        }
         if (!turn.offline) turn.face.stopSpeaking()
         giveFocus()
     }
