@@ -30,6 +30,8 @@ internal val LocalAlarmDiameter = staticCompositionLocalOf { 450f }
 
 internal val alarmInk = Color(0xFF714D47)
 internal val alarmPink get() = Color(com.bunnyos.Accent.base)
+/** The accent, deepened so the colon stays visible on the pale plate in every system colour. */
+internal val alarmColon get() = Color(com.bunnyos.Accent.base).let { Color(it.red * .72f, it.green * .72f, it.blue * .72f) }
 private const val IVORY = 0xFFFFF6F0.toInt()
 private const val BLUSH = 0xFFF7E4E2.toInt()
 private val ROSE get() = com.bunnyos.Accent.base
@@ -114,7 +116,7 @@ internal fun AlarmText(
 }
 
 @Composable
-internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false, alignStart: Boolean = false, colonColor: Color = alarmPink) {
+internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false, alignStart: Boolean = false, colonColor: Color = alarmColon) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style=Paint.Style.STROKE; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
     } }
@@ -242,9 +244,9 @@ internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false, 
 internal fun AlarmWelcome() {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
         AlarmPlate(Modifier.fillMaxSize(), rings = true)
-        val heroSize=maxWidth*.35f
+        val heroSize=maxWidth*.42f
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            AlarmBunny(Modifier.size(heroSize))
+            AlarmClockHero(Modifier.size(heroSize),ringing=true)
             AlarmText("Alarms",21)
         }
     }
@@ -267,11 +269,11 @@ internal fun MouldedPress(
 
 @Composable
 internal fun AlarmSetting(label: String, value: String, compact: Boolean, onClick: () -> Unit) {
-    MouldedPress("$label: $value", onClick, Modifier.size(if(compact) 72.dp else 80.dp,if(compact) 42.dp else 48.dp)) {
+    MouldedPress("$label: $value", onClick, Modifier.size(if(compact) 80.dp else 86.dp,if(compact) 46.dp else 54.dp)) {
         MouldedSurface(false,Modifier.fillMaxSize())
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            AlarmText(label,9,muted)
-            AlarmText(value,12)
+            AlarmText(label,11,muted)
+            AlarmText(value,15,alarmInk)
         }
     }
 }

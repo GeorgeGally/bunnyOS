@@ -17,10 +17,10 @@ import androidx.compose.ui.graphics.Path
 
 internal val cream = Color(0xFFFFF4EF)
 internal val orange get() = Color(com.bunnyos.Accent.base)
-internal val muted = Color(0xFFA18179)
+internal val muted = Color(0xFF7A5A53)
 internal val charcoal = Color(0xFF24211E)
 
-private data class Voxel(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float, val color: Color, val layer: Int = 0)
+internal data class Voxel(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float, val color: Color, val layer: Int = 0)
 private val white = Color(0xFFF5F6F8)
 private val red = Color(0xFFD9183A)
 private val coral = Color(0xFFF16A52)
@@ -103,15 +103,15 @@ private fun model(sound: AlarmSound): List<Voxel> = buildList {
     }
 }
 
-private fun project(x: Float, y: Float, z: Float, angle: Float): Offset {
+internal fun project(x: Float, y: Float, z: Float, angle: Float): Offset {
     val a = angle * PI.toFloat() / 180f
     val rx = x*cos(a)-y*sin(a); val ry = x*sin(a)+y*cos(a)
     return Offset((rx-ry)*.866f, (rx+ry)*.43f-z)
 }
-private fun Voxel.corners(angle: Float) = listOf(
+internal fun Voxel.corners(angle: Float) = listOf(
     project(x,y,z,angle), project(x+w,y,z,angle), project(x+w,y+d,z,angle), project(x,y+d,z,angle),
     project(x,y,z+h,angle), project(x+w,y,z+h,angle), project(x+w,y+d,z+h,angle), project(x,y+d,z+h,angle))
-private fun Color.shade(k: Float) = Color((red*k).coerceIn(0f,1f), (green*k).coerceIn(0f,1f), (blue*k).coerceIn(0f,1f), alpha)
+internal fun Color.shade(k: Float) = Color((red*k).coerceIn(0f,1f), (green*k).coerceIn(0f,1f), (blue*k).coerceIn(0f,1f), alpha)
 
 @Composable
 internal fun AlarmCharacter(
@@ -174,28 +174,33 @@ internal fun AlarmCharacter(
         val ox = size.width/2-(minX+maxX)/2*factor
         val oy = size.height*.49f-(minY+maxY)/2*factor-bounce.value*size.height*.020f
         drawOval(Color(0xFF352A24).copy(alpha=.10f), Offset(size.width*.23f,size.height*.94f),Size(size.width*.54f,size.height*.04f))
-        fun face(points: List<Offset>, color: Color) {
-            val path = Path().apply {
-                points.forEachIndexed { i,p -> val q=Offset(ox+p.x*factor,oy+p.y*factor); if(i==0)moveTo(q.x,q.y)else lineTo(q.x,q.y) }
-                close()
-            }
-            drawPath(path,color)
+        drawVoxels(cubes, angle, ox, oy, factor)
+    }
+}
+
+/** Paints the voxels back to front from the given turn: the same soft isometric look for every alarm figure. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVoxels(cubes: List<Voxel>, angle: Float, ox: Float, oy: Float, factor: Float) {
+    fun face(points: List<Offset>, color: Color) {
+        val path = Path().apply {
+            points.forEachIndexed { i,p -> val q=Offset(ox+p.x*factor,oy+p.y*factor); if(i==0)moveTo(q.x,q.y)else lineTo(q.x,q.y) }
+            close()
         }
-        val radians = angle*PI.toFloat()/180f
-        val ca=cos(radians); val sa=sin(radians)
-        val showX = ca+sa > 0
-        val showY = ca-sa > 0
-        val ordered = cubes.sortedWith(compareBy<Voxel> { if (showY) it.layer else 0 }.thenBy {
-            val x=it.x+it.w/2; val y=it.y+it.d/2
-            x*(ca+sa)+y*(ca-sa)+(it.z+it.h/2)*.7f
-        })
-        ordered.forEach { c ->
-            val p=c.corners(angle)
-            if (showX) face(listOf(p[1],p[2],p[6],p[5]),c.color.shade(.72f))
-            else face(listOf(p[0],p[3],p[7],p[4]),c.color.shade(.80f))
-            if (showY) face(listOf(p[2],p[3],p[7],p[6]),c.color)
-            else face(listOf(p[0],p[1],p[5],p[4]),c.color.shade(.86f))
-            face(listOf(p[4],p[5],p[6],p[7]),c.color.shade(1.12f))
-        }
+        drawPath(path,color)
+    }
+    val radians = angle*PI.toFloat()/180f
+    val ca=cos(radians); val sa=sin(radians)
+    val showX = ca+sa > 0
+    val showY = ca-sa > 0
+    val ordered = cubes.sortedWith(compareBy<Voxel> { if (showY) it.layer else 0 }.thenBy {
+        val x=it.x+it.w/2; val y=it.y+it.d/2
+        x*(ca+sa)+y*(ca-sa)+(it.z+it.h/2)*.7f
+    })
+    ordered.forEach { c ->
+        val p=c.corners(angle)
+        if (showX) face(listOf(p[1],p[2],p[6],p[5]),c.color.shade(.72f))
+        else face(listOf(p[0],p[3],p[7],p[4]),c.color.shade(.80f))
+        if (showY) face(listOf(p[2],p[3],p[7],p[6]),c.color)
+        else face(listOf(p[0],p[1],p[5],p[4]),c.color.shade(.86f))
+        face(listOf(p[4],p[5],p[6],p[7]),c.color.shade(1.12f))
     }
 }

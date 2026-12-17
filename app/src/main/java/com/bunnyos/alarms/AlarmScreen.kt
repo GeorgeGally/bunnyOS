@@ -99,6 +99,7 @@ private fun PrimaryAction(label: String, onClick: () -> Unit, modifier: Modifier
 @Composable
 private fun RoundScreen(
     title: String, onBack: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, hero: Boolean = false,
+    center: (@Composable () -> Unit)? = null,
     footer: @Composable () -> Unit, content: @Composable BoxScope.() -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -111,7 +112,8 @@ private fun RoundScreen(
             Row(Modifier.width(140.dp).height(if (hero) 32.dp else 40.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center) {
                 if (onBack == null) Spacer(Modifier.width(44.dp)) else IconButton("Back", "back", onBack)
-                AlarmText(title, 12, muted, Modifier.weight(1f))
+                if (center != null) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
+                else AlarmText(title, 13, alarmInk, Modifier.weight(1f))
                 if (onDelete == null) Spacer(Modifier.width(44.dp)) else IconButton("Delete alarm", "delete", onDelete)
             }
             Box(Modifier.width(contentWidth).weight(1f), contentAlignment = Alignment.Center, content = content)
@@ -233,7 +235,7 @@ internal fun AlarmScreen(
             if (alarms.isEmpty()) BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
                 val bunnySize=(maxHeight-29.dp).coerceAtMost(94.dp)
                 Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                    AlarmBunny(Modifier.size(bunnySize),waking=true)
+                    AlarmClockHero(Modifier.size(bunnySize))
                     Spacer(Modifier.height(3.dp))
                     AlarmText("No alarms yet",14)
                 }
@@ -246,7 +248,7 @@ internal fun AlarmScreen(
                     Spacer(Modifier.height(4.dp))
                     alarms.forEach { alarm ->
                         val active=alarm.enabled || alarm.snoozedUntil > System.currentTimeMillis()
-                        val schedule=if(alarm.snoozedUntil > System.currentTimeMillis()) "Snoozed · 5 min" else alarm.repeatText
+                        val schedule=if(alarm.snoozedUntil > System.currentTimeMillis()) "Snoozed · 5 min" else if(alarm.days.isEmpty() && alarm.enabled) alarm.ringsText(java.time.Instant.now(), java.time.ZoneId.systemDefault()).removePrefix("Rings ").replaceFirstChar(Char::uppercase) else alarm.repeatText
                         Row(Modifier.fillMaxWidth().height(rowHeight).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                                 .clickable(role=Role.Button) { edit(alarm) }
@@ -266,12 +268,13 @@ internal fun AlarmScreen(
         }
 
         "edit" -> RoundScreen("Alarm", onBack = { back() },
+            center = { AlarmClockHero(Modifier.size(40.dp).offset(y = 3.dp), hour = hour, minute = minute) },
             onDelete = if (alarms.any { it.id == editingId }) ({ page = "delete" }) else null,
             footer = { PrimaryAction("Save", { persist(draft) }, Modifier.width(112.dp)) }) {
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val compact = maxHeight < 110.dp
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement=Arrangement.spacedBy(if(compact) 4.dp else 8.dp)) {
-                    Box(Modifier.width(if(compact) 140.dp else 152.dp).height(if (compact) 34.dp else 48.dp)
+                val compact = maxHeight < 100.dp
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement=Arrangement.spacedBy(if(compact) 3.dp else 4.dp)) {
+                    Box(Modifier.width(if(compact) 130.dp else 140.dp).height(if (compact) 34.dp else 40.dp)
                         .clickable(role = Role.Button) { page = "time" }
                         .semantics { contentDescription = "Change time, ${draft.timeText}" }, contentAlignment = Alignment.Center) {
                         AlarmDigits(draft.timeText, Modifier.fillMaxSize())
@@ -280,6 +283,7 @@ internal fun AlarmScreen(
                         AlarmSetting("Sound", shortSound, compact) { auditionName = soundName; page = "sound" }
                         AlarmSetting("Repeat", repeatLabel, compact) { page = "days" }
                     }
+                    if (!compact) AlarmText(draft.ringsText(java.time.Instant.now(), java.time.ZoneId.systemDefault()), 12, alarmInk, Modifier.offset(y = (-2).dp))
                 }
             }
         }
@@ -356,7 +360,7 @@ internal fun AlarmScreen(
             footer = { PrimaryAction("Delete", { store.delete(draft.id); revision++; page = "list" }, Modifier.width(96.dp)) }) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AlarmDigits(draft.timeText, Modifier.fillMaxWidth().height(46.dp))
-                AlarmText("Remove this alarm?", 12, muted)
+                AlarmText("Remove this alarm?", 13, alarmInk)
             }
         }
     }
@@ -404,7 +408,7 @@ internal fun AlarmRingingScreen(alarm: Alarm, onSnooze: () -> Unit, onDismiss: (
                 MouldedSurface(false, Modifier.fillMaxSize())
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     AlarmText("Snooze", 11)
-                    AlarmText("5 min", 8, muted)
+                    AlarmText("5 min", 10, muted)
                 }
             }
             PrimaryAction("I'm up!", onDismiss, Modifier.width(72.dp))
@@ -415,7 +419,7 @@ internal fun AlarmRingingScreen(alarm: Alarm, onSnooze: () -> Unit, onDismiss: (
             val digitHeight = if (compact) 28.dp else 36.dp
             val characterSize = (maxHeight - digitHeight - 2.dp).coerceAtMost(128.dp)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                AlarmCharacter(alarm.sound, true, Modifier.size(characterSize))
+                AlarmClockHero(Modifier.size(characterSize), ringing = true, hour = alarm.hour, minute = alarm.minute)
                 AlarmDigits(alarm.timeText, Modifier.width(142.dp).height(digitHeight))
             }
         }

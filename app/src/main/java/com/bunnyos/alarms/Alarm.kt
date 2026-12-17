@@ -45,4 +45,18 @@ data class Alarm(
             .map { it.atTime(LocalTime.of(hour, minute)).atZone(zone).toInstant() }
             .first { it > now }
     }
+
+    /** When this alarm next rings, in words the captain can check against the clock: "Rings in 2 min", "Rings tomorrow 22:05". */
+    fun ringsText(now: Instant, zone: ZoneId): String {
+        val next = nextOccurrence(now, zone) ?: return "Off"
+        val minutes = ((next.toEpochMilli() - now.toEpochMilli() + 59_999) / 60_000).toInt().coerceAtLeast(1)
+        val day = (next.atZone(zone).toLocalDate().toEpochDay() - now.atZone(zone).toLocalDate().toEpochDay()).toInt()
+        return when {
+            minutes < 60 -> "Rings in $minutes min"
+            day == 0 && minutes < 600 -> "Rings in ${minutes / 60} h ${minutes % 60} min"
+            day == 0 -> "Rings today"
+            day == 1 -> "Rings tomorrow"
+            else -> "Rings " + next.atZone(zone).dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase)
+        }
+    }
 }

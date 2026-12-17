@@ -62,6 +62,7 @@ class AlarmPlaybackService : Service() {
             .setContentText(alarm.sound.title).setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true)
             .setContentIntent(open)
+            .setFullScreenIntent(open, true)
             .addAction(Notification.Action.Builder(null, "Snooze 5 min", action(SNOOZE, id)).build())
             .addAction(Notification.Action.Builder(null, "I'm up!", action(DISMISS, id)).build())
             .build()
@@ -71,6 +72,11 @@ class AlarmPlaybackService : Service() {
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bunnyOS:alarm").apply {
             acquire(MAX_RING_MILLIS + 10_000)
         }
+        // lift the watch out of doze / always-on so the ring screen is actually seen
+        @Suppress("DEPRECATION")
+        getSystemService(PowerManager::class.java).newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "bunnyOS:alarm-screen"
+        ).acquire(15_000)
         player = alarmPlayer(this, alarm.sound, true).apply {
             setVolume(0.7f, 0.7f)
             setWakeMode(this@AlarmPlaybackService, PowerManager.PARTIAL_WAKE_LOCK)
@@ -79,6 +85,12 @@ class AlarmPlaybackService : Service() {
         }
         vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 200, 160, 200, 2200), 0),
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+        // the full-screen intent only wakes a sleeping screen; when the watch is awake, bring the ring screen up ourselves
+        runCatching {
+            val options = ActivityOptions.makeBasic()
+            if (Build.VERSION.SDK_INT >= 34) options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            open.send(this, 0, null, null, null, null, options.toBundle())
+        }
         handler.removeCallbacks(timeout)
         handler.postDelayed(timeout, MAX_RING_MILLIS)
         return START_NOT_STICKY
