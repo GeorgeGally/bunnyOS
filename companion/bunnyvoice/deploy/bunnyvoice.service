@@ -22,7 +22,9 @@ ProtectKernelTunables=true
 ProtectControlGroups=true
 LockPersonality=true
 RestrictSUIDSGID=true
-# Nothing is written to disk; no ReadWritePaths on purpose.
+StateDirectory=bunnyvoice
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/bunnyvoice
 MemoryMax=256M
 CPUQuota=100%
 TasksMax=64

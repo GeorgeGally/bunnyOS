@@ -5,7 +5,8 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 ## Status and safety
 
 - Built at the owner's request for a simple cloud brain without waiting for OpenAI Zero Data Retention (ZDR) approval. `docs/specs/2026-12-17-bunnyvoice.md` requires ZDR approval before child traffic. **That gate is not met by this service.** Treat it as adult and family-pilot only until ZDR is verified or the owner accepts the risk in writing.
-- Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no names, device ids, tokens, IPs or timestamps sent upstream, moderation on input and reply, fixed child-safe system prompt, nothing written to disk, logs carry no content.
+- Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no names, device ids, tokens, IPs or timestamps sent upstream, moderation on input and reply, fixed child-safe system prompt, logs carry no content.
+- **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. Nothing else is written to disk.
 - OpenAI may still retain abuse-monitoring data under default terms. `store:false` does not equal ZDR.
 - Fail closed: moderation or provider failure returns a canned fallback with `fallback:true`, never the raw model text.
 - Not verified: no real OpenAI call has been made. First deploy needs an adult smoke test.
@@ -34,6 +35,28 @@ curl -s -X POST http://127.0.0.1:8789/v1/talk \
 curl -s http://127.0.0.1:8789/healthz
 ```
 
+## Conversation copy for the parent
+
+- Where: `/var/lib/bunnyvoice/conversations.sqlite` (dir mode 0700, owned by `bunnyvoice`). One row per turn.
+- What is stored per turn: time, friend id, child text, reply text, mood, whether moderation flagged it, whether the reply was replaced by the kind redirect, whether the provider failed (fallback). Content fields are sealed with AES-256-GCM (row id as AAD) using the key in `BUNNYVOICE_DATA_KEY_FILE` (64 hex chars, like BunnyTalk's `BUNNY_KEY`). Only id, time and the flagged bit are plaintext. `secure_delete` is on.
+- If a turn cannot be stored, the child gets the canned fallback, not a model reply.
+- Retention: 90 days by default, purged hourly, at start and on every read. Change with `PUT /v1/parent/retention {"days":N}` (1–365). Back up the data key separately: without it the copy is unreadable.
+- Not stored: the original text of a reply that moderation replaced, prior-turn context (each turn is stored on its own), tokens, IPs, device ids.
+- Parent endpoints use a separate bearer token (`BUNNYVOICE_PARENT_TOKEN_FILE`, must differ from the child token). The child token gets 401 on every `/v1/parent/*` route and the parent token cannot call `/v1/talk`.
+
+| Route | Result |
+|---|---|
+| `GET /v1/parent/conversations?since=<ms>&limit=<1-200>` | `{conversations:[...],retentionDays}` newest first |
+| `GET /v1/parent/flagged?since=&limit=` | Same, flagged or replaced turns only |
+| `DELETE /v1/parent/conversations/<id>` | `{ok:true}` or 404 |
+| `GET` / `PUT /v1/parent/retention` | `{days}` |
+
+A turn is `{id,created,friend,child,reply,mood,flagged,replaced,fallback}`.
+
+**How the parent reads it:** BunnyTalk's parent web app has a Friend chats tab (speech bubble icon, between Talk and Settings). It lists chats newest first, flagged ones marked, with All and Flagged filters and tap-twice delete. BunnyTalk reads the gateway server to server over loopback with the parent token, so the parent token never reaches a browser. Set `BUNNYVOICE_GATEWAY_URL` and `BUNNYVOICE_PARENT_TOKEN_FILE` in BunnyTalk's `production.env` (the same parent token file contents as the gateway, readable by the `bunnytalk` user). Without them the tab shows "Friend chats are not connected".
+
+Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/talk` and `/healthz`.
+
 ## Environment
 
 | Variable | Default | Meaning |
@@ -41,6 +64,9 @@ curl -s http://127.0.0.1:8789/healthz
 | `PORT` | `8789` | Listens on 127.0.0.1 only |
 | `BUNNYVOICE_PROVIDER` | `mock` | `mock` or `openai` |
 | `BUNNYVOICE_TOKEN_FILE` | required | File with bearer token(s), one per line. Compared in constant time |
+| `BUNNYVOICE_PARENT_TOKEN_FILE` | required | Parent token file. Must differ from the child token |
+| `BUNNYVOICE_DATA_KEY_FILE` | required | 64 hex chars, `head -c 32 /dev/urandom \| xxd -p -c 64` |
+| `BUNNYVOICE_DATA_DIR` | `/var/lib/bunnyvoice` | Encrypted database location |
 | `BUNNYVOICE_OPENAI_KEY_FILE` | required for openai | File with the API key. Never read from env text, never logged |
 | `BUNNYVOICE_MODEL` | none | Required for openai. Set from the project's allowed model list. The placeholder `SET-BUNNYVOICE_MODEL-FROM-ALLOWED-LIST` is refused |
 | `BUNNYVOICE_MODERATION_MODEL` | `omni-moderation-latest` | Moderation model |
@@ -57,24 +83,25 @@ Provider calls: 8 s timeout, one retry on timeout, network error, 429 or 5xx.
 cd companion/bunnyvoice && node --test gateway.test.mjs
 ```
 
-No network, no key, no install. A fake OpenAI HTTP server covers auth, rate limit, daily cap, input and reply caps, redaction in logs and errors, moderation block (input and reply), retry, timeout, fallback, and the exact request shape sent upstream.
+No network, no key, no install. A fake OpenAI HTTP server covers auth, rate limit, daily cap, input and reply caps, redaction in logs and errors, moderation block (input and reply), encryption at rest, parent auth (child token rejected), delete, retention purge, store failure, retry, timeout, fallback, and the exact request shape sent upstream.
 
 Local smoke with the mock provider:
 
 ```sh
-umask 077; echo smoke-token > /tmp/bv-token
-BUNNYVOICE_TOKEN_FILE=/tmp/bv-token node main.mjs &
+umask 077; echo smoke-token > /tmp/bv-token; echo parent-smoke > /tmp/bv-parent; head -c 32 /dev/urandom | xxd -p -c 64 > /tmp/bv-key
+BUNNYVOICE_TOKEN_FILE=/tmp/bv-token BUNNYVOICE_PARENT_TOKEN_FILE=/tmp/bv-parent BUNNYVOICE_DATA_KEY_FILE=/tmp/bv-key BUNNYVOICE_DATA_DIR=/tmp/bv-data node main.mjs &
 curl -s -X POST 127.0.0.1:8789/v1/talk -H 'authorization: Bearer smoke-token' -d '{"text":"hello","friend":"sprout"}'
 ```
 
 ## Deploy runbook (owner or Firstmate)
 
 1. `useradd --system --no-create-home --shell /usr/sbin/nologin bunnyvoice`
-2. Copy `main.mjs gateway.mjs providers.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
+2. Copy `main.mjs gateway.mjs providers.mjs store.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
 3. `install -d -m 0750 -o root -g bunnyvoice /etc/bunnyvoice`
 4. The key currently lives at `/root/secrets/bunnyvoice-openai-key`. Copy it root-only:
    `install -m 0640 -o root -g bunnyvoice /root/secrets/bunnyvoice-openai-key /etc/bunnyvoice/openai-key`
-5. Make a token: `head -c 32 /dev/urandom | base64 | tr -d '\n' | install -m 0640 -o root -g bunnyvoice /dev/stdin /etc/bunnyvoice/token`
+5. Make the child token, parent token and data key: `head -c 32 /dev/urandom | base64 | tr -d '\n' | install -m 0640 -o root -g bunnyvoice /dev/stdin /etc/bunnyvoice/token`
+   Parent token and key: same pattern into `/etc/bunnyvoice/parent-token` and `/etc/bunnyvoice/data-key` (`head -c 32 /dev/urandom | xxd -p -c 64`). Copy the parent token root-only to `/etc/bunnytalk/bunnyvoice-parent-token` (`root:bunnytalk 0640`) and set the two BunnyTalk env lines from its `production.env.example`.
 6. `install -m 0640 -o root -g bunnyvoice deploy/production.env.example /etc/bunnyvoice/production.env`, then set `BUNNYVOICE_MODEL`.
 7. `install -m 0644 deploy/bunnyvoice.service /etc/systemd/system/`, `systemctl daemon-reload`, `systemctl enable --now bunnyvoice`.
 8. Caddy: add `deploy/Caddyfile.example` (host `bunnyvoice.example.invalid`, same pattern as BunnyTalk), reload Caddy. Keep body logging off.

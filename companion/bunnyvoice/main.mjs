@@ -1,4 +1,7 @@
 import fs from 'node:fs';
+import { mkdirSync, chmodSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createStore } from './store.mjs';
 import { createGateway } from './gateway.mjs';
 import { mockProvider, openaiProvider, MODEL_PLACEHOLDER } from './providers.mjs';
 
@@ -16,6 +19,20 @@ const tokens = readSecret(env.BUNNYVOICE_TOKEN_FILE, 'BUNNYVOICE_TOKEN_FILE')
   .split('\n')
   .map((s) => s.trim())
   .filter(Boolean);
+
+const parentTokens = readSecret(env.BUNNYVOICE_PARENT_TOKEN_FILE, 'BUNNYVOICE_PARENT_TOKEN_FILE')
+  .split('\n')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const dataKey = readSecret(env.BUNNYVOICE_DATA_KEY_FILE, 'BUNNYVOICE_DATA_KEY_FILE');
+if (!/^[a-f0-9]{64}$/.test(dataKey)) throw new Error('BUNNYVOICE_DATA_KEY_FILE must hold 64 hex characters');
+const dataDir = resolve(env.BUNNYVOICE_DATA_DIR || '/var/lib/bunnyvoice');
+mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+chmodSync(dataDir, 0o700);
+const store = createStore({ dbPath: resolve(dataDir, 'conversations.sqlite'), key: Buffer.from(dataKey, 'hex') });
+store.purge();
+setInterval(() => store.purge(), 3600000).unref();
 
 const kind = env.BUNNYVOICE_PROVIDER || 'mock';
 let provider;
@@ -37,6 +54,8 @@ if (kind === 'mock') {
 
 const server = createGateway({
   tokens,
+  parentTokens,
+  store,
   provider,
   rateLimitPerMin: num(env.BUNNYVOICE_RATE_PER_MIN, 20),
   dailyCap: num(env.BUNNYVOICE_DAILY_CAP, 300),

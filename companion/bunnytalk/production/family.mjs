@@ -29,7 +29,7 @@ export function validateSubscription(s){
   for(const [k,n] of [['p256dh',65],['auth',16]])if(typeof s.keys?.[k]!=='string'||! /^[A-Za-z0-9_-]+={0,2}$/.test(s.keys[k])||Buffer.from(s.keys[k],'base64url').length!==n)throw err(400,'invalid_subscription');
   return {endpoint:u.href,keys:{p256dh:s.keys.p256dh,auth:s.keys.auth}};
 }
-export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vapidPublic='',now=Date.now,autoWorker=true}={}){
+export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vapidPublic='',now=Date.now,autoWorker=true,friendChats=null}={}){
   if(!Buffer.isBuffer(key)||key.length!==32)throw Error('32-byte encryption key required');
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin||site.username||site.password)throw Error('HTTPS origin required');
   if(typeof normalize!=='function'||typeof deliver!=='function')throw Error('explicit audio and push adapters required');
@@ -137,6 +137,16 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
       const {code}=await json(req),r=pairAuthorize(code);if(r.wrong)throw err(r.locked?423:403,r.locked?'pairing_locked':'invalid_code');return write(res,200,{ok:true});
     }
     if(method==='POST'&&p==='/api/v1/invites'){if(!parent(m))throw err(403,'parent_only');limit('invite:'+d.id,10,DAY);const {member}=await json(req);return write(res,201,{code:invite(member),expires:now()+15*60000});}
+    if(p.startsWith('/api/v1/friend-chats')){
+      if(!parent(m))throw err(403,'parent_only');if(!friendChats)throw err(503,'friend_chats_unavailable');limit('chats:'+d.id,120,60000);
+      let path,gm='GET';
+      if(p==='/api/v1/friend-chats'&&method==='GET')path=u.searchParams.get('flagged')==='1'?'/v1/parent/flagged?limit=100':'/v1/parent/conversations?limit=100';
+      else{const x=/^\/api\/v1\/friend-chats\/([0-9a-f-]{36})$/.exec(p);if(!x||method!=='DELETE')throw err(404,'not_found');path='/v1/parent/conversations/'+x[1];gm='DELETE';}
+      let r;try{r=await friendChats(gm,path);}catch{throw err(502,'friend_chats_unavailable');}
+      if(r.status===404&&gm==='DELETE')throw err(404,'not_found');if(r.status!==200)throw err(502,'friend_chats_unavailable');
+      if(gm==='DELETE')return write(res,200,{ok:true});
+      return write(res,200,{conversations:(r.body.conversations||[]).map(c=>({id:c.id,created:c.created,friend:c.friend,child:c.child,reply:c.reply,mood:c.mood,flagged:!!c.flagged,replaced:!!c.replaced,fallback:!!c.fallback})),retentionDays:r.body.retentionDays});
+    }
     if(method==='GET'&&p==='/api/v1/devices'){if(!parent(m))throw err(403,'parent_only');return write(res,200,{devices:q('SELECT id,member,kind,expires,created,revoked,EXISTS(SELECT 1 FROM subscriptions WHERE device=devices.id) AS push FROM devices ORDER BY created DESC').all()});}
     if(method==='DELETE'&&p==='/api/v1/session'){revoke(d.id);return write(res,200,{ok:true},{'Set-Cookie':cookie('',0)});}
     const dev=p.match(/^\/api\/v1\/devices\/([a-f0-9-]+)$/);

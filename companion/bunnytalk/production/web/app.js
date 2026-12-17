@@ -71,9 +71,9 @@ function liveWake(){
   }
   if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
 }
-function signedOut(){epoch++;me=null;view='home';away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='BunnyTalk';pushOn=false;testSent=false;setupWarn='';watchCode='';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
+function signedOut(){epoch++;me=null;view='home';$('chats-panel').hidden=true;away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='BunnyTalk';pushOn=false;testSent=false;setupWarn='';watchCode='';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
-function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
+function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
   const info=await(await api('me')).json();if(info.member==='child')throw Error('Parent device only');
   epoch++;me=info;$('identity').textContent=displayName(info.member);setIco($('me-face').firstChild,faceOf(info.member));$('code-error').hidden=true;$('enroll-form').querySelector('input').removeAttribute('aria-invalid');$('enroll').hidden=true;$('family').hidden=false;$('nav').hidden=false;renderTabs();renderRecorder();renderSetup();
@@ -340,17 +340,41 @@ async function showDevices(){try{const {devices}=await(await api('devices')).jso
 const scrollAt={home:0,settings:0};
 function showView(next,fromPop=false){
   if(!me||next===view)return;
-  scrollAt[view]=window.scrollY;view=next;const on=next==='settings';
-  $('family').hidden=on;$('settings-panel').hidden=!on;renderTabs();
-  if(on){void showDevices();void reconcilePush();if(!fromPop)try{history.pushState({view:'settings'},'');}catch{}}
+  scrollAt[view]=window.scrollY;view=next;
+  $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';renderTabs();
+  if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
+  if(next==='settings'){void showDevices();void reconcilePush();}
+  if(next==='chats')void showChats();
   window.scrollTo(0,scrollAt[next]||0);
-  if(!on)void sync();
+  if(next==='home')void sync();
 }
-const closeSettings=()=>{if(history.state?.view==='settings')history.back();else showView('home');};
+const closeOverlay=()=>{if(history.state?.view===view)history.back();else showView('home');};
 $('settings').onclick=()=>{if(view!=='settings')showView('settings');};
-$('tab-talk').onclick=()=>{if(view==='settings')closeSettings();else window.scrollTo({top:0,behavior:reduced.matches?'auto':'smooth'});};
-window.addEventListener('popstate',()=>showView(history.state?.view==='settings'?'settings':'home',true));
-try{history.replaceState(null,'');}catch{}
+$('tab-chats').onclick=()=>{if(view!=='chats')showView('chats');};
+$('tab-talk').onclick=()=>{if(view!=='home')closeOverlay();else window.scrollTo({top:0,behavior:reduced.matches?'auto':'smooth'});};
+window.addEventListener('popstate',()=>showView(['settings','chats'].includes(history.state?.view)?history.state.view:'home',true));
+let chatsFlagged=false;
+const chatTime=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+async function showChats(){
+  const box=$('chats'),e=epoch;
+  try{
+    const {conversations}=await(await api('friend-chats'+(chatsFlagged?'?flagged=1':''))).json();if(e!==epoch)return;
+    if(!conversations.length){box.replaceChildren(mk('p','empty-note',chatsFlagged?'Nothing flagged':'No chats yet'));return;}
+    box.replaceChildren(...conversations.map(c=>{
+      const a=mk('article','chat'+(c.flagged?' flagged':''));
+      const head=mk('div','chat-head');head.append(mk('span','chat-time',chatTime(c.created)));
+      if(c.flagged)head.append(mk('span','chat-flag','Flagged'));
+      else if(c.fallback)head.append(mk('span','chat-note','No reply'));
+      const rm=mk('button','del');rm.setAttribute('aria-label','Delete this chat');rm.append(ico('i-trash',22));
+      armed(rm,async()=>{try{await api('friend-chats/'+c.id,{method:'DELETE'});await showChats();}catch(x){status(x.message);}});
+      head.append(rm);
+      const you=mk('p','chat-line');you.append(mk('b',null,'Child'),document.createTextNode(c.child));
+      const fr=mk('p','chat-line');fr.append(mk('b',null,'Friend'),document.createTextNode(c.reply));
+      a.append(head,you,fr);return a;
+    }));
+  }catch(x){if(e===epoch)box.replaceChildren(mk('p','empty-note',x.message==='friend_chats_unavailable'||x.message==='http_503'?'Friend chats are not connected':'Could not load chats'));}
+}
+for(const [id,f] of [['chats-all',false],['chats-flagged',true]])$(id).onclick=()=>{chatsFlagged=f;$('chats-all').setAttribute('aria-pressed',String(!f));$('chats-flagged').setAttribute('aria-pressed',String(f));void showChats();};
 document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const code=await makeInvite(b.dataset.invite);$('invite').textContent=code;status('Code ready. Tap it to copy.');}catch(e){status(e.message);}});
 $('invite').onclick=async()=>{const t=$('invite').textContent;if(!t)return;try{await navigator.clipboard.writeText(t);status('Copied');}catch{}};
 const enrollError=x=>{

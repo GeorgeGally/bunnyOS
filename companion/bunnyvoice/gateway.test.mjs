@@ -3,9 +3,15 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createGateway, FALLBACK_REPLY, REDIRECT_REPLY } from './gateway.mjs';
 import { mockProvider, openaiProvider } from './providers.mjs';
+import { createStore } from './store.mjs';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const TOKEN = 'test-token-aaaaaaaaaaaaaaaa';
 const KEY = 'sk-test-secret-key-zzzz';
+const PARENT = 'parent-token-bbbbbbbbbbbb';
 const SENTENCE = 'purple umbrella marmalade';
 
 function listen(server) {
@@ -41,7 +47,8 @@ async function setup({ provider, handlers, gw = {}, openai = {} } = {}) {
     fake = await fakeOpenAI(handlers);
     provider = openaiProvider({ apiKey: KEY, model: 'test-model', moderationModel: 'test-mod', baseUrl: `http://127.0.0.1:${fake.port}`, ...openai });
   }
-  const server = createGateway({ tokens: [TOKEN], provider, log: (o) => logs.push(JSON.stringify(o)), ...gw });
+  const store = gw.store || createStore({ key: randomBytes(32), now: gw.now });
+  const server = createGateway({ tokens: [TOKEN], parentTokens: [PARENT], store, provider, log: (o) => logs.push(JSON.stringify(o)), ...gw });
   const port = await listen(server);
   const call = (body, { token = TOKEN, raw } = {}) =>
     fetch(`http://127.0.0.1:${port}/v1/talk`, {
@@ -49,7 +56,9 @@ async function setup({ provider, handlers, gw = {}, openai = {} } = {}) {
       headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: raw ?? JSON.stringify(body),
     });
-  return { call, logs, fake, port, close: () => { server.closeAllConnections(); server.close(); fake?.close(); } };
+  const parent = (path, { token = PARENT, method = 'GET', body } = {}) =>
+    fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { call, parent, store, logs, fake, port, close: () => { server.closeAllConnections(); server.close(); fake?.close(); } };
 }
 
 const ok = { text: SENTENCE, friend: 'sprout' };
@@ -239,5 +248,135 @@ test('mock moderation blocks keyword', async () => {
   const s = await setup({ provider: mockProvider() });
   const j = await (await s.call({ ...ok, text: 'blocked-test-word' })).json();
   assert.deepEqual(j, { text: REDIRECT_REPLY, mood: 'idle' });
+  s.close();
+});
+
+// ---- parent copy ----
+
+test('conversation stored; parent reads newest first with flagged marked', async () => {
+  let t = 1_000_000_000_000;
+  const s = await setup({ provider: mockProvider(), gw: { now: () => t, rateLimitPerMin: 100 } });
+  await s.call({ ...ok, text: 'first sentence' }); t += 1000;
+  await s.call({ ...ok, text: 'blocked-test-word please' }); t += 1000;
+  await s.call({ ...ok, text: 'third sentence' });
+  const r = await s.parent('/v1/parent/conversations');
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.deepEqual(j.conversations.map((c) => c.child), ['third sentence', 'blocked-test-word please', 'first sentence']);
+  const c = j.conversations[1];
+  assert.equal(c.flagged, true);
+  assert.equal(c.replaced, true);
+  assert.equal(c.reply, REDIRECT_REPLY);
+  assert.equal(c.friend, 'sprout');
+  assert.equal(j.conversations[0].flagged, false);
+  assert.equal(j.retentionDays, 90);
+  const f = await (await s.parent('/v1/parent/flagged')).json();
+  assert.deepEqual(f.conversations.map((x) => x.child), ['blocked-test-word please']);
+  const since = await (await s.parent(`/v1/parent/conversations?since=${t - 500}`)).json();
+  assert.equal(since.conversations.length, 1);
+  assert.equal((await s.parent('/v1/parent/conversations?since=abc')).status, 400);
+  s.close();
+});
+
+test('fallback turns are stored with the fallback flag', async () => {
+  const s = await setup({ handlers: { responses: () => ({ status: 500, body: {} }) } });
+  await s.call(ok);
+  const j = await (await s.parent('/v1/parent/conversations')).json();
+  assert.equal(j.conversations[0].fallback, true);
+  assert.equal(j.conversations[0].child, SENTENCE);
+  s.close();
+});
+
+test('child token cannot read conversations; parent token cannot talk', async () => {
+  const s = await setup({ provider: mockProvider() });
+  await s.call(ok);
+  for (const p of ['/v1/parent/conversations', '/v1/parent/flagged', '/v1/parent/retention']) {
+    assert.equal((await s.parent(p, { token: TOKEN })).status, 401, p);
+    assert.equal((await s.parent(p, { token: null })).status, 401, p);
+    assert.equal((await s.parent(p, { token: 'nope' })).status, 401, p);
+  }
+  const id = (await (await s.parent('/v1/parent/conversations')).json()).conversations[0].id;
+  assert.equal((await s.parent(`/v1/parent/conversations/${id}`, { token: TOKEN, method: 'DELETE' })).status, 401);
+  assert.equal((await s.parent('/v1/parent/retention', { token: TOKEN, method: 'PUT', body: { days: 1 } })).status, 401);
+  assert.equal((await s.call(ok, { token: PARENT })).status, 401);
+  assert.throws(() => createGateway({ tokens: ['same'], parentTokens: ['same'], store: s.store, provider: mockProvider() }));
+  s.close();
+});
+
+test('parent delete removes one turn', async () => {
+  const s = await setup({ provider: mockProvider(), gw: { rateLimitPerMin: 100 } });
+  await s.call({ ...ok, text: 'one' });
+  await s.call({ ...ok, text: 'two' });
+  const list = (await (await s.parent('/v1/parent/conversations')).json()).conversations;
+  const gone = list.find((c) => c.child === 'one').id;
+  assert.equal((await s.parent(`/v1/parent/conversations/${gone}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await s.parent(`/v1/parent/conversations/${gone}`, { method: 'DELETE' })).status, 404);
+  assert.equal((await s.parent('/v1/parent/conversations/not-an-id', { method: 'DELETE' })).status, 404);
+  const rest = (await (await s.parent('/v1/parent/conversations')).json()).conversations;
+  assert.deepEqual(rest.map((c) => c.child), ['two']);
+  s.close();
+});
+
+test('retention purge: default 90 days, setting changes it', async () => {
+  let t = Date.UTC(2026, 11, 17);
+  const s = await setup({ provider: mockProvider(), gw: { now: () => t, rateLimitPerMin: 100, dailyCap: 1000 } });
+  await s.call({ ...ok, text: 'old turn' });
+  t += 60 * 86400000;
+  await s.call({ ...ok, text: 'mid turn' });
+  t += 31 * 86400000; // old = 91 days, mid = 31 days
+  let j = await (await s.parent('/v1/parent/conversations')).json();
+  assert.deepEqual(j.conversations.map((c) => c.child), ['mid turn']);
+  assert.equal((await s.parent('/v1/parent/retention', { method: 'PUT', body: { days: 7 } })).status, 200);
+  assert.equal((await (await s.parent('/v1/parent/retention')).json()).days, 7);
+  j = await (await s.parent('/v1/parent/conversations')).json();
+  assert.equal(j.conversations.length, 0);
+  for (const bad of [0, 400, 1.5, 'x', null]) assert.equal((await s.parent('/v1/parent/retention', { method: 'PUT', body: { days: bad } })).status, 400);
+  s.close();
+});
+
+test('encrypted at rest: no plaintext in the database files; wrong key cannot read', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bv-'));
+  const dbPath = join(dir, 'c.sqlite');
+  const key = randomBytes(32);
+  const store = createStore({ dbPath, key });
+  const secretChild = 'zebra-marmalade-child-words';
+  const secretReply = 'quokka-reply-words';
+  const id = store.add({ friend: 'sprout', child: secretChild, reply: secretReply, mood: 'happy', flagged: false, replaced: false, fallback: false });
+  assert.equal(store.list()[0].child, secretChild);
+  store.close(); // checkpoints WAL
+  for (const f of readdirSync(dir)) {
+    const raw = readFileSync(join(dir, f)).toString('latin1');
+    assert.ok(!raw.includes(secretChild) && !raw.includes(secretReply) && !raw.includes('sprout'), f);
+  }
+  const other = createStore({ dbPath, key: randomBytes(32) });
+  assert.throws(() => other.list());
+  other.close();
+  // row id is bound as AAD: swapping ciphertext between rows fails
+  const again = createStore({ dbPath, key });
+  const id2 = again.add({ friend: 'sprout', child: 'two', reply: 'r', mood: 'idle' });
+  assert.notEqual(id, id2);
+  assert.equal(again.list().length, 2);
+  again.close();
+  rmSync(dir, { recursive: true });
+});
+
+test('store failure fails closed to fallback and leaks nothing', async () => {
+  const store = createStore({ key: randomBytes(32) });
+  store.add = () => { throw new Error('disk full ' + SENTENCE); };
+  const s = await setup({ provider: mockProvider(), gw: { store } });
+  const r = await s.call(ok);
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { text: FALLBACK_REPLY, mood: 'idle', fallback: true });
+  assert.ok(!s.logs.join('').includes(SENTENCE));
+  s.close();
+});
+
+test('parent endpoints do not log content and are rate limited', async () => {
+  const s = await setup({ provider: mockProvider(), gw: { parentRatePerMin: 3 } });
+  await s.call(ok);
+  for (let i = 0; i < 3; i++) await s.parent('/v1/parent/conversations');
+  assert.equal((await s.parent('/v1/parent/conversations')).status, 429);
+  const all = s.logs.join('\n');
+  assert.ok(!all.includes(SENTENCE) && !all.includes(PARENT));
   s.close();
 });

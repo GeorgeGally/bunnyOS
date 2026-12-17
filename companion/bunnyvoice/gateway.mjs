@@ -55,21 +55,60 @@ function validate(body) {
  * config: {tokens: string[], provider, rateLimitPerMin=20, dailyCap=300, now=Date.now, log=fn(obj)}
  * Logs carry only request id, latency, status, token counts, flags. Never content.
  */
-export function createGateway({ tokens, provider, rateLimitPerMin = 20, dailyCap = 300, now = Date.now, log = () => {} }) {
+export function createGateway({ tokens, parentTokens = [], store, provider, rateLimitPerMin = 20, dailyCap = 300, parentRatePerMin = 120, now = Date.now, log = () => {} }) {
+  if (!store) throw new Error('conversation store required');
   const tokenDigests = tokens.map(sha);
+  const parentDigests = parentTokens.map(sha);
+  if (tokens.some((t) => parentTokens.includes(t))) throw new Error('parent token must differ from child token');
+  const parentWindow = [];
   const windows = new Map(); // token index -> timestamps (ms)
   let day = '';
   let dayCount = 0;
 
-  function authenticate(header) {
+  function match(header, digests) {
     const m = /^Bearer (.+)$/.exec(header || '');
     if (!m) return -1;
     const d = sha(m[1]);
     let found = -1;
-    for (let i = 0; i < tokenDigests.length; i++) {
-      if (crypto.timingSafeEqual(d, tokenDigests[i]) && found < 0) found = i;
+    for (let i = 0; i < digests.length; i++) {
+      if (crypto.timingSafeEqual(d, digests[i]) && found < 0) found = i;
     }
     return found;
+  }
+  const authenticate = (h) => match(h, tokenDigests);
+
+  function parentRateOk() {
+    const t = now();
+    while (parentWindow.length && t - parentWindow[0] >= 60000) parentWindow.shift();
+    if (parentWindow.length >= parentRatePerMin) return false;
+    parentWindow.push(t);
+    return true;
+  }
+
+  async function parentRoute(req, url, query, reply) {
+    if (match(req.headers.authorization, parentDigests) < 0) return reply(401, { error: 'unauthorized' });
+    if (!parentRateOk()) return reply(429, { error: 'rate_limited' });
+    const m = req.method;
+    if (m === 'GET' && (url === '/v1/parent/conversations' || url === '/v1/parent/flagged')) {
+      const since = query.get('since');
+      if (since !== null && !/^\d{1,15}$/.test(since)) return reply(400, { error: 'bad_request' });
+      const limit = query.get('limit');
+      if (limit !== null && !/^\d{1,3}$/.test(limit)) return reply(400, { error: 'bad_request' });
+      const conversations = store.list({ since: since ? Number(since) : 0, limit: limit ? Number(limit) : 100, flaggedOnly: url.endsWith('/flagged') });
+      return reply(200, { conversations, retentionDays: store.retentionDays() });
+    }
+    const del = /^\/v1\/parent\/conversations\/([0-9a-f-]{36})$/.exec(url);
+    if (m === 'DELETE' && del) return store.remove(del[1]) ? reply(200, { ok: true }) : reply(404, { error: 'not_found' });
+    if (url === '/v1/parent/retention') {
+      if (m === 'GET') return reply(200, { days: store.retentionDays() });
+      if (m === 'PUT') {
+        let days;
+        try { days = JSON.parse(await readBody(req)).days; } catch (e) { if (e.code === 413) return reply(413, { error: 'too_large' }); }
+        try { store.setRetentionDays(days); } catch { return reply(400, { error: 'bad_request' }); }
+        return reply(200, { days });
+      }
+    }
+    return reply(404, { error: 'not_found' });
   }
 
   function rateOk(idx) {
@@ -122,7 +161,7 @@ export function createGateway({ tokens, provider, rateLimitPerMin = 20, dailyCap
     try {
       const all = [input.text, ...input.context.map((c) => c.text)].join('\n');
       if ((await provider.moderate(all)).flagged) {
-        return { ...base, text: REDIRECT_REPLY, mood: 'idle', fallback: false, moderated: true };
+        return { ...base, text: REDIRECT_REPLY, mood: 'idle', fallback: false, moderated: true, inputFlagged: true };
       }
       const out = await provider.generate(input);
       const reply = clampReply(out.text);
@@ -147,8 +186,10 @@ export function createGateway({ tokens, provider, rateLimitPerMin = 20, dailyCap
       send(res, s, obj);
     };
     try {
-      const url = (req.url || '').split('?')[0];
-      if (req.method === 'GET' && url === '/healthz') {
+      const [url, qs = ''] = (req.url || '').split('?');
+      if (url.startsWith('/v1/parent/')) {
+        await parentRoute(req, url, new URLSearchParams(qs), reply);
+      } else if (req.method === 'GET' && url === '/healthz') {
         reply(200, { ok: true });
       } else if (url === '/v1/talk') {
         if (req.method !== 'POST') {
@@ -170,7 +211,13 @@ export function createGateway({ tokens, provider, rateLimitPerMin = 20, dailyCap
             }
             if (parsed === null) reply(400, { error: 'bad_request' });
             else if (parsed) {
-              const r = await talk(parsed);
+              let r = await talk(parsed);
+              try {
+                store.add({ friend: parsed.friend, child: parsed.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback });
+              } catch {
+                // No copy for the parent means no reply: fail closed to the canned fallback.
+                r = { ...r, text: FALLBACK_REPLY, mood: 'idle', fallback: true, moderated: false };
+              }
               extra = { in: r.inputTokens, out: r.outputTokens, fallback: r.fallback, moderated: r.moderated };
               const out = { text: r.text, mood: r.mood };
               if (r.fallback) out.fallback = true;

@@ -177,3 +177,31 @@ test('gain math: targets -16 LUFS, caps boost, leaves silence alone',()=>{
  assert.equal(gainDb(rep('-inf')),0);
  assert.equal(gainDb(''),0);
 });
+
+test('friend chats: parent-only server-to-server proxy to the BunnyVoice gateway',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'chats-')),origin='https://127.0.0.1:18790',url='http://127.0.0.1:18790';
+ const calls=[];let mode='ok';
+ const friendChats=async(method,path)=>{calls.push([method,path]);if(mode==='down')throw Error('connect ECONNREFUSED secret-host');if(method==='DELETE')return {status:path.endsWith('11111111-1111-1111-1111-111111111111')?200:404,body:null};
+  return {status:200,body:{retentionDays:90,conversations:[{id:'11111111-1111-1111-1111-111111111111',created:5,friend:'sprout',child:'hello there',reply:'Hi!',mood:'happy',flagged:true,replaced:true,fallback:false,extra:'dropped'}]}};};
+ const mkApp=fc=>createFamily({dbPath:join(dir,'f'+Math.random()+'.sqlite'),key:randomBytes(32),origin,normalize,deliver:async()=>{},autoWorker:false,friendChats:fc});
+ let app=mkApp(friendChats);
+ await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18790,'127.0.0.1',r);});
+ const call=(path,auth={},opts={})=>fetch(url+'/api/v1/'+path,{...opts,headers:{Connection:'close',...auth,...opts.headers}});
+ const json=(method,data)=>({method,headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(data)});
+ const r0=await call('enroll',{},json('POST',{code:app.invite('parent-a'),kind:'pwa'}));const auth={Cookie:r0.headers.get('set-cookie').split(';')[0],Origin:origin};
+ assert.equal((await call('friend-chats')).status,401);
+ const list=await call('friend-chats',auth);assert.equal(list.status,200);
+ const j=await list.json();assert.equal(j.conversations[0].child,'hello there');assert.equal(j.conversations[0].flagged,true);assert.equal(j.conversations[0].extra,undefined);
+ await call('friend-chats?flagged=1',auth);
+ assert.deepEqual(calls.map(c=>c.join(' ')),['GET /v1/parent/conversations?limit=100','GET /v1/parent/flagged?limit=100']);
+ assert.equal((await call('friend-chats/11111111-1111-1111-1111-111111111111',auth,{method:'DELETE'})).status,200);
+ assert.equal((await call('friend-chats/22222222-2222-2222-2222-222222222222',auth,{method:'DELETE'})).status,404);
+ assert.equal((await call('friend-chats/not-an-id',auth,{method:'DELETE'})).status,404);
+ assert.equal((await call('friend-chats',auth,{method:'POST'})).status,404);
+ mode='down';const bad=await call('friend-chats',auth);assert.equal(bad.status,502);assert.ok(!(await bad.text()).includes('secret-host'));
+ await new Promise(r=>app.server.close(r));
+ app=mkApp(null);await new Promise(r=>app.server.listen(18790,'127.0.0.1',r));
+ const r1=await call('enroll',{},json('POST',{code:app.invite('parent-b'),kind:'pwa'}));
+ assert.equal((await call('friend-chats',{Cookie:r1.headers.get('set-cookie').split(';')[0],Origin:origin})).status,503);
+ await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true});
+});

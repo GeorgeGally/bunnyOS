@@ -1,7 +1,7 @@
 import {createFamily} from './family.mjs';
 import {normalize,pushAdapter,verifyDecoder} from './adapters.mjs';
 import {resolve} from 'node:path';
-import {mkdirSync,chmodSync} from 'node:fs';
+import {mkdirSync,chmodSync,readFileSync} from 'node:fs';
 const env=process.env;
 const dir=resolve(env.BUNNY_DATA||'./.production-data');
 if(!env.BUNNY_KEY||!/^[a-f0-9]{64}$/.test(env.BUNNY_KEY)||!env.BUNNY_ORIGIN)throw Error('BUNNY_KEY and HTTPS BUNNY_ORIGIN required');
@@ -11,7 +11,14 @@ const cli=['invite','backup','rotate-key','reset'].includes(command);
 if(command&&!cli)throw Error('Unknown command');
 if(!cli)await verifyDecoder();
 const deliver=cli?async()=>{throw Error('CLI')}:await pushAdapter(env);
-const {server,invite,backupTo,rotateKey,reset}=createFamily({dbPath:resolve(dir,'family.sqlite'),key:Buffer.from(env.BUNNY_KEY,'hex'),origin:env.BUNNY_ORIGIN,normalize,deliver,vapidPublic:env.VAPID_PUBLIC,autoWorker:!cli});
+// Friend chats: server-to-server reads from the BunnyVoice gateway with a separate parent token read from a file.
+let friendChats=null;
+if(env.BUNNYVOICE_GATEWAY_URL){
+  const base=new URL(env.BUNNYVOICE_GATEWAY_URL),token=readFileSync(env.BUNNYVOICE_PARENT_TOKEN_FILE||'','utf8').trim();
+  if(!token||!['http:','https:'].includes(base.protocol))throw Error('Invalid BunnyVoice gateway settings');
+  friendChats=async(method,path)=>{const r=await fetch(new URL(path,base),{method,headers:{authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(8000)});return {status:r.status,body:r.status===200?await r.json():null};};
+}
+const {server,invite,backupTo,rotateKey,reset}=createFamily({friendChats,dbPath:resolve(dir,'family.sqlite'),key:Buffer.from(env.BUNNY_KEY,'hex'),origin:env.BUNNY_ORIGIN,normalize,deliver,vapidPublic:env.VAPID_PUBLIC,autoWorker:!cli});
 if(cli){
   if(command==='invite')console.log(invite(process.argv[3]));
   if(command==='backup'){if(!process.argv[3])throw Error('Specify new backup file');backupTo(resolve(process.argv[3]));}
