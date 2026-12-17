@@ -1,0 +1,13 @@
+{
+  "name": "bunnyvoice-gateway",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node --test gateway.test.mjs"
+  },
+  "dependencies": {}
+}

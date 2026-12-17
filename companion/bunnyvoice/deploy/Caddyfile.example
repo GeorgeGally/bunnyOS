@@ -1,0 +1,7 @@
+bunnyvoice.example.invalid {
+    request_body {
+        max_size 16KB
+    }
+    # No access log of bodies; request bodies contain the child's words.
+    reverse_proxy 127.0.0.1:8789
+}

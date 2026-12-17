@@ -1,0 +1,33 @@
+[Unit]
+Description=BunnyVoice text gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bunnyvoice
+Group=bunnyvoice
+WorkingDirectory=/opt/bunnyvoice
+EnvironmentFile=/etc/bunnyvoice/production.env
+ExecStart=/usr/bin/node /opt/bunnyvoice/main.mjs
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+# Nothing is written to disk; no ReadWritePaths on purpose.
+MemoryMax=256M
+CPUQuota=100%
+TasksMax=64
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Logs go to the journal: request id, latency, status, token counts only.
+
+[Install]
+WantedBy=multi-user.target
