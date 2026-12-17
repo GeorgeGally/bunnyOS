@@ -15,10 +15,11 @@ if [[ "$ALL" == 1 ]]; then
   declare -a names=(bunny cat bear wolf cub calico pear sprout fox)
   for n in "${names[@]}"; do
     echo "[say-demo] $n"
-    say "Hello, I am $n. Shall we play a little game together?" "$n"
-    sleep $((PAUSE + 3))
+    line="Hello, I am $n. Shall we play a little game together?"
+    say "$line" "$n"
+    sleep $((PAUSE + 4 + ${#line} / 12))
   done
-  prev="$($ADB logcat -d -s MainActivity:I | tr -d '\r' | sed -n 's/.*say: friend was \([A-Z]*\).*/\1/p' | head -1)"
+  prev="$($ADB logcat -d -s bunnyOS.nav:I | tr -d '\r' | sed -n 's/.*say: friend was \([A-Z]*\).*/\1/p' | head -1)"
   if [[ -n "$prev" ]]; then echo "[say-demo] putting $prev back"; say "All done. I am back." "$prev"; fi
   exit 0
 fi
