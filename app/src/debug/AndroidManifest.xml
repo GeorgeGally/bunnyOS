@@ -10,6 +10,11 @@
             android:name=".weather.WeatherDemoActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- Debug-only: every friend's face states and visemes; see the class for its extras. -->
+        <activity
+            android:name=".friends.FaceLabActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <!-- Debug-only key probe: off until enabled with adb; see docs/design/hardware-keys.md. -->
         <service
             android:name=".keys.KeyProbeService"

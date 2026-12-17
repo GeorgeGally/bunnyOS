@@ -22,12 +22,12 @@ internal open class ToyParts {
     fun oval(
         x: Float, y: Float, z: Float, w: Float, h: Float, d: Float, color: Int,
         tilt: Float = 0f, rings: Int = 10, yaw: Float = 0f,
-    ) {
+    ): ToyMesh.Surface {
         val c = cos(tilt)
         val s = sin(tilt)
         val cy = cos(yaw)
         val sy = sin(yaw)
-        mesh.sweep(rings, rings * 2) { t, a, b ->
+        return mesh.sweep(rings, rings * 2) { t, a, b ->
             val u = w * sin(PI_F * t) * a
             val v = -h * cos(PI_F * t)
             val dx = c * u - s * v
@@ -41,13 +41,12 @@ internal open class ToyParts {
     fun cord(
         color: Int, radius: Float, rows: Int = 14, sides: Int = 8,
         path: (Float) -> Bend,
-    ) {
+    ): ToyMesh.Surface =
         mesh.sweep(rows, sides, castsShadow = false) { t, a, b ->
             val p = path(t)
             val r = radius * p.width
             Point(p.x + r * a * cos(p.tilt), p.y + r * a * sin(p.tilt), p.z + r * b, color)
         }
-    }
 
     data class Bend(val x: Float, val y: Float, val z: Float, val tilt: Float, val width: Float = 1f)
 }

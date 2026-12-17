@@ -1,5 +1,6 @@
 package com.bunnyos.friends
 
+import com.bunnyos.friends.face.FaceRig
 import kotlin.math.*
 
 internal fun mix(a: Int, b: Int, weight: Float): Int {
@@ -17,7 +18,7 @@ internal fun mix(a: Int, b: Int, weight: Float): Int {
  * parts like the cat's tail, then only turn and relight the vertices during a drag.
  */
 internal class ToyMesh(private val top: Float, private val bottom: Float) {
-    internal class Point(val x: Float, val y: Float, val z: Float, val color: Int) {
+    internal class Point(var x: Float, var y: Float, var z: Float, val color: Int) {
         var nx = 0f
         var ny = 0f
         var nz = 0f
@@ -71,28 +72,39 @@ internal class ToyMesh(private val top: Float, private val bottom: Float) {
         }
     }
 
-    private class Surface(val rows: Int, val sides: Int, val vertices: Array<Point>, val castsShadow: Boolean, val part: Int) {
+    internal class Surface(val rows: Int, val sides: Int, val vertices: Array<Point>, val castsShadow: Boolean, val part: Int) {
+        var visible = true
+
         fun at(i: Int, j: Int) = vertices[i * sides + j.mod(sides)]
+
+        /** Recompute after moving vertices. */
+        fun normals() {
+            for (i in 0..rows) for (j in 0 until sides) {
+                at(i, j).normal(at(max(0, i - 1), j), at(min(rows, i + 1), j), at(i, j - 1), at(i, j + 1))
+            }
+        }
     }
 
     private val surfaces = mutableListOf<Surface>()
     private val still = Rig()
 
+    /** The parts of the face that change shape; null until a model has one. */
+    var face: FaceRig? = null
+
+    fun surfaces(part: Int) = surfaces.filter { it.part == part }
+
     /** The bone that surfaces added from now on belong to. */
     var part = Part.BODY
 
-    fun sweep(rows: Int, sides: Int, castsShadow: Boolean = true, section: (t: Float, cosA: Float, sinA: Float) -> Point) {
+    fun sweep(rows: Int, sides: Int, castsShadow: Boolean = true, section: (t: Float, cosA: Float, sinA: Float) -> Point): Surface {
         val ring = Surface(rows, sides, Array((rows + 1) * sides) { index ->
             val angle = (index % sides) * (2f * PI.toFloat() / sides)
             val t = (index / sides / rows.toFloat()).coerceIn(.0001f, .9999f)
             section(t, cos(angle), sin(angle))
         }, castsShadow, part)
-        for (i in 0..rows) for (j in 0 until sides) {
-            val p = ring.at(i, j)
-            p.normal(ring.at(max(0, i - 1), j), ring.at(min(rows, i + 1), j),
-                ring.at(i, j - 1), ring.at(i, j + 1))
-        }
+        ring.normals()
         surfaces.add(ring)
+        return ring
     }
 
     /** Approximate each solid by an ellipsoid for soft contact shadows. Bake once so
@@ -160,6 +172,7 @@ internal class ToyMesh(private val top: Float, private val bottom: Float) {
 
     private fun draw(rig: Rig, size: Int, pixels: IntArray, depths: FloatArray, scale: Float, cx: Float, cy: Float) {
         for (surface in surfaces) {
+            if (!surface.visible) continue
             val o = surface.part * 12
             for (p in surface.vertices) p.project(rig.world, o, scale, cx, cy)
             for (i in 0 until surface.rows) for (j in 0 until surface.sides) {

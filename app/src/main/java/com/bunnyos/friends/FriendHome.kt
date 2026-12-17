@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.TiltEyes
+import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.location.rememberResumed
 import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,8 @@ import kotlin.math.roundToInt
 /** The friend outlives its page: it keeps its mood while you visit other apps. */
 internal object FriendWorld {
     val brain = FriendBrain()
+    /** What a voice drives; it also steps the brain. */
+    val face = FriendFaceController(brain)
     val tilt = TiltEyes()
 }
 
@@ -120,6 +123,7 @@ fun FriendHomePage(ctx: PageContext) {
 private fun FriendStage(running: Boolean) {
     val context = LocalContext.current
     val brain = FriendWorld.brain
+    val face = FriendWorld.face
     val tilt = FriendWorld.tilt
     val look = FriendStore.get(context).look
     val live = running && rememberResumed()
@@ -144,6 +148,7 @@ private fun FriendStage(running: Boolean) {
             suspend fun draw() {
                 val target = next
                 withContext(Dispatchers.Default) {
+                    face.shape(toy)
                     toy.render(rig, side, rgb, depth, FRAME_TOP, FRAME_BOTTOM)
                     bitmaps[target].setPixels(rgb, 0, side, 0, 0, side, side)
                 }
@@ -151,15 +156,15 @@ private fun FriendStage(running: Boolean) {
                 next = (next + 1) % BUFFERS
             }
             if (!live) {
-                brain.settle()
-                brain.apply(rig)
+                face.settle()
+                face.apply(rig)
                 draw()
                 return@LaunchedEffect
             }
             var lastNanos = 0L
             var clockAt = -1L
             while (true) {
-                val wait = when (brain.mood) {
+                val wait = when (face.mood) {
                     Mood.BUSY -> 0L
                     Mood.IDLE -> IDLE_GAP_MS
                     Mood.ASLEEP -> ASLEEP_GAP_MS
@@ -175,8 +180,8 @@ private fun FriendStage(running: Boolean) {
                 }
                 tilt.step(dt)
                 brain.tilt(tilt.x, tilt.y)
-                brain.update(dt)
-                brain.apply(rig)
+                face.update(dt * 1000f)
+                face.apply(rig)
                 hop = brain.hop
                 draw()
             }

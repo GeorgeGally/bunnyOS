@@ -1,6 +1,7 @@
 package com.bunnyos.friends
 
 import com.bunnyos.friends.ToyMesh.Point
+import com.bunnyos.friends.face.FaceRig
 import kotlin.math.*
 
 /** Original vinyl figures. The face, ears, feet and accessories all share the same depth buffer. */
@@ -14,6 +15,10 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     private val cub = look.animal == Animal.CUB
     private val sprout = look.animal == Animal.SPROUT
     private val pear = look.animal == Animal.PEAR
+
+    private val lips = mutableListOf<ToyMesh.Surface>()
+    private var muzzle: ToyMesh.Surface? = null
+    private var crease: ToyMesh.Surface? = null
 
     private fun fur(x: Float, y: Float): Int {
         if (look.coat != Coat.SORBET) return look.coat.rgb
@@ -66,7 +71,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 Point(x, y, .35f + .47f * r * b, blush(CREAM, x, y))
             }
         } else if (!sprout) {
-            oval(0f, .225f, .692f, .292f, .224f, if (wolf) .237f else .161f, CREAM, rings = 18)
+            muzzle = oval(0f, .225f, .692f, .292f, .224f, if (wolf) .237f else .161f, CREAM, rings = 18)
         }
     }
 
@@ -147,7 +152,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 oval(side * (.527f + .058f * i), .217f + .039f * i, .625f - .031f * i,
                     .018f, .013f, .014f, 0x9c5c53)
             }
-            if (!sprout) cord(INK, .0195f) { t ->
+            if (!sprout) lips += cord(INK, .0195f) { t ->
                 val a = .12f + (PI_F - .38f) * t
                 val u = .061f * (1f - cos(a))
                 Bend(side * u, .242f + .052f * sin(a),
@@ -158,7 +163,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             smile(.257f, .707f, .127f, .05f)
             return
         }
-        oval(0f, .209f, noseZ - .007f, .018f, .063f, .021f, INK)
+        crease = oval(0f, .209f, noseZ - .007f, .018f, .063f, .021f, INK)
         val noseColor = if (bunny || cat || calico || fox) PINK else INK
         mesh.sweep(12, 20) { t, a, b ->
             val v = -cos(t * PI_F)
@@ -229,7 +234,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     }
 
     private fun smile(y: Float, z: Float, width: Float, rise: Float, depth: Float = .01f) {
-        cord(INK, .018f) { t ->
+        lips += cord(INK, .018f) { t ->
             val v = t * 2f - 1f
             Bend(width * v, y - rise * v * v, z - depth * v * v,
                 -PI_F / 2f - atan(2f * rise * v / width), min(1f, sin(PI_F * t) * 7f))
@@ -393,6 +398,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
         ear(1f)
         mesh.part = Part.HEAD
         face()
+        mesh.face = FaceRig(this, look.animal, lips, muzzle, crease)
         when (look.animal) {
             Animal.SPROUT -> curl()
             Animal.CUB -> if (!hasHat) {

@@ -1,5 +1,6 @@
 package com.bunnyos.friends
 
+import com.bunnyos.friends.face.BlinkScheduler
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -105,9 +106,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     private var sinceTap = 99f
     private var taps = 0
     private var breath = 0f
-    private var blinkIn = 2f
-    private var blink = -1f
-    private var doubleBlink = false
+    private val blink = BlinkScheduler(random)
     private var lookIn = 2f
     private var lookX = 0f
     private var lookY = 0f
@@ -115,6 +114,9 @@ internal class FriendBrain(private val random: Random = Random.Default) {
 
     /** True in the evening and at night, when it dozes off sooner. */
     var night = false
+
+    /** In conversation: stays awake, looks at you and does not fidget. */
+    var engaged = false
 
     var sleep = 0f
         private set
@@ -233,19 +235,21 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     fun update(rawDt: Float) {
         val dt = rawDt.coerceIn(0f, .05f)
         time += dt
-        idle += dt
+        // never drowsy in conversation, yet calm enough to draw at the idle rate
+        idle = if (engaged) min(idle + dt, BUSY_AFTER_INPUT) else idle + dt
         sinceTap += dt
         breath += dt * 2f * PI.toFloat() * (.3f - .14f * sleep)
 
         updateSleep(dt)
-        updateBlink(dt)
+        blink.step(dt, 1f + sleep)
         updateLook(dt)
         updateFidget(dt)
         updateReaction(dt)
 
         val follow = 1f - sleep * .7f
-        val lx = if (touching) touchX else lookX + tiltX * .5f
-        val ly = if (touching) touchY else lookY + tiltY * .3f
+        val wander = if (engaged) .2f else 1f
+        val lx = if (touching) touchX else lookX * wander + tiltX * .5f
+        val ly = if (touching) touchY else lookY * wander + tiltY * .3f
 
         bodyRoll.step(tiltX * LEAN * follow + oRoll + sleepSlump(), dt)
         bodyPitch.step(-tiltY * .09f * follow, dt)
@@ -267,7 +271,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         tail.step(-bodySpin * .2f, dt)
 
         hop = max(0f, oHop)
-        eyeOpen = ((1f - max(blinkAmount(), oClose)) * (1f - sleep * .94f)).coerceIn(.06f, 1f)
+        eyeOpen = ((1f - max(blink.amount, oClose)) * (1f - sleep * .94f)).coerceIn(.06f, 1f)
         mood = when {
             reaction != null || touching || idle < BUSY_AFTER_INPUT || sinceTap < 1f || springsMoving() -> Mood.BUSY
             sleep > .95f -> Mood.ASLEEP
@@ -296,21 +300,6 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         if (target == 0f && sleep < .002f) sleep = 0f
     }
 
-    private fun updateBlink(dt: Float) {
-        if (blink >= 0f) {
-            blink += dt / (BLINK_SECONDS * (1f + sleep))
-            if (blink >= 1f) {
-                blink = -1f
-                if (doubleBlink) { doubleBlink = false; blinkIn = .12f } else blinkIn = 2f + random.nextFloat() * 4f
-            }
-        } else {
-            blinkIn -= dt
-            if (blinkIn <= 0f) { blink = 0f; doubleBlink = random.nextInt(5) == 0 }
-        }
-    }
-
-    private fun blinkAmount() = if (blink < 0f) 0f else sin(PI.toFloat() * blink.coerceIn(0f, 1f))
-
     private fun updateLook(dt: Float) {
         lookIn -= dt
         if (lookIn <= 0f) {
@@ -323,7 +312,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     }
 
     private fun updateFidget(dt: Float) {
-        if (sleep > .2f || reaction != null || touching) { fidgetIn = max(fidgetIn, 3f); return }
+        if (engaged || sleep > .2f || reaction != null || touching) { fidgetIn = max(fidgetIn, 3f); return }
         fidgetIn -= dt
         if (fidgetIn <= 0f) {
             fidgetIn = 7f + random.nextFloat() * 8f
@@ -461,7 +450,6 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         const val BUSY_AFTER_INPUT = 1.5f
         const val MOVED = .12f
         const val RAPID_WINDOW = 1.0f
-        const val BLINK_SECONDS = .17f
         const val HUG_HOLD = .4f
 
         private fun smooth(x: Float) = x * x * (3f - 2f * x)
