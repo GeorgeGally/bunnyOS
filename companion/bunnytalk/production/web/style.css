@@ -190,7 +190,7 @@ body.wide main{max-width:700px}
 .chat-line b{font-size:16px;font-weight:700;color:var(--muted)}
 .chat-text{padding:14px 18px;border-radius:22px;background:var(--bg);font-size:17px;line-height:1.55;text-wrap:wrap;overflow-wrap:anywhere;white-space:pre-wrap}
 .chat-line.friend .chat-text{background:var(--bubble-own)}
-.chat.mild .chat-line.friend .chat-text{background:var(--panel)}
+.chat.alert .chat-line.friend .chat-text,.chat.mild .chat-line.friend .chat-text{background:var(--panel)}
 .empty-note{margin-top:32px;text-align:center;color:var(--muted);font-size:17px}
 .keep{margin-top:32px;text-align:center;color:var(--muted);font-size:16px;line-height:1.5;text-wrap:wrap}
 
