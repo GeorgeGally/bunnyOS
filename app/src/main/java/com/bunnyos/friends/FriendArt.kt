@@ -130,3 +130,7 @@ internal fun friendHeadBitmap(context: android.content.Context, side: Int = 192)
     val frames = Frames.peek(key) ?: Frames.render(key).also { Frames.put(key, it) }
     return frames.first().asAndroidBitmap()
 }
+
+/** One still picture of an animal in a colour, standing or with its eyes closed, for the exported watch face. Slow: off the main thread. */
+internal fun friendStill(animal: Animal, fur: Int, asleep: Boolean, side: Int): Bitmap =
+    Frames.render(Key(Look(animal, fur and 0xFFFFFF), if (asleep) Figure.ASLEEP else Figure.STILL, side)).first().asAndroidBitmap()

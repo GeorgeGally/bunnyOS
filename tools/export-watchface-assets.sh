@@ -29,7 +29,7 @@ done
 (cd "$TMP" && "${ADB[@]}" exec-out run-as com.bunnyos tar c files/wff | tar x)
 
 mkdir -p "$RES/drawable-nodpi"
-cp "$TMP"/files/wff/*.png "$RES/drawable-nodpi/"
+cp "$TMP"/files/wff/*.png "$TMP"/files/wff/*.webp "$RES/drawable-nodpi/"
 
 # font.txt lines: "<char> <resource> <width> <height>"
 python3 - "$TMP/files/wff/font.txt" "$RES/raw/watchface.xml" <<'PY'

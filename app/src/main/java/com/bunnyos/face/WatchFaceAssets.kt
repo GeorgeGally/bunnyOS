@@ -98,9 +98,52 @@ object WatchFaceAssets {
             bmp.recycle()
         }
 
-        // preview: the analog face at ten past ten
-        layer("preview") { c -> ClockScene().apply { snap(10, 8, 32, false) }.draw(c, s) }
+        exportFriends(dir)
+
+        // preview.png (the picker thumbnail) is a screenshot of the Friend face, kept by hand
         File(dir, "DONE").writeText("ok")
         Log.i("bunnyOS.wff", "watch face assets exported")
+    }
+
+    /** The colours a Friend can be baked in; ids in the face's colour picker follow this order. */
+    val FRIEND_COLOURS = intArrayOf(com.bunnyos.Accent.DEFAULT, com.bunnyos.Accent.SORBET, com.bunnyos.Accent.ROSE,
+        0xFF85CEFF.toInt(), 0xFFC3A3FA.toInt(), 0xFFFFD36C.toInt())
+    const val FRIEND_SIDE = 256
+
+    /**
+     * Every Friend in every colour, standing and eyes closed, as lossy WebP with alpha, plus one dim grey
+     * sleeping picture of each for ambient mode. Names: f_<animal>_<colour>_a / _s, amb_<animal>.
+     */
+    private fun exportFriends(dir: File) {
+        fun save(bmp: Bitmap, name: String) {
+            FileOutputStream(File(dir, "$name.webp")).use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }
+        }
+        // the Friend page's own backdrop, so the face matches the app
+        val back = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        Canvas(back).drawRect(0f, 0f, SIZE.toFloat(), SIZE.toFloat(), android.graphics.Paint().apply {
+            shader = android.graphics.RadialGradient(SIZE * .38f, SIZE * .32f, SIZE * .76f,
+                0xfffff9eb.toInt(), 0xfff1d8d9.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        })
+        save(back, "friend_backdrop")
+        val gray = android.graphics.Paint().apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
+                setSaturation(0f)
+                postConcat(android.graphics.ColorMatrix(floatArrayOf(.42f, 0f, 0f, 0f, 0f, 0f, .42f, 0f, 0f, 0f, 0f, 0f, .42f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+            })
+        }
+        for (animal in com.bunnyos.friends.Animal.values()) {
+            val id = animal.name.lowercase()
+            FRIEND_COLOURS.forEachIndexed { i, colour ->
+                for (asleep in booleanArrayOf(false, true)) {
+                    val bmp = com.bunnyos.friends.friendStill(animal, colour, asleep, FRIEND_SIDE)
+                    save(bmp, "f_${id}_${i}_${if (asleep) "s" else "a"}")
+                    if (i == 0 && asleep) {
+                        val out = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+                        Canvas(out).drawBitmap(bmp, 0f, 0f, gray)
+                        save(out, "amb_$id")
+                    }
+                }
+            }
+        }
     }
 }

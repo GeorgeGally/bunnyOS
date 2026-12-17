@@ -3,4 +3,23 @@
     <string name="mode_label">Clock</string>
     <string name="mode_analog">Hands</string>
     <string name="mode_digital">Numbers</string>
+    <string name="mode_friend">Friend</string>
+    <string name="friend_label">Friend</string>
+    <string name="colour_label">Colour</string>
+    <string name="friend_bunny">Bunny</string>
+    <string name="friend_hopper">Hopper</string>
+    <string name="friend_cat">Cat</string>
+    <string name="friend_bear">Bear</string>
+    <string name="friend_wolf">Wolf</string>
+    <string name="friend_cub">Mouse</string>
+    <string name="friend_calico">Calico</string>
+    <string name="friend_pear">Hamster</string>
+    <string name="friend_sprout">Sprout</string>
+    <string name="friend_fox">Fox</string>
+    <string name="colour_0">Orange</string>
+    <string name="colour_1">Sorbet</string>
+    <string name="colour_2">Rose</string>
+    <string name="colour_3">Sky</string>
+    <string name="colour_4">Lilac</string>
+    <string name="colour_5">Honey</string>
 </resources>
