@@ -355,7 +355,7 @@ private const val DOUBLE_TAP_MS = 320L
 
 /** Where each animal's ears join the head, so they swing from the root and never leave a gap. */
 internal fun earRoot(animal: Animal): Pair<Float, Float> = when (animal) {
-    Animal.BUNNY -> .3f to -.5f
+    Animal.BUNNY, Animal.HOPPER -> .3f to -.5f
     Animal.CAT, Animal.CALICO, Animal.WOLF, Animal.FOX -> .58f to -.3f
     Animal.CUB -> .46f to -.7f
     Animal.PEAR -> .5f to -.7f

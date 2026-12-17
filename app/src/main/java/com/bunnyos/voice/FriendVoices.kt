@@ -12,6 +12,7 @@ internal data class FriendVoice(val pitch: Float, val rate: Float, val slot: Int
 internal object FriendVoices {
     private val table = mapOf(
         Animal.BUNNY to FriendVoice(pitch = 1.30f, rate = 1.00f, slot = 0),  // bright, quick
+        Animal.HOPPER to FriendVoice(pitch = 1.22f, rate = 1.06f, slot = 2), // cheerful, always on the move
         Animal.CAT to FriendVoice(pitch = 1.20f, rate = 0.95f, slot = 1),    // soft, lilting
         Animal.BEAR to FriendVoice(pitch = 0.88f, rate = 0.88f, slot = 2),   // low and slow
         Animal.WOLF to FriendVoice(pitch = 0.82f, rate = 0.92f, slot = 3),   // deepest, steady

@@ -8,9 +8,14 @@ import kotlin.math.*
 /** Original vinyl figures. The face, ears, feet and accessories all share the same depth buffer. */
 private const val SORBET = Accent.SORBET and 0xFFFFFF
 
+/** The steps bunny's peach ear linings and tangerine shoes. */
+private const val PEACH_EAR = 0xf4b3a3
+private const val TANGERINE = 0xff7a2e
+
 internal class FriendModel(private val look: Look) : ToyParts() {
     private val hasHat = look.hat != Hat.NONE
-    private val bunny = look.animal == Animal.BUNNY
+    private val hopper = look.animal == Animal.HOPPER
+    private val bunny = look.animal == Animal.BUNNY || hopper
     private val cat = look.animal == Animal.CAT
     private val calico = look.animal == Animal.CALICO
     private val fox = look.animal == Animal.FOX
@@ -66,7 +71,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             if (!bunny && b > 0) color = blush(color, x, y)
             Point(x, y, z, color)
         }
-        if (bunny) {
+        if (hopper) Unit else if (bunny) {
             mesh.sweep(32, 60) { t, a, b ->
                 val v = -cos(t * PI_F)
                 val r = sin(t * PI_F).pow(.81f)
@@ -87,9 +92,9 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     private fun ear(side: Float) {
         mesh.part = if (side < 0f) Part.EAR_L else Part.EAR_R
         val outer = if (bunny && side < 0 && look.fur == SORBET) 0xffaac4 else fur(side * .63f, -.8f)
-        val inner = if (cat && rose) 0x8ce4ce else 0xffa6b5
+        val inner = if (cat && rose) 0x8ce4ce else if (hopper) PEACH_EAR else 0xffa6b5
         when (look.animal) {
-            Animal.BUNNY -> {
+            Animal.BUNNY, Animal.HOPPER -> {
                 // Roll the rim into the recessed pink part of the ear.
                 mesh.sweep(38, 60) { t, a, b ->
                     val v = -cos(PI_F * t)
@@ -132,8 +137,9 @@ internal class FriendModel(private val look: Look) : ToyParts() {
     }
 
     private fun face() {
-        val eyeZ = if (bunny) .763f else .686f
+        val eyeZ = if (bunny && !hopper) .763f else .686f
         val noseZ = when {
+            hopper -> .725f
             bunny -> .824f
             wolf -> .93f
             else -> .853f
@@ -156,7 +162,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 oval(side * (.527f + .058f * i), .217f + .039f * i, .625f - .031f * i,
                     .018f, .013f, .014f, 0x9c5c53)
             }
-            if (!sprout) lips += cord(INK, .0195f) { t ->
+            if (!sprout) lips += cord(if (hopper) mix(fur(0f, .2f), INK, .3f) else INK, .0195f) { t ->
                 val a = .12f + (PI_F - .38f) * t
                 val u = .061f * (1f - cos(a))
                 Bend(side * u, .242f + .052f * sin(a),
@@ -167,8 +173,8 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             smile(.257f, .707f, .127f, .05f)
             return
         }
-        crease = oval(0f, .209f, noseZ - .007f, .018f, .063f, .021f, INK)
-        val noseColor = if (bunny || cat || calico || fox) PINK else INK
+        if (!hopper) crease = oval(0f, .209f, noseZ - .007f, .018f, .063f, .021f, INK)
+        val noseColor = if (hopper) INK else if (bunny || cat || calico || fox) PINK else INK
         mesh.sweep(12, 20) { t, a, b ->
             val v = -cos(t * PI_F)
             val r = sin(t * PI_F)
@@ -187,7 +193,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
             val shadow = ((1.11f - y) * .56f).coerceIn(0f, .26f)
             Point(x, y, .46f * b * r, mix(coat, 0x613452, shadow))
         }
-        if (!calico) oval(0f, 1.177f, .271f, .355f, .426f, .235f, CREAM, rings = 28)
+        if (!calico && !hopper) oval(0f, 1.177f, .271f, .355f, .426f, .235f, CREAM, rings = 28)
         for (side in listOf(-1f, 1f)) {
             mesh.part = if (side < 0f) Part.ARM_L else Part.ARM_R
             val sleeve = if (calico) CREAM else fur(.59f * side, 1.18f)
@@ -203,11 +209,11 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 }
                 else -> {
                     oval(side * .553f, 1.081f, 0f, .175f, .438f, .191f, sleeve, -side * .443f, 14)
-                    oval(side * .705f, 1.37f, .032f, .158f, .18f, .177f, CREAM, -side * .32f)
+                    oval(side * .705f, 1.37f, .032f, .158f, .18f, .177f, if (hopper) sleeve else CREAM, -side * .32f)
                 }
             }
             mesh.part = if (side < 0f) Part.FOOT_L else Part.FOOT_R
-            val boot = if (calico) CREAM else fur(.41f * side, 1.78f)
+            val boot = if (calico) CREAM else if (hopper) TANGERINE else fur(.41f * side, 1.78f)
             oval(side * .269f, 1.621f, 0f, .231f, .323f, .25f, boot, rings = 14)
             oval(side * .274f, 1.827f, .067f, .248f, .196f, .321f, boot, rings = 14)
         }
@@ -218,7 +224,7 @@ internal class FriendModel(private val look: Look) : ToyParts() {
         if (sprout) return
         if (!(cat || calico || wolf || fox)) {
             val r = if (bunny) .235f else .16f
-            oval(0f, 1.37f, -.446f, r, r, r, if (bunny) CREAM else fur(0f, 1.37f), rings = 14)
+            oval(0f, 1.37f, -.446f, r, r, r, if (bunny && !hopper) CREAM else fur(0f, 1.37f), rings = 14)
             return
         }
         mesh.sweep(32, 22) { t, a, b ->

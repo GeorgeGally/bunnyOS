@@ -197,7 +197,8 @@ internal object MoonshotWorld {
 @Composable
 internal fun MoonshotPage(ctx: PageContext) {
     val context = LocalContext.current
-    val scene = remember(context.assets) { MoonshotScene(context.assets) }
+    val look = com.bunnyos.friends.FriendStore.get(context).look
+    val scene = remember(context.assets, look) { MoonshotScene(context.assets) { com.bunnyos.friends.friendHeadBitmap(context) } }
     val frame = rememberFrames(ctx.active) { MoonshotWorld.update(it) }
     val controls = moonshotControls()
     val description = moonshotDescription()

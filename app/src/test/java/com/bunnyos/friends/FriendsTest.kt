@@ -55,13 +55,13 @@ class FriendsTest {
 
     @Test fun restoringAnOutfitKeepsTheOtherAnimalsIndependent() {
         val dressed = initial.step(Picker.EXTRA, 1)
-        val cat = dressed.step(Picker.FRIEND, 1)
+        val cat = dressed.step(Picker.FRIEND, 2)
         assertEquals(Look(Animal.CAT, FUR, Accessory.NONE), cat.look)
         val prefs = mutableMapOf<String, String>()
         cat.step(Picker.HAT, -1).save { key, value -> prefs[key] = value }
         val restored = Wardrobe.load(prefs::get)
         assertEquals(Look(Animal.CAT, FUR, hat = Hat.TOP_HAT), restored.look)
-        assertEquals(dressed.look, restored.step(Picker.FRIEND, -1).look)
+        assertEquals(dressed.look, restored.step(Picker.FRIEND, -2).look)
     }
 
     @Test fun oldSavedHatsAndGlassesMoveIntoTheirOwnSlots() {

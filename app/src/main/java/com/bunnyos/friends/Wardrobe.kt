@@ -3,7 +3,7 @@ package com.bunnyos.friends
 import com.bunnyos.Accent
 
 internal enum class Animal(val label: String) {
-    BUNNY("Bunny"), CAT("Cat"), BEAR("Bear"), WOLF("Wolf"), CUB("Cub"),
+    BUNNY("Bunny"), HOPPER("Hopper"), CAT("Cat"), BEAR("Bear"), WOLF("Wolf"), CUB("Cub"),
     CALICO("Calico"), PEAR("Pear bear"), SPROUT("Sprout"), FOX("Fox"),
 }
 

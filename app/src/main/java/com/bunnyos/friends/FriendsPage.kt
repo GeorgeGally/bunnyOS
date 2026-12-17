@@ -58,14 +58,18 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
 
     fun select(next: Wardrobe) {
         expanded = false
-        if (next == wardrobe) return
+        if (next == FriendStore.get(context)) return
         FriendStore.set(context, next)
     }
+    // the crown handler outlives one composition, so it must read the latest wardrobe and picker
+    val latest by rememberUpdatedState(wardrobe)
+    val latestPicker by rememberUpdatedState(picker)
     DisposableEffect(active) {
         if (active) FriendsNav.step = { dir ->
-            val category = picker ?: Picker.FRIEND
+            val category = latestPicker ?: Picker.FRIEND
             picker = category
-            select(wardrobe.step(category, dir))
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            select(latest.step(category, dir))
         }
         onDispose { if (active) FriendsNav.step = null }
     }

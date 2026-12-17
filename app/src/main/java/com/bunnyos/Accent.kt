@@ -110,7 +110,7 @@ object Accent {
     /** The system colour for a Friend's saved colour name (or, if none was saved, the animal's own). */
     fun fromFriendColour(animal: String?, saved: String?): Int? {
         val name = saved ?: when (animal) {
-            "BUNNY" -> "SORBET"; "CAT" -> "ROSE"; "BEAR" -> "SKY"; "WOLF" -> "SLATE"; "CUB" -> "VANILLA"
+            "BUNNY", "HOPPER" -> "SORBET"; "CAT" -> "ROSE"; "BEAR" -> "SKY"; "WOLF" -> "SLATE"; "CUB" -> "VANILLA"
             "CALICO" -> "PEACH"; "PEAR", "FOX" -> "LILAC"; "SPROUT" -> "CORAL"
             else -> return null
         }

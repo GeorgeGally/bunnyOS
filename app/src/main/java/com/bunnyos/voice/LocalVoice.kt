@@ -22,6 +22,7 @@ internal object LocalVoice {
 
     private val own = mapOf(
         Animal.BUNNY to mapOf(LocalLine.GREETING to listOf("Hop hop, hello!")),
+        Animal.HOPPER to mapOf(LocalLine.GREETING to listOf("Hi hi! Let us go for a walk!")),
         Animal.CAT to mapOf(LocalLine.GREETING to listOf("Meow! Hello, friend.")),
         Animal.BEAR to mapOf(LocalLine.GREETING to listOf("Hello, friend. A big bear hug for you!")),
         Animal.WOLF to mapOf(LocalLine.GREETING to listOf("Hello, pack mate! Ready for an adventure?")),

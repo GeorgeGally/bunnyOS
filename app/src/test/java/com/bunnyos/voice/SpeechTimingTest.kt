@@ -75,7 +75,7 @@ class SpeechTimingTest {
 
     @Test fun everyFriendHasADistinctVoice() {
         val voices = Animal.entries.map { FriendVoices.of(it) }
-        assertEquals(9, voices.map { it.pitch to it.rate }.toSet().size)
+        assertEquals(Animal.entries.size, voices.map { it.pitch to it.rate }.toSet().size)
         assertTrue(voices.all { it.pitch in .5f..2f && it.rate in .7f..1.3f })
     }
 

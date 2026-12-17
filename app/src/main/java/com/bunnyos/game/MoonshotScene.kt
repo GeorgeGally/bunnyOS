@@ -18,7 +18,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Pink clay race set. The dial and little sculptures are baked once for each page instance. */
-internal class MoonshotScene(assets: AssetManager) {
+internal class MoonshotScene(assets: AssetManager, private val friendHead: () -> Bitmap) {
     var pressed: Int? by mutableStateOf(null)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         typeface = Typeface.Builder(assets, "fonts/Fredoka.ttf").setFontVariationSettings("'wght' 600").build()
@@ -41,7 +41,7 @@ internal class MoonshotScene(assets: AssetManager) {
     private val dial by lazy { bitmap(512) { drawDial(it) } }
     private val racerShadow by lazy { bitmap(96) { shadow(it, 0.5f, 0.5f, 0.5f, 0x69A54557) } }
     private val button by lazy { bitmap(160) { drawButtonCap(it) } }
-    private val playerBunny by lazy { bitmap(144) { drawBunny(it) } }
+    private val playerBunny by lazy { bitmap(144) { it.drawBitmap(friendHead(), null, RectF(0f, 0f, 1f, 1f), Paint(Paint.FILTER_BITMAP_FLAG)) } }
     private val rivalBunny by lazy { bitmap(144) { drawRival(it) } }
 
     fun draw(c: Canvas, s: Float, controls: List<MoonshotControl>) {

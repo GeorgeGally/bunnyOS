@@ -40,6 +40,10 @@ internal object RouterContent {
             "What is a bunny's favourite music? Hip hop!",
             "How do you catch a bunny? Hide behind a tree and make a noise like a carrot!",
         ),
+        "HOPPER" to listOf(
+            "Why did the bunny walk to school? It had a lot of hop to take in!",
+            "How many steps does a hopper take to the moon? One small hop, one giant leap!",
+        ),
         "CAT" to listOf(
             "Why did the cat sit on the computer? To keep an eye on the mouse!",
             "What do you call a pile of kittens? A meow-ntain!",
@@ -133,6 +137,7 @@ internal object RouterContent {
     /** Keyed by the friends Animal enum name. */
     val FLAVOUR: Map<String, Flavour> = mapOf(
         "BUNNY" to Flavour("Bunny", "Hop hop! Hello!", "Hop along now! Goodbye!"),
+        "HOPPER" to Flavour("Hopper", "Hop hop! Ready for a walk?", "Happy steps! Goodbye!"),
         "CAT" to Flavour("Cat", "Meow! Hello!", "Meow, goodbye! Come back soon!"),
         "BEAR" to Flavour("Bear", "Hello! Big bear hug!", "Goodbye! Big bear hug!"),
         "WOLF" to Flavour("Wolf", "Awoo! Hello!", "Awoo, goodbye! See you under the moon!"),

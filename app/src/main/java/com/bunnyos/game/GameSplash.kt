@@ -58,6 +58,7 @@ internal enum class Splash(val title: String) {
 internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
     val context = LocalContext.current
     remember { SplashArt.load(context) }
+    remember(com.bunnyos.friends.FriendStore.get(context).look) { SplashArt.friend(context) }
     val calm = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     val frame = rememberFrames(ctx.active && !calm) { }
     ComposeCanvas(
@@ -101,6 +102,10 @@ private object SplashArt {
     private lateinit var skier: Bitmap
     private lateinit var car: Bitmap
     private lateinit var hurdler: Bitmap
+    private lateinit var friend: Bitmap
+
+    /** The Friend in the math-race icon follows the one the child has chosen. */
+    fun friend(context: Context) { friend = com.bunnyos.friends.friendHeadBitmap(context) }
 
     fun load(context: Context) {
         if (loaded) return
@@ -332,7 +337,9 @@ private object SplashArt {
 
     private fun mathRace(c: Canvas, s: Float) {
         bunny(c, s, s * 0.64f, s * 0.35f, s * 0.085f, 0xFFFFECFC.toInt(), 0xFFF0B5E5.toInt(), 0xFFD483BA.toInt())
-        bunny(c, s, s * 0.43f, s * 0.42f, s * 0.125f, 0xFFFFFFF8.toInt(), 0xFFFFE8E2.toInt(), 0xFFE9AFA1.toInt())
+        val r = s * 0.125f
+        val side = r * 2.44f
+        c.drawBitmap(friend, null, RectF(s * 0.43f - side / 2f, s * 0.42f - side * 0.561f, s * 0.43f + side / 2f, s * 0.42f + side * 0.439f), Paint(Paint.FILTER_BITMAP_FLAG))
     }
 
     private fun bunny(c: Canvas, s: Float, cx: Float, cy: Float, r: Float, lit: Int, mid: Int, dark: Int) {

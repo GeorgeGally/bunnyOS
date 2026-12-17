@@ -198,7 +198,7 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
     val heart = remember { Heart3d() }
-    val bunny = ImageBitmap.imageResource(R.drawable.steps_bunny)
+    val bunny = com.bunnyos.friends.rememberFriendFrames(com.bunnyos.friends.Figure.HEAD, 256)?.firstOrNull()
     val digits = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             typeface = android.graphics.Typeface.Builder(context.assets, "fonts/Fredoka.ttf")
@@ -376,19 +376,15 @@ private val lift = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
 )))
 
 /** The bunny's head, looking over the heart's right shoulder; the heart hides the rest. */
-private fun DrawScope.peekingBunny(bunny: ImageBitmap, squash: Float) {
+private fun DrawScope.peekingBunny(bunny: ImageBitmap?, squash: Float) {
+    bunny ?: return
     val d = size.minDimension
-    // the head and ears, cut out of the walking bunny's picture
-    val from = IntOffset(bunny.width * 105 / 420, bunny.height * 10 / 420)
-    val cut = IntSize(bunny.width * 215 / 420, bunny.height * 262 / 420)
-    val px = d * .19f / 190f * 420f / bunny.width
+    // the chosen Friend's head and ears; its middle sits just above the frame's centre
+    val side = d * .232f
     val head = Offset(d * .65f, d * (.215f - squash * .12f))
     rotate(15f - squash * 50f, pivot = head) {
-        // (215, 190) in the picture is the middle of the head
-        val corner = head - Offset(110f, 180f) * (px * bunny.width / 420f)
-        drawImage(bunny, from, cut, IntOffset(corner.x.roundToInt(), corner.y.roundToInt()),
-            IntSize((cut.width * px).roundToInt(), (cut.height * px).roundToInt()),
-            colorFilter = lift, filterQuality = FilterQuality.High)
+        drawImage(bunny, dstOffset = IntOffset((head.x - side / 2f).roundToInt(), (head.y - side * .561f).roundToInt()),
+            dstSize = IntSize(side.roundToInt(), side.roundToInt()), filterQuality = FilterQuality.High)
     }
 }
 
