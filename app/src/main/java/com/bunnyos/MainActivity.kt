@@ -12,7 +12,6 @@ import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -74,7 +73,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
@@ -355,7 +353,6 @@ private fun Home(
     }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
-    val pulse = remember { Animatable(0f) }
     val snappy = spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
     // button and back: a short eased slide, the same direction as swiping to the next page
     val slide = tween<Float>(SLIDE_MS, easing = FastOutSlowInEasing)
@@ -403,7 +400,6 @@ private fun Home(
         val next = pager.targetPage + 1
         whenSeen()
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-        launch { pulse.snapTo(1f); pulse.animateTo(0f, tween(900)) }
         if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "slide to ${pages[next.mod(n)].id}")
         slideTo(next)
     }
@@ -466,11 +462,8 @@ private fun Home(
             }
         }
         if (locked) EdgeSwipe { dir -> scope.launch { slideTo(pager.currentPage + dir) } }
-        // a game in play owns the whole dial (its race rings sit where the dots would)
-        if (!locked) {
-            PageIndicator(pager, n, pulse.value)
-            stack?.let { VerticalIndicator(it) }
-        }
+        // a game in play owns the whole dial
+        if (!locked) stack?.let { VerticalIndicator(it) }
         if (BuildConfig.DEBUG && showDiagnostics) Diagnostics(pager)
     }
 }
@@ -532,37 +525,6 @@ private fun VerticalIndicator(v: Vertical) {
             // a faint dark halo keeps the pill readable on the cream dials as well as on black
             drawRoundRect(Color.Black.copy(alpha = 0.22f), Offset(x - w / 2f - 1.5f, y - h / 2f - 1.5f), Size(w + 3f, h + 3f), CornerRadius(w / 2f + 1.5f))
             drawRoundRect(Color(0xFFFFF6EA).copy(alpha = 0.35f + 0.6f * near), Offset(x - w / 2f, y - h / 2f), Size(w, h), CornerRadius(w / 2f))
-        }
-    }
-}
-
-/**
- * Tiny pills on the bottom arc, one per app; the current app's pill is longer and brighter.
- * Always faintly there; brightens and swells when the side button switches app.
- */
-@Composable
-private fun PageIndicator(pager: PagerState, n: Int, pulse: Float) {
-    Canvas(Modifier.fillMaxSize()) {
-        val r = size.minDimension / 2f
-        val c = Offset(size.width / 2f, size.height / 2f)
-        // position among the real apps; it wraps, so the last pill hands over to the first
-        val pos = (pager.currentPage.mod(n) + pager.currentPageOffsetFraction).mod(n.toFloat())
-        val ring = r * 0.955f
-        val step = 4.4f
-        val start = 180f + (n - 1) * step / 2f
-        for (i in 0 until n) {
-            val d = abs(pos - i)
-            val near = (1f - min(d, n - d)).coerceIn(0f, 1f)
-            val rad = Math.toRadians((start - i * step).toDouble())
-            val x = c.x + ring * sin(rad).toFloat()
-            val y = c.y - ring * cos(rad).toFloat()
-            val w = r * (0.024f + 0.03f * near) * (1f + 0.3f * pulse * near)
-            val h = r * 0.022f
-            val alpha = 0.3f + 0.5f * near + 0.2f * pulse
-            drawRoundRect(
-                Color(0xFFFFF6EA).copy(alpha = alpha.coerceIn(0f, 1f)),
-                Offset(x - w / 2f, y - h / 2f), Size(w, h), CornerRadius(h / 2f)
-            )
         }
     }
 }
