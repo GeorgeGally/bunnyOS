@@ -42,7 +42,6 @@ import kotlin.math.sin
 
 /** One game's opening screen in the games stack: its own picture and name. */
 internal enum class Splash(val title: String) {
-    STAR_GARDEN("Star Garden"),
     PEEKABOO("Peekaboo"),
     MATH_RACE(MATH_RACE_TITLE),
     DOWNHILL("Downhill"),
@@ -51,6 +50,7 @@ internal enum class Splash(val title: String) {
     MAZE("A-Maze-zing"),
     OOTD("OOTD"),
     ORBIT("Orbit"),
+    EIGHT_BALL("Eight Ball"),
 }
 
 /** A full-screen splash; tapping it starts the game. */
@@ -123,7 +123,6 @@ private object SplashArt {
 
     fun draw(c: Canvas, s: Float, splash: Splash, t: Float) {
         when (splash) {
-            Splash.STAR_GARDEN -> ringBackdrop(c, s, 0xFFF1ECFF.toInt(), 0xFFCDBDF2.toInt(), 0xFFE2D8FA.toInt())
             Splash.PEEKABOO -> c.drawColor(PLATE)
             Splash.MATH_RACE -> mathRaceBackdrop(c, s)
             Splash.DOWNHILL -> c.drawColor(SNOW)
@@ -132,12 +131,12 @@ private object SplashArt {
             Splash.MAZE -> flat(c, s, 0xfff48aab.toInt(), 0xffe0587f.toInt())
             Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
             Splash.ORBIT -> orbitBackdrop(c, s)
+            Splash.EIGHT_BALL -> flat(c, s, 0xFF8C7BD6.toInt(), 0xFF4B3C97.toInt())
         }
         val bob = sin(t * 1.7f) * s * 0.008f
         c.save()
         c.translate(0f, bob)
         when (splash) {
-            Splash.STAR_GARDEN -> starGarden(c, s, t)
             Splash.PEEKABOO -> peekaboo(c, s)
             Splash.MATH_RACE -> mathRace(c, s)
             Splash.DOWNHILL -> downhill(c, s)
@@ -146,11 +145,11 @@ private object SplashArt {
             Splash.MAZE -> maze(c, s, t)
             Splash.OOTD -> ootd(c, s)
             Splash.ORBIT -> orbit(c, s, t)
+            Splash.EIGHT_BALL -> eightBall(c, s, t)
         }
         c.restore()
         when (splash) {
             Splash.RACE -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
-            Splash.STAR_GARDEN -> name(c, s, splash.title, 0xFF5B4A7A.toInt(), 0xFF5B4A7A.toInt(), false)
             Splash.PEEKABOO -> name(c, s, splash.title, COCOA, COCOA, false)
             Splash.MATH_RACE -> name(c, s, splash.title, MATH_INK, MATH_INK, false)
             Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
@@ -158,6 +157,7 @@ private object SplashArt {
             Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.55f, 0.135f, 0.38f, 0.12f)
             Splash.OOTD -> name(c, s, splash.title, 0xFFB0305F.toInt(), 0xFF8E2349.toInt(), false, baseline = 0.87f, size = 0.13f, width = 0.5f)
             Splash.ORBIT -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true, baseline = 0.545f, size = 0.15f, width = 0.5f)
+            Splash.EIGHT_BALL -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
         }
     }
 
@@ -308,25 +308,6 @@ private object SplashArt {
 
     // ------------------------------------------------------------------ the games
 
-    private fun starGarden(c: Canvas, s: Float, t: Float) {
-        sparkle(c, s * 0.24f, s * 0.24f, s * 0.04f, 0.2f)
-        sparkle(c, s * 0.78f, s * 0.2f, s * 0.03f, -0.3f)
-        sparkle(c, s * 0.82f, s * 0.5f, s * 0.035f, 0.1f)
-        sparkle(c, s * 0.2f, s * 0.5f, s * 0.025f, 0.4f)
-        star(path, s * 0.5f, s * 0.38f, s * 0.22f, 0.6f, sin(t * 0.8f) * 0.06f)
-        clay(c, path, 0xFFFFF6C4.toInt(), 0xFFFFD66E.toInt(), s, s * 0.05f)
-        face(c, s * 0.5f, s * 0.4f, s * 0.026f, 0xFF5B4A7A.toInt())
-        body.color = 0xFFFFA9C2.toInt(); body.alpha = 150
-        c.drawCircle(s * 0.42f, s * 0.435f, s * 0.019f, body)
-        c.drawCircle(s * 0.58f, s * 0.435f, s * 0.019f, body)
-        body.alpha = 255
-    }
-
-    private fun sparkle(c: Canvas, cx: Float, cy: Float, r: Float, turn: Float) {
-        star(path, cx, cy, r, 0.45f, turn)
-        clay(c, path, 0xFFFFFFFF.toInt(), 0xFFE8DDFB.toInt(), r * 12f, r * 0.2f, false)
-    }
-
     private fun peekaboo(c: Canvas, s: Float) {
         // the cloud peeks over two clay tiles
         picture(c, cloud, s * 0.5f, s * 0.29f, s * 0.46f)
@@ -468,5 +449,34 @@ private object SplashArt {
             c.drawCircle(x - r * 0.36f, y - r * 0.43f, r * 0.3f, body)
             body.alpha = 255
         }
+    }
+
+    private fun eightBall(c: Canvas, s: Float, t: Float) {
+        // a glossy black ball with its white 8, rocking a little
+        val cx = s * 0.5f
+        val cy = s * 0.37f + sin(t * 1.3f) * s * 0.006f
+        val r = s * 0.235f
+        shade.shader = RadialGradient(cx + r * 0.1f, cy + r * 1.05f, r * 1.1f, 0x66000000, 0, Shader.TileMode.CLAMP)
+        c.drawCircle(cx + r * 0.1f, cy + r * 1.05f, r * 1.1f, shade)
+        shade.shader = null
+        body.shader = RadialGradient(cx - r * 0.35f, cy - r * 0.4f, r * 1.7f,
+            intArrayOf(0xFF6A6D80.toInt(), 0xFF22232E.toInt(), 0xFF07070C.toInt()), null, Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, r, body)
+        body.shader = null
+        body.color = Color.WHITE
+        c.drawCircle(cx, cy - r * 0.08f, r * 0.42f, body)
+        text.typeface = type
+        text.textSize = r * 0.66f
+        text.color = 0xFF0B0B12.toInt()
+        text.shader = null
+        c.drawText("8", cx, cy - r * 0.08f + r * 0.23f, text)
+        body.color = Color.WHITE
+        body.alpha = 120
+        c.save()
+        c.rotate(-30f, cx - r * 0.45f, cy - r * 0.6f)
+        box.set(cx - r * 0.6f, cy - r * 0.72f, cx - r * 0.3f, cy - r * 0.55f)
+        c.drawOval(box, body)
+        c.restore()
+        body.alpha = 255
     }
 }

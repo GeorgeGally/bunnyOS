@@ -87,7 +87,7 @@ class ActionRouterTest {
     @Test fun wantsAGame() = assertEquals(LocalEffect.OpenPage("games"), effect("i want to play a game"))
     @Test fun opensOneGame() = assertEquals(LocalEffect.OpenGame(GamesWorld.SKI), effect("let's play ski"))
     @Test fun opensMazeByPage() = assertEquals(LocalEffect.OpenGame(GamesWorld.MAZE), effect("go to the maze game"))
-    @Test fun opensEightBall() = assertEquals(LocalEffect.OpenPage("magic-eight-ball"), effect("take me to the magic eight ball"))
+    @Test fun opensEightBall() = assertEquals(LocalEffect.OpenGame(GamesWorld.EIGHT_BALL), effect("take me to the magic eight ball"))
     @Test fun boredOpensGames() = assertEquals(LocalEffect.OpenPage("games"), effect("I'm bored"))
     @Test fun bareWordWorks() = assertEquals(LocalEffect.OpenPage("compass"), effect("compass"))
 
@@ -113,7 +113,6 @@ class ActionRouterTest {
     }
     @Test fun everyGameByName() {
         plays(GamesWorld.SKI, "play the ski game", "play ski", "let's play the skiing game")
-        plays(GamesWorld.STAR_GARDEN, "play star garden", "open the star garden", "play the garden game")
         plays(GamesWorld.POCKET_MEMORY, "play pocket memory", "play peekaboo", "play the memory game")
         plays(GamesWorld.MOONSHOT, "play moonshot", "play the math race", "play the rocket game")
         plays(GamesWorld.RACE, "play race", "play the racing game", "let's play the car game")
@@ -121,6 +120,7 @@ class ActionRouterTest {
         plays(GamesWorld.MAZE, "play the maze", "open the maze game")
         plays(GamesWorld.OOTD, "play dress up", "play the dress up game")
         plays(GamesWorld.ORBIT, "play orbit", "play the orbit game", "play the planet game")
+        plays(GamesWorld.EIGHT_BALL, "play the magic eight ball", "open the magic eight ball", "play the 8 ball")
     }
     @Test fun settingAnAlarmForSevenFromNoon() = assertEquals(LocalEffect.SetAlarm(19, 0), effect("set an alarm for seven"))
     @Test fun timerForFiveMinutesWithFiller() = assertEquals(LocalEffect.SetTimer(300), effect("hey bunny can you start a timer for five minutes please"))

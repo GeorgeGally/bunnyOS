@@ -30,6 +30,16 @@ private val answers = listOf(
     "Doubtful", "Looks\nunlikely", "My reply\nis no", "No", "Don't count\non it",
 )
 
+/** The Eight Ball's place in the games stack: its splash shows until tapped, and again after each visit. */
+internal object EightBallWorld {
+    var atSplash by mutableStateOf(true)
+        private set
+
+    fun begin() { atSplash = false }
+
+    fun leave() { atSplash = true }
+}
+
 @Composable
 internal fun MagicEightBall(active: Boolean) {
     val awake = rememberResumed() && active

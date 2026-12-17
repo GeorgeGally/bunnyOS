@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import com.bunnyos.eightball.EightBallWorld
+import com.bunnyos.eightball.MagicEightBall
 import com.bunnyos.ootd.DressUp
 import com.bunnyos.ootd.OotdArt
 import com.bunnyos.ootd.OotdWorld
@@ -38,19 +40,19 @@ import kotlin.math.abs
  * game is in play, swipes and crown turns belong to it.
  */
 object GamesWorld {
-    const val STAR_GARDEN = 0
-    const val POCKET_MEMORY = 1
-    const val MOONSHOT = 2
-    const val SKI = 3
-    const val RACE = 4
-    const val HURDLES = 5
-    const val MAZE = 6
-    const val OOTD = 7
-    const val ORBIT = 8
+    const val POCKET_MEMORY = 0
+    const val MOONSHOT = 1
+    const val SKI = 2
+    const val RACE = 3
+    const val HURDLES = 4
+    const val MAZE = 5
+    const val OOTD = 6
+    const val ORBIT = 7
+    const val EIGHT_BALL = 8
     const val PAGES = 9
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
-    var goal by mutableIntStateOf(STAR_GARDEN)
+    var goal by mutableIntStateOf(POCKET_MEMORY)
         private set
 
     val page get() = goal.mod(PAGES)
@@ -59,7 +61,6 @@ object GamesWorld {
 
     /** A game is in play: swipes and the crown belong to it, not to paging. */
     fun playing(): Boolean = when (page) {
-        STAR_GARDEN -> StarGardenWorld.game.phase == Phase.PLAYING || StarGardenWorld.game.phase == Phase.READY
         SKI -> SkiWorld.game.phase == SkiPhase.PLAYING
         RACE -> RaceWorld.game.phase == CircuitPhase.PLAYING
         HURDLES -> HurdleWorld.game.phase == HurdlePhase.PLAYING
@@ -80,7 +81,6 @@ object GamesWorld {
         if (playing()) {
             if (fromSwipe) return
             when (page) {
-                STAR_GARDEN -> StarGardenWorld.scroll(dir)
                 SKI -> SkiWorld.scroll(dir)
                 RACE -> RaceWorld.scroll(dir)
                 OOTD -> OotdWorld.crown(dir)
@@ -108,9 +108,6 @@ fun GamesSection(ctx: PageContext) {
                 }
             }
         }
-        layer(GamesWorld.STAR_GARDEN) {
-            GameLayer(it, Splash.STAR_GARDEN, init = StarGardenWorld::init, idle = { StarGardenWorld.game.phase == Phase.HOME }, start = StarGardenWorld::start) { StarGardenPage(it) }
-        }
         layer(GamesWorld.POCKET_MEMORY) {
             GameLayer(it, Splash.PEEKABOO, init = PocketMemoryWorld::init, idle = { PocketMemoryWorld.game.phase == MemPhase.HOME }, start = PocketMemoryWorld::start) { PocketMemoryPage(it) }
         }
@@ -134,6 +131,9 @@ fun GamesSection(ctx: PageContext) {
         }
         layer(GamesWorld.ORBIT) {
             GameLayer(it, Splash.ORBIT, init = {}, idle = { OrbitWorld.atSplash }, start = OrbitWorld::begin, onLeave = OrbitWorld::leave) { OrbitPage(it) }
+        }
+        layer(GamesWorld.EIGHT_BALL) {
+            GameLayer(it, Splash.EIGHT_BALL, init = {}, idle = { EightBallWorld.atSplash }, start = EightBallWorld::begin, onLeave = EightBallWorld::leave) { MagicEightBall(it.active) }
         }
     }
 }

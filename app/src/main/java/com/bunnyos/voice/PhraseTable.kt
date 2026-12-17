@@ -137,7 +137,6 @@ internal object PhraseTable {
             "a fun game", "something fun", "play a game", "play some games", "play something", "i want to play a game",
             "lets play a game", "play a game with me", "fun", "games page", "fun and games",
         ),
-        game(GamesWorld.STAR_GARDEN, "Star Garden", "star garden", "garden", "stars", "the garden", "star game", "stargarden"),
         game(
             GamesWorld.POCKET_MEMORY, "Pocket Memory", "pocket memory", "memory", "memory game", "matching game",
             "peekaboo", "peek a boo", "pocket", "matching", "match game",
@@ -152,8 +151,8 @@ internal object PhraseTable {
         game(GamesWorld.MAZE, "Maze", "maze", "the maze", "maze game", "labyrinth", "maze page"),
         game(GamesWorld.OOTD, "Dress Up", "dress up", "dressing up", "dress up game", "outfits", "outfit of the day", "ootd", "fashion game", "dress up friend"),
         game(GamesWorld.ORBIT, "Orbit", "orbit", "planets", "orbit game", "planet game", "space game", "solar system"),
+        game(GamesWorld.EIGHT_BALL, "the Magic Eight Ball", "eight ball", "magic eight ball", "magic ball", "magic 8 ball", "8 ball"),
         page(LITTLE_NOTES_PAGE_ID, "Little Notes", "notes", "little notes", "my notes", "love notes", "sweet notes"),
-        page("magic-eight-ball", "the Magic Eight Ball", "eight ball", "magic eight ball", "magic ball", "magic 8 ball", "8 ball"),
         page(
             "steps", "your steps", "steps", "step count", "how many steps", "how many steps have i taken",
             "how many steps did i take", "step counter", "how many steps today", "my step count", "count my steps",

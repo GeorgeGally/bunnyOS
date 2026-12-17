@@ -158,15 +158,24 @@ class SkiGame(var seed: Long = System.nanoTime()) {
     private fun spawnRow() {
         val i = rowIndex++
         // Each trio covers the slope, with a seeded offset and spacing within its lane.
-        val rotation = StarGardenGame.mix(seed, 0, 7) % 3
+        val rotation = mix(seed, 0, 7) % 3
         val lane = (i + rotation) % 3
-        val x = 0.12f + lane * 0.30f + 0.16f * frac(StarGardenGame.mix(seed, i, 20))
-        val size = 0.89f + 0.23f * frac(StarGardenGame.mix(seed, i, 30))
+        val x = 0.12f + lane * 0.30f + 0.16f * frac(mix(seed, i, 20))
+        val size = 0.89f + 0.23f * frac(mix(seed, i, 30))
         trees.add(SkiTree(x, nextRowD, size))
-        nextRowD += 0.205f + 0.085f * frac(StarGardenGame.mix(seed, i, 4))
+        nextRowD += 0.205f + 0.085f * frac(mix(seed, i, 4))
     }
 
     companion object {
+        /** A small stateless hash (splitmix64) so the n-th row never depends on the ones before it. */
+        private fun mix(seed: Long, index: Int, salt: Int): Int {
+            var z = seed + (index * 4 + salt) * -0x61c8864680b583ebL
+            z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+            z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+            z = z xor (z ushr 31)
+            return (z ushr 33).toInt()
+        }
+
         /** A stable 0..1 from a mixed integer, so a saved seed replays the same hill. */
         fun frac(mixed: Int) = (mixed % 1000) / 1000f
     }

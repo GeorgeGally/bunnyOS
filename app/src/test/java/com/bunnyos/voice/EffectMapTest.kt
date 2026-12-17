@@ -11,7 +11,7 @@ class EffectMapTest {
     private fun to(effect: LocalEffect) = EffectMap.destination(effect)
 
     @Test fun plainPagesLandOnTheirOwnApp() {
-        for (id in listOf("weather", "music", "games", "steps", "heart", "colour", "magic-eight-ball", "friend")) {
+        for (id in listOf("weather", "music", "games", "steps", "heart", "colour", "friend")) {
             assertEquals(Destination(id), to(LocalEffect.OpenPage(id)))
         }
     }
@@ -45,7 +45,7 @@ class EffectMapTest {
 
     @Test fun everyRouterPageIdIsKnown() {
         val ids = setOf("friend", "clock", "alarms", "timer", "stopwatch", "weather", "compass", "location", "music", "games",
-            "magic-eight-ball", "steps", "heart", "colour", com.bunnyos.LITTLE_NOTES_PAGE_ID)
+            "steps", "heart", "colour", com.bunnyos.LITTLE_NOTES_PAGE_ID)
         for (t in PhraseTable.TARGETS) {
             val e = t.effect
             if (e is LocalEffect.OpenPage) org.junit.Assert.assertTrue("unknown page ${e.pageId}", e.pageId in ids)
