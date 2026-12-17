@@ -93,8 +93,8 @@ private class TalkAudio(private val context:Context){
             val f=File.createTempFile("bunnytalk-raw-",".m4a",context.cacheDir);raw=f
             val r=if(Build.VERSION.SDK_INT>=31)MediaRecorder(context)else MediaRecorder();recorder=r
             r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioChannels(1);r.setAudioSamplingRate(24000)
-            r.setAudioEncodingBitRate(48000);r.setOutputFile(f.absolutePath);r.prepare();r.start();startAt=SystemClock.elapsedRealtime();true
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioChannels(1);r.setAudioSamplingRate(44100)
+            r.setAudioEncodingBitRate(96000);r.setOutputFile(f.absolutePath);r.prepare();r.start();startAt=SystemClock.elapsedRealtime();true
         }catch(_:Exception){cancel();false}
     }
     fun level():Float=runCatching{(recorder?.maxAmplitude?:0)/16000f}.getOrDefault(0f).coerceIn(0f,1f)

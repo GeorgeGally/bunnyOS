@@ -39,7 +39,7 @@ export async function normalize(bytes,type){
     const gain=gainDb(m.stderr);
     // Pass 2: condition, apply gain, resample to 48 kHz mono, limit true peak, encode AAC-LC once.
     const chain=[conditioning,'volume='+gain.toFixed(2)+'dB','aresample=48000'+(soxr?':resampler=soxr:precision=28':''),'alimiter=limit=0.84:attack=3:release=50:level=0','aformat=sample_fmts=fltp:channel_layouts=mono'].join(',');
-    await decoder(dir,'ffmpeg',['-loglevel','error',...base,'-af',chain,'-ac','1','-ar','48000','-c:a','aac','-profile:a','aac_low','-b:a','80k','-threads','1','-movflags','+faststart','-fs','524288','-y',out],{timeout:12000,maxBuffer:65536});
+    await decoder(dir,'ffmpeg',['-loglevel','error',...base,'-af',chain,'-ac','1','-ar','48000','-c:a','aac','-profile:a','aac_low','-b:a','96k','-threads','1','-movflags','+faststart','-fs','524288','-y',out],{timeout:12000,maxBuffer:65536});
     if((await stat(out)).size>512*1024)throw Error('size');
     const probe=await decoder(dir,'ffprobe',['-v','error','-protocol_whitelist','file','-f','mov','-show_entries','format=duration','-of','json',out],{timeout:4000,maxBuffer:16384});
     const durationMs=Math.round(Number(JSON.parse(probe.stdout).format.duration)*1000);
