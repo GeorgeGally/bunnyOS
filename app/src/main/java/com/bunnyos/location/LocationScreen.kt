@@ -12,6 +12,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -80,12 +81,35 @@ fun LocationScreen(active: Boolean) {
         while (active) withFrameNanos { t = (it - start) / 1e9f }
     }
 
+    // the opening globe: runs once each time the page comes on screen, only while it can be useful
+    var splashT by remember { mutableStateOf(0f) }
+    var splashDone by remember { mutableStateOf(false) }
+    var fixAt by remember { mutableStateOf(-1f) }
+    var anchor by remember { mutableStateOf(0.0 to 0.0) }
+    val splashOn = active && granted && enabled && !splashDone
+    LaunchedEffect(active) { if (!active) { splashT = 0f; fixAt = -1f; splashDone = false } }
+    LaunchedEffect(splashOn, resumed) {
+        if (!splashOn || !resumed) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) withFrameNanos { splashT += ((it - last) / 1e9f).coerceAtMost(0.05f); last = it }
+    }
+    // aim at a fresh fix; an old remembered one is only used if nothing better turns up in a few seconds
+    val waited = splashT > GlobeTimeline.STALE_WAIT
+    LaunchedEffect(fix, waited) {
+        val f = fix ?: return@LaunchedEffect
+        val ageS = (SystemClock.elapsedRealtimeNanos() - f.elapsedRealtimeNanos) / 1e9
+        if (fixAt < 0f && (ageS < GlobeTimeline.FRESH_S || waited)) { anchor = f.latitude to f.longitude; fixAt = splashT }
+    }
+    LaunchedEffect(splashT) { if (splashOn && GlobeTimeline.finished(splashT, fixAt)) splashDone = true }
+
     val scene = remember { LocationScene() }
+    val globe = remember { GlobeSplash(context) }
     Canvas(
         Modifier
             .fillMaxSize()
-            .pointerInput(granted, enabled) {
+            .pointerInput(granted, enabled, splashOn) {
                 detectTapGestures { pos ->
+                    if (splashOn) { splashDone = true; return@detectTapGestures }
                     if (!scene.buttonHit(pos.x, pos.y, size.width.toFloat())) return@detectTapGestures
                     when {
                         !granted -> if (scene.asked) openAppSettings(context) else { scene.asked = true; ask.launch(PRECISE_LOCATION) }
@@ -100,7 +124,11 @@ fun LocationScreen(active: Boolean) {
             fix == null -> LocationScene.State.SEARCHING
             else -> LocationScene.State.FOUND
         }
-        drawIntoCanvas { scene.draw(it.nativeCanvas, size.minDimension, state, fix, t) }
+        drawIntoCanvas {
+            val overlay = if (splashOn) globe.opacity(splashT, fixAt) else 0f
+            if (overlay < 1f) scene.draw(it.nativeCanvas, size.minDimension, state, fix, t)
+            if (overlay > 0f) globe.draw(it.nativeCanvas, size.minDimension, splashT, fixAt, anchor.first, anchor.second)
+        }
     }
 }
 
