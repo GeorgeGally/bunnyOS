@@ -10,6 +10,6 @@ PKG="${PKG:-com.bunnyos}"
 text="$1"; friend="${2:-}"
 SQ="'"
 q() { local v="${1//$SQ/$SQ\\$SQ$SQ}"; printf "'%s'" "$v"; }   # single-quote for the device shell
-cmd="am start -W -n $PKG/.MainActivity --es say $(q "$text")"
+cmd="am start -W -n $PKG/com.bunnyos.MainActivity --es say $(q "$text")"
 [[ -n "$friend" ]] && cmd="$cmd --es friend $(q "$friend")"
 $ADB shell "$cmd" > /dev/null

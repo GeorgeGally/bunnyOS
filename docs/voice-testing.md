@@ -36,14 +36,26 @@ Prints `OK healthz=200 talk=200 ...` or `FAIL`. The token is never printed.
 Start the Wear emulator, then:
 
 ```sh
-tools/voice/e2e-emulator.sh
+tools/voice/e2e-emulator.sh                                   # local mock gateway, includes a slow thinking state
+tools/voice/e2e-emulator.sh --gateway-url https://bunnyvoice.example.invalid --token-file ~/bunnyvoice-token
 ```
 
-It builds and installs the release build over `com.bunnyos`, starts the mock gateway, points the app at it, injects a typed sentence, saves screenshots of listening, thinking, speaking and after, and checks logcat for crashes. Everything lands in a fresh folder it prints. Open the four PNGs and look at them. `--no-build` reuses the last APK.
+It builds a **debug** build and installs it as `com.bunnyos.voicelab`, so the release build on the emulator and other lanes' apps are left alone. Then it shows the Friend with voice off, turns voice on for the run, holds the listening face, types one sentence, and saves screenshots named after the session state (`04-frame-NN-THINKING`, `-SPEAKING`). It prints the state timeline from logcat (LISTENING, THINKING, SPEAKING, IDLE) and fails if one is missing. Everything lands in a fresh folder it prints. Open the PNGs and look at them. `--no-build` reuses the last APK.
 
-The script checks that `com.bunnyos` has focus before each capture, because other lanes share the emulator.
+The script brings its app back to the front if another lane took focus, and never captures or taps another app. If a run fails because of that, run it again.
 
-**Debug extras are assumed.** The script sends `voicetext`, `voiceurl` and `voicetoken` as string extras to `MainActivity`. The real names come from the session and settings work. Run `git grep -n 'getStringExtra' app/src/main/java/com/bunnyos/MainActivity.kt` and set `VOICE_EXTRA_TEXT`, `VOICE_EXTRA_URL`, `VOICE_EXTRA_TOKEN` to match. Until they match, the script reports "gateway saw no talk request".
+Debug-only hooks it uses (a release build ignores all of them):
+
+| What | How |
+|---|---|
+| Voice on for this run, gateway and token (memory only) | `am start -n com.bunnyos.voicelab/com.bunnyos.MainActivity --es voiceurl URL --es voicetoken T` |
+| Voice off (what a watch without the parent switch does) | `--ez voiceoff true` |
+| Type a sentence instead of speaking | `am broadcast -n com.bunnyos.voicelab/com.bunnyos.voice.VoiceDebugReceiver --es text "a child sentence"` |
+| Show the listening face for 4 s | same receiver, `--el listenms 4000` (the emulator has no speech recognizer, so a tap cannot listen there) |
+
+Quote anything with spaces for the device shell, as the script does. With voice off the Friend just plays when tapped; no message is shown.
+
+What the emulator cannot prove: real speech recognition and the real microphone. That needs the watch.
 
 ## 3. Physical Pixel Watch 2 over Wi-Fi
 
@@ -63,15 +75,28 @@ adb -s <serial> install -r app/build/outputs/apk/release/app-release.apk
 
 The release build is signed with the debug key, so it installs without a keystore and replaces any earlier `com.bunnyos`. Settings, the Play Store and the Assistant stay disabled if `tools/lockdown.sh` was run; `tools/unlock.sh` restores them.
 
-Open the face page and tap the Friend to talk. The microphone permission prompt appears once; allow it.
+Open the Friend (the home page). With voice off, tapping plays as before.
 
-## 5. Point the app at the real gateway
+## 4b. Hear her first
 
-Production gateway: `https://bunnyvoice.example.invalid`. The token is the file at `/etc/bunnyvoice/token` on the server; copy it to a file on the Mac with mode 600, never into chat, a commit or a screenshot.
+Before testing speech, make sure the voice itself sounds right: `SERIAL=<ip>:<port> tools/voice/say-demo.sh`. See "Hear the Friend's voice" at the end.
 
-1. `tools/voice/check-gateway.sh ~/bunnyvoice-token https://bunnyvoice.example.invalid` must print `OK`.
-2. Set the URL and token in the app the way the settings work defines (VoiceSettings). The adb extras above work on debug-capable builds only; confirm the current method in the release notes of that change.
-3. The gateway still uses OpenAI default retention, not Zero Data Retention. Adults and the family pilot only until the owner accepts that in writing.
+## 5. Turn voice on for the real watch
+
+The watch does not need a token typed in. A parent switches Friend voice on in BunnyTalk and the watch fetches the switch, the gateway address and the child token from BunnyTalk.
+
+1. Parent phone: open the BunnyTalk web app, tap Settings (the sliders tab), switch **Friend voice** on. The switch only works if the server has `BUNNYVOICE_CHILD_TOKEN_FILE` and `BUNNYVOICE_PUBLIC_URL` set.
+2. The watch must be paired to BunnyTalk (Settings in the parent app, add the watch, enter the code on the watch's BunnyTalk page). Unpairing removes the token from the watch.
+3. The watch reads the switch when bunnyOS starts and each time its BunnyTalk page refreshes. Force-stop and reopen bunnyOS, or open the BunnyTalk page once, then go back to the Friend.
+4. Tap the Friend once. The first tap asks for the microphone; allow it, then say a sentence. While voice is off, a tap just plays.
+
+Check the gateway itself first: `tools/voice/check-gateway.sh ~/bunnyvoice-token https://bunnyvoice.example.invalid` must print `OK`. The token is the file `/etc/bunnyvoice/token` on the server; copy it to a file on the Mac with mode 600, never into chat, a commit or a screenshot.
+
+The gateway still uses OpenAI default retention, not Zero Data Retention. Adults and the family pilot only until the owner accepts that in writing.
+
+### Switching to real answers
+
+The gateway answers from a canned mock until the server is switched. On the server edit `/etc/bunnyvoice/production.env`: set `BUNNYVOICE_PROVIDER=openai` and `BUNNYVOICE_MODEL=<an allowed model>`, then `systemctl restart bunnyvoice`. Check with `tools/voice/check-gateway.sh`. Set it back to `mock` to return to canned replies. A reply that asks the child for an address, school, name, phone, password or where they are, or asks them to keep a secret from a grown-up, is replaced by a kind redirect and shows as Flagged in Friend chats.
 
 ## 6. Read parent chats in BunnyTalk
 

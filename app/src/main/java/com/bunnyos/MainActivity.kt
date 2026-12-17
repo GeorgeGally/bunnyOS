@@ -244,6 +244,23 @@ class MainActivity : ComponentActivity() {
         com.bunnyos.voice.VoiceWorld.requestSay(text)
     }
 
+    /**
+     * Debug-only Friend voice test hooks (see docs/voice-testing.md):
+     *   --es voiceurl https://host --es voicetoken T   voice on, gateway and token for this run (memory only)
+     *   --ez voiceoff true                             voice off, as when a parent has not switched it on
+     * To type a sentence instead of speaking it use the debug receiver:
+     *   adb shell am broadcast -n <pkg>/com.bunnyos.voice.VoiceDebugReceiver --es text "a child sentence"
+     */
+    private fun applyVoiceExtras(intent: Intent) {
+        if (intent.getBooleanExtra("voiceoff", false)) {
+            com.bunnyos.voice.VoiceSettings.debugOverride = com.bunnyos.voice.VoiceConfig.OFF
+        } else if (intent.hasExtra("voicetoken")) {
+            val url = com.bunnyos.voice.VoiceConfig.cleanUrl(intent.getStringExtra("voiceurl")) ?: intent.getStringExtra("voiceurl")
+            com.bunnyos.voice.VoiceSettings.debugOverride =
+                com.bunnyos.voice.VoiceConfig(true, url, intent.getStringExtra("voicetoken"))
+        }
+    }
+
     private fun goHome() {
         pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.HOME)
     }
@@ -275,6 +292,7 @@ class MainActivity : ComponentActivity() {
     private fun applyDemoExtras(intent: Intent) {
         if (!BuildConfig.DEBUG) return
         val brain = FaceWorld.brain
+        applyVoiceExtras(intent)
         intent.getStringExtra("pose")?.let { name ->
             Expression.byName(name)?.let { e ->
                 brain.autonomous = false

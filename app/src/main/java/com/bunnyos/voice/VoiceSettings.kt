@@ -1,6 +1,8 @@
 package com.bunnyos.voice
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.bunnyos.talk.TalkApi
 import com.bunnyos.talk.TalkStore
 import org.json.JSONObject
@@ -49,8 +51,16 @@ internal data class VoiceConfig(val enabled: Boolean, val gatewayUrl: String?, v
 object VoiceSettings {
     const val OFF_MESSAGE = "Ask a grown-up to turn on talking"
 
+    /** Debug builds only: set by the adb `voiceurl`/`voicetoken`/`voiceoff` extras so the emulator can test without pairing. Never set in a release build. */
+    @Volatile internal var debugOverride: VoiceConfig? = null
+        set(value) { field = value; revision++ }
+
+    /** Changes whenever the stored answer may have changed, so a page that shows the talk affordance recomposes. */
+    var revision by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
     private fun config(ctx: Context): VoiceConfig =
-        if (TalkStore(ctx).identity() == null) VoiceConfig.OFF else VoiceConfig.decode(TalkStore(ctx).voice())
+        debugOverride ?: if (TalkStore(ctx).identity() == null) VoiceConfig.OFF else VoiceConfig.decode(TalkStore(ctx).voice())
 
     /** True only while a parent has switched Friend voice on for a paired watch. The microphone must not start otherwise. */
     fun enabled(ctx: Context): Boolean = config(ctx).enabled
@@ -69,8 +79,9 @@ object VoiceSettings {
         try {
             val raw = String(TalkApi.request("voice", who.token), Charsets.UTF_8)
             store.setVoice(VoiceConfig.encode(VoiceConfig.parse(raw)), who.id)
+            revision++
         } catch (e: com.bunnyos.talk.TalkHttp) {
-            if (e.status == 401 || e.status == 403 || e.status == 404) store.setVoice(VoiceConfig.encode(VoiceConfig.OFF), who.id)
+            if (e.status == 401 || e.status == 403 || e.status == 404) { store.setVoice(VoiceConfig.encode(VoiceConfig.OFF), who.id); revision++ }
         } catch (_: Exception) {
         }
     }

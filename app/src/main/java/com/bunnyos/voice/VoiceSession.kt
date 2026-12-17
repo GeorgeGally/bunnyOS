@@ -35,7 +35,7 @@ internal class VoiceSession(
     private val moodMs: Long = MOOD_MS,
 ) {
     var state = VoiceState.IDLE
-        private set(value) { field = value; onState(value) }
+        private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onState(value) }
 
     /** Called with every state change, for the page to show. */
     var onState: (VoiceState) -> Unit = {}
@@ -66,6 +66,15 @@ internal class VoiceSession(
         state = VoiceState.SPEAKING
         face.setState(FaceState.SPEAKING)
         say(mine, clean, "happy")
+    }
+
+    /** For the debug receiver: show the listening face for [ms] without a microphone, then rest. */
+    internal fun holdListening(ms: Long) {
+        if (state != VoiceState.IDLE) cancel()
+        val mine = ++run
+        state = VoiceState.LISTENING
+        face.setState(FaceState.LISTENING)
+        job = scope.launch { delay(ms); if (mine == run) rest() }
     }
 
     /** Stop everything now: tap, screen off, page left. Safe when already idle. */
