@@ -3,7 +3,6 @@ package com.bunnyos.music
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
 
 /** What the YouTube Music remote still needs before it can show now-playing. */
 enum class SetupStep {
@@ -52,22 +51,11 @@ enum class MusicMode(val key: String, val label: String) {
     }
 }
 
-/** Intents for the one-tap setup buttons. Both resolve only when the watch has the screen. */
+/** Intent for the one-tap install button. */
 object MusicLinks {
     /** The Play Store listing for [pkg] on the watch. */
     fun playStore(context: Context, pkg: String): Intent? =
         listOf("market://details?id=$pkg", "https://play.google.com/store/apps/details?id=$pkg")
             .map { Intent(Intent.ACTION_VIEW, Uri.parse(it)).addCategory(Intent.CATEGORY_BROWSABLE) }
             .firstOrNull { it.resolveActivity(context.packageManager) != null }
-
-    /** bunnyOS's own row in Notification access, else the list, else the watch's Settings home (some watches have no such screen). */
-    fun notificationAccess(context: Context): Intent? {
-        val pm = context.packageManager
-        return listOf(
-            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, YouTubeMusicSource.listenerComponent(context).flattenToString()),
-            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS),
-        ).firstOrNull { it.resolveActivity(pm) != null }
-    }
 }

@@ -72,6 +72,18 @@ object Accent {
     val soft: Int get() = tints().soft
     val glint: Int get() = tints().glint
 
+    /** White on dark and mid colours, ink on light ones. */
+    fun onColor(background: Int): Int =
+        if (luminance(background) > 0.30) 0xFF1E1B19.toInt() else 0xFFFFFFFF.toInt()
+
+    /** Text and icons on the accent colour itself. */
+    val onBase: Int get() = onColor(state.intValue)
+
+    private fun luminance(c: Int): Double {
+        fun lin(v: Int): Double { val x = v / 255.0; return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin((c shr 16) and 0xFF) + 0.7152 * lin((c shr 8) and 0xFF) + 0.0722 * lin(c and 0xFF)
+    }
+
     private fun tints(): AccentTints {
         val b = state.intValue
         val c = cache

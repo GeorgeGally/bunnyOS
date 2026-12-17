@@ -149,11 +149,11 @@ class YouTubeMusicSource(
         c.transportControls.skipToQueueItem(item.queueId)
     }
 
-    /** The one button of each setup step: install the app, allow access, or open the app. */
+    /** The one button of each setup step: install the app or open it. Access has no button: Wear OS has no screen for it. */
     override fun openMusic(context: Context) {
         val intent = when (SetupStep.of(state.status != SourceStatus.NOT_INSTALLED, state.status != SourceStatus.NO_PERMISSION, state.track != null)) {
             SetupStep.INSTALL -> MusicLinks.playStore(context, targetPackage)
-            SetupStep.ACCESS -> MusicLinks.notificationAccess(context)
+            SetupStep.ACCESS -> null
             SetupStep.OPEN, SetupStep.READY -> context.packageManager.getLaunchIntentForPackage(targetPackage)
         } ?: return
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

@@ -92,7 +92,7 @@ private fun IconButton(label: String, icon: String, onClick: () -> Unit) {
 private fun PrimaryAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     MouldedPress(label, onClick, modifier.height(48.dp).widthIn(min = 72.dp)) {
         MouldedSurface(true, Modifier.fillMaxSize())
-        AlarmText(label, 13, Color.White, Modifier.padding(horizontal = 14.dp))
+        AlarmText(label, 13, Color(com.bunnyos.Accent.onBase), Modifier.padding(horizontal = 14.dp))
     }
 }
 
@@ -326,7 +326,7 @@ internal fun AlarmScreen(
                             MouldedPress(label, { if(mask == -1) page = "week" else dayMask = mask },
                                 Modifier.size(72.dp, 38.dp).semantics { stateDescription = if(chosen) "Selected" else "Not selected" }) {
                                 MouldedSurface(chosen, Modifier.fillMaxSize())
-                                AlarmText(label, 10, if(chosen) Color.White else alarmInk)
+                                AlarmText(label, 10, if(chosen) Color(com.bunnyos.Accent.onBase) else alarmInk)
                             }
                         }
                     }
@@ -345,7 +345,7 @@ internal fun AlarmScreen(
                                 .toggleable(selected, role=Role.Checkbox) { dayMask = dayMask xor (1 shl day.ordinal) }
                                 .semantics { contentDescription=name }, contentAlignment=Alignment.Center) {
                                 MouldedSurface(selected,Modifier.fillMaxSize())
-                                AlarmText(name.take(3),10,if(selected) Color.White else alarmInk)
+                                AlarmText(name.take(3),10,if(selected) Color(com.bunnyos.Accent.onBase) else alarmInk)
                             }
                         }
                     }

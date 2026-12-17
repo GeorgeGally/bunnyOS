@@ -97,6 +97,7 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                android.util.Log.w("bunnyOS.steps", "steps unavailable", e)
                 allowed = hasPermission()
                 failed = true
             }
@@ -188,7 +189,7 @@ private fun TodaySteps(active: Boolean, allowed: Boolean, failed: Boolean, count
                     contentAlignment = Alignment.Center) {
                     BasicText(if (allowed) "Retry" else "Allow activity", Modifier.clip(CircleShape).background(accent)
                         .padding(horizontal = 18.dp, vertical = 8.dp),
-                        style = TextStyle(color = ink, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = unit * 19, textAlign = TextAlign.Center))
+                        style = TextStyle(color = Color(com.bunnyos.Accent.onBase), fontFamily = font, fontWeight = FontWeight.Bold, fontSize = unit * 19, textAlign = TextAlign.Center))
                 }
             }
         }

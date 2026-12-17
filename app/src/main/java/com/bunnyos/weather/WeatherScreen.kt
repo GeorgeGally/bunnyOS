@@ -369,7 +369,7 @@ private fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier:
     ) {
         BasicText(
             text,
-            style = TextStyle(color = if (selected) Color.White else Toy.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = if (selected) Color(com.bunnyos.Accent.onBase) else Toy.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold),
         )
     }
 }

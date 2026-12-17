@@ -387,7 +387,7 @@ class ClockDial {
         canvas.drawArc(oval, 200f, 60f, false, stroke)
         stroke.color = ClockPalette.INK; stroke.alpha = (a * 0.16f).toInt(); stroke.strokeWidth = r * 0.008f
         canvas.drawCircle(cx, cy + sink, radius, stroke)
-        val ic = if (primary) Color.WHITE else ClockPalette.INK
+        val ic = if (primary) com.bunnyos.Accent.onBase else ClockPalette.INK
         icon(canvas, icon, cx, cy + sink, radius * 0.42f, ic, a)
         stroke.alpha = 255; fill.alpha = 255
     }
@@ -433,7 +433,7 @@ class ClockDial {
         if (a < 3) return
         Glyphs.path(path, label, cx, cy, radius * 0.95f, DIGIT_GAP)
         stroke.shader = null; stroke.maskFilter = null
-        stroke.color = if (selected) Color.WHITE else ClockPalette.INK; stroke.alpha = a; stroke.strokeWidth = radius * 0.24f
+        stroke.color = if (selected) com.bunnyos.Accent.onBase else ClockPalette.INK; stroke.alpha = a; stroke.strokeWidth = radius * 0.24f
         canvas.drawPath(path, stroke)
         stroke.alpha = 255
     }

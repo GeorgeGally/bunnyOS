@@ -32,6 +32,17 @@ internal class StepHistoryStore private constructor(context: Context) {
     }
 
     @Synchronized
+    fun recordSensor(raw: Float) {
+        val today = LocalDate.now()
+        val saved = prefs.getString("sensor_day", null)?.let(LocalDate::parse)
+        val next = if (saved == null) SensorSteps.first(raw, today)
+            else SensorSteps(saved, prefs.getFloat("sensor_raw", raw), prefs.getLong("sensor_total", 0)).read(raw, today)
+        prefs.edit().putString("sensor_day", next.day.toString()).putFloat("sensor_raw", next.lastRaw)
+            .putLong("sensor_total", next.total).apply()
+        save(listOf(DailySteps(System.currentTimeMillis(), next.total)))
+    }
+
+    @Synchronized
     private fun save(samples: List<DailySteps>) {
         val before = days.value
         val zone = ZoneId.systemDefault()

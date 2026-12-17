@@ -13,6 +13,7 @@ internal val dailyStepConfig = PassiveListenerConfig.builder().setDataTypes(setO
 
 internal class StepReader(context: Context) {
     private val app = context.applicationContext
+    private val counter = StepCounterReader(context)
 
     suspend fun monitor() {
         val failure = CompletableDeferred<Nothing>()
@@ -28,6 +29,8 @@ internal class StepReader(context: Context) {
 
         val capabilities = client.getCapabilitiesAsync().await()
         if (DataType.STEPS_DAILY !in capabilities.supportedDataTypesPassiveMonitoring) {
+            android.util.Log.i("bunnyOS.steps", "daily steps not listed; using the step counter sensor")
+            if (hasStepCounter(app)) return counter.monitor()
             throw UnsupportedOperationException("Daily steps unavailable")
         }
         client.setPassiveListenerCallback(dailyStepConfig, callback)

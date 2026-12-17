@@ -519,7 +519,7 @@ class MusicScene {
         stroke.maskFilter = null
         stroke.color = INK; stroke.alpha = (ai * 0.14f).toInt(); stroke.strokeWidth = r * 0.008f
         canvas.drawCircle(0f, 0f, radius, stroke)
-        val ic = if (primary) Color.WHITE else INK
+        val ic = if (primary) com.bunnyos.Accent.onBase else INK
         drawIcon(canvas, icon, radius * (if (primary) 0.4f else 0.46f), ic, ai, primary)
         canvas.restore()
         stroke.alpha = 255; fill.alpha = 255
@@ -659,9 +659,9 @@ class MusicScene {
         drawDisc(canvas, r, c, c + r * DISC_Y + bob, r * DISC_R, null, -8f + sin(t * 0.7f) * 4f, a, sleepy = true)
         when (s.status) {
             SourceStatus.NO_PERMISSION -> {
-                MusicType.draw(canvas, "Allow access", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
-                MusicType.draw(canvas, "so bunnyOS can steer it", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.3f)
-                pill(canvas, r, c, c + r * PILL_Y, "Allow", a, discPress.x)
+                MusicType.draw(canvas, "Needs access", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
+                MusicType.draw(canvas, "Ask a grown-up to allow", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
+                MusicType.draw(canvas, "bunnyOS in Notification access", c, c + r * 0.31f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.5f)
             }
             SourceStatus.NOT_INSTALLED -> {
                 MusicType.draw(canvas, "Get the app", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
@@ -704,7 +704,8 @@ class MusicScene {
         stroke.shader = null; stroke.maskFilter = softBlur; stroke.color = Color.WHITE; stroke.alpha = (ai * 0.55f).toInt(); stroke.strokeWidth = hh * 0.12f
         canvas.drawLine(-hw + hh * 0.9f, -hh * 0.66f, hw * 0.1f, -hh * 0.66f, stroke)
         stroke.maskFilter = null
-        MusicType.draw(canvas, label, 0f, 0f, hh * 0.92f, MusicType.Tone.WHITE, alpha)
+        MusicType.draw(canvas, label, 0f, 0f, hh * 0.92f,
+            if (com.bunnyos.Accent.onBase == Color.WHITE) MusicType.Tone.WHITE else MusicType.Tone.INK, alpha)
         canvas.restore()
         stroke.alpha = 255
     }
