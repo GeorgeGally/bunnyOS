@@ -7,8 +7,9 @@
     <application android:networkSecurityConfig="@xml/bunny_pilot_network">
         <!-- Developer-only synthetic probe; never present in release. -->
         <activity android:name=".talk.TalkPilotActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar" />
-        <!-- Debug-only BV0 voice probe: on-device recognition check and mic recorder. -->
+        <!-- Debug-only BV0 voice probe: on-device recognition check (no recording files). -->
         <activity android:name=".voice.VoiceProbeActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity android:name=".voice.FriendSpeechDemoActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar" />
         <!-- Keep the alarm type visible to lint's debug-manifest-only foreground-service check. -->
         <service android:name="com.bunnyos.alarms.AlarmPlaybackService"
             android:foregroundServiceType="mediaPlayback" />
