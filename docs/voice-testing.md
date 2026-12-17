@@ -20,6 +20,8 @@ Start a child sentence with a tag to force a case, no restart needed:
 | `[flag]` | moderated kind redirect |
 | `[error]` | HTTP 500 |
 
+`POST /v1/speak` returns a short speech-like WAV (the same mock the gateway tests use). `--speak-delay-ms 3000` holds it past the watch's 2.5 s limit so the offline voice takes that sentence.
+
 `--mode slow|fail|flagged|error` makes that the default. A wrong token returns 401, a bad body 400. The log shows method, path, status and mode, never text.
 
 Check any gateway in one line (token file path first, URL optional):
@@ -156,3 +158,20 @@ Each Friend is the same offline Android engine with its own pitch, speech rate a
 | Fox | 1.10 | 1.12 | 1 |
 
 The Wear emulator has seven American and six British offline voices, but only slots 0 to 3 are used, so it has four timbres (en-us-x-iob, iog, iol, iom) with pitch and rate making nine different Friends. The Pixel Watch 2 list may differ; `adb logcat -s TtsSpeaker` prints the offline voices on first speech.
+
+## Natural voices (text-to-speech)
+
+The watch asks `POST /v1/speak {text, friend}` for audio of the Friend saying the reply, plays it, and moves the mouth with the loudness of that real audio. Without the network, a token, voice on, or if the first audio takes longer than 2.5 s, that sentence is said with the offline Android voice instead. Two failures in a row rest the cloud voice for a minute. Repeated lines (jokes, greetings) are cached on the watch and in the gateway, and a few common ones are fetched ahead when the Friend page opens.
+
+Owner setup, in the gateway env (see `companion/bunnyvoice/deploy/production.env.example`):
+
+| Name | Meaning |
+|---|---|
+| `BUNNYVOICE_TTS_MODEL` | Required in openai mode. A text-to-speech model the OpenAI project allows. The placeholder is refused at start |
+| `BUNNYVOICE_TTS_RATE_PER_MIN` | `/v1/speak` calls per minute per token, default 30 |
+| `BUNNYVOICE_TTS_DAILY_CHARS` | Characters sent to OpenAI per day, default 6000. Cached lines do not count |
+| `BUNNYVOICE_TTS_CACHE_MB` | In-memory audio cache, default 32 |
+
+Each Friend has its own voice and speaking style in `companion/bunnyvoice/speech.mjs`. Only the reply text is sent to OpenAI. Models that ignore speaking style (`tts-1`) work too; the style line is dropped for them.
+
+Offline fallback: the watch ranks its installed offline English voices (quality, neural or enhanced names first, legacy and compact last) and shares out only the best ones. Look at the choice with `adb logcat -s TtsSpeaker` (line `offline voices`).

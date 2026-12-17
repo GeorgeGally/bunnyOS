@@ -68,6 +68,8 @@ Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/t
 | `BUNNYVOICE_DATA_KEY_FILE` | required | 64 hex chars, `head -c 32 /dev/urandom \| xxd -p -c 64` |
 | `BUNNYVOICE_DATA_DIR` | `/var/lib/bunnyvoice` | Encrypted database location |
 | `BUNNYVOICE_OPENAI_KEY_FILE` | required for openai | File with the API key. Never read from env text, never logged |
+| `BUNNYVOICE_TTS_MODEL` | none | Required for openai. Text-to-speech model for `POST /v1/speak`. Placeholder `SET-BUNNYVOICE_TTS_MODEL-FROM-ALLOWED-LIST` is refused |
+| `BUNNYVOICE_TTS_RATE_PER_MIN` / `_DAILY_CHARS` / `_CACHE_MB` | 30 / 6000 / 32 | Speak limits and audio cache |
 | `BUNNYVOICE_MODEL` | none | Required for openai. Set from the project's allowed model list. The placeholder `SET-BUNNYVOICE_MODEL-FROM-ALLOWED-LIST` is refused |
 | `BUNNYVOICE_MODERATION_MODEL` | `omni-moderation-latest` | Moderation model |
 | `BUNNYVOICE_RATE_PER_MIN` | `20` | Per token |
