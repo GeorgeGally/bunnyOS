@@ -53,10 +53,10 @@ internal object TalkEnvelope {
     fun decode(raw: ByteArray): List<Float>? = if (raw.size == BARS || raw.size == BARS + 1) raw.take(BARS).map { (it.toInt() and 0xFF) / 255f } else null
     fun decodeGain(raw: ByteArray): Float = if (raw.size == BARS + 1) (raw[BARS].toInt() and 0xFF) / 10f else 0f
 
-    const val MAX_GAIN_DB = 9f
-    private const val TARGET_PEAK = .7f
+    const val MAX_GAIN_DB = 6f
+    private const val TARGET_PEAK = .6f
 
-    /** How much louder to play a note whose loudest sample is [peak] (of 32768) so it peaks near 70 %; never cuts, never over [MAX_GAIN_DB]. */
+    /** How much louder to play a note whose loudest sample is [peak] (of 32768) so it peaks near 60 % (-4.4 dBFS, so nothing after the gain can clip); never cuts, never over [MAX_GAIN_DB]. */
     fun gainFor(peak: Int): Float {
         if (peak <= 0) return 0f
         val db = 20f * kotlin.math.log10(TARGET_PEAK * 32768f / peak)

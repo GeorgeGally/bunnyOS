@@ -16,8 +16,8 @@ function decoder(dir,command,args,options){
   return exec('/usr/bin/bwrap',mount,{...options,env:safeEnv});
 }
 export async function verifyDecoder(){if(process.env.BUNNY_DECODER_SANDBOX!=='1')throw Error('Production requires BUNNY_DECODER_SANDBOX=1 and working bubblewrap user namespaces');const dir=await mkdtemp(join(tmpdir(),'bunny-probe-'));try{await decoder(dir,'ffmpeg',['-version'],{timeout:4000,maxBuffer:32768});await decoder(dir,'ffprobe',['-version'],{timeout:4000,maxBuffer:32768});}finally{await rm(dir,{recursive:true,force:true});}}
-const conditioning='highpass=f=80,acompressor=threshold=0.1:ratio=3:attack=5:release=150:makeup=1';
-const TARGET_LUFS=-16,MAX_GAIN_DB=30,MIN_GAIN_DB=-30;
+const conditioning='highpass=f=80,acompressor=threshold=0.1:ratio=3:attack=20:release=150:makeup=1';
+const TARGET_LUFS=-16,MAX_GAIN_DB=18,MIN_GAIN_DB=-30;
 let soxrSupport;
 function hasSoxr(dir){soxrSupport??=decoder(dir,'ffmpeg',['-version'],{timeout:4000,maxBuffer:65536}).then(r=>/--enable-libsoxr/.test(r.stdout),()=>false);return soxrSupport;}
 // Gain that brings integrated loudness to the target; silence and unmeasurable input get none.
@@ -37,8 +37,8 @@ export async function normalize(bytes,type){
     // Pass 1: measure loudness of the conditioned signal (high-pass, gentle compression).
     const m=await decoder(dir,'ffmpeg',[...base,'-af',conditioning+',ebur128=peak=true','-f','null','-'],{timeout:12000,maxBuffer:1<<20});
     const gain=gainDb(m.stderr);
-    // Pass 2: condition, apply gain, resample to 48 kHz mono, limit true peak, encode AAC-LC once.
-    const chain=[conditioning,'volume='+gain.toFixed(2)+'dB','aresample=48000'+(soxr?':resampler=soxr:precision=28':''),'alimiter=limit=0.84:attack=3:release=50:level=0','aformat=sample_fmts=fltp:channel_layouts=mono'].join(',');
+    // Pass 2: condition, apply gain, resample to 48 kHz mono, limit to -3 dBFS (AAC overshoots the limiter by up to ~2 dB), encode AAC-LC once.
+    const chain=[conditioning,'volume='+gain.toFixed(2)+'dB','aresample=48000'+(soxr?':resampler=soxr:precision=28':''),'alimiter=limit=0.708:attack=3:release=50:level=0','aformat=sample_fmts=fltp:channel_layouts=mono'].join(',');
     await decoder(dir,'ffmpeg',['-loglevel','error',...base,'-af',chain,'-ac','1','-ar','48000','-c:a','aac','-profile:a','aac_low','-b:a','96k','-threads','1','-movflags','+faststart','-fs','524288','-y',out],{timeout:12000,maxBuffer:65536});
     if((await stat(out)).size>512*1024)throw Error('size');
     const probe=await decoder(dir,'ffprobe',['-v','error','-protocol_whitelist','file','-f','mov','-show_entries','format=duration','-of','json',out],{timeout:4000,maxBuffer:16384});

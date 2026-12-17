@@ -1,5 +1,6 @@
 package com.bunnyos.talk
 
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -51,9 +52,16 @@ class TalkGainTest {
         assertTrue(TalkEnvelope.gainFor(12000) in 4f..7f)
     }
 
+    @Test fun playbackGainNeverPushesAPeakPastMinusFourDbfs() {
+        for (peak in 1..32768 step 7) {
+            val after = peak * 10.0.pow(TalkEnvelope.gainFor(peak) / 20.0) / 32768.0
+            assertTrue("peak $peak ends at $after", after <= .6001 || TalkEnvelope.gainFor(peak) == 0f)
+        }
+    }
+
     @Test fun gainSurvivesStorage() {
-        val raw = TalkEnvelope.encode(TalkEnvelope.fallback("x"), 6.3f)
-        assertEquals(6.3f, TalkEnvelope.decodeGain(raw), .06f)
+        val raw = TalkEnvelope.encode(TalkEnvelope.fallback("x"), 5.3f)
+        assertEquals(5.3f, TalkEnvelope.decodeGain(raw), .06f)
         assertEquals(TalkEnvelope.BARS, TalkEnvelope.decode(raw)!!.size)
         assertEquals(0f, TalkEnvelope.decodeGain(ByteArray(TalkEnvelope.BARS)), 0f)
     }
