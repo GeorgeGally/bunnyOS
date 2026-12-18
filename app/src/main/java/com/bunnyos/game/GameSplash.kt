@@ -51,11 +51,17 @@ internal enum class Splash(val title: String) {
     OOTD("OOTD"),
     ORBIT("Orbit"),
     EIGHT_BALL("Eight Ball"),
+    MATHS_CHAMPION(MATHS_CHAMPION_TITLE),
 }
 
 /** A full-screen splash; tapping it starts the game. */
 @Composable
 internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
+    // Maths Champion draws its own scene: the Friend in a headband, cheering, with a low camera
+    if (splash == Splash.MATHS_CHAMPION) {
+        MathsChampionSplash(ctx, onTap)
+        return
+    }
     val context = LocalContext.current
     remember { SplashArt.load(context) }
     remember(com.bunnyos.friends.FriendStore.get(context).look) { SplashArt.friend(context) }
@@ -137,6 +143,7 @@ private object SplashArt {
             Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
             Splash.ORBIT -> orbitBackdrop(c, s)
             Splash.EIGHT_BALL -> flat(c, s, 0xFF8C7BD6.toInt(), 0xFF4B3C97.toInt())
+            Splash.MATHS_CHAMPION -> Unit
         }
         val bob = sin(t * 1.7f) * s * 0.008f
         c.save()
@@ -151,6 +158,7 @@ private object SplashArt {
             Splash.OOTD -> ootd(c, s)
             Splash.ORBIT -> orbit(c, s, t)
             Splash.EIGHT_BALL -> eightBall(c, s, t)
+            Splash.MATHS_CHAMPION -> Unit
         }
         c.restore()
         when (splash) {
@@ -163,6 +171,7 @@ private object SplashArt {
             Splash.OOTD -> name(c, s, splash.title, 0xFFB0305F.toInt(), 0xFF8E2349.toInt(), false, baseline = 0.87f, size = 0.13f, width = 0.5f)
             Splash.ORBIT -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true, baseline = 0.545f, size = 0.15f, width = 0.5f)
             Splash.EIGHT_BALL -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
+            Splash.MATHS_CHAMPION -> Unit
         }
     }
 

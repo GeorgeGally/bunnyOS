@@ -35,9 +35,12 @@ internal enum class Figure {
     WALK,
     /** Head and ears only, for peeking over something. */
     HEAD,
+    /** Cheering with both arms up in a headband and a gold medal: a happy face, then the same with happy closed eyes. */
+    CHAMPION,
 }
 
 private const val WALK_FRAMES = 24
+private const val CHEER_ARM = 1.9f
 private const val FRAME_TOP = TOY_TOP - .3f
 private const val FRAME_BOTTOM = TOY_BOTTOM + .06f
 private const val HEAD_TOP = TOY_TOP - .12f
@@ -58,20 +61,29 @@ private object Frames {
 
     /** Rendered off the UI thread. The mesh is built per call and dropped, only the pictures stay. */
     fun render(key: Key): List<ImageBitmap> {
-        val toy = FriendModel(key.look).build()
+        val champion = key.figure == Figure.CHAMPION
+        val toy = FriendModel(if (champion) key.look.copy(hat = Hat.NONE, accessory = Accessory.NONE, glasses = Glasses.NONE) else key.look)
+            .build(champion)
         val rig = Rig()
         rig.fit(key.look.animal)
+        if (champion) {
+            rig[Part.ARM_L, Ch.RZ] = CHEER_ARM; rig[Part.ARM_R, Ch.RZ] = -CHEER_ARM
+            // in front of the head, so the raised hands read beside the face
+            rig[Part.ARM_L, Ch.TZ] = .4f; rig[Part.ARM_R, Ch.TZ] = .4f
+            rig.solve()
+        }
         val side = key.side
         val rgb = IntArray(side * side)
         val depth = FloatArray(rgb.size)
         val closed = key.figure == Figure.ASLEEP
-        toy.face?.pose(Viseme.REST.shape.copyOf(), if (closed) 1f else 0f)
+        toy.face?.pose((if (champion) Viseme.SMILE else Viseme.REST).shape.copyOf(), if (closed) 1f else 0f)
         val (from, to) = if (key.figure == Figure.HEAD) HEAD_TOP to HEAD_BOTTOM else FRAME_TOP to FRAME_BOTTOM
         fun shot(): ImageBitmap {
             rig.solve()
             toy.render(rig, side, rgb, depth, from, to)
             return Bitmap.createBitmap(rgb, side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
+        if (champion) return listOf(shot(), run { toy.face?.pose(Viseme.SMILE.shape.copyOf(), 1f); shot() })
         if (key.figure != Figure.WALK) return listOf(shot())
         return List(WALK_FRAMES) { frame ->
             Gait.stepsPose(rig, frame * 2f * PI.toFloat() / WALK_FRAMES)

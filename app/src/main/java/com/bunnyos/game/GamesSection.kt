@@ -49,7 +49,8 @@ object GamesWorld {
     const val OOTD = 6
     const val ORBIT = 7
     const val EIGHT_BALL = 8
-    const val PAGES = 9
+    const val MATHS_CHAMPION = 9
+    const val PAGES = 10
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
     var goal by mutableIntStateOf(POCKET_MEMORY)
@@ -134,6 +135,9 @@ fun GamesSection(ctx: PageContext) {
         }
         layer(GamesWorld.EIGHT_BALL) {
             GameLayer(it, Splash.EIGHT_BALL, init = {}, idle = { EightBallWorld.atSplash }, start = EightBallWorld::begin, onLeave = EightBallWorld::leave) { MagicEightBall(it.active) }
+        }
+        layer(GamesWorld.MATHS_CHAMPION) {
+            GameLayer(it, Splash.MATHS_CHAMPION, init = {}, idle = { MathsChampionWorld.atSplash }, start = MathsChampionWorld::begin, onLeave = MathsChampionWorld::leave) { MathsChampionPage(it) }
         }
     }
 }

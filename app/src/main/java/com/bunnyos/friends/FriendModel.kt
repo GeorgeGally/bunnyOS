@@ -471,11 +471,17 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
         return mesh
     }
 
-    fun build(): ToyMesh {
+    /** [champion] dresses the figure for Maths Champion: a headband and a medal instead of any hat or extra. */
+    fun build(champion: Boolean = false): ToyMesh {
         portrait()
         body()
         tail()
         mesh.part = Part.BODY
+        if (champion) {
+            championGear(look.fur)
+            mesh.shadeContacts()
+            return mesh
+        }
         when (look.animal) {
             Animal.WOLF -> if (look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL)) pendant()
             Animal.FOX -> starFox(portrait = false)
