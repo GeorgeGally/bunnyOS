@@ -10,7 +10,7 @@ const ERRORS = {
   rate_limit: 'Too many songs today. Try again tomorrow.',
 };
 export const typeOf = name => TYPES[String(name).split('.').pop().toLowerCase()] || null;
-export const mb = n => n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0) + ' MB';
+export const mb = n => n <= 0 ? '0 MB' : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0) + ' MB';
 const len = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 export function initMusic({$, api, json, status, mk, ico}) {

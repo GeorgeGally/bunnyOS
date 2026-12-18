@@ -72,14 +72,26 @@ object SongSync {
         run(context, now)
     }
 
+    /**
+     * Reads the list on any connection, so a song the parent deleted or renamed changes at once; songs are fetched in
+     * the same pass only on Wi-Fi while charging, or after Send now. Otherwise [waitForCharger] picks them up later.
+     */
     fun run(context: Context, now: Boolean) {
-        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresCharging(!now).build()
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         val req = OneTimeWorkRequestBuilder<SongSyncWorker>().setConstraints(constraints)
             .setInputData(workDataOf("now" to now))
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES).build()
         // a Send now replaces a wait for the charger; any other change runs after the sync already going
         WorkManager.getInstance(context).enqueueUniqueWork("bunny-songs-now", if (now) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
+
+    /** Songs are waiting: fetch them the next time the watch is on Wi-Fi and the charger. */
+    internal fun waitForCharger(context: Context) {
+        val req = OneTimeWorkRequestBuilder<SongSyncWorker>().setConstraints(onlyWifi.setRequiresCharging(true).build()).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("bunny-songs-charger", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+    }
+
+    internal fun mayFetch(context: Context) = onWifi(context) && (charging(context) || sendNowActive(context))
 
     internal fun sendNowActive(context: Context) = prefs(context).getLong(KEY_NOW_UNTIL, 0L) > System.currentTimeMillis()
 
@@ -114,11 +126,11 @@ object SongSync {
     internal fun changed() = main.post { MusicWorld.mine.refresh() }
 
     /**
-     * One pass: read the list, drop what the parent removed, fetch what is missing within the storage floor.
-     * Returns false when it stopped early because the conditions went away and should try again.
+     * One pass: read the list, drop what the parent removed, fetch what is missing within the storage floor while
+     * [mayFetch] holds. True when nothing is left to fetch now; false when songs still wait for Wi-Fi and the charger.
+     * One sync at a time: two workers must never write the same part.
      */
-    /** One sync at a time: two workers must never write the same part. */
-    @Synchronized internal fun sync(context: Context, token: String, allowedOffCharger: Boolean): Boolean {
+    @Synchronized internal fun sync(context: Context, token: String): Boolean {
         val dir = LocalSource.folder(context)
         val lib = SongLibrary.parse(String(TalkApi.request("music", token), Charsets.UTF_8))
         val files = dir.listFiles()?.toList().orEmpty()
@@ -133,7 +145,7 @@ object SongSync {
         try {
             plan.fetch.forEachIndexed { i, song ->
                 progress(true, i, plan.fetch.size)
-                if (!onWifi(context) || !(allowedOffCharger || charging(context))) { Log.i(TAG, "stopped: off Wi-Fi or charger"); return false }
+                if (!mayFetch(context)) { Log.i(TAG, "${plan.fetch.size - i} songs wait for Wi-Fi and the charger"); return false }
                 if (dir.usableSpace - song.size < SongLibrary.FREE_FLOOR) { Log.i(TAG, "stopped: storage floor"); return true }
                 val part = File(dir, SongLibrary.partName(song.id))
                 fetch(token, song, part)
@@ -163,11 +175,9 @@ class SongSyncWorker(context: Context, params: WorkerParameters) : Worker(contex
         val app = applicationContext
         if (!TalkApi.configured()) return Result.success()
         val identity = TalkStore(app).identity() ?: return Result.success()
-        val offCharger = inputData.getBoolean("now", false) && SongSync.sendNowActive(app)
-        if (!SongSync.onWifi(app)) return if (offCharger && runAttemptCount < 8) Result.retry() else Result.success()
-        if (!offCharger && !SongSync.charging(app)) return Result.success()
         return try {
-            if (SongSync.sync(app, identity.token, offCharger)) Result.success() else if (runAttemptCount < 8) Result.retry() else Result.success()
+            if (!SongSync.sync(app, identity.token)) SongSync.waitForCharger(app)
+            Result.success()
         } catch (e: TalkHttp) {
             if (e.status in listOf(401, 403)) Result.failure() else if (runAttemptCount < 8) Result.retry() else Result.failure()
         } catch (e: Exception) {

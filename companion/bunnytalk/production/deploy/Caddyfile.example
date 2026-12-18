@@ -1,6 +1,18 @@
 # Replace with the actual configured hostname.
 family.example.invalid {
-    request_body {
+    # Songs a parent adds for the watch: up to 25 MB each. Everything else stays at 2 MB.
+    @songs {
+        method POST
+        path /api/v1/music
+    }
+    @rest not {
+        method POST
+        path /api/v1/music
+    }
+    request_body @songs {
+        max_size 26MB
+    }
+    request_body @rest {
         max_size 2MB
     }
     reverse_proxy 127.0.0.1:8788

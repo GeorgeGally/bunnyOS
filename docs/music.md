@@ -14,7 +14,15 @@ No permission is needed, the folder is created on first launch, and songs show u
 
 It keeps playing when you leave the page, the song and position are remembered across restarts, a finished song moves on to the next and the list loops. Next and Previous work (Previous restarts a song that has been going more than 3 seconds). The page has no scrubber, shuffle or repeat control, so none are built.
 
-A phone-side route (sending songs from a phone over the Wear OS data layer) is not built: it needs a phone companion app, and there is none.
+## Songs from a parent
+
+A parent adds songs on the Music tab of the family page (Bunny, `companion/bunnytalk/production/web`), from a phone or a computer: mp3, m4a, aac, wav or ogg, up to 25 MB each, 40 songs and 500 MB per family. Only songs the family owns. Titles and artists come from the file's tags, or its file name (`Artist - Title.mp3`); the parent can rename or delete a song there.
+
+The server decodes each song in the same sandbox as voice notes (anything that is not audio is refused), stores it as AAC (44.1 kHz stereo, 128 kbps, the format watches decode in hardware) sealed with the database key, and pushes the new library version to the paired watch over FCM. Only the watch's own token can download a song.
+
+On the watch (`SongSync`, `SongLibrary`): a push makes the watch read the list on any connection, so deletes and renames apply at once. Songs are fetched only on Wi-Fi while charging, or straight after a parent presses Send now (good for two hours, still Wi-Fi only); otherwise a job waits for Wi-Fi and the charger, and a 6-hourly job on Wi-Fi and charger catches any missed push. Each song downloads to a hidden `.bunny-<id>.part`, resumes from where it stopped, and is renamed to `bunny-<id>.m4a` only when its size and SHA-256 match the list, so only complete files ever play. The watch stops fetching while less than 1 GB would be left free. Songs pushed by hand are never touched. While fetching, the Music page shows "Getting songs 1 of 3" at the top; after, "2 new songs" until the child plays My music (tapping it switches to My music).
+
+Test on the emulator: `tools/voice/e2e-music.sh --serial emulator-5554` runs the real server locally and checks that a song added on the page arrives on the charger, arrives after Send now off the charger, matches its checksum, plays, and goes when the parent deletes it.
 
 ## Pair YouTube Music
 
