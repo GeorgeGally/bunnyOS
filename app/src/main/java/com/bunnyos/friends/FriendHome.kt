@@ -70,9 +70,15 @@ import com.bunnyos.voice.CloudPrefetch
 import com.bunnyos.voice.CloudSpeaker
 import com.bunnyos.voice.TtsSpeaker
 import com.bunnyos.voice.VoiceSession
+import com.bunnyos.voice.VoiceRecheck
 import com.bunnyos.voice.VoiceSettings
 import com.bunnyos.voice.VoiceWorld
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -191,7 +197,39 @@ private fun FriendStage(running: Boolean) {
     LaunchedEffect(noteSeq) { if (note != null) { delay(if (note!!.length < 16) HINT_MS else REASON_MS); note = null } }
     VoiceSettings.revision
     val offWhy by rememberUpdatedState(if (voice == null && live) VoiceSettings.offReason(context) else null)
-    val cueState = voice?.shownState?.value ?: com.bunnyos.voice.VoiceState.IDLE
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    val cueState = if (checking) com.bunnyos.voice.VoiceState.THINKING
+        else voice?.shownState?.value ?: com.bunnyos.voice.VoiceState.IDLE
+    // a parent may have switched voice on since the watch last asked: ask when she comes to the front, then now and then
+    LaunchedEffect(live) {
+        if (!live || !VoiceSettings.pairedForSync(context)) return@LaunchedEffect
+        var gap = VoiceRecheck.RESUME_GAP_MS
+        while (true) {
+            if (VoiceRecheck.due(SystemClock.elapsedRealtime(), VoiceSettings.lastSyncAt, gap)) {
+                withContext(Dispatchers.IO) { VoiceSettings.sync(context.applicationContext) }
+            }
+            gap = VoiceRecheck.PERIOD_MS
+            delay(VoiceRecheck.PERIOD_MS)
+        }
+    }
+    // a press while voice reads off asks the server first, then talks if it is on now or says why not
+    fun recheck(stillDown: () -> Boolean, then: (VoiceHold) -> Unit) {
+        if (checking) return
+        checking = true
+        show("Checking...")
+        scope.launch {
+            val done = CompletableDeferred<Unit>()
+            val app = context.applicationContext
+            Thread { try { VoiceSettings.sync(app) } finally { done.complete(Unit) } }.start()
+            withTimeoutOrNull(VoiceRecheck.WAIT_MS) { done.await() }
+            val now = withTimeoutOrNull(1000) { snapshotFlow { talk }.filterNotNull().first() }
+            checking = false
+            if (now != null && stillDown()) then(now)
+            else if (now != null) show(HOLD_LINE)
+            else VoiceSettings.offReason(context)?.let { show(it) }
+        }
+    }
     // the microphone while she listens (a gentle breath when the device reports none), her mouth while she talks
     val mic by animateFloatAsState(com.bunnyos.voice.VoiceWorld.micLevel, tween(110), label = "mic")
     var shaking by remember { mutableStateOf(false) }
@@ -284,16 +322,22 @@ private fun FriendStage(running: Boolean) {
                 .pointerInput(Unit) {
                     var lastTap = 0L
                     var holding = false
+                    var down = false
                     detectTapGestures(
                         onPress = {
+                            down = true
                             tryAwaitRelease()
+                            down = false
                             brain.longPressEnd()
                             if (holding) { holding = false; talk?.release(); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                         },
                         onTap = { pos ->
                             // a brief tap never listens: it stops her if she is busy, else plays and hints
                             val v = talk
-                            if (v == null) offWhy?.let { show(it) }
+                            if (v == null) {
+                                if (VoiceRecheck.checkOnPress(false, VoiceSettings.pairedForSync(context))) recheck({ false }) { }
+                                else offWhy?.let { show(it) }
+                            }
                             else if (v.busy) { v.stop(); return@detectTapGestures }
                             else { v.tapped(); show(HOLD_LINE) }
                             val at = SystemClock.uptimeMillis()
@@ -304,7 +348,12 @@ private fun FriendStage(running: Boolean) {
                         },
                         onLongPress = {
                             val v = talk
-                            if (v == null) { brain.longPress(); offWhy?.let { show(it) } }
+                            if (v == null) {
+                                brain.longPress()
+                                if (VoiceRecheck.checkOnPress(false, VoiceSettings.pairedForSync(context))) {
+                                    recheck({ down }) { h -> if (h.press()) { holding = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
+                                } else offWhy?.let { show(it) }
+                            }
                             else if (v.press()) { holding = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                         },
                     )

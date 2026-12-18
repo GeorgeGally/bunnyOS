@@ -78,6 +78,13 @@ object VoiceSettings {
     var revision by androidx.compose.runtime.mutableIntStateOf(0)
         private set
 
+    /** When [sync] last ran (elapsed realtime), 0 before the first. */
+    @Volatile var lastSyncAt = 0L
+        private set
+
+    /** True when a paired watch could learn something new from the server (never for debug overrides). */
+    fun pairedForSync(ctx: Context): Boolean = debugOverride == null && TalkStore(ctx).identity() != null
+
     private fun config(ctx: Context): VoiceConfig =
         debugOverride ?: if (TalkStore(ctx).identity() == null) VoiceConfig.OFF else VoiceConfig.decode(TalkStore(ctx).voice())
 
@@ -108,6 +115,7 @@ object VoiceSettings {
     fun sync(ctx: Context) {
         val store = TalkStore(ctx)
         val who = store.identity() ?: return
+        lastSyncAt = android.os.SystemClock.elapsedRealtime()
         try {
             val raw = String(TalkApi.request("voice", who.token), Charsets.UTF_8)
             store.setVoice(VoiceConfig.encode(VoiceConfig.parse(raw)), who.id)
