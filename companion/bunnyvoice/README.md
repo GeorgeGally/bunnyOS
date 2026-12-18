@@ -22,6 +22,7 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 ```
 
 - `text` 1–300 chars, `friend` matches `[a-z0-9_-]{1,32}`, `context` optional, up to 6 turns of `user|assistant`, 300 chars each (longer `assistant` turns are cut, not refused).
+- `occasion` optional: the special day the watch is dressed for, one of `birthday`, `christmas`, `festive`, `newyear`, `easter`, `halloween`, `valentines`. It adds a short fixed note to the prompt so the Friend can chat about the day; no date, age or name is sent with it. An unknown word is left out, not refused.
 - `names` optional: what the parent lets the Friend call the child, main name first, up to 3 of 24 letters, spaces, hyphens or apostrophes. Odd ones are left out, not refused. They go into the prompt, so "What's my name?" is answered; they are never logged or kept as facts. A reply that says the name is in the parent copy and goes to the speech provider like any other.
 - `today` optional: the watch's own date, weekday and time zone, sent with every question. The date goes into the prompt as "Today is Thursday, 17 December 2026". If the date makes no sense or does not fall on that weekday, the server's clock in that time zone is used; if that is odd too, it is left out, not refused. The time zone stays on the gateway. Common countdowns ("how many sleeps until Christmas") never get here: the watch answers them itself.
 - Reply `{"text":"...","mood":"idle|happy|surprised|thinking"}`, text at most 240 chars, or 4000 when the child asks for a story.

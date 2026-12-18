@@ -374,6 +374,16 @@ body.broad main{max-width:1000px}
 .music-rights{margin-top:28px;text-align:center;font-size:14px;color:var(--muted)}
 @media (max-width:520px){nav{gap:4px;padding:6px}.tab{width:min(72px,calc((100vw - 56px) / 6))}.tab i{right:calc(50% - 16px)}}
 
+/* special days */
+#occasions{display:flex;flex-direction:column;gap:12px;margin:36px 0 24px}
+#occasions[hidden]{display:none}
+#occasions h3{margin:0 0 4px 20px;font-size:22px;font-weight:800}
+#occasions fieldset{min-width:0;margin:0;border:0}
+.times.birthday{grid-template-columns:72px 1fr}
+.times.birthday label:last-child{grid-column:1/-1}
+.times select{display:block;width:100%;min-width:0;height:56px;padding:0 14px 0 18px;border:2px solid transparent;border-radius:28px;background:var(--bg);color:var(--ink);font:inherit;font-size:17px;font-weight:700;outline:none;-webkit-appearance:none;appearance:none}
+.times select:focus{border-color:var(--orange)}
+.times select[aria-invalid=true]{border-color:var(--danger)}
 /* games limits */
 #games-limits,#games-rules{display:flex;flex-direction:column;gap:12px}
 #games-limits{margin:36px 0 24px}

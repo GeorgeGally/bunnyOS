@@ -1,5 +1,5 @@
 // Provider adapters. Each exposes:
-//   generate({friend, text, context, story?, facts?, names?, today?}) -> {text, mood, play?, inputTokens, outputTokens}
+//   generate({friend, text, context, story?, facts?, names?, today?, occasion?}) -> {text, mood, play?, inputTokens, outputTokens}
 //     play: the child asked for music; what to look for on the watch, '' for any song
 //   extractFacts({text, context, known?}) or, for stored chats, ({turns: [{child, reply}], known?})
 //     -> proposed facts, checked by memory.mjs before any is kept
@@ -58,6 +58,25 @@ export function datePrompt(today) {
   const part = (type) => day.find((p) => p.type === type).value;
   return `\n\nToday is ${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}. `
     + 'You do know the date: use it when the child asks about days, dates, or how long until or since something, and count the days carefully. Do not bring it up otherwise.';
+}
+
+/** What the Friend is told about a special day. The watch sends only the day's short word; no date, age or name comes with it. */
+export const OCCASIONS = Object.freeze({
+  birthday: 'Today is the child\'s birthday. On the watch you wear a party hat and hold a birthday cake with candles, with balloons and confetti around you. You may wish them a happy birthday and chat about cake, candles, balloons and party games.',
+  christmas: 'It is Christmas. On the watch you wear a red Santa hat and hold a wrapped present, under a string of fairy lights in the snow. You may wish them a merry Christmas and chat about snow, lights, carols and being kind.',
+  festive: 'Christmas is coming soon. On the watch you wear a red Santa hat and a little snow is falling. If the child taps your hat three times you tell them how many sleeps are left.',
+  newyear: 'It is New Year. On the watch you wear a starry party cone and hold a gold star, with fireworks in the sky. You may wish them a happy new year and chat about fireworks and things to try in the new year.',
+  easter: 'It is Easter. On the watch you wear bunny ears or spring blossoms and hold a painted egg, and you have hidden a painted egg on five of the watch\'s pages for the child to find by tapping it. You may chat about the egg hunt, spring, chicks and painted eggs, and never say exactly where an egg is.',
+  halloween: 'It is Halloween. On the watch you wear a witch hat and hold a smiling pumpkin, with little bats by the moon. Keep it friendly and silly, never spooky or frightening.',
+  valentines: 'It is Valentine\'s Day. On the watch you wear heart glasses and hold a heart. For you it is a day for being kind to friends and family, never about romance.',
+});
+
+/** The part of the system prompt about today's special day; empty on an ordinary day or for a word the gateway does not know. */
+export function occasionPrompt(occasion) {
+  const note = typeof occasion === 'string' && Object.hasOwn(OCCASIONS, occasion) ? OCCASIONS[occasion] : null;
+  if (!note) return '';
+  return `\n\n${note} Bring it up only when it fits or the child does. Not every family keeps this day, so follow the child's lead. `
+    + 'Never ask how old the child is, what the date is, or what they were given.';
 }
 
 export const STORY_PROMPT = SYSTEM_PROMPT.replace(SHORT_RULE, STORY_RULE);
@@ -169,14 +188,14 @@ export function openaiProvider({
 
   return {
     name: 'openai',
-    async generate({ friend, text, context, story, facts, names, today }) {
+    async generate({ friend, text, context, story, facts, names, today, occasion }) {
       const input = [
         ...context.map((t) => ({ role: t.role, content: t.text })),
         { role: 'user', content: text },
       ];
       const body = await post('/v1/responses', {
         model,
-        instructions: `${story ? STORY_PROMPT : SYSTEM_PROMPT} Friend character id: ${friend}.${datePrompt(today)}${childPrompt(names)}${memoryPrompt(facts)}`,
+        instructions: `${story ? STORY_PROMPT : SYSTEM_PROMPT} Friend character id: ${friend}.${datePrompt(today)}${childPrompt(names)}${occasionPrompt(occasion)}${memoryPrompt(facts)}`,
         input,
         max_output_tokens: story ? STORY_MAX_TOKENS : maxOutputTokens,
         temperature,

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { MOODS } from './providers.mjs';
+import { MOODS, OCCASIONS } from './providers.mjs';
 import { MAX_FACTS, PAST_BATCH, acceptFacts, acceptPastFacts, cleanFact, describe, mayHoldFact, relevantFacts, ruleFacts, sameFact } from './memory.mjs';
 import { SPEAK_LIMITS } from './speech.mjs';
 
@@ -295,7 +295,9 @@ function validate(body, now) {
   if (body.id !== undefined && !(typeof body.id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.id))) return null;
   const names = childNames(body.names);
   const today = childToday(body.today, now);
-  return { text, friend: body.friend, context, id: body.id, ...(names.length && { names }), ...(today && { today }) };
+  // The special day on the watch, as one known word; anything else is left out, not refused.
+  const occasion = typeof body.occasion === 'string' && Object.hasOwn(OCCASIONS, body.occasion) ? body.occasion : null;
+  return { text, friend: body.friend, context, id: body.id, ...(names.length && { names }), ...(today && { today }), ...(occasion && { occasion }) };
 }
 
 /**

@@ -33,6 +33,13 @@ class GatewayClientTest {
         assertEquals(java.time.ZoneId.systemDefault().id, sent.getString("timezone"))
     }
 
+    @Test fun theSpecialDayGoesWithTheQuestionAsOneWord() = flaky(drop = 0) { url, asked ->
+        GatewayClient(url, { "t" }, occasion = { "christmas" }).talk("why the hat", "sprout", emptyList())
+        assertEquals("christmas", asked.single().getString("occasion"))
+        GatewayClient(url, { "t" }).talk("why the hat", "sprout", emptyList())
+        assertFalse(asked.last().has("occasion"))
+    }
+
     @Test fun parsesAReply() {
         val r = GatewayClient.parseReply("""{"text":" Hi there! ","mood":"happy"}""")
         assertEquals(GatewayReply("Hi there!", "happy", false), r)

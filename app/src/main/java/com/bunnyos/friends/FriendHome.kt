@@ -537,7 +537,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
                 val voice by lazy { VoiceSettings.config(app) }
                 GatewayClient(VoiceSettings.gatewayUrl(app), { voice.gatewayToken }, mark, online = {
                     app.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
-                }, names = { voice.names }, today = com.bunnyos.occasions.OccasionWorld::today).talk(text, who, history)
+                }, names = { voice.names }, today = com.bunnyos.occasions.OccasionWorld::today, occasion = { com.bunnyos.occasions.OccasionWorld.moment?.occasion?.slug }).talk(text, who, history)
             },
             // the settings are decrypted on every read, a few hundred ms on the watch: never on the main thread during a press
             prepareNetwork = {

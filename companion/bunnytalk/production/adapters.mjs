@@ -85,12 +85,12 @@ export async function pushAdapter(env){
   webpush.setVapidDetails(env.VAPID_SUBJECT,env.VAPID_PUBLIC,env.VAPID_PRIVATE);
   const fcm=getMessaging(initializeApp({credential:applicationDefault()}));
   return async(kind,sub,note)=>{
-    if(kind==='web'){if(note.find||note.games||note.music!=null)return;try{await webpush.sendNotification(sub,JSON.stringify({id:note.id}),{TTL:86400,urgency:'normal',timeout:10000,topic:note.id.replaceAll('-','').slice(0,32)});}catch(e){if([404,410].includes(e.statusCode))e.permanent=true;throw e;}}
+    if(kind==='web'){if(note.find||note.games||note.occasions||note.music!=null)return;try{await webpush.sendNotification(sub,JSON.stringify({id:note.id}),{TTL:86400,urgency:'normal',timeout:10000,topic:note.id.replaceAll('-','').slice(0,32)});}catch(e){if([404,410].includes(e.statusCode))e.permanent=true;throw e;}}
     else if(kind==='fcm'){
       // A find carries only its id (and a stop flag); the watch fetches the ring itself. A ring is useless after ten minutes, a locate after two.
       // A library change carries only its version; "now" asks the watch to fetch even when it is not charging.
-      // Changed games limits carry nothing; the watch fetches them.
-      const msg=note.games?{data:{gamesChanged:'1'},android:{priority:'high',ttl:86400000}}:note.music!=null?{data:note.now?{musicVersion:String(note.music),musicNow:'1'}:{musicVersion:String(note.music)},android:{priority:note.now?'high':'normal',ttl:86400000}}:note.find?{data:note.stop?{findId:note.find,findStop:'1'}:{findId:note.find},android:{priority:'high',ttl:note.ttl||600000}}:{data:{messageId:note.id},android:{priority:'high',ttl:86400000}};
+      // Changed games limits and special-day settings carry nothing; the watch fetches them.
+      const msg=note.games?{data:{gamesChanged:'1'},android:{priority:'high',ttl:86400000}}:note.occasions?{data:{occasionsChanged:'1'},android:{priority:'normal',ttl:86400000}}:note.music!=null?{data:note.now?{musicVersion:String(note.music),musicNow:'1'}:{musicVersion:String(note.music)},android:{priority:note.now?'high':'normal',ttl:86400000}}:note.find?{data:note.stop?{findId:note.find,findStop:'1'}:{findId:note.find},android:{priority:'high',ttl:note.ttl||600000}}:{data:{messageId:note.id},android:{priority:'high',ttl:86400000}};
       try{await fcm.send({token:sub.token,...msg});}catch(e){if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code))e.permanent=true;throw e;}}
     else throw Object.assign(Error('invalid_push_kind'),{permanent:true});
   };

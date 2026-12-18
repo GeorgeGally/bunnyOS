@@ -207,7 +207,7 @@ internal fun TalkPage(ctx:PageContext){
             try{
                 val raw=withContext(Dispatchers.IO){
                     val value=String(TalkApi.request("messages",who.token),Charsets.UTF_8)
-                    store.snapshot(value,who.id);TalkUnread.ensureLoaded(store);TalkUnread.snapshot(store,value);com.bunnyos.voice.VoiceSettings.sync(context);com.bunnyos.game.GamesCurfew.sync(context);value
+                    store.snapshot(value,who.id);TalkUnread.ensureLoaded(store);TalkUnread.snapshot(store,value);com.bunnyos.voice.VoiceSettings.sync(context);com.bunnyos.game.GamesCurfew.sync(context);com.bunnyos.occasions.OccasionWorld.sync(context);value
                 }
                 if(g==generation&&activeNow&&store.identity()?.id==who.id){
                     notes=notesFrom(raw);notes.filter{it.sender!="child"&&!it.received}.forEach{TalkJobs.receipt(context,it.id,"received",who.id)};prefetch(who,notes)

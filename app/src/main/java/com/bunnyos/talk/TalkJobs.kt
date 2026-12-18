@@ -141,6 +141,8 @@ class TalkPushService:FirebaseMessagingService(){
         // A parent changed the songs: carries only the library version, and "now" for Send now.
         if(message.data["musicVersion"]?.let{Regex("^[0-9]{1,12}$").matches(it)}==true){com.bunnyos.music.SongSync.onPush(applicationContext,message.data["musicNow"]=="1");return}
         if(message.data["gamesChanged"]=="1"){com.bunnyos.game.GamesCurfew.sync(applicationContext);return}
+        // A parent changed the special days or the birthday: the note says only that, and the watch asks.
+        if(message.data["occasionsChanged"]=="1"){com.bunnyos.occasions.OccasionWorld.sync(applicationContext);return}
         val id=message.data["messageId"]?:return
         if(!Regex("^[a-f0-9-]{36}$").matches(id))return
         TalkUnread.ensureLoaded(TalkStore(this));TalkUnread.tracker.arrived(id)

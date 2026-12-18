@@ -9,6 +9,7 @@ import {createVoiceSettings} from './voice.mjs';
 import {createFind} from './find.mjs';
 import {createMusic} from './music.mjs';
 import {createGames} from './games.mjs';
+import {createOccasions} from './occasions.mjs';
 const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024, PAIR_TTL=5*60000, PAIR_TRIES=5;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
@@ -19,7 +20,7 @@ const parent=m=>m!=='child';
 const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const web=fileURLToPath(new URL('./web/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/facts.js','facts.js'],['/find.js','find.js'],['/map.js','map.js'],['/music.js','music.js'],['/games.js','games.js'],['/manifest.webmanifest','manifest.webmanifest']]);
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/facts.js','facts.js'],['/find.js','find.js'],['/map.js','map.js'],['/music.js','music.js'],['/games.js','games.js'],['/occasions.js','occasions.js'],['/manifest.webmanifest','manifest.webmanifest']]);
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 export function validateSubscription(s){
   if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');
@@ -47,13 +48,14 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   let limit;
   const find=createFind({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,label});
   const games=createGames({q,now,err,limit:(...a)=>limit(...a),tell:find.tell});
+  const occasions=createOccasions({q,seal,open,now,err,limit:(...a)=>limit(...a),tell:find.tell});
   const music=createMusic({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,song});
   const aad=n=>JSON.stringify([n.id,n.sender,n.client_id,n.recipients,n.digest,n.duration]);
   const keycheck=q("SELECT v FROM meta WHERE k='keycheck'").get();
   if(keycheck){if(open(keycheck.v,'keycheck').toString()!=='bunnytalk-family-v1')throw Error('wrong database key');}else q("INSERT INTO meta VALUES('keycheck',?)").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck'));
   function backupTo(path){q('VACUUM INTO ?').run(path);chmodSync(path,0o600);}
   function reset(){tx(()=>{find.reset();music.reset();for(const table of ['jobs','receipts','notes','subscriptions','pairings','devices','invites'])db.exec('DELETE FROM '+table);});db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
-  function rotateKey(next){if(!Buffer.isBuffer(next)||next.length!==32)throw Error('32-byte replacement key required');tx(()=>{for(const n of q('SELECT * FROM notes WHERE audio IS NOT NULL').all())q('UPDATE notes SET audio=? WHERE id=?').run(seal(open(n.audio,aad(n)),aad(n),next),n.id);for(const s of q('SELECT * FROM subscriptions').all())q('UPDATE subscriptions SET encrypted=? WHERE device=?').run(seal(open(s.encrypted,s.device),s.device,next),s.device);for(const p of q('SELECT id,token FROM pairings WHERE token IS NOT NULL').all())q('UPDATE pairings SET token=? WHERE id=?').run(seal(open(p.token,'pair:'+p.id),'pair:'+p.id,next),p.id);find.rekey(next);music.rekey(next);q("UPDATE meta SET v=? WHERE k='keycheck'").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck',next));});key=next;db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
+  function rotateKey(next){if(!Buffer.isBuffer(next)||next.length!==32)throw Error('32-byte replacement key required');tx(()=>{for(const n of q('SELECT * FROM notes WHERE audio IS NOT NULL').all())q('UPDATE notes SET audio=? WHERE id=?').run(seal(open(n.audio,aad(n)),aad(n),next),n.id);for(const s of q('SELECT * FROM subscriptions').all())q('UPDATE subscriptions SET encrypted=? WHERE device=?').run(seal(open(s.encrypted,s.device),s.device,next),s.device);for(const p of q('SELECT id,token FROM pairings WHERE token IS NOT NULL').all())q('UPDATE pairings SET token=? WHERE id=?').run(seal(open(p.token,'pair:'+p.id),'pair:'+p.id,next),p.id);find.rekey(next);music.rekey(next);occasions.rekey(next);q("UPDATE meta SET v=? WHERE k='keycheck'").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck',next));});key=next;db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
   function invite(member){if(!['parent-a','parent-b'].includes(member))throw err(400,'invalid_member');const code=randomBytes(16).toString('hex');tx(()=>{q('DELETE FROM invites WHERE member=?').run(member);q('INSERT INTO invites VALUES(?,?,?)').run(hash(code),member,now()+15*60000);});return code;}
   function redeem(code,kind){
     if(typeof code!=='string'||!/^[a-f0-9]{32}$/.test(code)||kind!=='pwa')throw err(401,'invalid_invite');
@@ -145,6 +147,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(p==='/api/v1/find')return find.parentRoute(method,d,m,()=>json(req),write,res);
     if(p.startsWith('/api/v1/find/'))return find.watchRoute(method,p,d,()=>json(req),write,res);
     if(p==='/api/v1/games')return games.route(method,d,m,()=>json(req),write,res);
+    if(p==='/api/v1/occasions')return occasions.route(method,d,m,()=>json(req),write,res);
     if(p==='/api/v1/music'||p.startsWith('/api/v1/music/'))return music.route(method,p,d,req,()=>json(req),write,res);
     if(method==='GET'&&p==='/api/v1/me')return write(res,200,{id:d.id,member:m,label:label(m),recipients:allowed(m),expires:d.expires,push:!!q('SELECT 1 FROM subscriptions WHERE device=?').get(d.id)});
     if(method==='POST'&&p==='/api/v1/pair/authorize'){

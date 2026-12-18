@@ -7,8 +7,8 @@
   },
   "scripts": {
     "start": "node main.mjs",
-    "test": "node --test family.test.mjs voice.test.mjs find.test.mjs music.test.mjs games.test.mjs",
-    "test:browser": "node --test browser.test.mjs play.browser.test.mjs chats.browser.test.mjs chats.refresh.browser.test.mjs facts.browser.test.mjs offline.browser.test.mjs find.browser.test.mjs invite.browser.test.mjs games.browser.test.mjs"
+    "test": "node --test family.test.mjs voice.test.mjs find.test.mjs music.test.mjs games.test.mjs occasions.test.mjs",
+    "test:browser": "node --test browser.test.mjs play.browser.test.mjs chats.browser.test.mjs chats.refresh.browser.test.mjs facts.browser.test.mjs offline.browser.test.mjs find.browser.test.mjs invite.browser.test.mjs games.browser.test.mjs occasions.browser.test.mjs"
   },
   "dependencies": {
     "firebase-admin": "13.4.0",
