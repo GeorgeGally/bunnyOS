@@ -58,6 +58,10 @@ internal object TalkQueue {
         return listOf(start) + newer
     }
 
+    /** What the child has sent, newest first. */
+    fun own(notes: List<TalkNote>): List<TalkNote> =
+        notes.filter { it.sender == "child" }.sortedByDescending { it.created }
+
     /** The index after moving [delta] from [index]; null past the end, and the first note restarts instead of going before it. */
     fun step(size: Int, index: Int, delta: Int): Int? {
         val i = index + delta
@@ -80,10 +84,11 @@ internal object TalkQueue {
         else -> 0
     }
 
-    /** Audio is kept for the newest [KEEP] notes and anything unheard. */
+    /** Audio is kept for the newest [KEEP] notes, the child's own newest [KEEP] and anything unheard. */
     const val KEEP = 20
     fun audioToKeep(notes: List<TalkNote>): Set<String> =
         (notes.sortedByDescending { it.created }.take(KEEP).map { it.id } +
+            own(notes).take(KEEP).map { it.id } +
             notes.filter { it.sender != "child" && !it.listened }.map { it.id }).toSet()
 }
 
@@ -101,8 +106,13 @@ internal object InboxPeek {
     /** How far the button's centre sits below the disc centre, as a fraction of the disc. */
     const val CENTRE_DROP = .372f
 
-    fun visible(ui: TalkUi): Boolean =
-        ui.mode == TalkMode.HOME && ui.hasNotes && !ui.recording && ui.sentAgo < 0f && !ui.ambient && ui.progress < 0f
+    fun visible(ui: TalkUi): Boolean = ui.hasNotes && idle(ui)
+
+    /** The child's own face beside it, once they have sent something. */
+    fun ownVisible(ui: TalkUi): Boolean = ui.hasOwn && idle(ui)
+
+    private fun idle(ui: TalkUi) =
+        ui.mode == TalkMode.HOME && !ui.recording && ui.sentAgo < 0f && !ui.ambient && ui.progress < 0f
 }
 
 /** How long ago, in words a child can read: just now, 5 minutes ago, 1 hour ago, yesterday, 2 days ago. */

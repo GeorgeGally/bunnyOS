@@ -160,6 +160,8 @@ internal fun TalkPage(ctx:PageContext){
     var levels by remember{mutableStateOf(emptyList<Float>())}
     var t by remember{mutableFloatStateOf(0f)}
     var inbox by remember{mutableStateOf(false)}
+    /** The open list shows only what the child sent. */
+    var own by remember{mutableStateOf(false)}
     var challenge by remember{mutableStateOf<TalkChallenge?>(null)}
     var leftSec by remember{mutableIntStateOf(0)}
     var recording by remember{mutableStateOf(false)}
@@ -185,7 +187,7 @@ internal fun TalkPage(ctx:PageContext){
     fun cancel(){generation++;stopQueue();audio.cancel();recording=false;slideAway=false;deleteNote=null;elapsed=0}
     fun prefetch(who:TalkIdentity,list:List<TalkNote>){
         scope.launch(Dispatchers.IO){
-            val want=(list.filter{it.sender!="child"&&!it.listened}+list.sortedByDescending{it.created}.take(10)).distinct().take(TalkQueue.KEEP)
+            val want=(list.filter{it.sender!="child"&&!it.listened}+list.sortedByDescending{it.created}.take(10)).distinct().take(TalkQueue.KEEP).plus(TalkQueue.own(list).take(TalkQueue.KEEP)).distinct()
             want.filter{store.audio(it.id)==null}.forEach{n->
                 runCatching{if(store.identity()?.id==who.id)store.saveAudio(n.id,TalkApi.request("messages/"+n.id+"/audio",who.token))}
             }
@@ -354,7 +356,7 @@ internal fun TalkPage(ctx:PageContext){
     }
     fun playFrom(note:TalkNote){
         if(playingId==note.id){togglePause();return}
-        playQueue(TalkQueue.from(notes,note.id))
+        playQueue(if(own)listOf(note) else TalkQueue.from(notes,note.id))
     }
     val unread=oldestUnread(notes)
     val unreadCount=notes.count{it.sender!="child"&&!it.listened}
@@ -368,7 +370,7 @@ internal fun TalkPage(ctx:PageContext){
     LaunchedEffect(status){if(status.isNotBlank()){delay(3500);status=""}}
     val awayPx=with(LocalDensity.current){48.dp.toPx()}
     val swipePx=with(LocalDensity.current){32.dp.toPx()}
-    val openNow by rememberUpdatedState<()->Unit>({if(identity!=null&&!inbox){inbox=true;refresh()}})
+    val openNow by rememberUpdatedState<()->Unit>({if(identity!=null&&!inbox){own=false;inbox=true;refresh()}})
     androidx.activity.compose.BackHandler(enabled=inbox){inbox=false;stopQueue()}
     val beginNow by rememberUpdatedState<(Boolean)->Boolean>({begin(it)})
     val stopNow by rememberUpdatedState<(Boolean)->Unit>({stopCapture(it)})
@@ -430,15 +432,16 @@ internal fun TalkPage(ctx:PageContext){
     }
     // BunnyTalk refused the old pairing: go straight to a fresh code, once each time the page comes up
     LaunchedEffect(available,identity?.id){if(available&&identity==null&&TalkApi.configured()&&withContext(Dispatchers.IO){store.needsRepair()})pair()}
+    val ownName=remember(com.bunnyos.voice.VoiceSettings.revision,identity){com.bunnyos.voice.VoiceSettings.names(context).firstOrNull()}
     val sentAgo=if(sentId!=null)((SystemClock.elapsedRealtime()-sentAt)/1000f).coerceAtLeast(0f) else -1f
     val problem=listOf("Offline","Could not","unavailable","not allowed","Unable","Ask a parent","Too many","Try again","not sent").any{status.contains(it)}
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;challenge!=null->TalkMode.CODE;identity==null->TalkMode.PAIR;inbox->TalkMode.INBOX;else->TalkMode.HOME},
         recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
-        unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
-        status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
+        unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),hasOwn=notes.any{it.sender=="child"},ownName=ownName,envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
+        status=status,notes=if(own)TalkQueue.own(notes) else notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
-        playUnread={playQueue(TalkQueue.unread(notes))},openInbox={inbox=true;refresh()},closeInbox={inbox=false;stopQueue()},
+        playUnread={playQueue(TalkQueue.unread(notes))},openInbox={own=false;inbox=true;refresh()},openOwn={own=true;inbox=true;refresh()},closeInbox={inbox=false;stopQueue()},
         discardFailed={store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Discarded"},
         pair=::pair,
         cancelPair={challenge=null;status=""},

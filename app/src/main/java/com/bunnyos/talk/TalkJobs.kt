@@ -64,7 +64,9 @@ class TalkSendWorker(context:Context,params:WorkerParameters):Worker(context,par
             val note=store.pending(id)?:return Result.success()
             if(note.device!=identity.id){store.remove(id);return Result.failure()}
             if(System.currentTimeMillis()-note.created>86400000||runAttemptCount>=12){store.markFailed(id);return Result.failure()}
-            TalkApi.request("messages",identity.token,"POST",note.bytes,"audio/mp4",mapOf("X-Client-Id" to id,"X-Recipients" to note.recipients))
+            val sent=TalkApi.request("messages",identity.token,"POST",note.bytes,"audio/mp4",mapOf("X-Client-Id" to id,"X-Recipients" to note.recipients))
+            // kept under the server's id, so the child can listen again at once and without a connection
+            runCatching{store.saveAudio(JSONObject(String(sent,Charsets.UTF_8)).getString("id"),note.bytes)}
             store.remove(id);return Result.success()
         }catch(e:TalkHttp){
             if(e.status==401){if(store.forget(identity.id))TalkSignals.changed();return Result.failure()}
