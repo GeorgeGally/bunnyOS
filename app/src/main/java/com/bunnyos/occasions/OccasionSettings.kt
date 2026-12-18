@@ -115,14 +115,15 @@ internal object OccasionWorld {
         keepHat = true
     }
 
-    /** True the first time it is asked for [what] today; the greeting and the cheer for the last egg happen once. */
-    fun firstToday(ctx: Context, what: String): Boolean {
-        val key = "$what:${today()}"
-        val p = prefs(ctx)
-        if (p.getString("did.$what", null) == key) return false
-        p.edit().putString("did.$what", key).apply()
-        return true
+    /** True until [done] is told [what] happened today; the greeting and the cheer for the last egg happen once a day. */
+    fun due(ctx: Context, what: String): Boolean = prefs(ctx).getString("did.$what", null) != today().toString()
+
+    fun done(ctx: Context, what: String) {
+        prefs(ctx).edit().putString("did.$what", today().toString()).apply()
     }
+
+    /** Today has a hello of its own that she has not said yet, so her everyday "Hi!" waits. */
+    fun greetingDue(ctx: Context): Boolean = moment?.let { OccasionLines.headline(it) != null } == true && due(ctx, "greet")
 
     /** The egg hidden on [page] was found. */
     fun foundEgg(ctx: Context, page: String) {

@@ -6,7 +6,7 @@ import com.bunnyos.occasions.Occasion
 import kotlin.math.*
 
 private const val SNOW = 0xfffaf4
-private const val SANTA_RED = 0xe2263f
+private const val SANTA_RED = 0xd91f3c
 private const val HOLLY = 0x1f9d6b
 private const val MIDNIGHT = 0x2b2a63
 
@@ -24,7 +24,7 @@ internal fun reddish(fur: Int): Boolean {
  */
 internal fun ToyParts.seasonalHat(occasion: Occasion, fur: Int, longEars: Boolean): Boolean {
     when (occasion) {
-        Occasion.FESTIVE, Occasion.CHRISTMAS -> santaHat(if (reddish(fur)) HOLLY else SANTA_RED)
+        Occasion.FESTIVE, Occasion.CHRISTMAS -> santaHat(SANTA_RED)
         Occasion.BIRTHDAY -> hat(Hat.PARTY)
         Occasion.HALLOWEEN -> hat(Hat.WITCH)
         Occasion.NEW_YEAR -> starryCone()
@@ -39,14 +39,14 @@ private fun ToyParts.santaHat(felt: Int) {
     // the path of the hat's middle: up from the brow, over, and down to the bobble
     fun at(u: Float, from: Float, over: Float, to: Float) = (1f - u) * (1f - u) * from + 2f * u * (1f - u) * over + u * u * to
     fun slope(u: Float, from: Float, over: Float, to: Float) = 2f * (1f - u) * (over - from) + 2f * u * (to - over)
-    val x = floatArrayOf(0f, .03f, .56f)
-    val y = floatArrayOf(-.74f, -1.27f, -.9f)
+    val x = floatArrayOf(0f, .02f, .63f)
+    val y = floatArrayOf(-.74f, -1.5f, -.96f)
     cord(felt, .45f, rows = 36, sides = 30) { u ->
         val tilt = atan2(slope(u, y[0], y[1], y[2]), slope(u, x[0], x[1], x[2])) + PI_F / 2f
-        Bend(at(u, x[0], x[1], x[2]), at(u, y[0], y[1], y[2]), .262f - .04f * u, tilt, (1f - u).pow(.82f) + .12f)
+        Bend(at(u, x[0], x[1], x[2]), at(u, y[0], y[1], y[2]), .262f - .04f * u, tilt, (1f - u).pow(1.25f) + .1f)
     }
     oval(0f, -.748f, .262f, .515f, .112f, .47f, SNOW, rings = 20)
-    oval(.575f, -.875f, .225f, .125f, .125f, .125f, SNOW, rings = 14)
+    oval(.645f, -.935f, .225f, .125f, .125f, .125f, SNOW, rings = 14)
 }
 
 /** New Year: a midnight cone with gold stars round it and a gold bobble. */
@@ -113,14 +113,14 @@ internal fun ToyParts.seasonalProp(occasion: Occasion, fur: Int) {
 private fun ToyParts.present(paper: Int) {
     mesh.sweep(24, 36) { t, a, b ->
         val r = sin(PI_F * t).pow(.34f)
-        val x = .3f * r * sign(a) * abs(a).pow(.42f)
-        val z = .5f + .17f * r * sign(b) * abs(b).pow(.42f)
+        val x = .36f * r * sign(a) * abs(a).pow(.42f)
+        val z = .5f + .2f * r * sign(b) * abs(b).pow(.42f)
         // the ribbon goes round both ways
-        val ribbon = abs(x) < .05f || abs(t - .5f) < .085f
-        Point(x, 1.27f - .225f * cos(t * PI_F), z, if (ribbon) 0xffe9a8 else paper)
+        val ribbon = abs(x) < .06f || abs(t - .5f) < .085f
+        Point(x, 1.27f - .27f * cos(t * PI_F), z, if (ribbon) 0xffe9a8 else paper)
     }
-    for (s in listOf(-1f, 1f)) oval(s * .085f, 1.03f, .52f, .095f, .06f, .07f, GOLD, s * .5f)
-    oval(0f, 1.045f, .54f, .04f, .04f, .045f, 0xffce4e)
+    for (s in listOf(-1f, 1f)) oval(s * .1f, .975f, .52f, .11f, .07f, .08f, GOLD, s * .5f)
+    oval(0f, .995f, .54f, .048f, .048f, .05f, 0xffce4e)
 }
 
 private fun ToyParts.cake() {

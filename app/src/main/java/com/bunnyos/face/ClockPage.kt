@@ -117,6 +117,12 @@ fun ClockPage(ctx: PageContext) {
         if (!ctx.active) ClockWorld.now().let { (h, m, sec) -> scene.snap(h, m, sec.toInt()) }
         drawIntoCanvas { c -> scene.draw(c.nativeCanvas, size.minDimension) }
     }
+    // a special day leaves a few small marks round the top of the clock
+    val day = com.bunnyos.occasions.OccasionWorld.moment?.occasion
+    if (day != null && onAnalog && !FacesWorld.open) {
+        val accent = com.bunnyos.Accent.base
+        Canvas(Modifier.fillMaxSize()) { with(com.bunnyos.occasions.Rim) { draw(day, accent) } }
+    }
     // the alarms are the second face of the stack: they slide in over the dial like the others
     if (alarmsWeight > 0.01f) {
         Box(

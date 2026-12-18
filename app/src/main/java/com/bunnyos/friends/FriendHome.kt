@@ -62,6 +62,7 @@ import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.location.rememberResumed
 import com.bunnyos.pages.PageContext
 import com.bunnyos.music.MusicWorld
+import com.bunnyos.occasions.occasionBackdrop
 import com.bunnyos.voice.ActionRouter
 import com.bunnyos.voice.AndroidRecognizer
 import com.bunnyos.voice.GatewayClient
@@ -105,6 +106,8 @@ internal object FriendStore {
     fun set(context: Context, next: Wardrobe) {
         if (next == loaded) return
         val another = next.current != loaded?.current
+        // a hat she chose herself today stays on, whatever the day is
+        if (!another && loaded != null && next.look.hat != loaded?.look?.hat) com.bunnyos.occasions.OccasionWorld.choseOwnHat(context)
         loaded = next
         val edit = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
         next.save { key, value -> edit.putString(key, value) }
@@ -199,8 +202,13 @@ private fun FriendStage(running: Boolean) {
     val brain = FriendWorld.brain
     val face = FriendWorld.face
     val tilt = FriendWorld.tilt
-    val look = FriendStore.get(context).look
+    val moment = com.bunnyos.occasions.OccasionWorld.moment
+    val eggs = com.bunnyos.occasions.OccasionWorld.eggs
+    // on a special day she is dressed for it; the saved outfit is not touched
+    val look = FriendStore.get(context).look.copy(occasion = moment?.occasion, keepHat = com.bunnyos.occasions.OccasionWorld.keepHat)
     val live = running && rememberResumed()
+    val settle by com.bunnyos.occasions.rememberSettle(live, moment, eggs)
+    val hatTaps = remember { com.bunnyos.occasions.HatTaps() }
     FriendSensor(live)
     val voice = rememberVoice(live)
     val talk by rememberUpdatedState(voice)
@@ -234,7 +242,7 @@ private fun FriendStage(running: Boolean) {
         var gap = VoiceRecheck.RESUME_GAP_MS
         while (true) {
             if (VoiceRecheck.due(SystemClock.elapsedRealtime(), VoiceSettings.lastSyncAt, gap)) {
-                withContext(Dispatchers.IO) { VoiceSettings.sync(context.applicationContext) }
+                withContext(Dispatchers.IO) { VoiceSettings.sync(context.applicationContext); com.bunnyos.occasions.OccasionWorld.sync(context.applicationContext) }
             }
             gap = VoiceRecheck.PERIOD_MS
             delay(VoiceRecheck.PERIOD_MS)
@@ -389,6 +397,13 @@ private fun FriendStage(running: Boolean) {
                     // only a deliberate hold talks; a tap plays with her and never reaches the voice or the editor
                     val touch = FriendTouch(play = {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        // three quick taps on her hat on a special day: the hidden surprise, and a jump for joy
+                        val special = com.bunnyos.occasions.OccasionWorld.moment != null
+                        if (special && hatTaps.tap(SystemClock.uptimeMillis(), com.bunnyos.occasions.HatTaps.onHat(brain.touchedX, brain.touchedY))) {
+                            brain.doubleTap()
+                            com.bunnyos.occasions.OccasionWorld.surprised()
+                            return@FriendTouch
+                        }
                         brain.tap()
                         talk?.tapped?.invoke()
                     }, talk = {
@@ -426,6 +441,7 @@ private fun FriendStage(running: Boolean) {
                 },
         ) {
             toyBackdrop()
+            occasionBackdrop(moment, eggs, settle, com.bunnyos.Accent.base)
             // while a notice is up the Friend shrinks toward the top, backdrop stays
             withTransform({ scale(shrink, shrink, Offset(center.x, size.height * .04f)) }) {
                 val nudge = shakeOffset(shake) * size.minDimension
@@ -452,6 +468,10 @@ private fun FriendStage(running: Boolean) {
                 voiceCue(if (cueState == com.bunnyos.voice.VoiceState.LISTENING && !micOpen) com.bunnyos.voice.VoiceState.IDLE else cueState, pulse, level)
             }
         }
+        com.bunnyos.occasions.OccasionFront(
+            live, say = com.bunnyos.voice.VoiceWorld::requestSay,
+            name = { VoiceSettings.names(context.applicationContext).firstOrNull() }, show = ::show,
+        )
         if (notice == null && note == null) WalkieSign()
         if (notice != null) com.bunnyos.voice.VoiceNoticeView(notice, noteSeq, onDone = { note = null })
         else if (note != null) Box(
@@ -546,7 +566,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         if (!live) return@LaunchedEffect
         delay(GREET_AFTER_MS)
         // silenced: she does not speak up by herself, and the child's first tap gets the greeting instead
-        if (!silenced(app)) greet(false)
+        if (!silenced(app) && !com.bunnyos.occasions.OccasionWorld.greetingDue(app)) greet(false)
     }
     val say = com.bunnyos.voice.VoiceWorld.sayRequest
     LaunchedEffect(say.seq, live) {

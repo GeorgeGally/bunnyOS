@@ -165,6 +165,8 @@ class MainActivity : ComponentActivity() {
         com.bunnyos.volume.Volume.enforce()
         com.bunnyos.game.GamesCurfew.refresh()
         com.bunnyos.game.GamesCurfew.syncSoon(applicationContext, 60_000)
+        // what day it is, for the special days; the settings are decrypted, so not here on the main thread
+        Thread { com.bunnyos.occasions.OccasionWorld.refresh(applicationContext) }.start()
     }
 
     override fun onPause() {
@@ -302,6 +304,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Debug-only staging of the special days (release builds ignore it):
+     *   --es occasiondate 2026-12-25     the day the watch pretends it is; "" for the real day
+     *   --es birthday 17-6-2019          day-month[-year] as a parent would set it; "" for none (an invented date, memory only)
+     *   --ez occasionsoff true           as when a parent has the special touches off
+     *   --ez occasionreset true          forget today's greeting, eggs and hat choice
+     *   --ez occasionsurprise true       the hat's hidden surprise, as after three taps
+     */
+    private fun applyOccasionExtras(intent: Intent) {
+        val world = com.bunnyos.occasions.OccasionWorld
+        val settings = com.bunnyos.occasions.OccasionSettings
+        var changed = false
+        intent.getStringExtra("occasiondate")?.let { world.dateOverride = runCatching { java.time.LocalDate.parse(it) }.getOrNull(); changed = true }
+        if (intent.hasExtra("birthday") || intent.hasExtra("occasionsoff")) {
+            val now = settings.debugOverride ?: com.bunnyos.occasions.OccasionConfig.DEFAULT
+            val parts = intent.getStringExtra("birthday")?.split('-')?.mapNotNull { it.toIntOrNull() }
+            val birthday = if (parts == null) now.birthday else if (parts.size < 2) null else com.bunnyos.occasions.Birthday.of(parts[0], parts[1], parts.getOrNull(2))
+            settings.debugOverride = com.bunnyos.occasions.OccasionConfig(!intent.getBooleanExtra("occasionsoff", !now.enabled), birthday)
+            changed = true
+        }
+        if (intent.getBooleanExtra("occasionreset", false)) { world.forget(applicationContext); changed = true }
+        if (changed) Thread { world.refresh(applicationContext) }.start()
+        if (intent.getBooleanExtra("occasionsurprise", false)) world.surprised()
+    }
+
     private fun goHome() {
         PageNav.open(PageRegistry.HOME)
     }
@@ -335,6 +362,7 @@ class MainActivity : ComponentActivity() {
         if (!BuildConfig.DEBUG) return
         val brain = FaceWorld.brain
         applyVoiceExtras(intent)
+        applyOccasionExtras(intent)
         intent.getStringExtra("walkie")?.let { id ->
             // staging: "walkie" = fake unread message id; "alert" = hour of day for the arrival alert
             com.bunnyos.talk.TalkUnread.tracker.arrived(id)
@@ -556,6 +584,7 @@ private fun Home(
             // clipped, so a page that paints its whole canvas (drawColor) can not black out its neighbour mid-slide
             Box(Modifier.fillMaxSize().clipToBounds().then(vertical)) {
                 page.content(PageContext(active = pager.settledPage == index, goHome = goHome))
+                with(com.bunnyos.occasions.Eggs) { Spot(page.id, pager.settledPage == index) }
             }
         }
         if (locked) EdgeSwipe { dir -> scope.launch { slideTo(pager.currentPage + dir) } }

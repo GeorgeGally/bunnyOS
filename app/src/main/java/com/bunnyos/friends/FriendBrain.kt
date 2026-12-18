@@ -185,6 +185,10 @@ internal class FriendBrain(private val random: Random = Random.Default) {
 
     fun release() { touching = false }
 
+    /** Where the finger last landed, -1..1 across the page. */
+    val touchedX get() = touchX
+    val touchedY get() = touchY
+
     /** The page went away mid-touch: let go of everything held. */
     fun settle() { touching = false; held = false }
 
