@@ -235,9 +235,24 @@ body.wide main{max-width:700px}
 .faces{display:flex;justify-content:center;gap:28px;margin-top:20px}
 .who-btn{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:84px;min-height:48px;padding:6px 8px;border:0;background:transparent;border-radius:24px;font-weight:700}
 .who-btn:active{background:var(--panel)}
-.code{display:block;overflow-wrap:anywhere;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:18px;font-weight:700;margin-top:22px;padding:18px;border-radius:28px;background:var(--bg);color:var(--ink);text-align:center;user-select:all;cursor:copy}
-.code:empty{display:none}
-#devices{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+.todo{margin:20px 0 0;padding:0;list-style:none;counter-reset:todo;display:grid;gap:12px;font-size:17px;line-height:1.35}
+.todo li{position:relative;padding-left:36px;counter-increment:todo}
+.todo li::before{content:counter(todo);position:absolute;left:0;top:0;width:24px;font-weight:800;color:var(--orange-d);text-align:center}
+.todo b{overflow-wrap:anywhere}
+#add-device{display:flex;flex-direction:column;gap:12px;margin-top:36px}
+#add-device h3{margin:0 0 4px 20px;font-size:22px;font-weight:800}
+
+/* the invitation sheet */
+#invite-sheet{position:fixed;inset:auto 0 0;width:100%;max-width:480px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px - env(safe-area-inset-top));margin:0 auto;padding:24px 20px calc(28px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:38px 38px 0 0;background:var(--panel);color:var(--ink)}
+#invite-sheet::backdrop{background:rgba(20,14,8,.55)}
+body:has(#invite-sheet[open]){overflow:hidden}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-left:4px}
+.sheet-head h2{outline:none}
+.code{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-evenly;row-gap:14px;margin-top:20px;padding:28px 8px;border-radius:28px;background:var(--bg);font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:clamp(22px,7.6vw,32px);line-height:1.1;font-weight:700;-webkit-user-select:all;user-select:all}
+.valid{margin-top:14px;text-align:center;font-weight:700;color:var(--muted)}
+#invite-sheet .todo{margin:28px 4px 0}
+.sheet-acts{display:grid;gap:16px;margin-top:36px}
+#devices{display:flex;flex-direction:column;gap:12px;margin-top:36px}
 #devices .row{min-height:68px;padding-right:10px}
 #devices .row b{font-size:17px}
 .fine{margin-top:20px;text-align:center;font-size:13px;color:var(--muted)}

@@ -1,6 +1,6 @@
 // The app shell only: never API responses, never cookies or tokens. Every successful load refreshes the
 // cached copy, so an offline start shows the last deployed shell, not the one from the day the worker installed.
-const CACHE='bunnytalk-family-shell-v11',PREFIX='bunnytalk-family-shell-',ASSETS=['/','/app/','/app.js','/voice.js','/find.js','/map.js','/music.js','/style.css','/manifest.webmanifest','/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png','/icon.svg'],WAIT_MS=4000;
+const CACHE='bunnytalk-family-shell-v12',PREFIX='bunnytalk-family-shell-',ASSETS=['/','/app/','/app.js','/voice.js','/find.js','/map.js','/music.js','/style.css','/manifest.webmanifest','/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png','/icon.svg'],WAIT_MS=4000;
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(a=>new Request(a,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 // Network first. On no connection, or a connection that hangs, the cached copy answers; a page with nothing cached still gets the app page.

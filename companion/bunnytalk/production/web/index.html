@@ -150,20 +150,24 @@
   </div>
   <button id="test-push" class="row action"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-send"/></svg></span><b class="grow">Send a test</b></button>
 
-  <form id="pair-form" class="tile">
-    <label class="tile-title" for="pair-code"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-watch"/></svg><b id="pair-title">Add watch</b></label>
-    <div class="slotbox"><input id="pair-code" class="slot-input" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pair-state"><div class="slots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
-    <p id="pair-state" class="pair-state" role="status" hidden></p>
-  </form>
-
   <div class="tile invite">
     <div class="tile-title"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-add"/></svg><b>Invite a parent</b></div>
     <div class="faces">
       <button data-invite="parent-a" class="who-btn" aria-label="Invite Dad"><span class="face lg"><svg width="52" height="52"><use href="#f-dad"/></svg></span><span>Dad</span></button>
       <button data-invite="parent-b" class="who-btn" aria-label="Invite Mum"><span class="face lg"><svg width="52" height="52"><use href="#f-mum"/></svg></span><span>Mum</span></button>
     </div>
-    <output id="invite" class="code"></output>
   </div>
+
+  <section id="add-device" aria-labelledby="add-device-title">
+    <h3 id="add-device-title">Add a device</h3>
+    <form id="pair-form" class="tile">
+      <label class="tile-title" for="pair-code"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-watch"/></svg><b id="pair-title">Add watch</b></label>
+      <ol class="todo"><li>On the watch, open Talk and tap the orange button</li><li>Type the 6 digits it shows here</li></ol>
+      <div class="slotbox"><input id="pair-code" class="slot-input" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pair-state"><div class="slots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <p id="pair-state" class="pair-state" role="status" hidden></p>
+    </form>
+    <button id="add-phone" class="row action"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-phone"/></svg></span><b class="grow">Add another phone of mine</b></button>
+  </section>
 
   <div id="devices"></div>
   <button id="logout" class="row action danger"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-signout"/></svg></span><b class="grow" id="logout-text">Disconnect this phone</b></button>
@@ -177,5 +181,12 @@
   <button id="tab-chats" class="tab" aria-label="Friend chats"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-chat"/></svg></button>
   <button id="settings" class="tab" aria-label="Settings"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-sliders"/></svg></button>
 </nav>
+<dialog id="invite-sheet" aria-labelledby="invite-title">
+  <div class="sheet-head"><h2 id="invite-title" tabindex="-1"></h2><button id="invite-close" class="icon-btn" aria-label="Close"><svg class="ico" width="24" height="24" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <output id="invite" class="code"></output>
+  <p class="valid">Valid for 15 minutes</p>
+  <ol class="todo"><li>On the new phone, open <b id="invite-address"></b></li><li>On iPhone, add it to the Home Screen and open Bunny from its icon</li><li>Type this code under Join your family</li></ol>
+  <div class="sheet-acts"><button id="invite-copy" class="primary">Copy code</button><button id="invite-share" class="secondary" hidden>Share</button></div>
+</dialog>
 <p id="status" role="status" aria-live="polite"></p>
 </main><script type="module" src="/app.js"></script></body></html>

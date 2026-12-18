@@ -88,7 +88,7 @@ function liveWake(){
   }
   if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
 }
-function signedOut(){forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();$('music-panel').hidden=true;musicPanel?.hide();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
+function signedOut(){closeInvite();forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();$('music-panel').hidden=true;musicPanel?.hide();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
 function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('tab-find').setAttribute('aria-current',view==='find'?'page':'false');$('tab-music').setAttribute('aria-current',view==='music'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
@@ -341,7 +341,7 @@ $('setup-primary').onclick=async()=>{
   setupDone();
 };
 $('setup-secondary').onclick=()=>{watchCode='open';setupWarn='';renderSetup();$('setup-pair-code').focus();};
-const pairError=x=>!x.status?'Could not reach Bunny. Check your connection and try again.':({invalid_code:'That code is not right. Try again.',pairing_locked:'Too many wrong codes. Tap Pair on the watch for a new one.',no_pairing:'No watch is waiting. Tap Pair on the watch.',rate_limit:'Too many tries. Wait a few minutes.'})[x.message]||'Could not add the watch ('+x.message+').';
+const pairError=x=>!x.status?'Could not reach Bunny. Check your connection and try again.':({invalid_code:'That code is not right. Try again.',pairing_locked:'Too many wrong codes. Tap the orange button on the watch for a new one.',no_pairing:'No watch is waiting. On the watch, open Talk and tap the orange button.',rate_limit:'Too many tries. Wait a few minutes.'})[x.message]||'Could not add the watch ('+x.message+').';
 const addWatch=async code=>{await api('pair/authorize',json('POST',{code}));void showDevices();};
 const digits=v=>v.replace(/\D/g,'').slice(0,6);
 const slotsOf=form=>[...form.querySelectorAll('.slots i')];
@@ -383,6 +383,7 @@ const musicPanel=initMusic({$,api,json,status,mk,ico});
 const findPanel=initFind({$,api,json,status,mk,face});
 function showView(next,fromPop=false){
   if(!me||next===view)return;
+  closeInvite();
   scrollAt[view]=window.scrollY;view=next;
   $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';$('music-panel').hidden=next!=='music';document.body.classList.toggle('wide',next==='chats');renderTabs();
   if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
@@ -479,8 +480,31 @@ function chatsPoll(){
 }
 $('chats-refresh').onclick=()=>void showChats();
 for(const [id,f] of [['chats-all',false],['chats-flagged',true]])$(id).onclick=()=>{chatsFlagged=f;chatsAt=0;$('chats-all').setAttribute('aria-pressed',String(!f));$('chats-flagged').setAttribute('aria-pressed',String(f));void showChats();};
-document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const code=await makeInvite(b.dataset.invite);$('invite').textContent=code;status('Code ready. Tap it to copy.');}catch(e){status(e.message);}});
-$('invite').onclick=async()=>{const t=$('invite').textContent;if(!t)return;try{await navigator.clipboard.writeText(t);status('Copied');}catch{}};
+// An invitation opens as a sheet over the whole page, so the code can never sit under the bottom bar or the toast.
+const INVITE_MS=15*60000,sheet=$('invite-sheet');
+let inviting=false,inviteCode='',inviteTimer=null,copyTimer=null;
+const inviteError=x=>!x.status?'Could not reach Bunny. Check your connection and try again.':x.status===429?'No more codes today. Try again tomorrow.':'Could not make a code ('+x.message+').';
+function copyLabel(t){clearTimeout(copyTimer);$('invite-copy').textContent=t;if(t!=='Copy code')copyTimer=setTimeout(()=>copyLabel('Copy code'),2500);}
+function clearInvite(){clearTimeout(inviteTimer);inviteCode='';$('invite').replaceChildren();}
+function closeInvite(){if(sheet.open)sheet.close();clearInvite();}
+async function openInvite(member,title){
+  if(inviting||!me)return;inviting=true;const e=epoch; // a second code would cancel the first
+  try{
+    const code=await makeInvite(member);if(e!==epoch||view!=='settings')return;
+    const groups=code.toUpperCase().match(/.{4}/g);inviteCode=groups.join('-');
+    $('invite').replaceChildren(...groups.flatMap(g=>[mk('span',null,g),' ']));
+    $('invite-title').textContent=title;$('invite-address').textContent=location.host;$('invite-share').hidden=!navigator.share;copyLabel('Copy code');
+    clearTimeout(inviteTimer);inviteTimer=setTimeout(()=>{closeInvite();status('That code has expired. Make a new one.');},INVITE_MS);
+    sheet.showModal();sheet.scrollTop=0;$('invite-title').focus({preventScroll:true});
+  }catch(x){if(e===epoch)status(inviteError(x));}finally{inviting=false;}
+}
+sheet.addEventListener('cancel',clearInvite); // Escape or the back gesture
+sheet.addEventListener('click',e=>{if(e.target===sheet)closeInvite();});
+$('invite-close').onclick=closeInvite;
+document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=()=>openInvite(b.dataset.invite,'Code for '+displayName(b.dataset.invite)));
+$('add-phone').onclick=()=>openInvite(me?.member,'Code for your phone');
+$('invite-copy').onclick=async()=>{try{await navigator.clipboard.writeText(inviteCode);copyLabel('Copied');}catch{copyLabel('Hold the code to copy it');}};
+$('invite-share').onclick=async()=>{try{await navigator.share({title:'Bunny',text:'Open '+location.origin+' and join our family on Bunny with this code: '+inviteCode+'\nIt works once, for 15 minutes. On iPhone, add the page to the Home Screen first and open Bunny from its icon.'});}catch(x){if(x.name!=='AbortError')copyLabel('Could not share. Copy code');}};
 const enrollError=x=>{
   if(!x.status)return 'Cannot reach Bunny. Check your connection and try again.';
   if(x.message==='invalid_invite')return 'That code did not work. It may be mistyped, already used or older than 15 minutes. Ask a parent for a new one.';
