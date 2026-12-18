@@ -84,6 +84,16 @@ object VoiceSettings {
     /** True only while a parent has switched Friend voice on for a paired watch. The microphone must not start otherwise. */
     fun enabled(ctx: Context): Boolean = config(ctx).enabled
 
+    const val UNPAIRED_LINE = "Pair this watch in BunnyTalk so I can talk"
+    const val OFF_LINE = "Voice is off. Turn on Friend voice in BunnyTalk"
+
+    /** Why the Friend cannot talk, in plain words for the screen, or null while voice is on. */
+    fun offReason(ctx: Context): String? = when {
+        enabled(ctx) -> null
+        debugOverride == null && TalkStore(ctx).identity() == null -> UNPAIRED_LINE
+        else -> OFF_LINE
+    }
+
     /** The names the parent set for the greeting; empty while voice is off. */
     fun names(ctx: Context): List<String> = config(ctx).takeIf { it.enabled }?.names.orEmpty()
 

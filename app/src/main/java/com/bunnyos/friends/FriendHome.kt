@@ -184,8 +184,13 @@ private fun FriendStage(running: Boolean) {
     val voice = rememberVoice(live)
     val talk by rememberUpdatedState(voice)
     val view = LocalView.current
-    var hint by remember { mutableStateOf(false) }
-    LaunchedEffect(hint) { if (hint) { delay(HINT_MS); hint = false } }
+    // the line in the bubble under the Friend: how to talk, or why she cannot
+    var note by remember { mutableStateOf<String?>(null) }
+    var noteSeq by remember { mutableIntStateOf(0) }
+    fun show(line: String) { note = line; noteSeq++ }
+    LaunchedEffect(noteSeq) { if (note != null) { delay(if (note!!.length < 16) HINT_MS else REASON_MS); note = null } }
+    VoiceSettings.revision
+    val offWhy by rememberUpdatedState(if (voice == null && live) VoiceSettings.offReason(context) else null)
     val cueState = voice?.shownState?.value ?: com.bunnyos.voice.VoiceState.IDLE
     // the microphone while she listens (a gentle breath when the device reports none), her mouth while she talks
     val mic by animateFloatAsState(com.bunnyos.voice.VoiceWorld.micLevel, tween(110), label = "mic")
@@ -193,7 +198,10 @@ private fun FriendStage(running: Boolean) {
     val shake by animateFloatAsState(if (shaking) 1f else 0f, tween(if (shaking) 460 else 0, easing = LinearEasing), label = "shake") { if (shaking) shaking = false }
     val nothing = com.bunnyos.voice.VoiceWorld.nothingHeard
     val seen = remember { nothing }
-    LaunchedEffect(nothing) { if (nothing > seen) { shaking = true; hint = true } }
+    LaunchedEffect(nothing) { if (nothing > seen) { shaking = true; show("Hold and talk") } }
+    val trouble = com.bunnyos.voice.VoiceWorld.trouble
+    val troubleSeen = remember { trouble.seq }
+    LaunchedEffect(trouble.seq) { if (trouble.seq > troubleSeen) { shaking = true; show(trouble.line) } }
     val pulse by rememberInfiniteTransition(label = "listening").animateFloat(
         0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "ring",
     )
@@ -284,10 +292,10 @@ private fun FriendStage(running: Boolean) {
                         },
                         onTap = { pos ->
                             // a brief tap never listens: it stops her if she is busy, else plays and hints
-                            talk?.let { v ->
-                                if (v.busy) { v.stop(); return@detectTapGestures }
-                                if (v.hintDue()) hint = true
-                            }
+                            val v = talk
+                            if (v == null) offWhy?.let { show(it) }
+                            else if (v.busy) { v.stop(); return@detectTapGestures }
+                            else { v.tapped(); show(HOLD_LINE) }
                             val at = SystemClock.uptimeMillis()
                             val nx = pos.x / size.width * 2f - 1f
                             val ny = pos.y / size.height * 2f - 1f
@@ -296,7 +304,7 @@ private fun FriendStage(running: Boolean) {
                         },
                         onLongPress = {
                             val v = talk
-                            if (v == null) brain.longPress()
+                            if (v == null) { brain.longPress(); offWhy?.let { show(it) } }
                             else if (v.press()) { holding = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                         },
                     )
@@ -326,13 +334,13 @@ private fun FriendStage(running: Boolean) {
             }
             voiceCue(cueState, pulse, level)
         }
-        if (hint) Box(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp)
-                .background(Color(0xf2fff6e8), RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 9.dp),
+        if (note != null) Box(
+            Modifier.align(Alignment.BottomCenter).padding(start = 26.dp, end = 26.dp, bottom = 26.dp)
+                .background(Color(0xf2fff6e8), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 9.dp),
         ) {
             BasicText(
-                if (nothing > seen && cueState == com.bunnyos.voice.VoiceState.IDLE) "Hold and talk" else "Hold to talk",
-                style = TextStyle(color = Color(0xff5a3340), fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                note.orEmpty(),
+                style = TextStyle(color = Color(0xff5a3340), fontSize = if (note.orEmpty().length < 16) 18.sp else 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
             )
         }
     }
@@ -376,7 +384,10 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             },
         )
     }
-    val asked = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val asked = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // a denial (or one Android gives at once after earlier ones) would otherwise leave the hold silent
+        if (!granted) { VoiceWorld.troubled(VoiceSession.NO_MIC); session.speakAloud(VoiceSession.NO_MIC) }
+    }
     val voiceState = remember(session) { mutableStateOf(session.state) }
     DisposableEffect(session) {
         session.onState = { voiceState.value = it }
@@ -387,7 +398,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         onDispose { session.cancel(); VoiceWorld.session = null }
     }
     LaunchedEffect(live) { if (!live) session.cancel() }
-    LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal)) }
+    LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal) + TAP_LINE) }
     VoiceSettings.revision
     val greetNames = if (live) VoiceSettings.names(app) else emptyList()
     LaunchedEffect(live, greetNames) { if (live && VoiceSettings.enabled(app)) speaker.prepareGreetings(GreetingPlanner.lines(greetNames), com.bunnyos.talk.TalkStore(app)) }
@@ -461,9 +472,11 @@ private const val IDLE_GAP_MS = 40L
 private const val ASLEEP_GAP_MS = 140L
 private const val DOUBLE_TAP_MS = 320L
 private const val HINT_MS = 2200L
-private const val HINT_TIMES = 4
+private const val REASON_MS = 4500L
+private const val HOLD_LINE = "Hold to talk"
+private const val TAP_LINE = "Hold me to talk!"
 
-/** What the page drives: a hold talks, a tap hints. */
+/** What the page drives: a hold talks, a tap says how. */
 private class VoiceHold(
     val session: VoiceSession,
     val context: Context,
@@ -484,14 +497,8 @@ private class VoiceHold(
 
     fun release() = session.release()
 
-    /** True for the first few taps, then never: the child has learned it. */
-    fun hintDue(): Boolean {
-        val prefs = context.getSharedPreferences("bunnyos_friends", Context.MODE_PRIVATE)
-        val n = prefs.getInt("hold_hint", 0)
-        if (n >= HINT_TIMES) return false
-        prefs.edit().putInt("hold_hint", n + 1).apply()
-        return true
-    }
+    /** A tap never listens; she says how to talk instead, so a tap is never silent. */
+    fun tapped() = session.speakAloud(TAP_LINE)
 }
 
 /** Where each animal's ears join the head, so they swing from the root and never leave a gap. */

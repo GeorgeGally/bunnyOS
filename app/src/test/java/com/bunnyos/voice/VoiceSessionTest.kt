@@ -171,10 +171,30 @@ class VoiceSessionTest {
         assertEquals(VoiceState.IDLE, s.state); assertTrue(sent.isEmpty())
     }
 
+    @Test fun aWatchThatCannotListenSaysWhyAloudAndOnScreen() {
+        val s = session()
+        val before = VoiceWorld.trouble.seq
+        s.press(); mic.error("unavailable")
+        assertEquals(listOf(VoiceSession.CANNOT_HEAR), speaker.said)
+        assertEquals(VoiceState.SPEAKING, s.state)
+        assertEquals(VoiceWorld.Trouble(before + 1, VoiceSession.CANNOT_HEAR), VoiceWorld.trouble)
+        s.cancel()
+        s.press(); mic.error("no microphone permission")
+        assertEquals(VoiceSession.NO_MIC, speaker.said.last())
+    }
+
+    @Test fun aQuietChildIsNotTroubleAndGetsNoSpeech() {
+        val s = session()
+        val before = VoiceWorld.trouble.seq
+        s.press(); mic.error("nothing heard")
+        assertTrue(speaker.said.isEmpty()); assertEquals(before, VoiceWorld.trouble.seq); assertEquals(VoiceState.IDLE, s.state)
+    }
+
     @Test fun everyFailureRecoversToIdle() {
         val s = session()
         s.toggle(); mic.error("nothing heard"); assertEquals(VoiceState.IDLE, s.state)
-        mic.failStart = true; s.toggle(); assertEquals(VoiceState.IDLE, s.state); mic.failStart = false
+        mic.failStart = true; s.toggle(); assertEquals(VoiceSession.CANNOT_HEAR, speaker.said.last()); mic.failStart = false
+        s.cancel(); assertEquals(VoiceState.IDLE, s.state)
         reply = { throw IllegalStateException("boom") }
         s.toggle(); mic.final("hi"); assertEquals(VoiceState.IDLE, s.state); assertEquals(FaceState.IDLE, face.state)
         reply = { GatewayReply("Hi", "idle", false) }; speaker.boom = true

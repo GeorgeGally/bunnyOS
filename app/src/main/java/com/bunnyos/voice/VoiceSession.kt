@@ -194,10 +194,10 @@ internal class VoiceSession(
             recognizer.start(
                 onPartial = { if (mine == run) latest = it },
                 onFinal = { text -> if (mine == run) heard(mine, text) },
-                onError = { if (mine == run) { if (latest.isNotBlank()) heard(mine, latest) else fail() } },
+                onError = { why -> if (mine == run) { if (latest.isNotBlank()) heard(mine, latest) else fail(troubleFor(why)) } },
             )
         } catch (e: RuntimeException) {
-            if (mine == run) fail()
+            if (mine == run) fail(CANNOT_HEAR)
         }
     }
 
@@ -297,14 +297,20 @@ internal class VoiceSession(
         while (turns.size > MAX_TURNS) turns.removeFirst()
     }
 
-    private fun fail() {
-        VoiceWorld.noticeNothing()
+    /** Back to rest. With [trouble] (the watch cannot listen at all) she says why, aloud and on screen, instead of the "Hold and talk" shake. */
+    private fun fail(trouble: String? = null) {
+        if (trouble == null) VoiceWorld.noticeNothing()
         run++
         job?.cancel()
         job = null
         recognizer.cancel()
         speaker.stop()
         rest()
+        if (trouble != null) {
+            android.util.Log.w("VoiceSession", "cannot listen: $trouble")
+            VoiceWorld.troubled(trouble)
+            speakAloud(trouble)
+        }
     }
 
     private fun rest() {
@@ -325,6 +331,15 @@ internal class VoiceSession(
         const val MAX_TURNS = 6
         const val MAX_TEXT = 300
         const val MAX_SAY = 400
+        const val CANNOT_HEAR = "I can't hear on this watch. Ask a grown-up to turn on speech."
+        const val NO_MIC = "Microphone is off. Allow it in watch Settings."
+
+        /** The recognizer's error words that mean listening cannot work here at all, rather than a quiet child. */
+        internal fun troubleFor(why: String): String? = when (why) {
+            "unavailable", "microphone unavailable" -> CANNOT_HEAR
+            "no microphone permission" -> NO_MIC
+            else -> null
+        }
     }
 }
 
@@ -344,6 +359,14 @@ internal object VoiceWorld {
         private set
 
     fun noticeNothing() { nothingHeard++ }
+
+    /** Why talking cannot work right now, for the page to show in plain words; [Trouble.seq] counts each time. */
+    data class Trouble(val seq: Int, val line: String)
+
+    var trouble by androidx.compose.runtime.mutableStateOf(Trouble(0, ""))
+        private set
+
+    fun troubled(line: String) { trouble = Trouble(trouble.seq + 1, line) }
 
     /** A slug for the gateway: lowercase letters and digits only, never a name. */
     fun slug(animal: String): String = animal.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.ifEmpty { "friend" }.take(32)
