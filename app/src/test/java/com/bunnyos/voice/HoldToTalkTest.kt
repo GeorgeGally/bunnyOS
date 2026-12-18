@@ -37,34 +37,6 @@ class HoldToTalkTest {
         assertEquals(1, mic.starts); assertTrue(speaker.said.isEmpty())
     }
 
-    @Test fun theMicrophoneIsOpenBeforeTheHoldIsRecognised() {
-        val s = session()
-        s.arm()
-        assertEquals(1, mic.starts); assertEquals(VoiceState.IDLE, s.state); assertEquals(FaceState.IDLE, face.state)
-        s.press()
-        assertEquals("the hold takes over the open microphone", 1, mic.starts)
-        assertEquals(VoiceState.LISTENING, s.state)
-        s.release(); mic.final("why is the sky blue")
-        assertEquals(listOf("why is the sky blue"), sent)
-    }
-
-    @Test fun aTapClosesTheMicrophoneAndNeverTalks() {
-        val s = session()
-        s.arm(); val late = mic.final
-        s.disarm(); late("hello")
-        assertEquals(1, mic.cancels); assertTrue(states.isEmpty()); assertTrue(sent.isEmpty()); assertTrue(speaker.said.isEmpty())
-        s.disarm()
-        assertEquals("nothing left to close", 1, mic.cancels)
-    }
-
-    @Test fun aMicrophoneThatFailedWhileArmingIsTriedAgainByTheHold() {
-        val s = session()
-        s.arm(); mic.error("recognizer error 8")
-        assertTrue(speaker.said.isEmpty())
-        s.press()
-        assertEquals(2, mic.starts); assertEquals(VoiceState.LISTENING, s.state)
-    }
-
     @Test fun aQuickReleaseStillSendsWhatWasCaught() {
         val s = session()
         s.press(); now = 60
@@ -131,7 +103,7 @@ class HoldToTalkTest {
 
     @Test fun aSecondTouchDownOfTheSamePressChangesNothing() {
         val s = session()
-        s.press(); s.press(); s.arm()
+        s.press(); s.press()
         assertEquals(1, mic.starts); assertEquals(0, mic.cancels); assertEquals(listOf(VoiceState.LISTENING), states)
     }
 

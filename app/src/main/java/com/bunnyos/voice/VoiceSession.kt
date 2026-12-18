@@ -91,41 +91,19 @@ internal class VoiceSession(
 
     private var holding = false
     private var pressedAt = 0L
-    /** The recogniser is open for a press that is not yet known to be a hold. */
-    private var armed = false
     /** How often the recogniser was opened again during this hold. */
     private var reopened = 0
     /** How long the last hold lasted, or -1 when the phrase did not come from a hold. */
     private var heldMs = -1L
 
     /** Gets the recogniser ready ahead of a hold; harmless to repeat. */
-    fun warm() { if (state == VoiceState.IDLE && !armed) runCatching { recognizer.warm() } }
+    fun warm() { if (state == VoiceState.IDLE) runCatching { recognizer.warm() } }
 
     /** Lets the prepared recogniser go when the Friend is no longer on screen. */
     fun cool() { runCatching { recognizer.cool() } }
 
     /** A tap on the Friend: start talking when quiet, otherwise stop whatever is going on. Kept for the tools; the page uses [press] and [release]. */
     fun toggle() { if (state == VoiceState.IDLE) listen() else cancel() }
-
-    /**
-     * The finger is down and may become a hold: open the recogniser now, showing nothing, so it already hears when the hold
-     * is recognised. [disarm] throws it away when the finger turns out to be a tap or a swipe.
-     */
-    fun arm() {
-        if (state != VoiceState.IDLE || armed) return
-        armed = true
-        runCatching { prepareNetwork() }
-        openRecognizer(++run)
-    }
-
-    /** It was not a hold after all: close the microphone without a trace. */
-    fun disarm() {
-        if (!armed) return
-        armed = false
-        run++
-        recognizer.cancel()
-        warm()
-    }
 
     /** The child holds the Friend: stop whatever she is doing and listen at once until [release] (or [holdMaxMs]). Nothing is ever said first. */
     fun press() {
@@ -136,14 +114,9 @@ internal class VoiceSession(
         holding = true
         reopened = 0
         pressedAt = clock()
-        android.util.Log.d("VoiceSession", "press fresh=$fresh armed=$armed")
-        if (armed) {
-            armed = false
-            showListening(run, holdMaxMs)
-        } else {
-            runCatching { prepareNetwork() }
-            startListening(holdMaxMs)
-        }
+        android.util.Log.d("VoiceSession", "press fresh=$fresh")
+        runCatching { prepareNetwork() }
+        startListening(holdMaxMs)
     }
 
     /**
@@ -244,7 +217,7 @@ internal class VoiceSession(
         try {
             recognizer.start(
                 onPartial = { if (mine == run) latest = it },
-                onFinal = { text -> if (mine == run) { if (armed) armed = false else heard(mine, text) } },
+                onFinal = { text -> if (mine == run) heard(mine, text) },
                 onError = { why -> if (mine == run) lost(mine, why) },
             )
         } catch (e: RuntimeException) {
@@ -257,8 +230,6 @@ internal class VoiceSession(
         android.util.Log.w("VoiceSession", "recogniser ended: $why")
         val trouble = troubleFor(why)
         when {
-            // only getting ready: the hold, if it comes, starts afresh and reports for itself
-            armed -> armed = false
             latest.isNotBlank() -> heard(mine, latest)
             trouble != null -> fail(trouble)
             // the finger is still down, so she is still listening: open it again rather than give up on the child
@@ -386,7 +357,6 @@ internal class VoiceSession(
 
     private fun rest() {
         holding = false
-        armed = false
         heldMs = -1L
         VoiceWorld.micLevel = 0f
         face.setState(FaceState.IDLE)

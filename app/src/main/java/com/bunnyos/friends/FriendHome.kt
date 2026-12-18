@@ -383,7 +383,6 @@ private fun FriendStage(running: Boolean) {
                             // the recogniser is made ready now, so the hold finds it waiting
                             talk?.warm()
                         },
-                        onArm = { talk?.arm() },
                         onHold = {
                             android.util.Log.d("FriendHold", "hold recognised +${SystemClock.uptimeMillis() - downAt}ms after touch-down")
                             touch.hold()
@@ -392,7 +391,6 @@ private fun FriendStage(running: Boolean) {
                         onEnd = { _, cancelled ->
                             down = false
                             brain.longPressEnd()
-                            talk?.disarm()
                             if (holding) {
                                 holding = false
                                 // a clear drag throws the phrase away; a lifted finger sends it at once
@@ -479,7 +477,12 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
                 val mark: (String, Long) -> Unit = { stage, at -> if (BuildConfig.DEBUG) VoiceWorld.session?.mark(stage, at) }
                 GatewayClient(VoiceSettings.gatewayUrl(app), { VoiceSettings.gatewayToken(app) }, mark).talk(text, who, history)
             },
-            prepareNetwork = { if (VoiceSettings.enabled(app)) GatewayClient.warm(VoiceSettings.gatewayUrl(app)) },
+            // the settings are decrypted on every read, a few hundred ms on the watch: never on the main thread during a press
+            prepareNetwork = {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { if (VoiceSettings.enabled(app)) GatewayClient.warm(VoiceSettings.gatewayUrl(app)) }
+                }
+            },
             logTimings = BuildConfig.DEBUG,
         )
     }
@@ -600,11 +603,6 @@ private class VoiceHold(
     fun stop() = session.cancel()
 
     fun warm() = session.warm()
-
-    /** Opens the microphone ahead of a likely hold; only when it is already allowed. */
-    fun arm() { if (micAllowed()) session.arm() }
-
-    fun disarm() = session.disarm()
 
     private fun micAllowed() =
         context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
