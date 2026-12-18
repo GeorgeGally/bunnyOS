@@ -11,6 +11,11 @@ class HopSoundsTest {
         "heart" to HopSounds.Tunes.heart(),
         "cheer" to HopSounds.Tunes.cheer(),
         "splash" to HopSounds.Tunes.splash(),
+        "squelch" to HopSounds.Tunes.squelch(),
+        "boop" to HopSounds.Tunes.boop(),
+        "boing" to HopSounds.Tunes.boing(),
+        "ribbit" to HopSounds.Tunes.ribbit(),
+        "rustle" to HopSounds.Tunes.rustle(),
     )
 
     @Test

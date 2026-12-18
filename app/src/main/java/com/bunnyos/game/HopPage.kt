@@ -32,6 +32,7 @@ internal object HopWorld {
     var sounds: HopSounds? = null
     var haptic: (Boolean) -> Unit = {}
     private var store: SharedPreferences? = null
+    private var still = false
     private var lastPhase = HopPhase.HOME
     private var lastHearts = 0
     private var lastCheer = HopGame.NEVER
@@ -44,6 +45,7 @@ internal object HopWorld {
         scene.best = prefs.getInt(BEST, 0)
         scene.onStart = {
             scene.newBest = false
+            still = false
             game.start()
             sync()
         }
@@ -55,13 +57,13 @@ internal object HopWorld {
 
     fun update(dt: Float) {
         // the run waits for its runner: the Friend's pictures take a moment the first time
-        if (scene.friend == null) return
+        if (scene.friend == null || still) return
         game.update(dt)
         if (game.hearts > lastHearts) {
             if (game.cheerAt != lastCheer) sounds?.cheer() else sounds?.heart()
         }
         if (game.phase == HopPhase.SPLASHED && lastPhase != HopPhase.SPLASHED) {
-            sounds?.splash()
+            game.splashed?.let { sounds?.bump(it.kind) }
             haptic(true)
             if (game.hearts > scene.best) {
                 scene.best = game.hearts
@@ -78,50 +80,63 @@ internal object HopWorld {
         lastCheer = game.cheerAt
     }
 
-    /** Debug staging for screenshots: `--es hop home|play|air|cheer|splash`. */
-    fun debugStage(name: String) {
+    /**
+     * Debug staging for screenshots: `--es hop home|play|air|cheer|splash`, a kind such as `hedgehog`
+     * with it just ahead, `over-hedgehog` at its middle, `bump-hedgehog` after running into it, or
+     * `sunset` and `night`. A `!` at the end holds the run still there.
+     */
+    fun debugStage(staged: String) {
+        val name = staged.removeSuffix("!")
+        still = name != staged
         scene.newBest = false
-        when (name) {
-            "home" -> game.home()
-            "play" -> autoplay(5.3f)
-            "air" -> {
-                autoplay(5.3f)
+        val kind = HopKind.entries.firstOrNull { it.name.equals(name.substringAfter('-'), ignoreCase = true) }
+        when {
+            name == "home" -> game.home()
+            name == "play" -> autoplay { game.time >= 5.3f }
+            name == "air" -> autoplay { game.time >= 5.3f && game.height >= 0.9f }
+            name == "cheer" -> autoplay { game.time - game.cheerAt in 0.45f..1f }
+            name == "sunset" -> autoplay { game.sky >= 1f }
+            name == "night" -> autoplay { game.sky >= 2f }
+            name == "splash" || (kind != null && name.startsWith("bump-")) -> {
+                val wanted = kind ?: HopKind.PUDDLE
+                autoplay { ahead()?.let { it.kind == wanted && it.near - game.distance < 0.2f } == true && !game.jumping }
+                if (wanted == HopKind.BRANCH) {
+                    while (ahead()!!.near > game.distance) game.update(STEP)
+                    game.press()
+                }
                 var t = 0f
-                while (game.height < 0.9f && t < 10f) { hopInTime(); game.update(0.016f); t += 0.016f }
+                while (game.phase == HopPhase.PLAYING && t < 20f) { game.update(STEP); t += STEP }
+                repeat(70) { game.update(STEP) }
             }
-            "cheer" -> {
-                game.start(7L)
-                var t = 0f
-                while (game.hearts < HopTrack.CHEER_EVERY && t < 60f) { hopInTime(); game.update(0.016f); t += 0.016f }
-                repeat(28) { hopInTime(); game.update(0.016f) }
-            }
-            "splash" -> {
-                autoplay(8f)
-                var t = 0f
-                while (game.phase == HopPhase.PLAYING && t < 20f) { game.update(0.016f); t += 0.016f }
-                repeat(70) { game.update(0.016f) }
-            }
+            kind != null && name.startsWith("over-") -> autoplay { ahead()?.let { it.kind == kind && it.d - game.distance < 0.02f } == true }
+            kind != null -> autoplay { ahead()?.let { it.kind == kind && it.near - game.distance < 0.28f } == true }
             else -> return
         }
         sync()
     }
 
-    private fun autoplay(seconds: Float) {
+    private fun ahead() = game.obstacles.firstOrNull { it.far > game.distance }
+
+    private fun autoplay(until: () -> Boolean) {
         game.start(7L)
-        var t = 0f
-        while (t < seconds) {
+        while (!until() && game.time < 180f && game.phase == HopPhase.PLAYING) {
             hopInTime()
-            game.update(0.016f)
-            t += 0.016f
+            game.update(STEP)
         }
     }
 
-    /** Debug only: hop so the next puddle passes under the middle of the leap. */
+    /** Debug only: hop so the next obstacle passes under the middle of the hop, and run under a bough. */
     private fun hopInTime() {
-        val next = game.puddles.firstOrNull { it.far > game.distance } ?: return
-        if (!game.jumping && next.d - game.distance <= game.speed * HopTrack.JUMP_SECONDS / 2f) game.tap()
+        val next = ahead() ?: return
+        if (game.jumping || next.kind == HopKind.BRANCH) return
+        val leap = next.kind == HopKind.POND
+        val air = if (leap) HopTrack.LEAP_SECONDS else HopTrack.JUMP_SECONDS
+        if (next.d - game.distance > game.speed * air / 2f) return
+        game.press()
+        if (!leap) game.release()
     }
 
+    private const val STEP = 0.016f
     private const val BEST = "best_hearts"
 }
 
@@ -154,7 +169,10 @@ internal fun HopPage(ctx: PageContext) {
                 detectTapGestures(
                     onPress = {
                         hoppedOnPress = HopWorld.game.phase == HopPhase.PLAYING
-                        if (hoppedOnPress) scene.tap()
+                        if (hoppedOnPress) {
+                            scene.tap()
+                            try { tryAwaitRelease() } finally { HopWorld.game.release() }
+                        }
                     },
                     onTap = { if (!hoppedOnPress) scene.tap() },
                 )

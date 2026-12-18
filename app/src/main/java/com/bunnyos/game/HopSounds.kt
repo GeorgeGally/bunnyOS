@@ -15,14 +15,30 @@ internal class HopSounds {
     private val heart = staticTrack(Tunes.heart())
     private val cheer = staticTrack(Tunes.cheer())
     private val splash = staticTrack(Tunes.splash())
+    private val squelch = staticTrack(Tunes.squelch())
+    private val boop = staticTrack(Tunes.boop())
+    private val boing = staticTrack(Tunes.boing())
+    private val ribbit = staticTrack(Tunes.ribbit())
+    private val rustle = staticTrack(Tunes.rustle())
 
     fun hop() = replay(hop)
     fun heart() = replay(heart)
     fun cheer() = replay(cheer)
-    fun splash() = replay(splash)
+
+    /** The sound of running into a [kind]. */
+    fun bump(kind: HopKind) = replay(
+        when (kind) {
+            HopKind.MUD -> squelch
+            HopKind.HEDGEHOG -> boop
+            HopKind.BALL -> boing
+            HopKind.FROG -> ribbit
+            HopKind.BRANCH -> rustle
+            else -> splash
+        },
+    )
 
     fun release() {
-        for (t in listOf(hop, heart, cheer, splash)) t?.release()
+        for (t in listOf(hop, heart, cheer, splash, squelch, boop, boing, ribbit, rustle)) t?.release()
     }
 
     companion object {
@@ -105,6 +121,50 @@ internal class HopSounds {
                 out[i] = 0.7f * water + 0.6f * plop
             }
             return pcm(out, 0.5f)
+        }
+
+        /** A slow, thick "squelch": a low tone wobbling under muffled noise. */
+        fun squelch(): ShortArray {
+            val noise = Random(12)
+            var low = 0f
+            return tone(440, 0.46f, 10f, 0.02f, { 150f + 110f * exp(-it * 9f) + 45f * sin(TAU * 11f * it) }) { wave, _ ->
+                low += (noise.nextFloat() * 2f - 1f - low) * 0.08f
+                wave + 1.2f * low
+            }
+        }
+
+        /** A small round "boop" that dips and comes back up. */
+        fun boop() = tone(260, 0.46f, 11f, 0.01f, { 560f - 260f * sin(PI.toFloat() * (it / 0.2f).coerceAtMost(1f)) }) { wave, _ -> wave }
+
+        /** A rubber ball's "boing", its spring slowing as it fades. */
+        fun boing() = tone(520, 0.44f, 7f, 0.008f, { 300f + 90f * exp(-it * 5f) * sin(TAU * 13f * it) }) { wave, _ -> wave }
+
+        /** Two short croaks, the second higher. */
+        fun ribbit() = tone(380, 0.42f, 4f, 0.015f, { if (it < 0.17f) 270f else 360f }) { wave, t ->
+            val croak = if (t < 0.17f) t / 0.15f else (t - 0.17f) / 0.2f
+            wave * sin(PI.toFloat() * croak.coerceIn(0f, 1f)) * (0.6f + 0.4f * sin(TAU * 34f * t))
+        }
+
+        /** Leaves brushing past: three soft breaths of noise. */
+        fun rustle(): ShortArray {
+            val noise = Random(13)
+            var low = 0f
+            return tone(480, 0.4f, 3.5f, 0.03f, { 1f }) { _, t ->
+                low += (noise.nextFloat() * 2f - 1f - low) * 0.4f
+                low * (0.25f + 0.75f * abs(sin(TAU * 3.2f * t)))
+            }
+        }
+
+        /** A fading tone [ms] long at the pitch [hertz] gives for each moment, changed by [shape]. */
+        private inline fun tone(ms: Int, level: Float, fade: Float, attack: Float, hertz: (Float) -> Float, shape: (Float, Float) -> Float): ShortArray {
+            val out = FloatArray(RATE * ms / 1000)
+            var phase = 0f
+            for (i in out.indices) {
+                val t = i / RATE.toFloat()
+                phase += TAU * hertz(t) / RATE
+                out[i] = shape(sin(phase) + 0.2f * sin(2f * phase), t) * swell(t, attack) * exp(-t * fade)
+            }
+            return pcm(out, level)
         }
 
         /** The sleeping Friend's two drowsy little hums, the second lower. Much quieter than the game's own sounds. */

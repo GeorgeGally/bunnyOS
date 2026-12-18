@@ -4,18 +4,16 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import com.bunnyos.friends.HOP_RUN_FRAMES
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -25,7 +23,7 @@ internal const val PUDDLE_HOP_TITLE = "Puddle Hop"
 
 /**
  * Puddle Hop, seen from the side on a 400-unit square: a sunny meadow scrolls past while the
- * chosen Friend runs on the spot a third of the way across and hops the puddles.
+ * chosen Friend runs on the spot a third of the way across and hops what comes along.
  */
 internal class HopScene(private val game: HopGame) {
     var best = 0
@@ -45,10 +43,8 @@ internal class HopScene(private val game: HopGame) {
     private var type: Typeface = Typeface.DEFAULT_BOLD
     private var loaded = false
 
-    private val sky = LinearGradient(0f, 0f, 0f, HORIZON, intArrayOf(SKY_TOP, SKY_MID, SKY_LOW), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
-    private val grass = LinearGradient(0f, HORIZON, 0f, 400f, GRASS_LIT, GRASS_DARK, Shader.TileMode.CLAMP)
-    private val glow = RadialGradient(0f, 0f, 58f, intArrayOf(0x99FFF6CC.toInt(), 0x33FFF6CC, 0x00FFF6CC), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
-    private val water = LinearGradient(0f, -PUDDLE_RY, 0f, PUDDLE_RY, WATER_LIT, WATER_DEEP, Shader.TileMode.CLAMP)
+    private val obstacles = HopObstacles(GROUND)
+    private val sky = HopSky(HORIZON)
     private val heart = Path().apply {
         moveTo(0f, .92f)
         cubicTo(-1.35f, -.08f, -.78f, -1.08f, 0f, -.36f)
@@ -69,7 +65,7 @@ internal class HopScene(private val game: HopGame) {
             HopPhase.HOME -> onStart()
             HopPhase.SPLASHED -> if (game.splashT > RETRY_AFTER) onStart()
             HopPhase.PLAYING -> if (!game.jumping) {
-                game.tap()
+                game.press()
                 onHop()
             }
         }
@@ -79,17 +75,28 @@ internal class HopScene(private val game: HopGame) {
     fun draw(scope: DrawScope, t: Float) = with(scope) {
         drawIntoCanvas {
             val c = it.nativeCanvas
-            c.drawColor(GRASS_DARK)
+            sky.turnTo(game.sky)
+            c.drawColor(sky.grassDark)
             frame(c, size.width, size.height) {
-                val scroll = game.distance * 400f
-                backdrop(c, scroll, t, 316f, 104f, cheer())
-                val sunk = game.splashed
-                for (puddle in game.puddles) puddle(c, x(puddle), puddle, t, false)
-                for (puddle in game.puddles) floatingHeart(c, puddle, t)
+                backdrop(c, game.distance * 400f, t, 316f, 104f, cheer())
+                val hit = game.splashed
+                var pond: StonePond? = null
+                for (obstacle in game.obstacles) {
+                    if (obstacle.pond != null && obstacle.pond !== pond) {
+                        pond = obstacle.pond
+                        steppingStones(c, obstacle.pond, t)
+                    }
+                    obstacles.draw(c, obstacle, x(obstacle), obstacle.d - game.distance, t, if (obstacle === hit) game.splashT else -1f, sky.rim)
+                }
+                for (obstacle in game.obstacles) prize(c, obstacle, t)
                 player(c, t)
-                if (sunk != null) {
-                    puddle(c, x(sunk), sunk, t, true)
-                    spray(c, x(sunk), game.splashT)
+                if (hit != null) {
+                    obstacles.lip(c, hit, x(hit))
+                    when {
+                        hit.kind == HopKind.BRANCH -> Unit
+                        hit.kind.solid -> puff(c, game.splashT)
+                        else -> spray(c, x(hit), game.splashT, if (hit.kind == HopKind.MUD) HopObstacles.MUD_LIT else HopObstacles.WATER_LIT)
+                    }
                 }
                 sparkles(c)
                 if (game.phase == HopPhase.SPLASHED) result(c) else counter(c)
@@ -99,11 +106,11 @@ internal class HopScene(private val game: HopGame) {
 
     /** The games stack's opening picture: the Friend mid-hop over a puddle, under the game's name. */
     fun cover(c: Canvas, width: Float, height: Float, t: Float) {
-        c.drawColor(GRASS_DARK)
+        sky.turnTo(0f)
+        c.drawColor(sky.grassDark)
         frame(c, width, height) {
             backdrop(c, 0f, t, 60f, 132f, 0f)
-            val still = COVER_PUDDLE
-            puddle(c, 200f, still, t, false)
+            obstacles.draw(c, COVER_PUDDLE, 200f, 0f, t, -1f, sky.rim)
             heartAt(c, 292f, 150f + sin(t * 2.4f) * 4f, 13f, 1f)
             heartAt(c, 322f, 198f + sin(t * 2.4f + 1.3f) * 3f, 8f, .9f)
             val lift = 36f + sin(t * 2.1f) * 6f
@@ -122,23 +129,34 @@ internal class HopScene(private val game: HopGame) {
         c.restore()
     }
 
-    private fun x(puddle: Puddle) = (HopTrack.PLAYER_X + puddle.d - game.distance) * 400f
+    private fun across(d: Float) = (HopTrack.PLAYER_X + d - game.distance) * 400f
+
+    private fun x(obstacle: Obstacle) = across(obstacle.place(game.distance))
+
+    private fun steppingStones(c: Canvas, pond: StonePond, t: Float) {
+        val left = across(pond.near)
+        val right = across(pond.far)
+        if (right < -20f || left > 420f) return
+        val gaps = game.obstacles.filter { it.pond === pond }.map { across(it.near)..across(it.far) }
+        obstacles.stones(c, left, right, gaps, t, sky.rim)
+    }
 
     // ------------------------------------------------------------------ the meadow
 
     private fun backdrop(c: Canvas, scroll: Float, t: Float, sunX: Float, sunY: Float, rainbow: Float) {
-        fill.shader = sky
+        fill.shader = sky.sky
         c.drawRect(0f, 0f, 400f, HORIZON + 4f, fill)
         fill.shader = null
+        if (sky.night > 0f) stars(c, t)
         sun(c, sunX, sunY, t)
         if (rainbow > 0f) rainbow(c, rainbow)
         // low in the sky, clear of the sun, the counter and the words
         cloud(c, wrap(40f - scroll * .05f - t * 3f), 198f, 70f)
         cloud(c, wrap(230f - scroll * .08f - t * 4f), 178f, 52f)
         cloud(c, wrap(400f - scroll * .06f - t * 3.4f), 216f, 60f)
-        hill(c, scroll * .16f, 48f, 330f, .6f, HILL_FAR)
-        hill(c, scroll * .36f, 26f, 236f, 2.4f, HILL_NEAR)
-        fill.shader = grass
+        hill(c, scroll * .16f, 48f, 330f, .6f, sky.hillFar)
+        hill(c, scroll * .36f, 26f, 236f, 2.4f, sky.hillNear)
+        fill.shader = sky.grass
         c.drawRect(0f, HORIZON, 400f, 400f, fill)
         fill.shader = null
         stroke.color = 0x55FFFFFF
@@ -154,16 +172,16 @@ internal class HopScene(private val game: HopGame) {
         c.translate(x, y)
         val breath = 1f + .04f * sin(t * 1.3f)
         c.scale(breath, breath)
-        fill.shader = glow
+        fill.shader = sky.glow
         c.drawCircle(0f, 0f, 58f, fill)
         fill.shader = null
         c.restore()
-        fill.color = SUN
+        fill.color = sky.sun
         c.drawCircle(x, y, 25f, fill)
         fill.color = 0x66FFFFFF
         c.drawCircle(x - 8f, y - 9f, 9f, fill)
         // a sleepy happy face
-        stroke.color = SUN_INK
+        stroke.color = sky.sunInk
         stroke.strokeWidth = 2.4f
         for (side in -1..1 step 2) {
             box.set(x + side * 9f - 4.5f, y - 6f, x + side * 9f + 4.5f, y + 2f)
@@ -192,13 +210,26 @@ internal class HopScene(private val game: HopGame) {
 
     /** A flat-bottomed pile of puffs. */
     private fun cloud(c: Canvas, x: Float, y: Float, w: Float) {
-        fill.color = 0xF2FFFFFF.toInt()
+        fill.color = sky.cloud
         val r = w * .26f
-        c.drawCircle(x - w * .26f, y, r * .82f, fill)
-        c.drawCircle(x + w * .24f, y + r * .08f, r * .74f, fill)
-        c.drawCircle(x, y - r * .34f, r * 1.02f, fill)
+        // one outline, so a see-through night cloud shows no seams
+        path.reset()
+        path.addCircle(x - w * .26f, y, r * .82f, Path.Direction.CW)
+        path.addCircle(x + w * .24f, y + r * .08f, r * .74f, Path.Direction.CW)
+        path.addCircle(x, y - r * .34f, r * 1.02f, Path.Direction.CW)
         box.set(x - w * .5f, y, x + w * .5f, y + r * .8f)
-        c.drawRoundRect(box, r * .4f, r * .4f, fill)
+        path.addRoundRect(box, r * .4f, r * .4f, Path.Direction.CW)
+        c.drawPath(path, fill)
+    }
+
+    private fun stars(c: Canvas, t: Float) {
+        for (i in 0 until 34) {
+            val shine = .55f + .45f * sin(t * (1.2f + hash(i, 23)) + i * 2.1f)
+            fill.color = if (i % 4 == 0) 0xFFFFEFB0.toInt() else Color.WHITE
+            fill.alpha = (sky.night * shine * 230).toInt()
+            c.drawCircle(400f * hash(i, 21), 12f + 190f * hash(i, 22), 1.1f + 1.5f * hash(i, 24), fill)
+        }
+        fill.alpha = 255
     }
 
     private fun hill(c: Canvas, shift: Float, rise: Float, length: Float, turn: Float, colour: Int) {
@@ -229,7 +260,7 @@ internal class HopScene(private val game: HopGame) {
     }
 
     private fun tuft(c: Canvas, x: Float, y: Float, tall: Float) {
-        stroke.color = TUFT
+        stroke.color = sky.tuft
         stroke.strokeWidth = tall * .34f
         c.drawLine(x, y, x - tall * .55f, y - tall * .8f, stroke)
         c.drawLine(x, y, x, y - tall, stroke)
@@ -252,63 +283,66 @@ internal class HopScene(private val game: HopGame) {
         return ((h xor (h ushr 16)) and 0xffff) / 65536f
     }
 
-    // ------------------------------------------------------------------ puddles and hearts
+    // ------------------------------------------------------------------ hearts and stars
 
-    /** A puddle, or with [lip] only its near half, drawn again over feet that stand in it. */
-    private fun puddle(c: Canvas, x: Float, puddle: Puddle, t: Float, lip: Boolean) {
-        val rx = puddle.half * 400f + 2f
-        if (x < -rx - 8f || x > 400f + rx + 8f) return
-        val y = GROUND + 3f
-        c.save()
-        if (lip) c.clipRect(x - rx - 8f, y + 1.5f, x + rx + 8f, y + PUDDLE_RY + 6f)
-        fill.color = PUDDLE_RIM
-        c.drawOval(x - rx - 3.5f, y - PUDDLE_RY - 2f, x + rx + 3.5f, y + PUDDLE_RY + 3.5f, fill)
-        c.translate(x, y)
-        fill.shader = water
-        c.drawOval(-rx, -PUDDLE_RY, rx, PUDDLE_RY, fill)
-        fill.shader = null
-        c.restore()
-        if (lip) return
-        stroke.color = 0xCCFFFFFF.toInt()
-        stroke.strokeWidth = 2.2f
-        box.set(x - rx * .78f, y - PUDDLE_RY * .62f, x + rx * .78f, y + PUDDLE_RY * .62f)
-        c.drawArc(box, 196f, 52f, false, stroke)
-        fill.color = 0xCCFFFFFF.toInt()
-        c.drawCircle(x + rx * .52f, y + PUDDLE_RY * .2f, 1.6f, fill)
-        if (puddle.duck && puddle !== game.splashed) duck(c, x + rx * .45f, y - 2f + sin(t * 3f + puddle.d * 9f) * 1.2f)
-    }
-
-    private fun duck(c: Canvas, x: Float, y: Float) {
-        fill.color = 0xFFFFD84A.toInt()
-        c.drawOval(x - 7f, y - 4.5f, x + 6f, y + 4f, fill)
-        c.drawCircle(x + 5f, y - 6.5f, 4.2f, fill)
-        fill.color = 0xFFFF9A3D.toInt()
-        path.reset()
-        path.moveTo(x + 8.4f, y - 7.6f); path.lineTo(x + 12.6f, y - 6f); path.lineTo(x + 8.4f, y - 4.6f); path.close()
-        c.drawPath(path, fill)
-        fill.color = INK
-        c.drawCircle(x + 6f, y - 7.4f, .95f, fill)
-    }
-
-    /** The heart over a puddle; once caught it flies up to the counter. */
-    private fun floatingHeart(c: Canvas, puddle: Puddle, t: Float) {
-        val x = x(puddle)
-        val bob = sin(t * 2.6f + puddle.d * 7f) * 4f
-        if (puddle.heartAt < 0f) {
+    /** The heart or star of an obstacle; once caught it flies up to the counter. */
+    private fun prize(c: Canvas, obstacle: Obstacle, t: Float) {
+        val x = across(obstacle.d)
+        // a heart under a bough hangs low: run on, and it is yours
+        val home = when (obstacle.kind) {
+            HopKind.BRANCH -> LOW_HEART_Y
+            HopKind.POND -> POND_HEART_Y
+            else -> HEART_Y
+        }
+        val star = obstacle.kind == HopKind.STAR
+        if (obstacle.heartAt < 0f) {
             // the hearts still waiting fade away under the result
             val alpha = if (game.phase == HopPhase.SPLASHED) 1f - smooth(game.splashT / .25f) else 1f
-            if (x in -20f..420f && alpha > 0f) heartAt(c, x, HEART_Y + bob, 11f, alpha)
+            if (x !in -24f..424f || alpha <= 0f) return
+            val y = home + sin(t * 2.6f + obstacle.d * 7f) * 4f
+            if (star) starAt(c, x, y, 17f + sin(t * 5f), sin(t * 2f) * .2f, alpha) else heartAt(c, x, y, 11f, alpha)
             return
         }
-        val u = (game.time - puddle.heartAt) / CATCH_TIME
+        val u = (game.time - obstacle.heartAt) / CATCH_TIME
         if (u >= 1f) return
-        val e = u * u * (3f - 2f * u)
-        heartAt(c, x + (COUNTER_X - x) * e, HEART_Y + (COUNTER_Y - HEART_Y) * e, 11f + 5f * sin(u * PI.toFloat()) - 4f * e, 1f)
+        val e = smooth(u)
+        val px = x + (COUNTER_X - x) * e
+        val py = home + (COUNTER_Y - home) * e
+        val size = 11f + 5f * sin(u * PI.toFloat()) - 4f * e
+        if (star) starAt(c, px, py, size * 1.5f, u * 5f, 1f) else heartAt(c, px, py, size, 1f)
         stroke.color = Color.WHITE
         stroke.alpha = ((1f - u) * 220).toInt()
         stroke.strokeWidth = 2.5f
-        c.drawCircle(x, HEART_Y, 10f + 22f * u, stroke)
+        c.drawCircle(x, home, 10f + 22f * u, stroke)
         stroke.alpha = 255
+    }
+
+    /** A plump gold star with a sleepy smile. */
+    private fun starAt(c: Canvas, x: Float, y: Float, size: Float, turn: Float, alpha: Float) {
+        c.save()
+        c.translate(x, y)
+        c.rotate(turn * 180f / PI.toFloat())
+        star(0f, 0f, size, -PI.toFloat() / 2f)
+        stroke.color = 0xFFF7B53C.toInt()
+        stroke.alpha = (alpha * 255).toInt()
+        stroke.strokeWidth = 7f
+        c.drawPath(path, stroke)
+        fill.color = 0xFFFFE07A.toInt()
+        fill.alpha = (alpha * 255).toInt()
+        c.drawPath(path, fill)
+        stroke.color = 0xFFFFE07A.toInt()
+        stroke.alpha = (alpha * 255).toInt()
+        stroke.strokeWidth = 3f
+        c.drawPath(path, stroke)
+        stroke.color = 0xFFB9772A.toInt()
+        stroke.alpha = (alpha * 255).toInt()
+        stroke.strokeWidth = size * .1f
+        for (side in -1..1 step 2) c.drawPoint(side * size * .24f, -size * .06f, stroke)
+        box.set(-size * .18f, -size * .08f, size * .18f, size * .24f)
+        c.drawArc(box, 25f, 130f, false, stroke)
+        stroke.alpha = 255
+        fill.alpha = 255
+        c.restore()
     }
 
     private fun heartAt(c: Canvas, x: Float, y: Float, size: Float, alpha: Float) {
@@ -334,27 +368,40 @@ internal class HopScene(private val game: HopGame) {
 
     private fun player(c: Canvas, t: Float) {
         val home = HopTrack.PLAYER_X * 400f
-        val sunk = game.splashed
-        if (sunk != null) {
-            // slide into the middle of the puddle, sit down in it and wobble to a stop
+        val hit = game.splashed
+        if (hit != null) {
+            // slide into the middle of the puddle, or sit down beside what was bumped, and wobble to a stop
             val settle = (game.splashT / .2f).coerceAtMost(1f)
             val e = settle * (2f - settle)
             val wobble = exp(-game.splashT * 7f) * cos(game.splashT * 21f)
-            val x = home + (x(sunk) - home) * e
-            friend?.let { figure(c, it[HOP_RUN_FRAMES + 1], x, GROUND + 9f * e + sin(t * 2.2f) * .8f, wobble * 4f, 1f + .07f * wobble, 1f - .09f * wobble) }
+            val dry = hit.kind.solid || hit.kind == HopKind.BRANCH
+            val seat = when {
+                hit.kind == HopKind.BRANCH -> home
+                !hit.kind.solid -> x(hit)
+                game.distance > hit.d -> x(hit) + 62f
+                else -> x(hit) - 62f
+            }
+            val x = home + (seat - home) * e
+            val fall = game.fallFrom * HOP_LIFT * (1f - (game.splashT / .28f).coerceAtMost(1f).let { it * it })
+            val sink = if (dry) 0f else 9f * e
+            if (dry) shadow(c, x, fall / HOP_LIFT)
+            friend?.let { figure(c, it[HOP_RUN_FRAMES + 1], x, GROUND - fall + sink + sin(t * 2.2f) * .8f, wobble * 4f, 1f + .07f * wobble, 1f - .09f * wobble) }
             return
         }
         val h = game.height
         shadow(c, home, h)
         val frames = friend ?: return
+        // the head goes down to fit under a bough
+        val duck = game.obstacles.firstOrNull { it.kind == HopKind.BRANCH && it.far + .1f > game.distance }
+            ?.let { smooth((.12f + it.half - abs(it.d - game.distance)) / .12f) } ?: 0f
         if (game.jumping) {
-            val u = game.jumpT / HopTrack.JUMP_SECONDS
+            val u = game.jumpT / game.airtime
             // pushed off short and wide, stretched tall in the air
             val stretch = .07f * sin(u * PI.toFloat()) - .06f * exp(-u * 16f) - .06f * exp(-(1f - u) * 16f)
             figure(c, frames[HOP_RUN_FRAMES], home, GROUND - h * HOP_LIFT, (u - .5f) * 12f, 1f - stretch * .7f, 1f + stretch)
         } else {
             val step = floor(game.distance * STRIDES * HOP_RUN_FRAMES).toInt().mod(HOP_RUN_FRAMES)
-            figure(c, frames[step], home, GROUND, 0f, 1f, 1f)
+            figure(c, frames[step], home, GROUND, 0f, 1f + .06f * duck, 1f - .2f * duck)
         }
     }
 
@@ -378,9 +425,9 @@ internal class HopScene(private val game: HopGame) {
     }
 
     /** Drops thrown up by the splash, then slow rings spreading over the water. */
-    private fun spray(c: Canvas, x: Float, age: Float) {
+    private fun spray(c: Canvas, x: Float, age: Float, colour: Int) {
         val y = GROUND + 3f
-        fill.color = WATER_LIT
+        fill.color = colour
         for (i in 0 until 9) {
             val a = (-160f + i * 17.5f) * PI.toFloat() / 180f
             val v = 150f + 60f * hash(i, 9)
@@ -400,6 +447,24 @@ internal class HopScene(private val game: HopGame) {
             c.drawOval(x - 16f - 26f * u, y - 3f - 5f * u, x + 16f + 26f * u, y + 3f + 5f * u, stroke)
         }
         stroke.alpha = 255
+    }
+
+    /** A soft ring of hearts and stars where two friends bumped into each other. */
+    private fun puff(c: Canvas, age: Float) {
+        val u = age / .8f
+        if (u >= 1f) return
+        val x = HopTrack.PLAYER_X * 400f + 34f
+        for (i in 0 until 6) {
+            val a = (-170f + i * 32f) * PI.toFloat() / 180f
+            val reach = 24f + 46f * (1f - (1f - u) * (1f - u))
+            val px = x + cos(a) * reach
+            val py = GROUND - 24f + sin(a) * reach
+            if (i % 2 == 0) heartAt(c, px, py, 7f * (1f - u) + 1f, 1f - u) else {
+                star(px, py, 8f * (1f - u) + 1f, a)
+                fill.color = 0xFFFFE27A.toInt()
+                c.drawPath(path, fill)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ cheering
@@ -448,7 +513,7 @@ internal class HopScene(private val game: HopGame) {
         text.typeface = type
         text.textSize = 19f
         val w = 44f + text.measureText(count)
-        val last = game.puddles.maxOfOrNull { it.heartAt } ?: -1f
+        val last = game.obstacles.maxOfOrNull { it.heartAt } ?: -1f
         val since = game.time - last - CATCH_TIME
         val pop = if (last >= 0f && since in 0f..(.25f)) 1f + .16f * sin(since / .25f * PI.toFloat()) else 1f
         c.save()
@@ -465,18 +530,19 @@ internal class HopScene(private val game: HopGame) {
         val show = smooth((game.splashT - .25f) / .3f)
         if (show == 0f) return
         val rise = (1f - show) * 10f
-        title(c, "Splash!", 98f + rise, 46f, WATER_INK, show)
+        val (word, ink) = ending(game.splashed?.kind)
+        title(c, word, 98f + rise, 46f, ink, show)
         val count = game.hearts.toString()
         text.typeface = type
         text.textSize = 30f
         val w = text.measureText(count)
         heartAt(c, 200f - w / 2f - 6f, 127f + rise, 11f, show)
-        text.color = INK
+        text.color = ink(sky.night)
         text.alpha = (show * 255).toInt()
         c.drawText(count, 200f + 14f, 138f + rise, text)
         if (newBest || best > 0) {
             text.textSize = 15f
-            text.color = if (newBest) BERRY else INK
+            text.color = if (newBest && sky.night < .5f) BERRY else ink(sky.night)
             text.alpha = (show * (if (newBest) 255 else 190)).toInt()
             c.drawText(if (newBest) "New best!" else "Best $best", 200f, 160f + rise, text)
         }
@@ -490,6 +556,18 @@ internal class HopScene(private val game: HopGame) {
             text.color = Color.WHITE
             c.drawText("Hop again", 200f, 354.5f, text)
         }
+    }
+
+    /** The words' own colour, turning white as the sky gets dark. */
+    private fun ink(night: Float) = if (night > .5f) Color.WHITE else INK
+
+    private fun ending(kind: HopKind?): Pair<String, Int> = when (kind) {
+        HopKind.MUD -> "Squelch!" to 0xFF9A6B50.toInt()
+        HopKind.HEDGEHOG -> "Boop!" to 0xFFA8735A.toInt()
+        HopKind.BALL -> "Boing!" to 0xFFE0823A.toInt()
+        HopKind.FROG -> "Ribbit!" to 0xFF3F9A5B.toInt()
+        HopKind.BRANCH -> "Rustle!" to 0xFFD9568A.toInt()
+        else -> "Splash!" to WATER_INK
     }
 
     /** A big round word with a soft white edge so it reads on sky, cloud or sun. */
@@ -514,12 +592,13 @@ internal class HopScene(private val game: HopGame) {
         const val GROUND = 294f
         const val HORIZON = 262f
         const val HEART_Y = 142f
+        const val POND_HEART_Y = 160f
+        const val LOW_HEART_Y = 226f
         const val HOP_LIFT = 86f
         /** The Friend's picture is this wide and tall; its feet are this far down it. */
         const val FRIEND = 160f
         const val FEET = .954f
         const val STRIDES = 5.5f
-        const val PUDDLE_RY = 11f
         const val CELL = 46f
         const val COUNTER_X = 200f
         const val COUNTER_Y = 41f
@@ -527,19 +606,6 @@ internal class HopScene(private val game: HopGame) {
         const val CHEER_SECONDS = 4.5f
         const val RETRY_AFTER = .6f
 
-        const val SKY_TOP = 0xFF9FD8F8.toInt()
-        const val SKY_MID = 0xFFCDEBFB.toInt()
-        const val SKY_LOW = 0xFFFFF2E2.toInt()
-        const val SUN = 0xFFFFDF7E.toInt()
-        const val SUN_INK = 0xFFC98A2B.toInt()
-        const val HILL_FAR = 0xFFC8ECC6.toInt()
-        const val HILL_NEAR = 0xFFAFE2AC.toInt()
-        const val GRASS_LIT = 0xFFA6E08E.toInt()
-        const val GRASS_DARK = 0xFF7DCB84.toInt()
-        const val TUFT = 0xFF63B872.toInt()
-        const val PUDDLE_RIM = 0xFF6FBF80.toInt()
-        const val WATER_LIT = 0xFFB4E4FA.toInt()
-        const val WATER_DEEP = 0xFF72C2EC.toInt()
         const val WATER_INK = 0xFF3A8CCB.toInt()
         const val HEART = 0xFFFF7FA8.toInt()
         const val HEART_DARK = 0xFFEE5A8C.toInt()
@@ -548,6 +614,6 @@ internal class HopScene(private val game: HopGame) {
 
         val RAINBOW = intArrayOf(0xFFFF9AA8.toInt(), 0xFFFFC48A.toInt(), 0xFFFFE98A.toInt(), 0xFFA8E6A1.toInt(), 0xFF9AD0FF.toInt(), 0xFFC9B0FF.toInt())
         val PETALS = intArrayOf(0xFFFFB3CF.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFE27A.toInt(), 0xFFD9C2FF.toInt())
-        val COVER_PUDDLE = Puddle(0f, .11f, true)
+        val COVER_PUDDLE = Obstacle(HopKind.PUDDLE, 0f, .11f, duck = true)
     }
 }
