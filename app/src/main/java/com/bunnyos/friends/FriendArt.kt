@@ -43,8 +43,6 @@ internal enum class Figure {
     YAWN,
     /** Looking down with both arms forward, to hold something drawn over the tummy; the second picture blinks. */
     READ,
-    /** In headphones, one picture for each volume step: a hush with a paw at the lips up to a cheer with both arms high. */
-    LOUD,
 }
 
 /** How many frames of [Figure.HOP] are the run; the leap and the giggle follow. */
@@ -78,13 +76,8 @@ private object Frames {
     /** Rendered off the UI thread. The mesh is built per call and dropped, only the pictures stay. */
     fun render(key: Key): List<ImageBitmap> {
         val champion = key.figure == Figure.CHAMPION
-        val loud = key.figure == Figure.LOUD
-        val worn = when {
-            champion -> key.look.copy(hat = Hat.NONE, accessory = Accessory.NONE, glasses = Glasses.NONE)
-            loud -> key.look.copy(hat = Hat.NONE, accessory = Accessory.HEADPHONES)
-            else -> key.look
-        }
-        val toy = FriendModel(worn).build(champion)
+        val toy = FriendModel(if (champion) key.look.copy(hat = Hat.NONE, accessory = Accessory.NONE, glasses = Glasses.NONE) else key.look)
+            .build(champion)
         val rig = Rig()
         rig.fit(key.look.animal)
         if (champion) {
@@ -104,7 +97,6 @@ private object Frames {
             toy.render(rig, side, rgb, depth, from, to)
             return Bitmap.createBitmap(rgb, side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
-        if (loud) return List(LoudPose.STEPS) { step -> LoudPose.apply(rig, toy.face, step + 1); shot() }
         if (champion) return listOf(shot(), run { toy.face?.pose(Viseme.SMILE.shape.copyOf(), 1f); shot() })
         if (key.figure == Figure.HOP) {
             val run = List(HOP_RUN_FRAMES) { frame ->
@@ -175,6 +167,43 @@ internal fun rememberFriendFrames(figure: Figure, side: Int): List<ImageBitmap>?
         }
     }
     return frames
+}
+
+/** The chosen Friend in headphones at each volume step, drawn one picture at a time so the step on show never waits for the rest. */
+private object LoudFrames {
+    private val one = Dispatchers.Default.limitedParallelism(1)
+    private var look: Look? = null
+    private var side = 0
+    private var toy: ToyMesh? = null
+    private val rig = Rig()
+    /** The pictures so far, by step; Compose state, so a reader repaints as each one arrives. */
+    val shots = androidx.compose.runtime.mutableStateMapOf<Int, ImageBitmap>()
+
+    /** Draws what is missing for [want], the picture for [first] before the others. */
+    suspend fun fill(want: Look, size: Int, first: Int) {
+        val order = listOf(first.coerceIn(1, LoudPose.STEPS)) + (1..LoudPose.STEPS)
+        for (step in order) withContext(one) {
+            if (look != want || side != size) {
+                look = want; side = size; shots.clear()
+                toy = FriendModel(want.copy(hat = Hat.NONE, accessory = Accessory.HEADPHONES)).build()
+                rig.fit(want.animal)
+            }
+            if (step in shots) return@withContext
+            val mesh = toy ?: return@withContext
+            LoudPose.apply(rig, mesh.face, step)
+            val rgb = IntArray(size * size)
+            mesh.render(rig, size, rgb, FloatArray(rgb.size), FRAME_TOP, FRAME_BOTTOM)
+            shots[step] = Bitmap.createBitmap(rgb, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+    }
+}
+
+/** The chosen Friend for volume [level], or null for the moment before it is drawn. */
+@Composable
+internal fun rememberLoudFriend(level: Int, side: Int = 256): ImageBitmap? {
+    val look = FriendStore.get(LocalContext.current).look
+    LaunchedEffect(look, side) { LoudFrames.fill(look, side, level) }
+    return LoudFrames.shots[level]
 }
 
 /**

@@ -46,8 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.bunnyos.Accent
-import com.bunnyos.friends.Figure
-import com.bunnyos.friends.rememberFriendFrames
+import com.bunnyos.friends.rememberLoudFriend
 import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -96,9 +95,9 @@ private fun bubbleGlow(level: Int): List<State<Float>> = List(VolumeLogic.STEPS)
 /** One bubble of the meter: a pale dimple that fills with the system colour by [glow]. */
 private fun DrawScope.bubble(c: Offset, r: Float, glow: Float, alpha: Float = 1f) {
     val on = glow.coerceIn(0f, 1f)
-    drawCircle(ink.copy(alpha = .1f * alpha), r, c + Offset(0f, r * .14f))
-    drawCircle(Color.White.copy(alpha = .92f * alpha), r, c)
-    drawCircle(Color(Accent.soft).copy(alpha = .8f * alpha), r * .66f, c + Offset(0f, r * .06f))
+    // empty, it is a soft dent waiting to be filled
+    drawCircle(Color(Accent.glint).copy(alpha = .75f * alpha), r, c)
+    drawCircle(Color.White.copy(alpha = .7f * alpha), r * .8f, c + Offset(0f, r * .14f))
     if (on <= 0f) return
     val rr = r * (.55f + .45f * glow)
     drawCircle(Color(Accent.shade).copy(alpha = on * alpha), rr, c + Offset(0f, r * .1f))
@@ -110,8 +109,8 @@ private fun DrawScope.bubble(c: Offset, r: Float, glow: Float, alpha: Float = 1f
 }
 
 /** The Friend at [level], standing with its feet at [feet], [side] tall; louder steps hop, the quietest sways. */
-private fun DrawScope.friend(frames: List<ImageBitmap>?, level: Int, feet: Offset, side: Float, t: Float, bounce: Float, hops: Boolean = true) {
-    val picture = frames?.getOrNull(level - 1) ?: return
+private fun DrawScope.friend(picture: ImageBitmap?, level: Int, feet: Offset, side: Float, t: Float, bounce: Float, hops: Boolean = true) {
+    if (picture == null) return
     val hop = if (!hops) 0f else when (level) {
         5 -> abs(sin(t * 6.2f)) * .06f
         4 -> abs(sin(t * 4.4f)) * .025f
@@ -160,9 +159,9 @@ fun VolumeIndicator() {
         if (visible) 1f else 0f, if (visible) spring(dampingRatio = .5f, stiffness = 420f) else tween(200), label = "VolumeShow",
     )
     // drawn ahead of time, so the Friend is there the first time the pop-up is
-    val frames = rememberFriendFrames(Figure.LOUD, FRIEND_SIDE)
-    if (show <= .01f || Volume.onPage) return
     val level = Volume.level
+    val picture = rememberLoudFriend(level, FRIEND_SIDE)
+    if (show <= .01f || Volume.onPage) return
     val glow = bubbleGlow(level)
     val bounce = bounce()
     val t by seconds(true)
@@ -178,12 +177,12 @@ fun VolumeIndicator() {
             drawRect(Brush.verticalGradient(listOf(skyTop, skyBottom), c.y - r, c.y + r), alpha = alpha)
             soundRings(c - Offset(0f, u * .08f), u * .62f, level, t)
             drawIntoCanvas { it.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { this.alpha = alpha }) }
-            friend(frames, level, c + Offset(0f, u * .37f), u * .7f, t, bounce.value * .6f, hops = false)
+            friend(picture, level, c + Offset(0f, u * .37f), u * .7f, t, bounce.value * .6f, hops = false)
             drawIntoCanvas { it.restore() }
             // the hill it peeks over, holding the bubbles
             val crest = c.y + u * .115f
-            drawCircle(Brush.verticalGradient(listOf(Color(Accent.soft), Color(Accent.glint)), crest, c.y + r), u * .8f, Offset(c.x, crest + u * .8f), alpha = alpha)
-            drawCircle(Color.White.copy(alpha = .5f * alpha), u * .8f, Offset(c.x, crest + u * .8f), style = Stroke(u * .012f))
+            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFFCF6), Color(Accent.soft)), crest, c.y + r * 1.05f), u * .8f, Offset(c.x, crest + u * .8f), alpha = alpha)
+            drawCircle(Color(Accent.soft).copy(alpha = .9f * alpha), u * .8f, Offset(c.x, crest + u * .8f), style = Stroke(u * .008f))
         }
         drawCircle(Color.White.copy(alpha = alpha), r, c, style = Stroke(u * .014f))
         var x = c.x - u * .176f
@@ -246,7 +245,7 @@ fun VolumePage(ctx: PageContext) {
             }.getOrDefault(Typeface.DEFAULT_BOLD)
         }
     }
-    val frames = rememberFriendFrames(Figure.LOUD, FRIEND_SIDE)
+    val picture = rememberLoudFriend(level, FRIEND_SIDE)
     val glow = bubbleGlow(level)
     val bounce = bounce()
     val t by seconds(ctx.active)
@@ -261,9 +260,9 @@ fun VolumePage(ctx: PageContext) {
             drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .75f), Color.Transparent), at(.5f, .5f), d * .42f), d * .42f, at(.5f, .5f))
             soundRings(at(.5f, .47f), d, level, t)
             // a soft hill in the system colour's palest wash, for the Friend to stand on
-            drawCircle(Brush.verticalGradient(listOf(Color(Accent.soft), Color(Accent.glint)), o.y + d * .68f, o.y + d), d * 1.1f, at(.5f, 1.78f))
-            drawCircle(Color.White.copy(alpha = .55f), d * 1.1f, at(.5f, 1.783f), style = Stroke(d * .008f))
-            friend(frames, level, at(.5f, .715f), d * .5f, t, bounce.value)
+            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFFCF6), Color(Accent.soft)), o.y + d * .68f, o.y + d * 1.02f), d * 1.1f, at(.5f, 1.78f))
+            drawCircle(Color(Accent.soft).copy(alpha = .9f), d * 1.1f, at(.5f, 1.78f), style = Stroke(d * .006f))
+            friend(picture, level, at(.5f, .715f), d * .5f, t, bounce.value)
             for (i in 0 until VolumeLogic.STEPS) {
                 val (x, y, r) = VolumeLayout.bubble(i)
                 // at the top step the whole row dances
