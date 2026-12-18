@@ -110,9 +110,6 @@ internal object InboxPeek {
 
     fun visible(ui: TalkUi): Boolean = ui.hasNotes && idle(ui)
 
-    /** The child's own face beside it, once they have sent something. */
-    fun ownVisible(ui: TalkUi): Boolean = ui.hasOwn && idle(ui)
-
     private fun idle(ui: TalkUi) =
         ui.mode == TalkMode.HOME && !ui.recording && ui.sentAgo < 0f && !ui.ambient && ui.progress < 0f
 }

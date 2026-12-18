@@ -68,7 +68,6 @@ import com.bunnyos.friends.backArrow
 import com.bunnyos.friends.plum
 import com.bunnyos.music.MusicType
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -87,10 +86,6 @@ internal data class TalkUi(
     val failed: Int = 0,
     val unread: TalkNote? = null,
     val hasNotes: Boolean = false,
-    /** The child has sent something that can be listened to again. */
-    val hasOwn: Boolean = false,
-    /** What the parent calls the child, when set. */
-    val ownName: String? = null,
     val playing: Boolean = false,
     /** 0..1 through the note that is playing, or -1 when none is. */
     val progress: Float = -1f,
@@ -111,7 +106,7 @@ internal data class TalkUi(
 )
 
 internal class TalkActions(
-    val playUnread: () -> Unit = {}, val openInbox: () -> Unit = {}, val openOwn: () -> Unit = {}, val closeInbox: () -> Unit = {},
+    val playUnread: () -> Unit = {}, val openInbox: () -> Unit = {}, val closeInbox: () -> Unit = {},
     val discardFailed: () -> Unit = {}, val pair: () -> Unit = {}, val cancelPair: () -> Unit = {},
     val playNote: (TalkNote) -> Unit = {}, val askDelete: (TalkNote) -> Unit = {}, val confirmDelete: (TalkNote) -> Unit = {},
 )
@@ -183,37 +178,6 @@ private fun DrawScope.person(mum: Boolean, c: Offset, r: Float) {
     drawArc(Color(0xFF8A3E4A), 25f, 130f, false, c + Offset(-r * .19f, my - r * .13f), Size(r * .38f, r * .28f), style = Stroke(r * .065f, cap = StrokeCap.Round))
 }
 
-/** The child who wears the watch, from the same clay as [person]: a rounder face, big eyes and a mop of hair with one curl swept to the side. */
-private fun DrawScope.child(c: Offset, r: Float) {
-    val skin = Color(0xFFF4BC93)
-    val skinRim = Color(0xFFCF9068)
-    val hair = Color(0xFF7A4A32)
-    val hairLight = Color(0xFFA56C4B)
-    val hairRim = Color(0xFF573222)
-    val face = Color(0xFF3A2630)
-    for (s in listOf(-1f, 1f)) drawCircle(skin, r * .19f, c + Offset(s * r * .98f, r * .2f))
-    // one curl, never two upright tufts: at button size those read as animal ears
-    val curl = Path().apply { moveTo(c.x - r * .2f, c.y - r * .92f); quadraticTo(c.x - r * .02f, c.y - r * 1.3f, c.x + r * .36f, c.y - r * 1.12f) }
-    drawPath(curl, hairRim, style = Stroke(r * .2f, cap = StrokeCap.Round))
-    ball(c, r, Color(0xFFFFDDBF), skin, skinRim)
-    clipPath(Path().apply { addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
-        val cap = c + Offset(0f, -r * 1.3f)
-        drawCircle(Brush.radialGradient(listOf(hairLight, hair), cap + Offset(-r * .35f, r * .3f), r * 1.2f), r * 1.02f, cap)
-        for (x in listOf(-.78f, -.4f, 0f, .4f, .78f)) drawCircle(hair, r * .24f, c + Offset(x * r, -r * (.46f - .16f * abs(x))))
-    }
-    for (s in listOf(-1f, 1f)) {
-        val e = c + Offset(s * r * .38f, r * .14f)
-        drawOval(face, e - Offset(r * .11f, r * .15f), Size(r * .22f, r * .32f))
-        drawCircle(Color.White, r * .055f, e + Offset(-r * .03f, -r * .07f))
-        drawCircle(Color(0x66F2708D), r * .16f, c + Offset(s * r * .64f, r * .42f))
-    }
-    drawCircle(skinRim.copy(alpha = .55f), r * .045f, c + Offset(0f, r * .3f))
-    drawArc(Color(0xFF8A3E4A), 20f, 140f, false, c + Offset(-r * .22f, r * .28f), Size(r * .44f, r * .34f), style = Stroke(r * .07f, cap = StrokeCap.Round))
-}
-
-/** Whoever sent a note. */
-private fun DrawScope.sender(id: String, c: Offset, r: Float) = if (id == "child") child(c, r) else person(id == "parent-b", c, r)
-
 private fun DrawScope.mic(c: Offset, r: Float, color: Color) {
     drawRoundRect(color, c + Offset(-r * .22f, -r * .5f), Size(r * .44f, r * .72f), androidx.compose.ui.geometry.CornerRadius(r * .22f))
     drawArc(color, 10f, 160f, false, c + Offset(-r * .42f, -r * .3f), Size(r * .84f, r * .8f), style = Stroke(r * .11f, cap = StrokeCap.Round))
@@ -282,15 +246,8 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
                     val hit = maxOf(48.dp, s * .2f)
                     Box(place(.5f, .5f + InboxPeek.CENTRE_DROP, hit).size(hit).semantics { contentDescription = if (MessageGlow.lit(ui)) "New message. Open messages" else "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
                 }
-                val ownButton = InboxPeek.ownVisible(ui)
                 val area = s * .72f
                 Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
-                if (ownButton) {
-                    val slot = maxOf(48.dp, s * .2f)
-                    Canvas(place(.25f, .8f, slot).size(slot).semantics { contentDescription = ui.ownName?.let { "$it's messages" } ?: "My messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openOwn)) {
-                        child(center + Offset(0f, size.height * .06f), 14.dp.toPx())
-                    }
-                }
                 if (ui.failed > 0 && ui.sentAgo < 0f && !ui.recording) {
                     val slot = maxOf(48.dp, s * .14f)
                     // beside the message icon, never in its place
@@ -316,9 +273,6 @@ internal fun demoUi(name: String, t: Float): TalkUi {
         "sent-pulse" -> TalkUi(sentAgo = .5f, hasNotes = true)
         "inbox-own" -> TalkUi(mode = TalkMode.INBOX, notes = ownDemo)
         "inbox-own-playing" -> TalkUi(mode = TalkMode.INBOX, notes = ownDemo, playing = true, playingId = "g", levels = wave, progress = .45f)
-        "own-notes" -> TalkUi(hasNotes = true, hasOwn = true)
-        "own-unread" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, hasNotes = true, hasOwn = true)
-        "own-failed" -> TalkUi(failed = 1, error = true, hasNotes = true, hasOwn = true)
         "read-notes" -> TalkUi(hasNotes = true)
         "incoming" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, hasNotes = true)
         "playing" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, playing = true, levels = wave, hasNotes = true, progress = .42f, wave = TalkEnvelope.fallback("demo"))
@@ -422,7 +376,7 @@ private fun centredIndex(state: androidx.compose.foundation.lazy.LazyListState):
     return info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2f - mid) }?.index ?: 0
 }
 
-/** One old message: the sender's face, a bold waveform, how long ago in words and how long it is in seconds. */
+/** One old message: the parent's face (none on the child's own, whose wave is grey and takes the full width), a bold waveform, how long ago in words and how long it is in seconds. */
 @Composable
 private fun NoteCard(
     n: TalkNote, env: List<Float>, unheard: Boolean, playing: Boolean, progress: Float, level: Float,
@@ -431,9 +385,11 @@ private fun NoteCard(
     val own = n.sender == "child"
     Box(modifier.size(w, h)) {
         Canvas(Modifier.matchParentSize()) { cardBody(unheard, playing, breathe) }
-        Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(60.dp)) { sender(n.sender, Offset(size.width / 2, size.height * .58f), 22.dp.toPx()) }
-            Spacer(Modifier.width(6.dp))
+        Row(Modifier.fillMaxSize().padding(start = if (own) 24.dp else 8.dp, end = if (own) 24.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!own) {
+                Canvas(Modifier.size(60.dp)) { person(n.sender == "parent-b", Offset(size.width / 2, size.height * .58f), 22.dp.toPx()) }
+                Spacer(Modifier.width(6.dp))
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Canvas(Modifier.fillMaxWidth().height(34.dp)) { cardWave(env, progress, level, unheard, own, playing) }
                 Spacer(Modifier.height(5.dp))
