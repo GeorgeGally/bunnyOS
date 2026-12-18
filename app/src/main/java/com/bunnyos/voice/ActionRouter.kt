@@ -51,6 +51,13 @@ class ActionRouter internal constructor(
         return if (app != null) local(open(app.label), app.effect) else SongRequests.asked(query, songs()).also { noteOffer(it) }
     }
 
+    /** The chat heard a question about a place: [name] is what it is called. Only the watch's own table knows where that is. */
+    fun place(name: String): RouteResult.Local = shown(com.bunnyos.location.Places.find(SpeechText.words(name), com.bunnyos.location.Places.Trust.SURE))
+
+    private fun shown(place: com.bunnyos.location.Place?): RouteResult.Local =
+        if (place == null) local(PlaceQuestions.UNKNOWN)
+        else RouteResult.Local("${place.line} ${pick(RouterContent.LOOK)}", LocalEffect.ShowPlace(place), whole = true)
+
     private fun noteOffer(r: RouteResult) { offered = r is RouteResult.Local && r.reply == SongRequests.NOT_FOUND }
 
     private fun understand(text: String): RouteResult {
@@ -63,6 +70,7 @@ class ActionRouter internal constructor(
         val songs = songs()
         SongRequests.understand(text, tokens, songs)?.let { return it }
         PhraseTable.target(tokens)?.let { return local(open(it.label), it.effect) }
+        PlaceQuestions.parse(tokens)?.let { return shown(it.place) }
         cancelTimer(tokens)?.let { return it }
         timer(tokens)?.let { return it }
         cancelAlarm(tokens)?.let { return it }

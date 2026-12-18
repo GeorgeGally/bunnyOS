@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -58,7 +59,8 @@ import kotlin.math.sin
 
 /**
  * Where am I: a cartoon Earth to turn with a finger, with a pin where the watch is. A tap dives in
- * to the pin and shows the coordinates; another comes back out. Location comes from the watch
+ * to the pin and shows the coordinates; another comes back out. A place the Friend was asked about
+ * ([PlaceNav]) is shown first, with or without location; a tap or back returns from it. Location comes from the watch
  * itself (GPS, or the fused provider when present), is read only while this page is on screen, and
  * is never sent, stored or shared by it. (A parent can have the watch's place sent: com.bunnyos.track.)
  */
@@ -96,6 +98,9 @@ fun LocationScreen(active: Boolean) {
     val globe = remember { GlobeArt(context) }
     val motion = remember(active) { GlobeMotion() }
     val ready = granted && enabled
+    val place = PlaceNav.wanted
+    // a place needs no location to be shown
+    val globeUp = ready || place != null
 
     // seconds on screen; it only runs while the page is seen, at about 30 frames a second unless
     // the globe is being handled
@@ -123,7 +128,18 @@ fun LocationScreen(active: Boolean) {
         if (motion.placed || age < FRESH_S || waited) motion.place(f.latitude, f.longitude)
     }
 
+    LaunchedEffect(motion, active, resumed, place) { if (active && resumed && place != null && motion.shown != place) motion.show(place) }
+    // gone to another page: the next visit is to the child's own place again
+    DisposableEffect(active) { onDispose { if (active) PlaceNav.wanted = null } }
+    fun leavePlace() {
+        if (motion.showing) motion.tap()
+        PlaceNav.wanted = null
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+    BackHandler(active && place != null) { leavePlace() }
+
     fun tapped(at: Offset, size: Float) {
+        if (place != null) { leavePlace(); return }
         if (ready) {
             if (motion.tap()) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             return
@@ -138,10 +154,10 @@ fun LocationScreen(active: Boolean) {
         Modifier
             .fillMaxSize()
             .semantics {
-                contentDescription = fix?.takeIf { ready }?.let { "You are at ${GlobeWords.latitude(it.latitude)}, ${GlobeWords.longitude(it.longitude)}" }
+                contentDescription = place?.name ?: fix?.takeIf { ready }?.let { "You are at ${GlobeWords.latitude(it.latitude)}, ${GlobeWords.longitude(it.longitude)}" }
                     ?: if (ready) "Finding you" else "Turn on location"
             }
-            .pointerInput(ready, motion) {
+            .pointerInput(ready, motion, place) {
                 val size = minOf(size.width, size.height).toFloat()
                 val radius = globe.radius(size)
                 val speed = VelocityTracker()
@@ -149,7 +165,7 @@ fun LocationScreen(active: Boolean) {
                     val down = awaitFirstDown()
                     // a drag that starts on the globe turns it; one from the space around it, or
                     // anywhere once zoomed in, is left for moving between pages
-                    val onGlobe = ready && motion.turnable && (down.position - Offset(size / 2f, size / 2f)).getDistance() <= radius
+                    val onGlobe = globeUp && motion.turnable && (down.position - Offset(size / 2f, size / 2f)).getDistance() <= radius
                     if (!onGlobe) {
                         waitForUpOrCancellation()?.let { tapped(it.position, size) }
                         return@awaitEachGesture
@@ -194,7 +210,7 @@ fun LocationScreen(active: Boolean) {
     ) {
         val now = t
         drawIntoCanvas {
-            if (ready) globe.draw(it.nativeCanvas, size.minDimension, motion, now, step, System.currentTimeMillis(), fontScale)
+            if (globeUp) globe.draw(it.nativeCanvas, size.minDimension, motion, now, step, System.currentTimeMillis(), fontScale, asked = place != null)
             else scene.draw(it.nativeCanvas, size.minDimension, now)
         }
     }

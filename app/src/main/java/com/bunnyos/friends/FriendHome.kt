@@ -550,6 +550,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
                 router.route(it)
             },
             song = { MusicWorld.songsRead(); router.song(it) },
+            place = router::place,
             halfSaid = router::halfSaid,
             onEffect = effects::apply,
             onArrive = effects::arrive,

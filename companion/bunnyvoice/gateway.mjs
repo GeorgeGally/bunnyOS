@@ -18,6 +18,12 @@ export const REDIRECT_REPLY = 'Let us talk about something fun instead. What is 
 // Said only by a watch too old to know the play action; a newer one looks for the song and answers itself.
 export const PLAY_REPLY = 'To hear music, say: play a song!';
 const PLAY_LOGGED = 'Looked for music on the watch.';
+// The same for the show_place action: the watch finds the place in its own table and turns its globe to it.
+export const PLACE_REPLY = 'That is a place on our big round Earth! Can you find it on a globe?';
+const PLACE_LOGGED = 'Showed a place on the globe.';
+const MAX_PLACE = 60;
+// The globe only opens when the child's own words ask for it, or say yes to looking at it.
+const ASKS_PLACE = /\b(?:where\w*|show|find|look|see|map|globe|earth|take (?:me|us)|go to|fly|travel|visit)\b/i;
 const MAX_PLAY_QUERY = 80;
 // A spoken promise of music is never kept, as only the action plays: it is turned into one.
 const PLAY_PROMISE = /\b(?:I(?:['\u2019]ll| will| can|(?:['\u2019]m| am) (?:going to|gonna))|let me|let(?:['\u2019]s| us)) (?:\w+ )?(?:play|put on|start|find|hear|listen to) (?:[\w'\u2019]+ ){0,5}(?:songs?|music|tunes?)\b|\b(?:now playing|playing (?:a|the|your|some) (?:\w+ )?(?:song|music|tune))\b|\bhere you go\b|\bhere (?:comes|is) (?:a|the|your|some) (?:\w+ )?(?:song|music|tune)\b/i;
@@ -33,6 +39,14 @@ function wantsMusic({ text, context }) {
   const before = context.at(-1);
   return ASKS_MUSIC.test(text) || (SAYS_YES.test(text) && before?.role === 'assistant' && /\b(?:songs?|music|tunes?)\b/i.test(before.text));
 }
+
+function wantsPlace({ text, context }) {
+  const before = context.at(-1);
+  return ASKS_PLACE.test(text) || (SAYS_YES.test(text) && before?.role === 'assistant' && /\b(?:map|globe|earth)\b/i.test(before.text));
+}
+
+/** A name and nothing else: no digits, so never a street number or coordinates. */
+const placeName = (s) => clean(s.replace(/[^\p{L}\p{M} '\u2019.-]/gu, ' ')).replace(/\s+/g, ' ').slice(0, MAX_PLACE).replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
 
 export const PRIVATE_REPLY = 'That is something to keep private. Let us play a guessing game instead! Can you guess my favourite snack?';
 
@@ -501,7 +515,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       const facts = known(idx, input);
       let r = await talk(input, facts);
       try {
-        r.turn = store.add({ owner: owners[idx], friend: input.friend, child: input.text, reply: r.action ? PLAY_LOGGED : r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
+        r.turn = store.add({ owner: owners[idx], friend: input.friend, child: input.text, reply: r.action ? (r.action.type === 'play' ? PLAY_LOGGED : PLACE_LOGGED) : r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
       } catch {
         // No copy for the parent means no reply: fail closed to the canned fallback.
         r = { ...r, text: FALLBACK_REPLY, mood: 'idle', fallback: true, moderated: false };
@@ -633,7 +647,9 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       // Nothing of the query is spoken or stored; the watch only compares it with the songs it has.
       const play = !wantsMusic(input) ? null : typeof out.play === 'string' ? out.play : !story && ASKS_TO_HEAR.test(input.text) && PLAY_PROMISE.test(out.text) ? input.text : null;
       if (play !== null) return { ...base, ...tokens, text: PLAY_REPLY, mood: 'happy', fallback: false, action: { type: 'play', query: clean(play).slice(0, MAX_PLAY_QUERY) } };
-      const said = typeof out.play === 'string' ? SAY_OPEN_REPLY : dropOpener(clean(out.text));
+      const place = typeof out.place === 'string' && wantsPlace(input) ? placeName(out.place) : '';
+      if (place) return { ...base, ...tokens, text: PLACE_REPLY, mood: 'happy', fallback: false, action: { type: 'show_place', place } };
+      const said = typeof out.place === 'string' ? PLACE_REPLY : typeof out.play === 'string' ? SAY_OPEN_REPLY : dropOpener(clean(out.text));
       const said0 = story ? safeStory(wholeSentences(clampReply(said, LIMITS.maxStoryChars)), input.names) : clampReply(said);
       if (!said0) throw new Error('empty');
       const unsafe = (await provider.moderate(said0)).flagged;

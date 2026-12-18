@@ -451,6 +451,15 @@ class VoiceSessionTest {
         assertEquals(listOf(SongRequests.HERE), speaker.said)
     }
 
+    @Test fun aPlaceTheChatUnderstoodIsShownAndNotSpokenByTheChat() {
+        reply = { GatewayReply("old watch line", "happy", false, place = "Bali") }
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { _, _, _ -> reply() }, onEffect = { effects += it; null }, onArrive = { arrived += it },
+            place = ActionRouter()::place)
+        s.listen(); mic.final("which bit of the sea is bali in")
+        assertEquals("Bali", (effects.single() as LocalEffect.ShowPlace).place.name)
+        assertTrue(speaker.said.single().startsWith("Bali is an island in Indonesia."))
+    }
+
     /** The watch's speech engine is slower than the grace: "set alarm" was acted on before "for 8 p.m." arrived. */
     @Test fun aHalfHeardAlarmWaitsForItsTime() {
         val router = ActionRouter(now = { java.time.LocalDateTime.of(2031, 3, 4, 18, 20) })

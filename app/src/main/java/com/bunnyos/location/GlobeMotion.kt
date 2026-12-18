@@ -6,7 +6,8 @@ import kotlin.math.exp
 /**
  * How the globe moves, apart from any drawing. It drifts round by itself when left alone, turns
  * under a finger and coasts when let go, and faces the watch's position when that is first known.
- * A [tap] dives in to the position, and the next one comes back out; it never zooms by itself.
+ * A [tap] dives in to the position, and the next one comes back out; it never zooms by itself, except to [show] a place
+ * that was asked for: it spins round to that one and dives in there, and the next [tap] comes back to the position.
  * Angles are degrees: [lat] and [lon] are the place facing the viewer.
  */
 class GlobeMotion {
@@ -18,6 +19,16 @@ class GlobeMotion {
     var placed = false; private set
     var placeLat = 0.0; private set
     var placeLon = 0.0; private set
+
+    /** The place being shown instead of the position, kept while the globe comes back out from it. */
+    var shown: Place? = null; private set
+    /** Coming back out from [shown]. */
+    private var leaving = false
+    /** Still spinning round to [shown]. */
+    private var arriving = false
+    val showing get() = shown != null && !leaving
+    /** Its pin coming down: 0 is not there yet, 1 is landed. */
+    var drop = 0f; private set
 
     private var held = false
     private var touched = false
@@ -39,10 +50,10 @@ class GlobeMotion {
     val depth get() = smooth(zoom)
 
     /** The finger can turn the globe: not while it is zoomed in, or on its way. */
-    val turnable get() = !zoomedIn && zoom == 0f
+    val turnable get() = !zoomedIn && zoom == 0f && !arriving
 
     /** Only drifting, resting or zoomed right in: nothing quick enough to need every frame. */
-    val settled get() = !held && turn >= 1f && zoom == (if (zoomedIn) 1f else 0f) && abs(spinLon) <= STILL && abs(spinLat) <= STILL
+    val settled get() = !held && turn >= 1f && (shown == null || drop >= 1f) && zoom == (if (zoomedIn) 1f else 0f) && abs(spinLon) <= STILL && abs(spinLat) <= STILL
 
     /** The watch is here. The first time, or when that is suddenly far away, the globe comes round to it unless a finger got there first. */
     fun place(lat: Double, lon: Double) {
@@ -50,9 +61,10 @@ class GlobeMotion {
         val moved = !placed || abs(lat - placeLat) > FAR || abs(wrap((lon - placeLon).toFloat())) > FAR
         placeLat = lat
         placeLon = lon
+        if (showing) { placed = true; return }
         if (zoomedIn) { if (turn < 1f) aim(lat.toFloat()) else { this.lat = lat.toFloat(); this.lon = wrap(lon.toFloat()) } }
         placed = true
-        if (!moved || touched || !turnable) return
+        if (!moved || touched || zoomedIn) return
         rest = FACE_REST
         if (age < ALREADY_KNOWN) {
             this.lat = level(lat.toFloat())
@@ -60,8 +72,37 @@ class GlobeMotion {
         } else face(level(lat.toFloat()), FACE_TIME)
     }
 
-    /** In to the position, or back out. Does nothing until there is a position to show. */
+    /** Once round and on to [place], then in to it. */
+    fun show(place: Place) {
+        shown = place
+        leaving = false
+        arriving = true
+        drop = 0f
+        zoomedIn = false
+        held = false
+        spinLon = 0f
+        spinLat = 0f
+        face(level(place.lat.toFloat()), SPIN_TIME)
+        byLon += if (byLon < 0f) -360f else 360f
+    }
+
+    /** Back out from the place, round to the position when there is one. */
+    private fun leave() {
+        leaving = true
+        arriving = false
+        zoomedIn = false
+        touched = false
+        rest = FACE_REST
+        if (placed) face(level(placeLat.toFloat()), FACE_TIME)
+        else { toLat = level(lat); turn = 0f; turnTime = ZOOM_TIME; fromLat = lat; fromLon = lon; byLon = 0f }
+        if (zoom == 0f) shown = null
+    }
+
+    /** In to the position, or back out; from a place, back to the position. Does nothing until there is something to show. */
     fun tap(): Boolean {
+        if (showing) { leave(); return true }
+        // on the way out from a place
+        if (shown != null) return false
         if (!placed) return false
         zoomedIn = !zoomedIn
         held = false
@@ -104,12 +145,21 @@ class GlobeMotion {
         val goal = if (zoomedIn) 1f else 0f
         val by = if (calm) 1f else dt / ZOOM_TIME
         zoom = if (zoom < goal) (zoom + by).coerceAtMost(goal) else (zoom - by).coerceAtLeast(goal)
+        if (shown != null) {
+            if (leaving && zoom == 0f) shown = null
+            else if (showing && !arriving) drop = if (calm) 1f else (drop + dt / DROP_TIME).coerceAtMost(1f)
+        }
 
         if (turn < 1f) {
             turn = if (calm) 1f else (turn + dt / turnTime).coerceAtMost(1f)
             val k = smooth(turn)
             lat = fromLat + (toLat - fromLat) * k
             lon = wrap(fromLon + byLon * k)
+            if (turn >= 1f && arriving) {
+                arriving = false
+                zoomedIn = true
+                shown?.let { face(it.lat.toFloat(), ZOOM_TIME) }
+            }
             return
         }
         if (held || zoomedIn || zoom > 0f) return
@@ -136,7 +186,8 @@ class GlobeMotion {
 
     private fun aim(lat: Float) {
         toLat = lat
-        byLon = wrap(placeLon.toFloat() - fromLon)
+        val lon = shown?.takeIf { showing }?.lon ?: placeLon
+        byLon = wrap(lon.toFloat() - fromLon)
     }
 
     companion object {
@@ -147,6 +198,8 @@ class GlobeMotion {
         private const val START_LAT = 15f
         private const val START_LON = 20f
         private const val FACE_TIME = 1.2f
+        const val SPIN_TIME = 2f
+        const val DROP_TIME = 0.55f
         /** A position that arrives this soon was already known, so the globe opens on it. */
         private const val ALREADY_KNOWN = 0.4f
         /** Stays on the position this long before drifting on. */

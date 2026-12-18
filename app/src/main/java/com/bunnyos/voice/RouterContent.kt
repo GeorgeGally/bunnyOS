@@ -110,6 +110,9 @@ internal object RouterContent {
         "Oops, say that again?",
     )
 
+    /** Said after what a place is, before the globe turns to it. */
+    val LOOK: List<String> = listOf("Shall we take a look?", "Let's go and see!", "Come and look!")
+
     val THANKS: List<String> = listOf("You are welcome!", "Any time!", "My pleasure!", "Happy to help!")
     val HOW_ARE_YOU: List<String> = listOf(
         "I am happy, especially with you here! How are you?",

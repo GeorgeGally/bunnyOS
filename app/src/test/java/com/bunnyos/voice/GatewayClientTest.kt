@@ -120,4 +120,11 @@ class GatewayClientTest {
         assertEquals(80, GatewayClient.parseReply("""{"text":"x","action":{"type":"play","query":"${"a".repeat(200)}"}}""").play!!.length)
         for (raw in listOf("""{"text":"x"}""", """{"text":"x","action":{"type":"open","query":"y"}}""", """{"text":"x","action":"play"}""")) assertEquals(raw, null, GatewayClient.parseReply(raw).play)
     }
+
+    @Test fun aPlaceIsANameAndNothingElse() {
+        val r = GatewayClient.parseReply("""{"text":"x","mood":"happy","action":{"type":"show_place","place":" Bali ","lat":1.5,"lon":2.5}}""")
+        assertEquals(GatewayReply("x", "happy", false, play = null, place = "Bali"), r)
+        for (raw in listOf("""{"text":"x","action":{"type":"show_place"}}""", """{"text":"x","action":{"type":"show_place","place":" "}}""", """{"text":"x","action":{"type":"go","place":"Bali"}}"""))
+            assertEquals(raw, null, GatewayClient.parseReply(raw).place)
+    }
 }

@@ -1,6 +1,7 @@
 package com.bunnyos.voice
 
 import com.bunnyos.alarms.Alarm
+import com.bunnyos.location.Place
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -13,6 +14,9 @@ sealed class LocalEffect {
 
     /** Go to the weather page, on [day] when it has that day, else as it is. */
     data class OpenWeather(val day: LocalDate?) : LocalEffect()
+
+    /** Go to the globe and turn it to [place]. */
+    data class ShowPlace(val place: Place) : LocalEffect()
 
     /** Go to the games page and open one game; [game] is a [com.bunnyos.game.GamesWorld] index. */
     data class OpenGame(val game: Int) : LocalEffect()

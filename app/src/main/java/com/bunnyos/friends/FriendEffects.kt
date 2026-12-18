@@ -14,6 +14,7 @@ import com.bunnyos.face.TimeWords
 import com.bunnyos.game.GamesCurfew
 import com.bunnyos.game.GamesWorld
 import com.bunnyos.location.CompassWorld
+import com.bunnyos.location.PlaceNav
 import com.bunnyos.music.MusicWorld
 import com.bunnyos.pages.PageNav
 import com.bunnyos.voice.Destination
@@ -42,7 +43,7 @@ internal class FriendEffects(private val app: Context) {
         is LocalEffect.Music -> music(effect.command)
         is LocalEffect.OpenGame -> GamesCurfew.refusal()
         is LocalEffect.OpenPage -> if (effect.pageId == "games") GamesCurfew.refusal() else null
-        is LocalEffect.OpenWeather, LocalEffect.StopSpeaking -> null
+        is LocalEffect.OpenWeather, is LocalEffect.ShowPlace, LocalEffect.StopSpeaking -> null
     }
 
     private suspend fun music(command: MusicCommand): String? = when (command) {
@@ -76,6 +77,7 @@ internal class FriendEffects(private val app: Context) {
         to.compassLevel?.let { CompassWorld.level = it }
         to.game?.let { GamesWorld.show(it) }
         to.weatherDay?.let { WeatherNav.wanted = it }
+        to.place?.let { PlaceNav.wanted = it }
         if (to.colours) FriendHome.openColours()
         PageNav.open(to.app)
     }

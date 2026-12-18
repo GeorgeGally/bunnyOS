@@ -14,9 +14,10 @@ import java.util.Locale
 
 /**
  * What the Friend says back, and the face it says it with: idle, happy, surprised or thinking. [play] is set when the child
- * asked for music: what to look for on the watch, blank for any song. Then the watch answers itself and [text] is not said.
+ * asked for music: what to look for on the watch, blank for any song. [place] is set when the child asked where a place is:
+ * its name, for the watch to find in its own table. With either the watch answers itself and [text] is not said.
  */
-data class GatewayReply(val text: String, val mood: String, val fallback: Boolean, val play: String? = null)
+data class GatewayReply(val text: String, val mood: String, val fallback: Boolean, val play: String? = null, val place: String? = null)
 
 /**
  * The only place a child's words leave the watch: `POST {baseUrl}/v1/talk` to the owner's gateway,
@@ -186,11 +187,13 @@ class GatewayClient(
         internal fun parseReply(raw: String): GatewayReply {
             val json = try { JSONObject(raw) } catch (e: org.json.JSONException) { return fallback(Failure.BROKEN) }
             val text = json.optString("text").trim()
-            // the only thing the gateway may ask the watch to do; anything else is ignored
-            val play = json.optJSONObject("action")?.takeIf { it.optString("type") == "play" }?.optString("query")?.trim()?.take(MAX_QUERY)
-            if (text.isEmpty() && play == null) return fallback(Failure.BROKEN)
+            // the only things the gateway may ask the watch to do; anything else is ignored, coordinates too
+            val action = json.optJSONObject("action")
+            val play = action?.takeIf { it.optString("type") == "play" }?.optString("query")?.trim()?.take(MAX_QUERY)
+            val place = action?.takeIf { it.optString("type") == "show_place" }?.optString("place")?.trim()?.take(MAX_QUERY)?.ifEmpty { null }
+            if (text.isEmpty() && play == null && place == null) return fallback(Failure.BROKEN)
             val mood = json.optString("mood").takeIf { it in MOODS } ?: "idle"
-            return GatewayReply(text, mood, json.optBoolean("fallback", false), play)
+            return GatewayReply(text, mood, json.optBoolean("fallback", false), play, place)
         }
     }
 }

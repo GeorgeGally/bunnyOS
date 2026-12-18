@@ -57,6 +57,8 @@ internal class VoiceSession(
     private val onBusy: (Boolean) -> Unit = {},
     /** Finds the music the gateway understood the child to ask for, see [GatewayReply.play]. */
     private val song: suspend (String) -> RouteResult.Local = { RouteResult.Local(SongRequests.NOT_FOUND, null) },
+    /** Finds the place the gateway understood the child to ask about, see [GatewayReply.place]. */
+    private val place: suspend (String) -> RouteResult.Local = { RouteResult.Local(PlaceQuestions.UNKNOWN, null) },
     /** True for partial words that clearly miss their end ("set alarm for"), so the recogniser gets longer to finish them. */
     private val halfSaid: (String) -> Boolean = { false },
 ) {
@@ -319,9 +321,9 @@ internal class VoiceSession(
                     RouteResult.Cloud -> {
                         val reply = talk(text, friend(), conversation.heard(text))
                         if (mine != run) return@launch
-                        if (reply.play != null) {
-                            val found = song(reply.play)
-                            // not kept in the chat: the model would copy the line instead of asking for the song
+                        val found = reply.play?.let { song(it) } ?: reply.place?.let { place(it) }
+                        if (found != null) {
+                            // not kept in the chat: the model would copy the line instead of asking for the song or place
                             if (mine == run) act(mine, found)
                             return@launch
                         }

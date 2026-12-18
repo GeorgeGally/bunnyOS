@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createGateway, FALLBACK_REPLY, PLAY_REPLY, PRIVATE_REPLY, REDIRECT_REPLY, asksForPersonalDetails, withoutEcho } from './gateway.mjs';
+import { createGateway, FALLBACK_REPLY, PLACE_REPLY, PLAY_REPLY, PRIVATE_REPLY, REDIRECT_REPLY, asksForPersonalDetails, withoutEcho } from './gateway.mjs';
 import { STORY_PROMPT, SYSTEM_PROMPT, mockProvider, openaiProvider } from './providers.mjs';
 import { CHARACTERS, SHEET_WORDS, characterPrompt, characterSheet } from './characters.mjs';
 import { FRIEND_VOICES } from './speech.mjs';
@@ -448,6 +448,36 @@ test('asking for an app or game is never music, whatever the model says', async 
 
 test('the prompt asks for the play action and forbids promising music', () => {
   for (const p of [SYSTEM_PROMPT, STORY_PROMPT]) { assert.match(p, /your whole reply is \[play\]/); assert.match(p, /Never say that you will play/); }
+});
+
+test('asking where a place is becomes a show_place action with a name only', async () => {
+  for (const [raw, place] of [['[show_place] Bali', 'Bali'], ['[happy] [show_place] "South Africa".', 'South Africa'], ['[SHOW_PLACE] Bali -8.4, 115.2', 'Bali'], ['[show_place] ' + 'a'.repeat(200), 'a'.repeat(60)]]) {
+    const s = await setup({ handlers: says(raw) });
+    const out = await (await s.call({ text: 'whereabouts would I find that island', friend: 'sprout' })).json();
+    assert.deepEqual(out, { text: PLACE_REPLY, mood: 'happy', action: { type: 'show_place', place } });
+    const { conversations } = await (await s.parent('/v1/parent/conversations')).json();
+    assert.equal(conversations[0].reply, 'Showed a place on the globe.');
+    s.close();
+  }
+  const s = await setup({ handlers: says('[show_place] Bali') });
+  const yes = await (await s.call({ text: 'yes please', friend: 'sprout', context: [{ role: 'assistant', text: 'Shall we find Bali on the globe?' }] })).json();
+  assert.deepEqual(yes.action, { type: 'show_place', place: 'Bali' });
+  s.close();
+});
+
+test('the globe is never opened when the child did not ask, nor without a name', async () => {
+  for (const [text, raw] of [['my granny has pancakes', '[show_place] Bali'], ['where is it', '[show_place]'], ['where is it', '[show_place] 12.5']]) {
+    const s = await setup({ handlers: says(raw) });
+    const out = await (await s.call({ text, friend: 'sprout' })).json();
+    assert.equal(out.action, undefined, raw);
+    assert.ok(out.text && !out.text.includes('show_place'));
+    s.close();
+  }
+});
+
+test('the prompt asks for the show_place action without coordinates', () => {
+  assert.match(SYSTEM_PROMPT, /your whole reply is \[show_place\]/);
+  assert.match(SYSTEM_PROMPT, /no coordinates/);
 });
 
 test('the model is told what day it is, from the watch', async () => {

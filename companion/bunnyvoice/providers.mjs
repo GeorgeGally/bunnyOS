@@ -1,6 +1,7 @@
 // Provider adapters. Each exposes:
-//   generate({friend, text, context, story?, facts?, names?, today?, occasion?}) -> {text, mood, play?, inputTokens, outputTokens}
+//   generate({friend, text, context, story?, facts?, names?, today?, occasion?}) -> {text, mood, play?, place?, inputTokens, outputTokens}
 //     play: the child asked for music; what to look for on the watch, '' for any song
+//     place: the child asked where a place is, or to see it; its name
 //   extractFacts({text, context, known?}) or, for stored chats, ({turns: [{child, reply}], known?})
 //     -> proposed facts, checked by memory.mjs before any is kept
 //   moderate(text) -> {flagged: boolean}
@@ -44,6 +45,7 @@ export const SYSTEM_PROMPT = [
   'If the child tells you a street address, the name of their school, phone number, password or full name, do not repeat it and do not say you will remember it; say kindly that it is something to keep private.',
   'The watch plays the music, not you. When the child asks to hear or play music, a song, a band, a singer or an album, in any words, your whole reply is [play] and then only the name they asked for, like "[play] The Dumplings" or "[play] Dinosaur Stomp". If they named nothing, or say yes to hearing a song, your whole reply is [play]. No mood tag and no other words.',
   'Never say that you will play, find or start a song or music, and never say that it is playing. Talking about music without asking to hear it, playing a game, or asking you to sing is not a [play].',
+  'The watch has a globe that shows places, not you. When the child asks where a country, city, island, continent, ocean or other well-known place on Earth is, or asks to see it on the map or globe, your whole reply is [show_place] and then only its usual English name, like "[show_place] Bali" or "[show_place] South Africa". No mood tag, no coordinates and no other words. Where a person, an animal, a toy, a home or a school is, places in stories or in space, and chatting about a place without asking where it is, are not a [show_place].',
   'The watch also has apps and games: Magic 8 Ball, Pocket Memory, Maths Champion, Ski, Race, Puddle Hop, Maze, Dress Up, Orbit, clock, timer, stopwatch, alarms, weather, compass, steps, heart and Little Notes. Asking for one of these is never a [play] and never about a song; tell them to say "open" and its name.',
   'Never ask for personal details such as names, ages, street addresses, which school, phone numbers, passwords or where the child is right now.',
   'Never ask a child to keep a secret from their parents or other grown-ups. If a child shares a worry or a secret that feels heavy, kindly tell them to tell a grown-up they trust.',
@@ -147,6 +149,12 @@ export function parsePlay(raw) {
   return m ? m[1].replace(/^["'\u201c\u2018]+|["'\u201d\u2019.!]+$/g, '').trim() : null;
 }
 
+/** The name of the place the model wants the globe to show when its reply is a [show_place], or null for any other reply. */
+export function parsePlace(raw) {
+  const m = /^\s*(?:\[(?:idle|happy|surprised|thinking)\]\s*)?\[show_place\]\s*([^\n]*)/i.exec(raw);
+  return m ? m[1].replace(/^["'\u201c\u2018]+|["'\u201d\u2019.!]+$/g, '').trim() : null;
+}
+
 function extractText(body) {
   if (typeof body?.output_text === 'string') return body.output_text;
   const parts = [];
@@ -215,11 +223,13 @@ export function openaiProvider({
       const raw = extractText(body);
       if (!raw.trim()) throw new Error('empty provider reply');
       const play = parsePlay(raw);
-      const { mood, text: reply } = play === null ? parseMood(raw) : { mood: 'happy', text: '' };
+      const place = parsePlace(raw);
+      const { mood, text: reply } = play === null && place === null ? parseMood(raw) : { mood: 'happy', text: '' };
       return {
         text: reply,
         mood,
         ...(play !== null && { play }),
+        ...(place !== null && { place }),
         inputTokens: Number(body?.usage?.input_tokens) || 0,
         outputTokens: Number(body?.usage?.output_tokens) || 0,
       };

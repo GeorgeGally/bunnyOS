@@ -16,6 +16,7 @@
 //   fail     provider failure: 200 {fallback:true}         tag: [fail]
 //   flagged  moderated: kind redirect, no fallback flag    tag: [flag]
 //   A child text starting "i fancy hearing" gets the play action for the rest of it, as the real model does for music.
+//   Likewise "i fancy seeing" gets the show_place action.
 //   error    HTTP 500 {"error":"internal"}                 tag: [error]
 // The tag is stripped before the reply is chosen. The log prints method, path, status and mode only,
 // never the child text or the token.
@@ -116,6 +117,7 @@ const server = createServer(async (req, res) => {
           else if (mode === 'fail') done(200, { text: FALLBACK, mood: 'idle', fallback: true });
           else if (mode === 'flagged') done(200, { text: REDIRECT, mood: 'idle' });
           else if (/^i fancy hearing /i.test(text)) done(200, { text: 'To hear music, say: play a song!', mood: 'happy', action: { type: 'play', query: text.slice(16) } });
+          else if (/^i fancy seeing /i.test(text)) done(200, { text: 'That is a place on our big round Earth!', mood: 'happy', action: { type: 'show_place', place: text.slice(15) } });
           else if (/\bstory\b/i.test(text)) done(200, { text: STORY, mood: 'idle' });
           else { const [t, mood] = replies[n++ % replies.length]; done(200, { text: t, mood }); }
         }

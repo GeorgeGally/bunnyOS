@@ -9,16 +9,18 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * A flat cartoon Earth in space: bright sea, lime land with a sunlit rim, a shade over the part of
  * the world where it is night now, small drifting clouds and a pin where the watch is. Zoomed in,
- * the coordinates sit below the pin. Everything is a filled shape drawn straight to the canvas, so
+ * the coordinates sit below the pin. A place that was asked for has a marker and its name instead. Everything is a filled shape drawn straight to the canvas, so
  * it is sharp at any zoom, and nothing is allocated from one frame to the next.
  */
 class GlobeArt(context: Context) {
@@ -64,17 +66,29 @@ class GlobeArt(context: Context) {
     /** 1 while there is no position yet, easing to 0 once there is. */
     private var looking = 1f
 
+    /** The marker's shape, its point at the origin. */
+    private val drop = Path().apply {
+        moveTo(0f, 0f)
+        cubicTo(-0.25f, -0.55f, -1f, -0.95f, -1f, -1.6f)
+        arcTo(-1f, -2.6f, 1f, -0.6f, 180f, 180f, false)
+        cubicTo(1f, -0.95f, 0.25f, -0.55f, 0f, 0f)
+        close()
+    }
+    private var titled: Place? = null
+    private var title: List<String> = emptyList()
+
     /** The words for the last position, remade only when it changes. */
     private var words: Words? = null
 
     /** The radius of the whole globe, for a screen this size. */
     fun radius(size: Float) = size / 2f * GLOBE_R
 
-    fun draw(canvas: Canvas, size: Float, motion: GlobeMotion, t: Float, dt: Float, utc: Long, fontScale: Float) {
+    /** [asked]: a place is wanted, so there is nothing to say about finding the watch. */
+    fun draw(canvas: Canvas, size: Float, motion: GlobeMotion, t: Float, dt: Float, utc: Long, fontScale: Float, asked: Boolean = false) {
         val r = size / 2f
-        looking = if (motion.placed) (looking - dt / 0.5f).coerceAtLeast(0f) else 1f
+        looking = if (motion.placed || motion.shown != null) (looking - dt / 0.5f).coerceAtLeast(0f) else 1f
         val depth = motion.depth
-        val rs = radius(size) * exp(ln(ZOOM_IN) * depth)
+        val rs = radius(size) * exp(ln(motion.shown?.kind?.zoom ?: ZOOM_IN) * depth)
         val cx = r
         val cy = r - r * (0.1f * GlobeMotion.smooth(looking) + PIN_UP * depth)
         camera.look(motion.lat, motion.lon)
@@ -104,12 +118,15 @@ class GlobeArt(context: Context) {
 
         clouds(canvas, rs, t, 1f - GlobeMotion.smooth(depth * 1.5f))
         if (motion.placed) pin(canvas, r, rs, motion, t)
+        motion.shown?.let { marker(canvas, r, rs, it, motion) }
         canvas.restoreToCount(whole)
 
-        if (looking > 0f) {
+        if (looking > 0f && !asked && motion.shown == null) {
             line(canvas, "Finding you", r, r * 1.84f, size * 0.078f * min(fontScale, 1.1f), GlobeMotion.smooth(looking))
         }
-        if (depth > 0f && motion.placed) details(canvas, size, motion, fontScale, depth)
+        val place = motion.shown
+        if (place != null) title(canvas, size, place, fontScale, depth)
+        else if (depth > 0f && motion.placed) details(canvas, size, motion, fontScale, depth)
     }
 
     private fun night(canvas: Canvas, a: Float) {
@@ -187,6 +204,58 @@ class GlobeArt(context: Context) {
         canvas.drawCircle(x, y, b * 0.68f, fill)
     }
 
+    /** The marker of a place that was asked for: it falls, squashes a little and stands. Nothing like the round pin of the watch itself. */
+    private fun marker(canvas: Canvas, r: Float, rs: Float, place: Place, motion: GlobeMotion) {
+        if (motion.drop <= 0f) return
+        camera.place(place.lat, place.lon)
+        val seen = ((camera.z - 0.04f) / 0.16f).coerceIn(0f, 1f) * if (motion.showing) 1f else motion.depth
+        if (seen <= 0f) return
+        val fall = (motion.drop / 0.6f).coerceAtMost(1f)
+        val squash = if (motion.drop > 0.6f) 0.22f * sin((motion.drop - 0.6f) / 0.4f * PI.toFloat()) else 0f
+        val x = camera.x * rs
+        val y = -camera.y * rs
+        val u = r * 0.115f
+        fill.color = alpha(SHADE, 0.35f * seen * fall)
+        val c = canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(u, u)
+        canvas.drawOval(-0.55f * fall, -0.18f * fall, 0.55f * fall, 0.18f * fall, fill)
+        canvas.translate(0f, -(1f - fall * fall) * 8f)
+        canvas.scale(1f + squash, 1f - squash)
+        fill.color = alpha(WHITE, seen)
+        canvas.drawPath(drop, fill)
+        // the same shape a little smaller, inside a white edge
+        canvas.translate(0f, -1.6f)
+        canvas.scale(0.8f, 0.8f)
+        canvas.translate(0f, 1.6f)
+        fill.color = alpha(PLACE, seen)
+        canvas.drawPath(drop, fill)
+        fill.color = alpha(WHITE, seen)
+        canvas.drawCircle(0f, -1.6f, 0.42f, fill)
+        canvas.restoreToCount(c)
+    }
+
+    /** The name of the place, on two lines when it is long, never wider than the round edge lets it be. */
+    private fun title(canvas: Canvas, size: Float, place: Place, fontScale: Float, depth: Float) {
+        val a = GlobeMotion.smooth((depth - 0.4f) / 0.6f)
+        if (a <= 0f) return
+        val c = canvas.save()
+        canvas.scale(size, size)
+        dusk.alpha = (a * 255).toInt()
+        canvas.drawRect(0f, 0f, 1f, 1f, dusk)
+        canvas.restoreToCount(c)
+        if (titled != place) { titled = place; title = GlobeWords.lines(place.name) }
+        val px = size * 0.125f * fontScale.coerceIn(0.9f, 1.15f)
+        text.textSize = px
+        val two = title.size > 1
+        for (i in title.indices) {
+            text.textSize = px
+            val room = size * if (i == 0 && two) 0.76f else if (two) 0.6f else 0.7f
+            val fit = min(if (two) px * 0.8f else px, px * room / text.measureText(title[i]))
+            line(canvas, title[i], size / 2f, size * if (!two) 0.76f else if (i == 0) 0.725f else 0.835f, fit, a)
+        }
+    }
+
     private fun details(canvas: Canvas, size: Float, motion: GlobeMotion, fontScale: Float, depth: Float) {
         val w = words?.takeIf { it.lat == motion.placeLat && it.lon == motion.placeLon }
             ?: Words(motion.placeLat, motion.placeLon).also { words = it }
@@ -235,6 +304,7 @@ class GlobeArt(context: Context) {
         const val LAND = 0xFF8EDB2A.toInt()
         const val LAND_LIT = 0xFFEBF03C.toInt()
         const val PIN = 0xFFFF4D5E.toInt()
+        const val PLACE = 0xFF9B3DF5.toInt()
         val CLOUD_LAT = floatArrayOf(34f, -6f, 52f, -34f, 12f, -22f, 40f, -48f, 2f)
         val CLOUD_LON = floatArrayOf(-48f, -22f, 28f, 62f, 84f, 128f, 160f, -120f, -150f)
         val CLOUD_SIZE = floatArrayOf(0.13f, 0.075f, 0.11f, 0.13f, 0.085f, 0.12f, 0.1f, 0.12f, 0.09f)
@@ -247,6 +317,13 @@ object GlobeWords {
 
     fun latitude(v: Double) = degrees(v) + if (v >= 0) " N" else " S"
     fun longitude(v: Double) = degrees(v) + if (v >= 0) " E" else " W"
+
+    /** A name for the screen: one line, or two of about the same length. */
+    fun lines(name: String): List<String> {
+        if (name.length <= 14) return listOf(name)
+        val gap = name.indices.filter { name[it] == ' ' }.minByOrNull { abs(it - name.length / 2) } ?: return listOf(name)
+        return listOf(name.take(gap), name.drop(gap + 1))
+    }
 
     private fun degrees(v: Double) = String.format(Locale.US, "%.4f°", abs(v))
 }
