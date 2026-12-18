@@ -51,7 +51,18 @@ test('no connection: never blank, never the code screen, last notes stay, reconn
    await page.locator('#tab-talk').click();await page.locator('#setup-watch').filter({hasText:'Watch connected'}).waitFor();
    assert.equal(await page.locator('#setup-secondary').isHidden(),true);
    await page.reload();await page.locator('#setup-watch').waitFor();assert.equal(await page.locator('#setup-secondary').isHidden(),true);
+   // Layout at phone width: "Not now" sits inside the notification card right under its primary button, the watch card is a separate card below with a visible gap.
+   await page.setViewportSize({width:360,height:740});
+   const box=async sel=>page.locator(sel).boundingBox();
+   const [card,watchCard,primary,skip,watch]=await Promise.all(['#setup-notify','#setup-watchcard','#setup-primary','#setup-skip','#setup-watch'].map(box));
+   assert.ok(skip.y>=primary.y+primary.height+8&&skip.y+skip.height<=card.y+card.height,'Not now is inside the notification card, beneath its primary button');
+   assert.ok(watchCard.y>=card.y+card.height+16,'watch card is a separate card below with a gap');
+   assert.ok(watch.y>=watchCard.y&&watch.y+watch.height<=watchCard.y+watchCard.height,'Watch connected is inside the watch card');
+   assert.equal(await page.locator('#setup-notify button').filter({hasText:'Send test notification'}).count(),0);
+   if(process.env.BUNNY_SHOT)await page.screenshot({path:process.env.BUNNY_SHOT});
    await page.locator('#setup-skip').click();await page.locator('#talk').waitFor({state:'visible'});
+   // The choice is remembered across a reload.
+   await page.reload();await page.locator('#talk').waitFor({state:'visible'});assert.equal(await page.locator('#setup').isHidden(),true);
    const sent=await call('messages',{method:'POST',token,headers:{'Content-Type':'audio/wav','X-Client-Id':randomUUID(),'X-Recipients':'parent-a'},body:tone()});assert.equal(sent.status,201);
    await page.locator('#refresh').click();await page.locator('#notes article.in').waitFor();
    assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true,'the worker controls the page');
@@ -67,7 +78,7 @@ test('no connection: never blank, never the code screen, last notes stay, reconn
    await p2.locator('#offline').waitFor();await p2.locator('#notes article.in').waitFor();assert.equal(await p2.locator('#enroll').isHidden(),true);await p2.close();
    // The cache holds the shell only: no API response and no token.
    const cached=await page.evaluate(async()=>{const out=[];for(const k of await caches.keys())for(const r of await (await caches.open(k)).keys())out.push(k+' '+new URL(r.url).pathname);return out;});
-   assert.ok(cached.every(x=>x.startsWith('bunnytalk-family-shell-v6 ')),cached.join());
+   assert.ok(cached.every(x=>x.startsWith('bunnytalk-family-shell-v10 ')),cached.join());
    assert.ok(!cached.some(x=>x.includes('/api/')),cached.join());
    // Back online: it reconnects by itself, with no reload.
    await listen(proxy,18807);await context.setOffline(false);

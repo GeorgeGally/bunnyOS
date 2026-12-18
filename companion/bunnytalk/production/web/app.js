@@ -307,7 +307,7 @@ function renderSetup(){
     title='Turn on notifications';text='Your phone will buzz when the watch sends a voice note.';primary='Allow notifications';
     if(denied){warnText='Notifications are blocked for Bunny. Turn them on in your phone Settings, then come back.';primary='Check again';}
   }else if(!testSent){
-    title='Send a test';text='One notification, to this phone. It should arrive in a few seconds.';primary='Send test notification';secondary=true;
+    title='Check it works';text='We will send one notification to this phone. It should arrive in a few seconds.';primary='Send me a test';secondary=true;
   }else{
     title="You're all set";text='If nothing arrives in a minute, check Focus mode and Wi-Fi.';primary='Done';icon='i-check';secondary=true;
   }
@@ -316,6 +316,7 @@ function renderSetup(){
   $('setup-primary').textContent=primary;
   $('setup-secondary').hidden=!secondary||!!watchCode||watchPaired;$('setup-secondary').textContent='Pair the watch';
   $('setup-watch').hidden=!secondary||!!watchCode||!watchPaired;
+  $('setup-watchcard').hidden=!secondary;
   $('setup-pair-form').hidden=!watchCode;
   $('setup-skip').hidden=pushOn&&testSent;
 }

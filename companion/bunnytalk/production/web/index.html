@@ -62,19 +62,23 @@
     <div id="setup-art" class="disc plain small" aria-hidden="true">
       <svg class="art" viewBox="0 0 200 200"><circle class="led on" cx="94" cy="11" r="3.600"/><g class="face-btn"><circle class="orange" cx="100" cy="100" r="60"/></g><use href="#dots"/><circle class="orange" cx="100" cy="100" r="22"/><use id="setup-ico" class="mic" href="#i-bell" x="78" y="78" width="44" height="44"/></svg>
     </div>
-    <h2 id="setup-title">Turn on notifications</h2>
-    <p id="setup-text" class="lede">Your phone will buzz when the watch sends a voice note.</p>
-    <p id="setup-warn" class="notice" role="alert" hidden></p>
-    <form id="setup-pair-form" class="tile" hidden>
-      <label class="tile-title" for="setup-pair-code"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-watch"/></svg><span>Code on the watch</span></label>
-      <div class="slotbox"><input id="setup-pair-code" class="slot-input" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="setup-pair-state"><div class="slots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
-      <p id="setup-pair-state" class="pair-state" role="status" hidden></p>
-    </form>
-    <div class="actions">
-      <button id="setup-primary" class="primary">Allow notifications</button>
-      <button id="setup-secondary" class="secondary" hidden>Pair the watch</button>
+    <div id="setup-notify" class="card">
+      <h2 id="setup-title">Turn on notifications</h2>
+      <p id="setup-text" class="lede">Your phone will buzz when the watch sends a voice note.</p>
+      <p id="setup-warn" class="notice" role="alert" hidden></p>
+      <div class="actions">
+        <button id="setup-primary" class="primary">Allow notifications</button>
+        <button id="setup-skip" class="quiet">Not now</button>
+      </div>
+    </div>
+    <div id="setup-watchcard" class="card" hidden>
       <p id="setup-watch" class="watch-ok" hidden><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#i-check"/></svg><span>Watch connected</span></p>
-      <button id="setup-skip" class="quiet">Not now</button>
+      <button id="setup-secondary" class="secondary" hidden>Pair the watch</button>
+      <form id="setup-pair-form" class="tile" hidden>
+        <label class="tile-title" for="setup-pair-code"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-watch"/></svg><span>Code on the watch</span></label>
+        <div class="slotbox"><input id="setup-pair-code" class="slot-input" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="setup-pair-state"><div class="slots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+        <p id="setup-pair-state" class="pair-state" role="status" hidden></p>
+      </form>
     </div>
   </section>
 
