@@ -13,7 +13,8 @@ private const val PEACH_EAR = 0xf4b3a3
 private const val TANGERINE = 0xff7a2e
 
 internal class FriendModel(private val look: Look, private val sleeping: Boolean = false) : ToyParts() {
-    private val hasHat = look.hat != Hat.NONE
+    private val festiveHat = look.occasion != null && !look.keepHat && look.occasion != com.bunnyos.occasions.Occasion.VALENTINES
+    private val hasHat = look.hat != Hat.NONE || festiveHat
     private val hopper = look.animal == Animal.HOPPER
     private val bunny = look.animal == Animal.BUNNY || hopper
     private val cat = look.animal == Animal.CAT
@@ -489,9 +490,17 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
             else -> Unit
         }
         mesh.part = Part.HEAD
-        hat(look.hat)
-        eyewear(look.glasses, wolf)
-        accessory()
+        val day = look.occasion
+        if (!festiveHat || !seasonalHat(day!!, look.fur, bunny)) hat(look.hat)
+        // heart glasses for Valentine's, unless she already wears a pair
+        eyewear(if (day == com.bunnyos.occasions.Occasion.VALENTINES && look.glasses == Glasses.NONE) Glasses.HEART else look.glasses, wolf)
+        // what she holds on the day takes the place of anything else in front of her tummy
+        val holding = day != null && day != com.bunnyos.occasions.Occasion.FESTIVE
+        if (!holding || look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL)) accessory()
+        if (holding) {
+            mesh.part = Part.BODY
+            seasonalProp(day!!, look.fur)
+        }
         mesh.shadeContacts()
         return mesh
     }

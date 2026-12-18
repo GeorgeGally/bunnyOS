@@ -113,7 +113,12 @@ internal class TalkStore(context: Context) {
     fun setVoice(value:String,device:String) = synchronized(lock) {
         if(identity()?.id==device)write(File(dir,"voice"),value.toByteArray())
     }
-    private val phrasePattern = Regex("^[0-9a-f]{16,64}$")
+    /** Special-day switch and the child's birthday, owned by com.bunnyos.occasions.OccasionSettings. Wiped with [clear]. */
+    fun occasions():String? = runCatching { read(File(dir,"occasions"))?.let {String(it,Charsets.UTF_8)} }.getOrNull()
+    fun setOccasions(value:String,device:String) = synchronized(lock) {
+        if(identity()?.id==device)write(File(dir,"occasions"),value.toByteArray())
+    }
+    private val phrasePattern =Regex("^[0-9a-f]{16,64}$")
     /** A spoken line kept for instant replay, or null when missing or older than [maxAgeMs]. Encrypted, and wiped with [clear]. */
     fun phrase(key:String,maxAgeMs:Long):ByteArray? = runCatching {
         require(phrasePattern.matches(key));val f=File(dir,"phrase-$key")

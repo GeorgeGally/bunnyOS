@@ -44,6 +44,10 @@ internal data class Look(
     val accessory: Accessory = Accessory.NONE,
     val hat: Hat = Hat.NONE,
     val glasses: Glasses = Glasses.NONE,
+    /** A special day the home Friend is dressed for. Never stored: it comes and goes with the date. */
+    val occasion: com.bunnyos.occasions.Occasion? = null,
+    /** The child chose a hat of her own today, so the occasion leaves the head alone. */
+    val keepHat: Boolean = false,
 )
 
 /** Switching animals brings back each one's outfit. Only the looks and current animal persist. */
