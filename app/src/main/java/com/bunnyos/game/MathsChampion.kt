@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.CornerPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -42,6 +43,7 @@ import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -63,6 +65,8 @@ internal fun MathsChampionSplash(ctx: PageContext, onTap: () -> Unit) {
     var cheering by remember { mutableStateOf(false) }
     var cheerAt by remember { mutableStateOf(-10f) }
     val clock = remember { floatArrayOf(0f) }
+    // when the podium started to build: the first frame this splash is the page on screen
+    val built = remember { floatArrayOf(Float.NaN) }
     LaunchedEffect(cheering, ctx.active) {
         if (!cheering) return@LaunchedEffect
         if (ctx.active) {
@@ -91,16 +95,50 @@ internal fun MathsChampionSplash(ctx: PageContext, onTap: () -> Unit) {
     ) {
         val t = if (calm) 0f else (frame / 1e9 % 3600.0).toFloat()
         clock[0] = t
+        if (built[0].isNaN() && ctx.active && frame != 0L) built[0] = t
+        val age = if (calm) Podium.BUILT else if (built[0].isNaN()) 0f else t - built[0]
         val shots = frames?.map { it.asAndroidBitmap() }
-        drawIntoCanvas { ChampionArt.draw(it.nativeCanvas, size.minDimension, t, fontScale, shots, t - cheerAt) }
+        drawIntoCanvas { ChampionArt.draw(it.nativeCanvas, size.minDimension, t, age, fontScale, shots, t - cheerAt) }
     }
 }
 
 /**
- * The scene as a low camera sees it: the horizon sits near the bottom, the Friend rises from the hill
- * a little wider at its feet than at its head, and the keys and the name float above in the sky.
- * The sky, clouds, hills and name never change, so they are painted once per size and the frame
- * only moves the keys, the Friend and the sparkle ticks.
+ * The winners' podium, in dial widths: four blocks side by side, one maths sign each, with the Friend
+ * on the tallest. They pop up from the hill one by one, the tallest last, and it carries the Friend up.
+ */
+internal object Podium {
+    /** [order] is its turn to pop up. */
+    class Block(val sign: Char, val left: Float, val right: Float, val height: Float, val order: Int, val lit: Int, val dark: Int, val ink: Int)
+
+    const val BASE = .9f
+    private const val STEP = .17f
+    private const val POP = .46f
+    /** How long the whole podium takes to build. */
+    const val BUILT = STEP * 3 + POP
+
+    val blocks = listOf(
+        Block('\u2212', .2f, .335f, .18f, 1, 0xFF7CCBFF.toInt(), 0xFF2F8FE6.toInt(), 0xFF1B5FA8.toInt()),
+        Block('\u00D7', .335f, .535f, .24f, 3, 0xFFB79BFF.toInt(), 0xFF7B55E0.toInt(), 0xFF5233A6.toInt()),
+        Block('+', .535f, .67f, .208f, 2, 0xFFFF9DB6.toInt(), 0xFFF0557F.toInt(), 0xFFB02C56.toInt()),
+        Block('\u00F7', .67f, .8f, .15f, 0, 0xFF8BE3A6.toInt(), 0xFF35B56C.toInt(), 0xFF1D7C46.toInt()),
+    )
+    val top = blocks.maxBy { it.height }
+
+    /** A low camera looks up, so everything draws in towards the middle the higher it stands. */
+    fun lean(x: Float, y: Float) = .5f + (x - .5f) * (1f - (BASE - y) * .22f)
+
+    /** How far up [block] has popped: 0 in the hill, a little over 1 on the way, then 1. */
+    fun rise(block: Block, age: Float): Float {
+        val u = ((age - block.order * STEP) / POP).coerceIn(0f, 1f) - 1f
+        return 1f + 2.9f * u * u * u + 1.9f * u * u
+    }
+}
+
+/**
+ * The scene as a low camera sees it: the podium stands on a hill near the bottom, the Friend cheers on
+ * its tallest block, a little wider at the feet than at the head, and the name is in the sky.
+ * The sky, clouds, hills, name and blocks never change, so they are painted once per size and the frame
+ * only moves the blocks, the Friend and the sparkle ticks.
  */
 private object ChampionArt {
     const val CHEER_TIME = .75f
@@ -119,7 +157,7 @@ private object ChampionArt {
     private var loaded = false
 
     private var back: Bitmap? = null
-    private var front: Bitmap? = null
+    private var blocks: List<Bitmap> = emptyList()
     private var made = ""
 
     fun load(context: android.content.Context) {
@@ -132,50 +170,39 @@ private object ChampionArt {
 
     // ---- layout, in dial widths
 
-    private const val FRIEND_W = .62f
-    private const val FRIEND_TOP = .385f
-    private const val FRIEND_X = .5f
-    /** Where the head ends and the Friend's body begins, used to tap the Friend. */
-    fun hitsFriend(x: Float, y: Float) = abs(x - FRIEND_X) < .27f && y in .45f..HILL
+    private const val FRIEND_W = .41f
+    private val FRIEND_X = Podium.lean((Podium.top.left + Podium.top.right) / 2f, Podium.BASE - Podium.top.height)
+    fun hitsFriend(x: Float, y: Float) = abs(x - FRIEND_X) < .17f && y in .3f..Podium.BASE - Podium.top.height
 
-    private const val HILL = .915f
-
-    private val keys = listOf(
-        Key("+", 0xFFFFF1CC.toInt(), 0xFFEFD08C.toInt(), 0xFF8A5A3A.toInt(), -.18f, .135f),
-        Key("\u2212", 0xFFE4D9FC.toInt(), 0xFFB9A6EC.toInt(), 0xFF6A559A.toInt(), -.06f, .108f),
-        Key("\u00D7", 0xFFFFD2BE.toInt(), 0xFFEF9A82.toInt(), 0xFF9C4A3A.toInt(), .06f, .108f),
-        Key("\u00F7", 0xFFD3F1E0.toInt(), 0xFF93D1B0.toInt(), 0xFF3F7D62.toInt(), .18f, .135f),
-    )
-
-    private class Key(val glyph: String, val lit: Int, val dark: Int, val ink: Int, val dx: Float, val y: Float)
+    /** Room round a block's picture for its soft shadow. */
+    private const val PAD = .03f
 
     // ---- the frame
 
-    fun draw(c: Canvas, s: Float, t: Float, fontScale: Float, shots: List<Bitmap>?, cheerAge: Float) {
+    /** [age] is the time since the podium started to build. */
+    fun draw(c: Canvas, s: Float, t: Float, age: Float, fontScale: Float, shots: List<Bitmap>?, cheerAge: Float) {
         val stamp = "${s.toInt()}/${(fontScale * 10).toInt()}"
         if (stamp != made || back == null) paintStill(s, fontScale, stamp)
         c.drawBitmap(back!!, 0f, 0f, null)
         val cheer = cheerAge in 0f..CHEER_TIME
-        keys(c, s, t, if (cheer) cheerAge / CHEER_TIME else -1f)
-        friend(c, s, t, shots, cheerAge)
-        c.drawBitmap(front!!, 0f, 0f, null)
-        sparkles(c, s, t, cheer)
+        podium(c, s, age)
+        friend(c, s, t, age, shots, cheerAge)
+        if (age >= Podium.BUILT) sparkles(c, s, t, cheer)
     }
 
     private fun paintStill(s: Float, fontScale: Float, stamp: String) {
         made = stamp
         val side = s.toInt().coerceAtLeast(1)
         val a = back?.takeIf { it.width == side } ?: Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-        val b = front?.takeIf { it.width == side } ?: Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-        a.eraseColor(0); b.eraseColor(0)
+        a.eraseColor(0)
         val back = Canvas(a)
         sky(back, s)
         clouds(back, s)
-        hill(back, s, .86f, 0xFFFFE6C8.toInt(), 0xFFFAD0B4.toInt(), -.2f, 2.35f, 1.5f)
+        hill(back, s, .79f, 0xFFFFE6C8.toInt(), 0xFFFAD0B4.toInt(), -.2f, 2.35f, 1.5f)
+        hill(back, s, .845f, 0xFFFFDE8E.toInt(), 0xFFF2B34C.toInt(), .5f, 2.12f, 1.19f, grass = true)
         title(back, s, "Maths\nChampion", fontScale)
-        hill(Canvas(b), s, HILL, 0xFFFFDE8E.toInt(), 0xFFF2B34C.toInt(), .5f, 2.12f, 1.19f, grass = true)
         this.back = a
-        this.front = b
+        blocks = Podium.blocks.map { block(s, it) }
     }
 
     private fun sky(c: Canvas, s: Float) {
@@ -233,13 +260,14 @@ private object ChampionArt {
         text.typeface = type
         val lines = words.split('\n')
         // grows a little with the system font size, but always inside the dial's width
-        val grown = (1f + (fontScale - 1f) * .45f).coerceIn(.9f, 1.25f)
+        val grown = (1f + (fontScale - 1f) * .45f).coerceIn(.9f, 1.15f)
         text.textSize = s * .108f * grown
         val widest = lines.maxOf { text.measureText(it) }
         val room = s * .62f
         if (widest > room) text.textSize *= room / widest
         val leading = text.textSize * 1.04f
-        val first = s * (.292f + (grown - 1f) * .06f)
+        // grows upwards, away from the Friend's ears
+        val first = s * .27f - leading * (lines.size - 1)
         lines.forEachIndexed { i, line ->
             val y = first + i * leading
             text.shader = null
@@ -252,64 +280,103 @@ private object ChampionArt {
         }
     }
 
-    // ---- the keys
+    // ---- the podium
 
-    private fun keys(c: Canvas, s: Float, t: Float, hop: Float) {
-        val size = s * .1f
-        keys.forEachIndexed { i, k ->
-            val bob = sin(t * 1.9f + i * 1.4f) * s * .006f
-            val lift = if (hop >= 0f) -sin(hop * PI.toFloat()) * s * .035f else 0f
-            val cx = s * (.5f + k.dx)
-            val cy = s * k.y + bob + lift
+    private fun podium(c: Canvas, s: Float, age: Float) {
+        Podium.blocks.forEachIndexed { i, b ->
+            val up = Podium.rise(b, age)
+            if (up <= 0f) return@forEachIndexed
+            // a block grows out of the hill: its foot stays put
             c.save()
-            c.rotate((i - 1.5f) * 4f + sin(t * 1.3f + i * 2f) * 2.5f, cx, cy)
-            // soft shadow, then the moulded tile, then its glyph
-            box.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
-            paint.color = 0x2E6B4A4E
-            c.save()
-            c.translate(s * .003f, s * .012f)
-            c.drawRoundRect(box, size * .3f, size * .3f, paint)
-            c.restore()
-            paint.shader = RadialGradient(cx - size * .2f, cy - size * .25f, size * 1.1f, k.lit, k.dark, Shader.TileMode.CLAMP)
-            c.drawRoundRect(box, size * .3f, size * .3f, paint)
-            paint.shader = null
-            stroke.color = k.dark
-            stroke.strokeWidth = size * .035f
-            c.drawRoundRect(box, size * .3f, size * .3f, stroke)
-            paint.color = 0x88FFFFFF.toInt()
-            box.set(cx - size * .36f, cy - size * .42f, cx - size * .06f, cy - size * .33f)
-            c.drawRoundRect(box, size * .05f, size * .05f, paint)
-            glyph(c, k, cx, cy, size)
+            c.scale(1f, up, 0f, s * Podium.BASE)
+            c.drawBitmap(blocks[i], s * (b.left - PAD), s * (Podium.BASE - b.height - PAD), picture)
             c.restore()
         }
     }
 
-    private fun glyph(c: Canvas, k: Key, cx: Float, cy: Float, size: Float) {
-        stroke.color = k.ink
-        stroke.strokeWidth = size * .115f
-        val r = size * .22f
-        when (k.glyph) {
-            "+" -> { c.drawLine(cx - r, cy, cx + r, cy, stroke); c.drawLine(cx, cy - r, cx, cy + r, stroke) }
-            "\u2212" -> c.drawLine(cx - r, cy, cx + r, cy, stroke)
-            "\u00D7" -> { c.drawLine(cx - r * .86f, cy - r * .86f, cx + r * .86f, cy + r * .86f, stroke); c.drawLine(cx - r * .86f, cy + r * .86f, cx + r * .86f, cy - r * .86f, stroke) }
+    /** One block's picture: a moulded front with a lit top edge, its sign pressed into the middle. */
+    private fun block(s: Float, b: Podium.Block): Bitmap {
+        val top = Podium.BASE - b.height
+        val picture = Bitmap.createBitmap(
+            ceil(s * (b.right - b.left + PAD * 2)).toInt().coerceAtLeast(1),
+            ceil(s * (b.height + PAD * 2)).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888,
+        )
+        val c = Canvas(picture)
+        c.translate(-s * (b.left - PAD), -s * (top - PAD))
+        val gap = .003f
+        val round = CornerPathEffect(s * .038f)
+        fun front(drop: Float) {
+            val y0 = top + drop
+            path.reset()
+            path.moveTo(s * (Podium.lean(b.left, y0) + gap), s * y0)
+            path.lineTo(s * (Podium.lean(b.right, y0) - gap), s * y0)
+            path.lineTo(s * (b.right - gap), s * Podium.BASE)
+            path.lineTo(s * (b.left + gap), s * Podium.BASE)
+            path.close()
+        }
+        paint.pathEffect = round
+        // its shadow on the hill
+        front(b.height * .6f)
+        paint.color = 0x55814A20
+        paint.maskFilter = BlurMaskFilter(s * .012f, BlurMaskFilter.Blur.NORMAL)
+        c.save()
+        c.translate(0f, s * .01f)
+        c.drawPath(path, paint)
+        c.restore()
+        paint.maskFilter = null
+        // the top edge catches the light, the front falls into shade towards its foot
+        front(0f)
+        paint.color = mix(b.lit, Color.WHITE, .55f)
+        c.drawPath(path, paint)
+        front(.016f)
+        paint.color = Color.WHITE
+        paint.shader = LinearGradient(s * b.left, s * top, s * (b.left + (b.right - b.left) * .5f), s * Podium.BASE, b.lit, b.dark, Shader.TileMode.CLAMP)
+        c.drawPath(path, paint)
+        paint.shader = null
+        paint.pathEffect = null
+        val cy = top + .016f + (b.height - .016f) * .5f
+        val cx = Podium.lean((b.left + b.right) / 2f, cy)
+        val size = s * minOf(b.right - b.left, b.height) * .3f
+        sign(c, b.sign, s * cx, s * cy + size * .1f, size, b.ink)
+        sign(c, b.sign, s * cx, s * cy, size, Color.WHITE)
+        return picture
+    }
+
+    private fun mix(a: Int, b: Int, u: Float): Int {
+        fun part(shift: Int) = ((a shr shift and 255) * (1f - u) + (b shr shift and 255) * u).toInt() shl shift
+        return Color.BLACK or part(16) or part(8) or part(0)
+    }
+
+    /** A thick round-ended maths sign reaching [r] each way from its middle. */
+    private fun sign(c: Canvas, sign: Char, cx: Float, cy: Float, r: Float, ink: Int) {
+        stroke.color = ink
+        stroke.strokeWidth = r * .5f
+        when (sign) {
+            '+' -> { c.drawLine(cx - r, cy, cx + r, cy, stroke); c.drawLine(cx, cy - r, cx, cy + r, stroke) }
+            '\u2212' -> c.drawLine(cx - r, cy, cx + r, cy, stroke)
+            '\u00D7' -> { val d = r * .78f; c.drawLine(cx - d, cy - d, cx + d, cy + d, stroke); c.drawLine(cx - d, cy + d, cx + d, cy - d, stroke) }
             else -> {
                 c.drawLine(cx - r, cy, cx + r, cy, stroke)
-                paint.color = k.ink
-                c.drawCircle(cx, cy - r * .82f, size * .06f, paint)
-                c.drawCircle(cx, cy + r * .82f, size * .06f, paint)
+                paint.color = ink
+                c.drawCircle(cx, cy - r * .86f, r * .3f, paint)
+                c.drawCircle(cx, cy + r * .86f, r * .3f, paint)
             }
         }
     }
 
     // ---- the Friend
 
-    private fun friend(c: Canvas, s: Float, t: Float, shots: List<Bitmap>?, cheerAge: Float) {
+    private fun friend(c: Canvas, s: Float, t: Float, age: Float, shots: List<Bitmap>?, cheerAge: Float) {
         val pics = shots ?: return
         val cheer = cheerAge in 0f..CHEER_TIME
         val u = if (cheer) cheerAge / CHEER_TIME else 0f
         // crouch, spring up, come down, settle
         val air = if (cheer) sin(u * PI.toFloat()).coerceAtLeast(0f) else 0f
+        // between cheers, two happy little hops every so often
+        val beat = if (cheer || age < Podium.BUILT) -1f else (age - Podium.BUILT) % HOP_EVERY / HOP_TIME
+        val hop = if (beat in 0f..2f) abs(sin(beat * PI.toFloat())) * (if (beat < 1f) .026f else .016f) else 0f
         val squash = when {
+            beat in 2f..2.6f -> sin((beat - 2f) / .6f * PI.toFloat()) * .05f
             !cheer -> 0f
             u < .16f -> sin(u / .16f * PI.toFloat() * .5f) * .07f
             u > .8f -> sin((u - .8f) / .2f * PI.toFloat()) * .06f
@@ -317,13 +384,14 @@ private object ChampionArt {
         }
         val breathe = sin(t * 2.2f) * .008f
         val w = s * FRIEND_W
-        val top = s * FRIEND_TOP - air * s * .04f
-        val feet = top + w * 1.0f
-        val tall = 1f + breathe - squash + air * .04f
+        // the tallest block carries it up as it pops
+        val stand = s * (Podium.BASE - Podium.top.height * Podium.rise(Podium.top, age))
+        val feet = stand + s * FOOT_DROP - (air * .022f + hop) * s
+        val tall = 1f + breathe - squash + air * .02f
         val h = w * tall
         // a low camera looks up: the feet are nearest and wide, the head farther and a touch narrower
-        val topW = w * .94f
-        val botW = w * 1.06f
+        val topW = w * .93f
+        val botW = w * 1.1f
         val yTop = feet - h
         quadFrom[0] = 0f; quadFrom[1] = 0f; quadFrom[2] = 256f; quadFrom[3] = 0f
         quadFrom[4] = 256f; quadFrom[5] = 256f; quadFrom[6] = 0f; quadFrom[7] = 256f
@@ -335,16 +403,19 @@ private object ChampionArt {
         quadFrom[2] = pic.width.toFloat(); quadFrom[4] = pic.width.toFloat()
         quadFrom[5] = pic.height.toFloat(); quadFrom[7] = pic.height.toFloat()
         matrix.setPolyToPoly(quadFrom, 0, quadTo, 0, 4)
-        // a soft contact shadow on the hill
-        paint.color = 0x33814A20
-        box.set(cx - w * .36f, s * HILL - s * .012f, cx + w * .36f, s * HILL + s * .03f)
-        paint.maskFilter = BlurMaskFilter(s * .012f, BlurMaskFilter.Blur.NORMAL)
+        // a soft shadow where it stands
+        paint.color = 0x55402070
+        box.set(cx - w * .2f, stand - s * .002f, cx + w * .2f, stand + s * .014f)
         c.drawOval(box, paint)
-        paint.maskFilter = null
         paint.color = Color.WHITE
         paint.alpha = 255
         c.drawBitmap(pic, matrix, picture)
     }
+
+    private const val HOP_EVERY = 2.6f
+    private const val HOP_TIME = .3f
+    /** The feet sit this far over the block's lit top edge. */
+    private const val FOOT_DROP = .02f
 
     private fun blinking(t: Float) = t % 3.7f in 3.45f..3.58f
 
@@ -352,9 +423,9 @@ private object ChampionArt {
 
     private fun sparkles(c: Canvas, s: Float, t: Float, cheer: Boolean) {
         // short rounded strokes fanning out from the Friend's head, pulsing in turn
-        val centreX = s * .5f
-        val centreY = s * .66f
-        val rays = listOf(Triple(-50f, .26f, 0f), Triple(-24f, .27f, .9f), Triple(2f, .26f, 1.8f), Triple(-130f, .26f, 2.7f), Triple(-156f, .27f, 3.6f))
+        val centreX = s * FRIEND_X
+        val centreY = s * .48f
+        val rays = listOf(Triple(-36f, .185f, 0f), Triple(-13f, .19f, .9f), Triple(10f, .185f, 1.8f), Triple(-144f, .185f, 2.7f), Triple(-167f, .19f, 3.6f))
         for ((angle, reach, phase) in rays) {
             val pulse = .5f + .5f * sin(t * 3.2f + phase)
             val boost = if (cheer) 1.3f else 1f
