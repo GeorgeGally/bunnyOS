@@ -11,7 +11,7 @@ import kotlin.math.sqrt
 
 /**
  * The clock app: one moulded dial with a vertical stack of faces the crown scrolls through,
- * analog (the default) → digital → alarms → timer → stopwatch, looping back to analog. The clock is only a clock; the creature
+ * analog (the default) → alarms → timer → stopwatch, looping back to analog. The clock is only a clock; the creature
  * lives on the Face page. Stopwatch and timer state lives in [Chrono], so both keep running
  * while you are elsewhere.
  */
@@ -27,10 +27,6 @@ class ClockScene {
     var mode: Int
         get() = goal.mod(FACES)
         set(v) { goal = com.bunnyos.pages.Loop.nearest(goal, v, FACES) }
-    /** Compatibility with the two-face clock: true = digital. */
-    var digital: Boolean
-        get() = mode == DIGITAL
-        set(v) { mode = if (v) DIGITAL else ANALOG }
 
     private var p = 0f
     private var pv = 0f
@@ -54,10 +50,9 @@ class ClockScene {
     var s = 0; private set
     private var secFrac = 0f
 
-    fun snap(hour: Int, minute: Int, second: Int, digitalNow: Boolean = digital) {
+    fun snap(hour: Int, minute: Int, second: Int) {
         h = hour; m = minute; s = second
         hands.snap(hour, minute, second)
-        digital = digitalNow
         p = goal.toFloat(); pv = 0f
         night = if (isNight(hour + minute / 60f)) 1f else 0f
     }
@@ -125,7 +120,7 @@ class ClockScene {
         val now = Chrono.clock()
         canvas.save()
         canvas.rotate(jiggle.x * weight(TIMER), c, c)
-        val wA = weight(ANALOG); val wD = weight(DIGITAL); val wS = weight(STOPWATCH); val wT = weight(TIMER)
+        val wA = weight(ANALOG); val wS = weight(STOPWATCH); val wT = weight(TIMER)
         val swMs = Chrono.stopwatchMs(now)
         val ringing = Chrono.finishedAt != 0L
         val look = look
@@ -144,25 +139,7 @@ class ClockScene {
             canvas.restore()
         }
 
-        slide(DIGITAL) {
-            // one line, HH:MM:SS, one size and one colour (the system accent); tabular digits keep it still
-            val text = (if (h % 12 == 0) 12 else h % 12).toString() + ":" + m.toString().padStart(2, '0') + ":" + s.toString().padStart(2, '0')
-            val glow = 0.5f + 0.5f * cos(secFrac * 2f * PI.toFloat())
-            dial.drawPuffyText(canvas, size, text, c, c, DIGIT_LINE_S, wD, glow, orange = true, vertical = true)
-            // seconds: a solid ring filling clockwise round the bezel, read from the frame clock
-            // in the draw phase so it sweeps continuously; at the top of the minute the old ring
-            // runs off clockwise while the new one starts
-            val minuteFrac = (s + secFrac) / 60f
-            val clearT = ((s + secFrac) / SECONDS_CLEAR_S).coerceIn(0f, 1f)
-            if (clearT < 1f) {
-                val e = 1f - (1f - clearT) * (1f - clearT) * (1f - clearT)
-                dial.drawRing(canvas, size, 1f, wD, 0f, from = e, track = false)
-            }
-            dial.drawRing(canvas, size, minuteFrac, wD, 0f, track = clearT >= 1f)
-        }
-
-        val wSignal = maxOf(wA, wD)
-        if (SpeakingClock.phase != SpeakingClock.Phase.IDLE && wSignal > 0.01f) drawSignal(canvas, size, wSignal)
+        if (SpeakingClock.phase != SpeakingClock.Phase.IDLE && wA > 0.01f) drawSignal(canvas, size, wA)
 
         slide(STOPWATCH) {
             // big MM:SS with the milliseconds under it, in the system colour; an hour and more shrinks to fit
@@ -283,7 +260,7 @@ class ClockScene {
         val c = size / 2f
         fun hit(cx: Float, cy: Float, rad: Float) = hypot(x - cx, y - cy) <= rad * 1.35f
         when (mode) {
-            ANALOG, DIGITAL -> { SpeakingClock.toggle(context); return true }
+            ANALOG -> { SpeakingClock.toggle(context); return true }
             STOPWATCH -> {
                 if (hit(c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL)) { Chrono.stopwatchLapOrReset(); press(10); pop.kick(0.06f); return true }
                 if (hit(c + r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_BIG) || hit(c, c + r * SW_Y, r * 0.3f)) {
@@ -329,13 +306,11 @@ class ClockScene {
         private const val SW_LAP_Y = -0.58f
         private const val SW_Y = -0.24f
         private const val SW_MS_Y = 0.135f
-        private const val SECONDS_CLEAR_S = 0.6f
         const val ANALOG = 0
-        const val DIGITAL = 1
-        const val ALARMS = 2
-        const val TIMER = 3
-        const val STOPWATCH = 4
-        const val FACES = 5
+        const val ALARMS = 1
+        const val TIMER = 2
+        const val STOPWATCH = 3
+        const val FACES = 4
 
         private const val BTN_Y = 0.47f
         private const val TIMER_BTN_Y = 0.55f
@@ -353,8 +328,6 @@ class ClockScene {
         private const val JIGGLE_EVERY_MS = 1600L
 
         private const val SIGNAL_Y = 0.42f
-        /** Scale of the single-line digital time; "12:00:00" spans about 1.5 radii. */
-        private const val DIGIT_LINE_S = 0.6f
         private const val SIGNAL_BEAD_R = 0.05f
         private const val SIGNAL_TICK = 0.25f
         private const val SIGNAL_BURST = 0.6f

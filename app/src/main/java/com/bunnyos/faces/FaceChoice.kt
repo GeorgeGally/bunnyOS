@@ -56,9 +56,11 @@ internal object FaceColours {
 internal class FaceChoiceStore(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.applicationContext.getSharedPreferences("faces", Context.MODE_PRIVATE))
 
-    /** [FaceChoice.DEFAULT] until something is chosen, and for a saved name this version no longer has (Auto, once). */
+    /** [FaceChoice.DEFAULT] until something is chosen, and for a saved name this version no longer has (Auto, once). The old digital clock is Numbers. */
     var choice: FaceChoice
-        get() = prefs.getString(CHOICE, null).let { name -> FaceChoice.entries.firstOrNull { it.name == name } } ?: FaceChoice.DEFAULT
+        get() = prefs.getString(CHOICE, null).let { name ->
+            if (name == "DIGITAL") FaceChoice.NUMBERS else FaceChoice.entries.firstOrNull { it.name == name }
+        } ?: FaceChoice.DEFAULT
         set(value) { prefs.edit().putString(CHOICE, value.name).apply() }
 
     /** True while the face's slot is bound to the app, which the system does only for the active watch face. */

@@ -11,6 +11,7 @@ import com.bunnyos.faces.WornFace
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * Exports the clock's parts as PNG layers for the Watch Face Format face in `watchface/`.
@@ -25,12 +26,14 @@ import kotlin.math.ceil
 object WatchFaceAssets {
     const val SIZE = 450
     private const val AMBIENT_STROKE = 0.02f
+    /** Scale of the digits on the Numbers face, where "12:00:00" spans about 1.5 radii; their gloss and shadow are drawn for it. */
+    private const val NUMBERS_S = 0.6f
 
     fun export(context: Context) {
         val dir = File(context.filesDir, "wff").apply { deleteRecursively(); mkdirs() }
         val dial = ClockDial()
         val worn = Accent.base
-        Accent.choose(context, Accent.DEFAULT)
+        Accent.paint(Accent.DEFAULT)
         val s = SIZE.toFloat()
         val r = s / 2f
 
@@ -70,20 +73,21 @@ object WatchFaceAssets {
         val pad = r * 0.13f
         val cellH = ceil(r * ClockDial.DIGIT_H + 2f * pad).toInt()
         val metrics = StringBuilder()
-        // the colon is the one glyph in the system colour, so there is one for each
-        val cells = "0123456789".map { it to -1 } + FaceColours.all.indices.map { ':' to it }
-        for ((ch, colour) in cells) {
-            if (colour >= 0) Accent.choose(context, FaceColours.all[colour])
-            val w = if (ch == ':') Glyphs.COLON_W + (2f * Glyphs.COLON_GAP - 1f) * gap else Glyphs.advance(ch) + gap
-            val cellW = ceil(w * k).toInt()
-            val bmp = Bitmap.createBitmap(cellW, cellH, Bitmap.Config.ARGB_8888)
-            dial.drawDigitalGlyph(Canvas(bmp), s, ch, cellW / 2f, cellH / 2f)
-            val name = if (ch == ':') "font_colon_$colour" else "font_$ch"
-            FileOutputStream(File(dir, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            metrics.append("$ch $name $cellW $cellH\n")
+        // every digit has the same width, so the time does not move as the seconds count; one set for each system colour
+        for (colour in FaceColours.all.indices) {
+            Accent.paint(FaceColours.all[colour])
+            for (ch in "0123456789:") {
+                val w = if (ch == ':') Glyphs.COLON_W + (2f * Glyphs.COLON_GAP - 1f) * gap else Glyphs.TAB_W + gap
+                val cellW = (w * k).roundToInt()
+                val bmp = Bitmap.createBitmap(cellW, cellH, Bitmap.Config.ARGB_8888)
+                dial.drawPuffyText(Canvas(bmp), s / NUMBERS_S, ch.toString(), cellW / 2f, cellH / 2f, NUMBERS_S, 1f, orange = true, vertical = true)
+                val name = "font_${if (ch == ':') "colon" else ch}_$colour"
+                FileOutputStream(File(dir, "$name.webp")).use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, it) }
+                metrics.append("$ch $name $cellW $cellH\n")
+                bmp.recycle()
+            }
         }
-        Accent.choose(context, worn)
-        File(dir, "font.txt").writeText(metrics.toString())
+        Accent.paint(worn)
 
         // ambient font: the same glyphs as thin grey outlines in the same cells, so few pixels light
         val outline = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -95,13 +99,15 @@ object WatchFaceAssets {
         }
         val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = ClockPalette.AMBIENT }
         val glyph = android.graphics.Path()
-        for (line in metrics.lines().filter { it.isNotBlank() && !it.startsWith(":") || it.startsWith(": font_colon_0 ") }) {
-            val (chs, name, cw, chh) = line.split(" ")
-            val ch = chs[0]
-            val bmp = Bitmap.createBitmap(cw.toInt(), chh.toInt(), Bitmap.Config.ARGB_8888)
+        for (ch in "0123456789:") {
+            val w = if (ch == ':') Glyphs.COLON_W + (2f * Glyphs.COLON_GAP - 1f) * gap else Glyphs.advance(ch) + gap
+            val cellW = ceil(w * k).toInt()
+            val name = "line_${if (ch == ':') "colon" else ch}"
+            metrics.append("$ch $name $cellW $cellH\n")
+            val bmp = Bitmap.createBitmap(cellW, cellH, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
             val h = r * ClockDial.DIGIT_H
-            val cx = cw.toFloat() / 2f; val cy = chh.toFloat() / 2f
+            val cx = cellW / 2f; val cy = cellH / 2f
             if (ch == ':') {
                 val top = cy - h / 2f
                 c.drawCircle(cx, top + 3.0f * h / 10f, r * AMBIENT_STROKE * 1.3f, dot)
@@ -110,9 +116,11 @@ object WatchFaceAssets {
                 Glyphs.path(glyph, ch.toString(), cx, cy, h, gap)
                 c.drawPath(glyph, outline)
             }
-            FileOutputStream(File(dir, "${name.replace("font_", "line_").removeSuffix("_0".takeIf { ch == ':' }.orEmpty())}.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            FileOutputStream(File(dir, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bmp.recycle()
         }
+
+        File(dir, "font.txt").writeText(metrics.toString())
 
         exportFriends(dir)
 

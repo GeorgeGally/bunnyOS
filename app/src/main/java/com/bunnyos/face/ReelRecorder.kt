@@ -52,8 +52,7 @@ object ReelRecorder {
         )
         val slideFrom = 10.8f; val slideTo = 11.4f
         val dayFrom = 11.4f; val dayTo = 13.9f
-        val digitalAt = 14.0f
-        val stopwatchAt = 15.2f
+        val stopwatchAt = 14.0f
         val timerAt = 16.8f
         val ambientFrom = 19.4f
         val total = 20f
@@ -70,7 +69,7 @@ object ReelRecorder {
         // the stopwatch has been running for a while when it comes on camera
         Chrono.stopwatchToggle(); simMs += 68_000L
         var lapped = false; var timerStarted = false
-        clock.snap(8, 10, 0, false)
+        clock.snap(8, 10, 0)
         while (t < total) {
             while (cue < faceCues.size && t >= faceCues[cue].at) { faceCues[cue].run(brain); cue++ }
             if (t in 0.3f..1.1f) brain.touch(-0.8f + 2f * (t - 0.3f), 0.25f * sin((t - 0.3f) * 6f))
@@ -88,7 +87,6 @@ object ReelRecorder {
             clock.mode = when {
                 t >= timerAt -> ClockScene.TIMER
                 t >= stopwatchAt -> ClockScene.STOPWATCH
-                t >= digitalAt -> ClockScene.DIGITAL
                 else -> ClockScene.ANALOG
             }
             clock.update(dt, hh, mm, if (t < dayTo) ss else ((t * 1f).toInt() % 60), if (t < dayTo) 0f else t % 1f, smooth = mmF - mm)
@@ -137,17 +135,15 @@ object ReelRecorder {
             FaceRenderer().draw(canvas, SIZE.toFloat(), brain)
             save(e.name.lowercase())
         }
-        data class ClockShot(val name: String, val h: Int, val m: Int, val s: Int, val digital: Boolean)
+        data class ClockShot(val name: String, val h: Int, val m: Int, val s: Int)
         val shots = listOf(
-            ClockShot("clock-morning", 8, 15, 42, false),
-            ClockShot("clock-day", 10, 9, 30, false),
-            ClockShot("clock-night", 22, 47, 12, false),
-            ClockShot("digital-day", 10, 9, 30, true),
-            ClockShot("digital-night", 22, 47, 12, true),
+            ClockShot("clock-morning", 8, 15, 42),
+            ClockShot("clock-day", 10, 9, 30),
+            ClockShot("clock-night", 22, 47, 12),
         )
         for (c in shots) {
             val scene = ClockScene()
-            scene.snap(c.h, c.m, c.s, c.digital)
+            scene.snap(c.h, c.m, c.s)
             repeat(30) { scene.update(1f / FPS, c.h, c.m, c.s, 0f) }
             scene.draw(canvas, SIZE.toFloat())
             save(c.name)
@@ -157,7 +153,7 @@ object ReelRecorder {
         Chrono.alarms = false
         fun chronoShot(name: String, mode: Int) {
             val scene = ClockScene()
-            scene.snap(10, 9, 30, false)
+            scene.snap(10, 9, 30)
             scene.snapMode(mode)
             repeat(10) { scene.update(1f / FPS, 10, 9, 30, 0f) }
             scene.draw(canvas, SIZE.toFloat())
@@ -188,7 +184,7 @@ object ReelRecorder {
     }
 
     /**
-     * Short motion loops of the timer, stopwatch and seconds ring for the board, plus stopwatch
+     * Short motion loops of the timer and stopwatch for the board, plus stopwatch
      * frames across tenths and seconds rollovers to check that no digit ever moves.
      */
     fun renderLoops(context: Context) {
@@ -207,7 +203,7 @@ object ReelRecorder {
         fun loop(name: String, seconds: Float, mode: Int, speed: (Float) -> Float = { 1f }, at: (Float, ClockScene) -> Unit) {
             val dir = File(root, name).apply { mkdirs() }
             val scene = ClockScene()
-            scene.snap(10, 9, 30, false); scene.snapMode(mode)
+            scene.snap(10, 9, 30); scene.snapMode(mode)
             val dt = 1f / FPS
             var t = 0f; var frame = 0
             while (t < seconds) {
@@ -239,26 +235,12 @@ object ReelRecorder {
             if (t >= 0.3f && swStart(t)) scene.tap(c + r * 0.27f, c + r * 0.47f, size, context)
             if (t >= 2.2f && lap(t)) scene.tap(c - r * 0.27f, c + r * 0.47f, size, context)
         }
-        // digital seconds ring across the top of the minute
-        run {
-            val dir = File(root, "seconds").apply { mkdirs() }
-            val scene = ClockScene(); scene.snap(10, 9, 57, true)
-            var secs = 57.4f; var frame = 0
-            while (secs < 61.2f) {
-                val m = if (secs >= 60f) 10 else 9
-                val s = secs % 60f
-                scene.update(1f / FPS, 10, m, s.toInt(), s - s.toInt())
-                scene.draw(canvas, size)
-                FileOutputStream(File(dir, "f%03d.png".format(frame))).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                secs += 1f / FPS; frame++
-            }
-        }
         // rollover check: the stopwatch either side of x.9 -> y.0 and 19.9 -> 20.0
         run {
             val dir = File(root, "rollover").apply { mkdirs() }
             reset(); Chrono.stopwatchToggle()
             val begin = sim
-            val scene = ClockScene(); scene.snap(10, 9, 30, false); scene.snapMode(ClockScene.STOPWATCH)
+            val scene = ClockScene(); scene.snap(10, 9, 30); scene.snapMode(ClockScene.STOPWATCH)
             repeat(40) { scene.update(1f / FPS, 10, 9, 30, 0f) }
             for (ms in longArrayOf(10_850, 10_950, 11_050, 19_850, 19_950, 20_050, 20_150)) {
                 sim = begin + ms

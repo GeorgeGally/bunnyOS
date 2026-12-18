@@ -39,18 +39,13 @@ python3 - "$TMP/files/wff/font.txt" "$RES/raw/watchface.xml" <<'PY'
 import re, sys
 metrics = [l.split() for l in open(sys.argv[1]) if l.strip()]
 xml = open(sys.argv[2]).read()
-# the outline font shares the puffy cells, so their widths follow the same metrics
 for ch, res, w, h in metrics:
-    if "colon_" in res and not res.endswith("_0"):
+    if res.startswith("font_") and not res.endswith("_0"):
         continue  # generate-watchface-styles.py copies the first colour's cells to the others
-    for prefix in ("font_", "line_"):
-        r = res.replace("font_", prefix)
-        if prefix == "line_":
-            r = re.sub(r"colon_\d+", "colon", r)
-        xml, n = re.subn(r'<Character name="%s" resource="%s" width="\d+" height="\d+"' % (re.escape(ch), r),
-                         '<Character name="%s" resource="%s" width="%s" height="%s"' % (ch, r, w, h), xml)
-        if n < 1:
-            sys.exit("watchface.xml has no Character entry for %s" % r)
+    xml, n = re.subn(r'<Character name="%s" resource="%s" width="\d+" height="\d+"' % (re.escape(ch), res),
+                     '<Character name="%s" resource="%s" width="%s" height="%s"' % (ch, res, w, h), xml)
+    if n < 1:
+        sys.exit("watchface.xml has no Character entry for %s" % res)
 open(sys.argv[2], "w").write(xml)
 PY
 echo "watch face assets updated in $RES"

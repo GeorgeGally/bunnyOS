@@ -6,7 +6,7 @@ import android.graphics.RectF
 /**
  * Monoline numerals in the compass letter family: segments, arcs and rings stroked with round
  * caps and joins. Each glyph lives in a 6 × 10 box (y down). The same paths are drawn on the
- * dial and fat and inflated on the digital clock. Readouts that tick (seconds, stopwatch, timer)
+ * dial and fat and inflated on the Numbers watch face. Readouts that tick (seconds, stopwatch, timer)
  * use tabular figures: every digit gets the same slot, so nothing shifts when a 1 comes or goes.
  */
 object Glyphs {

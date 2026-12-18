@@ -60,6 +60,7 @@ internal class WornFace private constructor(
         now["MINUTE"] = minute.toDouble()
         now["SECOND"] = second.toDouble()
         now["SECOND_MILLISECOND"] = fraction * 1000.0
+        now["MILLISECOND"] = fraction * 1000.0
         if (readAt == minute) return
         readAt = minute
         val today = LocalDate.now()

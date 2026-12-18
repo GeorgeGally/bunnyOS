@@ -40,8 +40,7 @@ object ClockWorld {
     /** Staged time for screenshots: hour as a fraction, e.g. 10.15 = 10:09. */
     var timeOverride: Float? = null
 
-    /** Crown down / swipe up shows digital; crown up / swipe down returns to the dial. */
-    /** Crown or vertical swipe: down (+1) or up (-1) the stack analog → digital → alarms → timer → stopwatch. */
+    /** Crown or vertical swipe: down (+1) or up (-1) the stack analog → alarms → timer → stopwatch. */
     fun scroll(dir: Int) {
         if (FacesWorld.open) { FacesWorld.scroll(dir); return }
         if (scene.mode == ClockScene.ALARMS && com.bunnyos.alarms.AlarmNav.take(dir)) return
@@ -115,10 +114,10 @@ fun ClockPage(ctx: PageContext) {
     ) {
         @Suppress("UNUSED_EXPRESSION") frame
         // a neighbour page sliding in shows the real time, not wherever the hands were last left
-        if (!ctx.active) ClockWorld.now().let { (h, m, sec) -> scene.snap(h, m, sec.toInt(), scene.digital) }
+        if (!ctx.active) ClockWorld.now().let { (h, m, sec) -> scene.snap(h, m, sec.toInt()) }
         drawIntoCanvas { c -> scene.draw(c.nativeCanvas, size.minDimension) }
     }
-    // the alarms are the third face of the stack: they slide in over the dial like the others
+    // the alarms are the second face of the stack: they slide in over the dial like the others
     if (alarmsWeight > 0.01f) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {

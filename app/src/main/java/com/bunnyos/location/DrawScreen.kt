@@ -344,7 +344,7 @@ private class DrawScene(private val dial: ClockDial) {
         if (ready && pts.isEmpty()) {
             // ...and an arc chasing round the edge
             canvas.save(); canvas.rotate(t * 140f, c, c)
-            dial.drawRing(canvas, size, 0.18f, 1f, 0f, track = true)
+            dial.drawRing(canvas, size, 0.18f, 1f, 0f)
             canvas.restore()
         }
 

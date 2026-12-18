@@ -9,6 +9,7 @@ watchface/src/main/res/raw/watchface.xml that sit between "<!-- styles:NAME begi
 
 Usage: tools/generate-watchface-styles.py        (needs rsvg-convert and magick on the PATH)
 """
+import colorsys
 import math
 import os
 import re
@@ -42,6 +43,14 @@ def dim(hexcolour, k):
 def argb(i, k=1.0):
     """System colour i as an opaque face colour, darkened to k."""
     return "#ff" + dim(COLOURS[i], k)[1:]
+
+
+def lit(i):
+    """The lit facet of system colour i, as Accent.tints has it."""
+    if i == 0:
+        return "#ffff8a52"
+    h, l, s = colorsys.rgb_to_hls(*(int(COLOURS[i][k:k + 2], 16) / 255 for k in (1, 3, 5)))
+    return "#ff%02x%02x%02x" % tuple(round(v * 255) for v in colorsys.hls_to_rgb((h + 3 / 360) % 1, min(l + .1, 1), s))
 
 
 def run(*cmd):
@@ -185,11 +194,10 @@ LAUNCH = '<Group name="open_app" x="0" y="0" width="450" height="450"><Launch ta
 BLINK = '(([SECOND] % 5) * 1000 + [SECOND_MILLISECOND]) < 160'
 
 
-def seconds(x, y, w, h, size, colour, align="CENTER"):
-    """Small seconds in the system font. Awake scenes only: always-on updates once a minute."""
-    return ('<DigitalClock x="%d" y="%d" width="%d" height="%d"><TimeText format="ss" align="%s" x="0" y="0" width="%d" height="%d">'
-            '<Font family="SYNC_TO_DEVICE" size="%d" weight="BOLD" color="%s" /></TimeText></DigitalClock>'
-            % (x, y, w, h, align, w, h, size, colour))
+def time_row(y, h, size, colour):
+    """Hours, minutes and seconds on one line in the system font, one size and one colour."""
+    return ('<DigitalClock x="0" y="%d" width="450" height="%d"><TimeText format="h:mm:ss" hourFormat="12" align="CENTER" x="0" y="0" width="450" height="%d">'
+            '<Font family="SYNC_TO_DEVICE" size="%d" weight="BOLD" color="%s" /></TimeText></DigitalClock>' % (y, h, h, size, colour))
 
 
 def img(res, x=0, y=0, w=450, h=450):
@@ -248,20 +256,12 @@ def hands_ambient():
 
 
 def big_awake():
-    def minutes(i):
-        return ('<DigitalClock x="0" y="190" width="450" height="190">'
-                '<TimeText format="mm" align="CENTER" x="0" y="0" width="450" height="190">'
-                '<Font family="SYNC_TO_DEVICE" size="190" weight="BOLD" color="#ff%s" /></TimeText></DigitalClock>' % COLOURS[i][1:]
-                + seconds(350, 305, 70, 60, 48, argb(i), "START"))
     return "\n".join([
-        '<PartText x="100" y="34" width="250" height="40"><Text align="CENTER">'
+        '<PartText x="100" y="112" width="250" height="40"><Text align="CENTER">'
         '<Font family="SYNC_TO_DEVICE" size="30" weight="BOLD" color="#ffb9b1a8">'
         '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>',
-        '<DigitalClock x="0" y="58" width="450" height="190">'
-        '<TimeText format="h" hourFormat="12" align="CENTER" x="0" y="0" width="450" height="190">'
-        '<Font family="SYNC_TO_DEVICE" size="190" weight="BOLD" color="#fff4efe6" /></TimeText></DigitalClock>',
-        by_colour(minutes, 0),
-        '<PartText x="100" y="392" width="250" height="36"><Text align="CENTER">'
+        by_colour(lambda i: time_row(160, 130, 102, argb(i))),
+        '<PartText x="100" y="300" width="250" height="36"><Text align="CENTER">'
         '<Font family="SYNC_TO_DEVICE" size="26" weight="BOLD" color="#ffb9b1a8">'
         '<Template>%d steps<Parameter expression="[STEP_COUNT]" /></Template></Font></Text></PartText>',
         LAUNCH,
@@ -271,14 +271,11 @@ def big_awake():
 def big_ambient():
     grey = "#ff8a8a8a"
     return "\n".join([
-        '<PartText x="100" y="40" width="250" height="34"><Text align="CENTER">'
+        '<PartText x="100" y="112" width="250" height="40"><Text align="CENTER">'
         '<Font family="SYNC_TO_DEVICE" size="26" color="%s">'
         '<Template>%%s %%d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>' % grey,
-        '<DigitalClock x="0" y="78" width="450" height="133">'
-        '<TimeText format="h" hourFormat="12" align="CENTER" x="0" y="0" width="450" height="133"><BitmapFont family="line" size="133" /></TimeText></DigitalClock>',
-        '<DigitalClock x="0" y="214" width="450" height="133">'
-        '<TimeText format="mm" align="CENTER" x="0" y="0" width="450" height="133"><BitmapFont family="line" size="133" /></TimeText></DigitalClock>',
-        '<PartText x="100" y="368" width="250" height="34"><Text align="CENTER">'
+        clock("h:mm", 0, 158, 450, 133, 133, "line"),
+        '<PartText x="100" y="300" width="250" height="36"><Text align="CENTER">'
         '<Font family="SYNC_TO_DEVICE" size="24" color="%s">'
         '<Template>%%d steps<Parameter expression="[STEP_COUNT]" /></Template></Font></Text></PartText>' % grey,
     ])
@@ -288,15 +285,10 @@ NIGHT_K = 0.72
 
 
 def night_awake():
-    def time(i):
-        return ('<DigitalClock x="0" y="140" width="450" height="130">'
-                '<TimeText format="h:mm" hourFormat="12" align="CENTER" x="0" y="0" width="450" height="130">'
-                '<Font family="SYNC_TO_DEVICE" size="110" weight="BOLD" color="#ff%s" /></TimeText></DigitalClock>'
-                % dim(COLOURS[i], NIGHT_K)[1:] + seconds(100, 264, 250, 44, 36, argb(i, NIGHT_K)))
     return "\n".join([
         img("night_moon"),
-        by_colour(time, 0),
-        '<PartText x="100" y="312" width="250" height="40"><Text align="CENTER">'
+        by_colour(lambda i: time_row(150, 120, 88, argb(i, NIGHT_K))),
+        '<PartText x="100" y="274" width="250" height="40"><Text align="CENTER">'
         '<Font family="SYNC_TO_DEVICE" size="28" color="#ff6f685f">'
         '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>',
         LAUNCH,
@@ -443,10 +435,9 @@ def bg(colour):
 
 def amber_awake():
     parts = [by_colour(lambda i: bg(argb(i))),
-             date(96, 62, 200, 34, 28, BLOCK_INK, "START"),
-             clock("h", 96, 98, 240, 150, 150, "blk", "LEFT"),
-             clock("ss", 340, 150, 70, 40, 40, "blk", "LEFT"),
-             ampm(340, 196, "blk")]
+             date(104, 92, 200, 34, 28, BLOCK_INK, "START"),
+             clock("h:mm:ss", 0, 150, 450, 76, 76, "blk"),
+             ampm(310, 98, "blk")]
     for r in range(6):
         for c in range(10):
             k = r * 10 + c
@@ -465,8 +456,8 @@ def blocks_awake():
     parts = [by_colour(lambda i: bg(argb(i))),
              date(0, 52, 450, 34, 26, BLOCK_INK, "CENTER"),
              clock("hh", 0, 92, 450, 120, 120, "blk", hour="24"),
-             clock("mm", 0, 232, 450, 64, 64, "blk"),
-             clock("ss", 284, 260, 70, 32, 32, "blk", "LEFT")]
+             # the watch has no "mm:ss" format, so the row is three pieces edge to edge
+             clock("mm", 108, 228, 108, 72, 72, "blk"), img("blk_colon", 216, 228, 18, 72), clock("ss", 234, 228, 108, 72, 72, "blk")]
     for k in range(10):
         x = 78 + k * 30
         parts.append(rect(x + 9, 348, 6, 6, BLOCK_INK))
@@ -516,8 +507,11 @@ def mond_awake():
             x, y = 220 + c * 13, 282 + r * 11
             parts.append(rect(x + 2, y + 2, 2.5, 2.5, "#55000000"))
             parts.append(fade(x, y, 7, 7, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 7, 7, "#ff000000", 1)))
-    parts.append(clock("h:mm:ss", 74, 342, 160, 28, 28, "blk", "LEFT"))
-    parts.append(date(246, 338, 130, 34, 26, "#ff000000", "START"))
+    # black, so that every system colour reads on it
+    parts.append(rect(72, 342, 306, 42, "#ff000000"))
+    parts.append(by_colour(lambda i: time_row(342, 42, 34, argb(i)).replace('x="0" y="342" width="450"', 'x="84" y="342" width="180"').replace(
+        'align="CENTER" x="0" y="0" width="450"', 'align="START" x="0" y="0" width="180"')))
+    parts.append(date(286, 342, 80, 42, 24, "#ffffffff", "START"))
     parts.append(LAUNCH)
     return "\n".join(parts).replace('"#ff17120b"', '"#ff000000"')
 
@@ -645,9 +639,37 @@ def friend_awake():
     return "\n".join(out + ["</ListConfiguration>"])
 
 
-def puffy_clock(y, size, *small):
-    """Hours and minutes in the moulded digits; small is the place and size of the seconds."""
-    return by_colour(lambda i: clock("h:mm", 0, y, 450, size, size, "puffy_%d" % i) + seconds(*small[:5], argb(i), *small[5:]))
+def puffy_clock(y, size):
+    """Hours, minutes and seconds on one line in the moulded digits, all in the system colour."""
+    return by_colour(lambda i: clock("h:mm:ss", 0, y, 450, size, size, "puffy_%d" % i))
+
+
+# The seconds ring of the Numbers face: fills clockwise over the minute, then runs off as the next one starts.
+NOW_S = "([SECOND] + [MILLISECOND] * 0.001)"
+RING_R, RING_W = 206, 12
+LEFT = "(1 - clamp(%s / 0.6, 0, 1))" % NOW_S
+RUN_OFF = "360 * (1 - %s * %s * %s)" % (LEFT, LEFT, LEFT)
+
+
+def seconds_ring():
+    def stroke(x, y, r, thick, colour, start, end):
+        return ('<PartDraw x="%d" y="%d" width="450" height="450"><Arc centerX="%d" centerY="%d" width="%d" height="%d" startAngle="0" endAngle="360" direction="CLOCKWISE">'
+                '<Transform target="startAngle" value="%s" /><Transform target="endAngle" value="%s" />'
+                '<Stroke color="%s" thickness="%d" cap="ROUND" /></Arc></PartDraw>' % (x, y, C, C, 2 * r, 2 * r, start, end, colour, thick))
+
+    def option(i):
+        out = []
+        for start, end in ((RUN_OFF, "360"), ("0", NOW_S + " * 6")):
+            out += [stroke(2, 4, RING_R, RING_W + 4, "#18000000", start, end), stroke(2, 4, RING_R, RING_W, "#38000000", start, end),
+                    stroke(0, 0, RING_R, RING_W, argb(i), start, end), stroke(0, 0, RING_R - 2, 4, "#cc" + lit(i)[3:], start, end)]
+        return "".join(out)
+    track = ('<PartDraw x="0" y="0" width="450" height="450"><Ellipse x="%d" y="%d" width="%d" height="%d"><Stroke color="#0f1e1b19" thickness="%d" /></Ellipse></PartDraw>'
+             % (C - RING_R, C - RING_R, 2 * RING_R, 2 * RING_R, RING_W))
+    return track + "\n" + by_colour(option)
+
+
+def numbers_awake():
+    return "\n".join([seconds_ring(), puffy_clock(185, 80)])
 
 
 def dial_second():
@@ -659,13 +681,13 @@ def dial_second():
 
 
 def puffy_fonts(xml):
-    """The app's moulded digits once per colour: only the colon's picture differs."""
+    """The app's moulded digits once per colour."""
     cells = re.search(r'<BitmapFont name="puffy_0">(.*?)</BitmapFont>', xml, re.S).group(1)
     digits = re.findall(r'<Character name="[^"]*" resource="\w+" width="\d+" height="\d+" />', cells)
     out = []
     for i in range(len(COLOURS)):
         out.append('<BitmapFont name="puffy_%d">' % i)
-        out += ["    " + d.replace("font_colon_0", "font_colon_%d" % i) for d in digits]
+        out += ["    " + re.sub(r'(resource="font_\w+)_0"', r'\g<1>_%d"' % i, d) for d in digits]
         out.append("</BitmapFont>")
     return "\n".join(out)
 
@@ -706,8 +728,8 @@ def main():
     grad_assets()
     patch_fonts()
     patch_xml({
-        "friend awake": friend_awake(), "friend clock": puffy_clock(40, 84, 338, 78, 60, 40, 30, "START"),
-        "dial second": dial_second(), "digital clock": puffy_clock(158, 133, 100, 290, 250, 64, 54),
+        "friend awake": friend_awake(), "friend clock": puffy_clock(55, 66),
+        "dial second": dial_second(), "digital clock": numbers_awake(),
         "hands awake": hands_awake(), "hands ambient": hands_ambient(),
         "big awake": big_awake(), "big ambient": big_ambient(),
         "night awake": night_awake(), "night ambient": night_ambient(),

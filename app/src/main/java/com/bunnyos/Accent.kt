@@ -149,6 +149,9 @@ object Accent {
         return hex?.let { snap(it) }
     }
 
+    /** Draws in [color] without saving it. The watch face export needs every colour, also those no longer offered. */
+    internal fun paint(color: Int) { state.intValue = color }
+
     /** Applies and saves a new accent; the app repaints with it at once, and the watch face follows. */
     fun choose(context: Context, color: Int) {
         val c = snap(color)

@@ -14,7 +14,7 @@ class ClockStackTest {
         ClockWorld.scene.snapMode(ClockScene.ALARMS)
         assertEquals(listOf(ClockScene.TIMER, ClockScene.STOPWATCH, ClockScene.ANALOG), listOf(step(1), step(1), step(1)))
         ClockWorld.scene.snapMode(ClockScene.STOPWATCH)
-        assertEquals(listOf(ClockScene.TIMER, ClockScene.ALARMS, ClockScene.DIGITAL), listOf(step(-1), step(-1), step(-1)))
+        assertEquals(listOf(ClockScene.TIMER, ClockScene.ALARMS, ClockScene.ANALOG), listOf(step(-1), step(-1), step(-1)))
     }
 
     @Test fun anAlarmListKeepsTheCrownOnlyUntilItsEnd() {

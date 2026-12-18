@@ -279,40 +279,6 @@ class ClockDial {
         }
     }
 
-    /**
-     * Digital: fat, slightly inflated numerals in the compass letter family, moulded in charcoal
-     * with a soft gloss on the top-left shoulder and a cast shadow; orange colon dots that breathe.
-     */
-    fun drawDigital(canvas: Canvas, size: Float, text: String, alpha: Float, rise: Float, colonGlow: Float) {
-        val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
-        if (a < 3) return
-        ensure(size)
-        val r = size / 2f
-        val c = size / 2f
-        val cy = c + rise * r * 0.12f
-        Glyphs.path(path, text, c, cy, r * DIGIT_H, DIGIT_GAP, colon)
-        puffy(canvas, c, cy, r, a, colonGlow)
-    }
-
-    /**
-     * One digital character centred at (cx, cy) on a canvas for a screen of `size`, for the
-     * watch face's bitmap font.
-     */
-    fun drawDigitalGlyph(canvas: Canvas, size: Float, ch: Char, cx: Float, cy: Float) {
-        ensure(size)
-        val r = size / 2f
-        val h = r * DIGIT_H
-        if (ch == ':') {
-            path.reset()
-            colon.fill(Float.NaN)
-            colon[0] = cx; colon[1] = cy - h / 2f + 3.0f * h / 10f; colon[2] = cy - h / 2f + 7.4f * h / 10f
-        } else {
-            Glyphs.path(path, ch.toString(), cx, cy, h, DIGIT_GAP)
-            colon[0] = Float.NaN
-        }
-        puffy(canvas, cx, cy, r, 255, 1f)
-    }
-
     /** Fat numerals in ink, or orange. */
     private fun puffy(canvas: Canvas, c: Float, cy: Float, r: Float, a: Int, colonGlow: Float, s: Float = 1f, orange: Boolean = false, vertical: Boolean = false) {
         val h = r * DIGIT_H * s
@@ -356,7 +322,7 @@ class ClockDial {
         fill.alpha = 255; stroke.alpha = 255
     }
 
-    /** Fat inflated numerals at any size (`s` scales the digital clock's numerals). */
+    /** Fat inflated numerals at any size (`s` scales [DIGIT_H]). */
     fun drawPuffyText(canvas: Canvas, size: Float, text: String, cx: Float, cy: Float, s: Float, alpha: Float, colonGlow: Float = 1f, orange: Boolean = false, tabular: Boolean = true, vertical: Boolean = false) {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (a < 3 || text.isEmpty()) return
@@ -508,7 +474,7 @@ class ClockDial {
     }
 
     /** The timer's draining ring: an orange moulded band round the dial, `left` 0..1 remaining. */
-    fun drawRing(canvas: Canvas, size: Float, left: Float, alpha: Float, pulse: Float, from: Float = 0f, track: Boolean = true) {
+    fun drawRing(canvas: Canvas, size: Float, left: Float, alpha: Float, pulse: Float) {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (a < 3) return
         ensure(size)
@@ -519,12 +485,10 @@ class ClockDial {
         val w = r * 0.052f * (1f + 0.25f * pulse)
         oval.set(c - rr, c - rr, c + rr, c + rr)
         stroke.shader = null; stroke.maskFilter = null
-        if (track) {
-            stroke.color = ClockPalette.INK; stroke.alpha = (a * 0.06f).toInt(); stroke.strokeWidth = w
-            canvas.drawArc(oval, 0f, 360f, false, stroke)
-        }
-        val start = -90f + 360f * from.coerceIn(0f, 1f)
-        val sweep = 360f * (left.coerceIn(0f, 1f) - from.coerceIn(0f, 1f))
+        stroke.color = ClockPalette.INK; stroke.alpha = (a * 0.06f).toInt(); stroke.strokeWidth = w
+        canvas.drawArc(oval, 0f, 360f, false, stroke)
+        val start = -90f
+        val sweep = 360f * left.coerceIn(0f, 1f)
         if (sweep > 0.5f) {
             shadowStroke.maskFilter = softBlur; shadowStroke.color = Color.BLACK; shadowStroke.alpha = (a * 0.45f).toInt(); shadowStroke.strokeWidth = w
             canvas.save(); canvas.translate(r * 0.008f, r * 0.016f); canvas.drawArc(oval, start, sweep, false, shadowStroke); canvas.restore()
@@ -602,7 +566,7 @@ class ClockDial {
         const val ICON_RESET = 2
         const val ICON_LAP = 3
         const val ICON_CHECK = 4
-        /** Digital numeral height and letter gap, as a fraction of the radius and in glyph units. */
+        /** Numeral height and letter gap, as a fraction of the radius and in glyph units. */
         const val DIGIT_H = 0.33f
         const val DIGIT_GAP = 3.6f
         /** Radius of the edge rings (seconds, stopwatch, timer): on the cream, just inside the edge. */

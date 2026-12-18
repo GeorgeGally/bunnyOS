@@ -331,7 +331,7 @@ class MainActivity : ComponentActivity() {
     /**
      * Debug-only staging for screenshots and review renders, e.g.
      * `adb shell am start -n com.bunnyos/.MainActivity --es pose love --ei page 0`
-     * `adb shell am start -n com.bunnyos/.MainActivity --ei page 1 --ef time 10.15 --ez digital true`
+     * `adb shell am start -n com.bunnyos/.MainActivity --ei page 1 --ef time 10.15`
      */
     private fun applyDemoExtras(intent: Intent) {
         if (!BuildConfig.DEBUG) return
@@ -357,7 +357,6 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.hasExtra("hour")) FaceWorld.hourOverride = intent.getFloatExtra("hour", 12f).takeIf { it >= 0f }
         if (intent.hasExtra("time")) ClockWorld.timeOverride = intent.getFloatExtra("time", 10f).takeIf { it >= 0f }
-        if (intent.hasExtra("digital")) ClockWorld.scene.digital = intent.getBooleanExtra("digital", false)
         if (intent.hasExtra("clockmode")) ClockWorld.scene.mode = intent.getIntExtra("clockmode", 0).coerceIn(0, com.bunnyos.face.ClockScene.FACES - 1)
         if (intent.hasExtra("compasslevel")) com.bunnyos.location.CompassWorld.level = intent.getIntExtra("compasslevel", 0).coerceIn(0, 2)
         if (intent.getBooleanExtra("speakprobe", false)) com.bunnyos.face.SpeakingClock.probe(applicationContext, intent.getFloatExtra("speakrate", 1f), intent.getFloatExtra("speakpitch", 1f), intent.getBooleanExtra("speakdirect", false))

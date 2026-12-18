@@ -43,11 +43,26 @@ class WornFaceTest {
         }
     }
 
-    @Test fun `every look with numbers shows seconds awake, and none does always-on`() {
+    @Test fun `every look with numbers has the seconds on the line of the time, in its size and colour, and none always-on`() {
         val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
-        for (face in listOf(FaceChoice.FRIEND, FaceChoice.BIG, FaceChoice.NIGHT, FaceChoice.AMBER, FaceChoice.BLOCKS, FaceChoice.ROWS, FaceChoice.MONDRIAN, FaceChoice.NUMBERS)) {
-            val scene = FaceFile.read(xml.byteInputStream(), face.mode, 0).scene
-            assertEquals(face.mode, 1, scene.all().count { it.tag == "TimeText" && "ss" in it["format"] })
+        val faces = FaceChoice.entries - listOf(FaceChoice.HANDS, FaceChoice.GRADIENT, FaceChoice.ORBIT, FaceChoice.DIAL)
+        // one TimeText is one line, one size and one colour
+        for (face in faces) {
+            val times = FaceFile.read(xml.byteInputStream(), face.mode, 8).scene.all().filter { it.tag == "TimeText" }.toList()
+            assertEquals(face.mode, if (face == FaceChoice.BLOCKS) listOf("hh", "mm", "ss") else listOf("h:mm:ss"), times.map { it["format"] })
+            val ink = times.last().children.single()
+            if (face == FaceChoice.BLOCKS) {
+                val rows = FaceFile.read(xml.byteInputStream(), face.mode, 8).scene.all().filter { it.tag == "DigitalClock" }.toList()
+                assertEquals("seconds beside the minutes", rows[1]["y"] to rows[1]["height"], rows[2]["y"] to rows[2]["height"])
+                assertEquals(times[1].children.single()["size"], ink["size"])
+            }
+            when (face) {
+                FaceChoice.BIG, FaceChoice.MONDRIAN -> assertEquals(face.mode, "#ff8e5be8", ink["color"])
+                FaceChoice.NUMBERS, FaceChoice.FRIEND -> assertEquals(face.mode, "puffy_8", ink["family"])
+                FaceChoice.NIGHT -> assertEquals("the system colour, dimmed", "#ff6642a7", ink["color"])
+                // the whole face is the system colour, so its digits are dark
+                else -> assertEquals(face.mode, setOf("blk"), times.map { it.children.single()["family"] }.toSet())
+            }
         }
         val ambient = xml.substringAfter("<Group name=\"ambient\"").substringBefore("<ComplicationSlot")
         assertFalse("format=\"ss\"" in ambient || ":ss\"" in ambient)

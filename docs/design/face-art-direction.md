@@ -36,11 +36,10 @@ Orange is a reward, not a theme: it appears where something is alive (a cheek, a
 The clock plate is cream and runs full-bleed to the edge of the round screen: no dark bezel band, ticks, minute dots or marker. Rings sit on the cream just inside the edge as solid rounded-cap arcs. The page is a vertical stack, moved by the crown or a vertical swipe:
 
 1. **Analog**: numerals 12/3/6/9, bar markers, faceted lozenge hands, an orange second hand that ticks on a spring, a cream rivet.
-2. **Digital**: hours:minutes in fat inflated numerals. Seconds are a solid orange ring that fills clockwise from the top over the minute and runs off at the top of the next one. It is driven by the frame clock, so it sweeps rather than jumps.
-3. **Stopwatch**: big m:ss with a small orange tenths digit on the baseline, the last lap above, a seconds ring on the edge, and big touch buttons (lap/reset and start/stop).
-4. **Timer**: preset chips 1, 3, 5, 10 minutes; tap the numerals to set minutes with the crown; an orange ring on the edge drains as time runs out. On finish the whole dial jiggles, the ring pulses, the numerals bounce, and the watch buzzes and chimes on an exact alarm, even dimmed or behind another page.
+2. **Stopwatch**: big m:ss with a small orange tenths digit on the baseline, the last lap above, a seconds ring on the edge, and big touch buttons (lap/reset and start/stop).
+3. **Timer**: preset chips 1, 3, 5, 10 minutes; tap the numerals to set minutes with the crown; an orange ring on the edge drains as time runs out. On finish the whole dial jiggles, the ring pulses, the numerals bounce, and the watch buzzes and chimes on an exact alarm, even dimmed or behind another page.
 
-**Speaking clock.** Tap the analog or digital clock and it announces, in a measured British voice, "When you hear the signal, it will be twelve twenty-five, and thirty-five seconds", then beeps on that second. It speaks 12-hour time ("three o'clock", "nine oh five", "precisely" on the minute). The announced second is the first whole five seconds the voice can reach. While it counts down, a small orange bead sits low on the dial and nudges each second; on the signal it bursts into a fading ring. Tap again to cancel. With a silent ringer, do not disturb or muted media it stays quiet and shows the announced time in orange instead. Face-page taps still change expressions, so the speaking clock lives on the clock page.
+**Speaking clock.** Tap the clock and it announces, in a measured British voice, "When you hear the signal, it will be twelve twenty-five, and thirty-five seconds", then beeps on that second. It speaks 12-hour time ("three o'clock", "nine oh five", "precisely" on the minute). The announced second is the first whole five seconds the voice can reach. While it counts down, a small orange bead sits low on the dial and nudges each second; on the signal it bursts into a fading ring. Tap again to cancel. With a silent ringer, do not disturb or muted media it stays quiet and shows the announced time in orange instead. Face-page taps still change expressions, so the speaking clock lives on the clock page.
 
 Audio: the voice is synthesized offline to a file first, at the engine's own rate (24 kHz), then played with the beep on one deep-buffered stream. Voice and beep fade in and out, and gain never goes above 1. The beep is written to start on the exact frame the output clock says is heard on the second (measured drift under 0.1 ms on the emulator). Letting the engine speak live underran on a busy device, which is what made the first version click.
 
@@ -71,7 +70,7 @@ The clay weather screen from its own branch, with the same full-bleed cream plat
 
 - **Pager:** endless. Past the last app comes the first, in both directions, with the same slide, for any number of registered apps. The indicator dots wrap too.
 - **Side button:** see `docs/design/hardware-keys.md`. On the watch it reaches bunnyOS as HOME, which means next app. A key filter cannot safely own the short press, so bunnyOS never filters keys, and long presses always belong to the system.
-- **Crown:** scrolls within the page (face: next expression; clock: analog → digital → stopwatch → timer; compass: compass → coordinates → drawing; weather: days).
+- **Crown:** scrolls within the page (face: next expression; clock: analog → stopwatch → timer; compass: compass → coordinates → drawing; weather: days).
 - **Swipes:** secondary. Horizontal moves between pages; vertical does what the crown does.
 
 ## Watch face
@@ -81,7 +80,7 @@ The system watch face is a Watch Face Format package (`watchface/`), because Wea
 - **Friend** (default): the chosen Friend on the app's cream backdrop with puffy time, date and steps. It blinks every 5 s and bobs on a 4 s breath; tapping opens bunnyOS; ambient is the Friend asleep in dim grey with outline time. Ten Friends in six baked colours (Orange, Sorbet, Rose, Sky, Lilac, Honey) are pre-rendered WebP by the same export. A Watch Face Format face cannot read app state, so changing the system colour or Friend in the app does not change the face: pick them in the face's own settings.
 - **Eyes**: the creature's moulded eyes from the face page, with the time under them in cream puffy numerals and an orange colon, on true black. In ambient the eyes close into two thin grey lids and the time becomes thin grey outline digits: about 1% of pixels lit.
 - **Hands**: the moulded dial with springy hands and a night tint; ambient is an outline dial with about 2% lit.
-- **Numbers**: the dial with big puffy numerals.
+- **Numbers**: the plain dial with h:mm:ss on one line in puffy numerals, and a seconds ring that fills clockwise just inside the edge, all in the system colour.
 
 ## Motion principles
 

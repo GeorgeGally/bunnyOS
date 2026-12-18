@@ -25,6 +25,6 @@ class FaceChooserTest {
         assertEquals(ClockScene.ANALOG, ClockWorld.scene.mode)
         FacesWorld.close()
         ClockWorld.scroll(1)
-        assertEquals(ClockScene.DIGITAL, ClockWorld.scene.mode)
+        assertEquals("no digital clock below the dial", ClockScene.ALARMS, ClockWorld.scene.mode)
     }
 }

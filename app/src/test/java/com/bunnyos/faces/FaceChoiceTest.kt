@@ -30,6 +30,11 @@ class FaceChoiceTest {
         }
     }
 
+    @Test fun `a saved digital clock is the one numbers clock`() {
+        saved["choice"] = "DIGITAL"
+        assertEquals(FaceChoice.NUMBERS, FaceChoiceStore(prefs()).choice)
+    }
+
     @Test fun `the choice and the active flag do not disturb each other`() {
         val store = FaceChoiceStore(prefs())
         assertFalse(store.active)
