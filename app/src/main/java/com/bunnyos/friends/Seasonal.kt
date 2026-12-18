@@ -174,9 +174,9 @@ private fun ToyParts.pumpkin() {
 }
 
 private fun ToyParts.heart() {
-    for (s in listOf(-1f, 1f)) oval(s * .105f, 1.2f, .56f, .15f, .2f, .1f, CHERRY, -s * .62f, 14)
-    oval(0f, 1.27f, .57f, .13f, .13f, .1f, CHERRY, rings = 12)
-    oval(-.13f, 1.11f, .655f, .035f, .05f, .012f, 0xffb7ae, .6f)
+    // two lobes leaning apart at the top and meeting in the point below
+    for (s in listOf(-1f, 1f)) oval(s * .08f, 1.23f, .56f, .125f, .19f, .1f, CHERRY, s * .62f, 14)
+    oval(-.14f, 1.13f, .652f, .03f, .045f, .012f, 0xffb7ae, -.62f)
 }
 
 private fun ToyParts.goldStar() {

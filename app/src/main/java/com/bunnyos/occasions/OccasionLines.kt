@@ -11,7 +11,7 @@ internal object OccasionLines {
         Occasion.NEW_YEAR -> if (m.isNewYearsEve) "New Year's Eve!" else "Happy New Year!"
         Occasion.EASTER -> if (Occasions.isEasterSunday(m.date)) "Happy Easter!" else null
         Occasion.HALLOWEEN -> "Happy Halloween!"
-        Occasion.VALENTINES -> "Happy Valentine's Day!"
+        Occasion.VALENTINES -> "Happy Valentine's!"
         Occasion.FESTIVE -> null
     }
 

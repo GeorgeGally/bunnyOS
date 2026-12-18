@@ -234,8 +234,8 @@ private fun Splash(moment: Moment, alpha: Float, burst: Float, onSkip: () -> Uni
 /** Where the egg hides on each page, as fractions of the page; chosen where the page itself has nothing to press. */
 private val EGG_AT = mapOf(
     "friend" to Offset(.13f, .6f),
-    "clock" to Offset(.5f, .9f),
-    "weather" to Offset(.86f, .64f),
+    "clock" to Offset(.3f, .72f),
+    "weather" to Offset(.15f, .5f),
     "steps" to Offset(.14f, .4f),
     "heart" to Offset(.85f, .36f),
 )
