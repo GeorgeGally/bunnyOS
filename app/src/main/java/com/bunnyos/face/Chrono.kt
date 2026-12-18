@@ -31,6 +31,15 @@ object Chrono {
 
     fun stopwatchMs(now: Long = clock()) = swBanked + if (swRunning) now - swStartedAt else 0L
 
+    /** Minutes and seconds of a stopwatch time, MM:SS; the minutes go on past an hour. */
+    fun minSec(ms: Long) = (ms / 60_000L).toString().padStart(2, '0') + ":" + (ms / 1000L % 60L).toString().padStart(2, '0')
+
+    /** The milliseconds left over, always three digits. */
+    fun millis(ms: Long) = (ms % 1000L).toString().padStart(3, '0')
+
+    /** At zero, with nothing under way. */
+    val stopwatchIdle get() = !swRunning && swBanked == 0L && laps.isEmpty()
+
     fun stopwatchToggle() {
         val now = clock()
         if (swRunning) { swBanked += now - swStartedAt; swRunning = false } else { swStartedAt = now; swRunning = true }
@@ -62,6 +71,9 @@ object Chrono {
         timerPausedLeft >= 0L -> timerPausedLeft
         else -> timerTotalMs()
     }
+
+    /** Set and waiting: not running, paused or ringing. */
+    val timerIdle get() = !timerRunning && finishedAt == 0L && timerLeftMs() == timerTotalMs()
 
     fun setMinutes(context: Context, m: Int) {
         resetTimer(context)

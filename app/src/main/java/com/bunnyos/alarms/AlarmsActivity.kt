@@ -17,11 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
 import com.bunnyos.MainActivity
 import kotlinx.coroutines.delay
 
@@ -88,7 +84,7 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
         var started by remember { mutableStateOf(false) }
         LaunchedEffect(active) {
             if (!active) { started = false; AlarmNav.holdList = false }
-            else if (!started) { delay(1600); started = true }
+            else if (!started) { delay(SPLASH_MS); started = true }
         }
         Box {
         AlarmScreen(canNotify, accessRevision, showList = AlarmNav.holdList,
@@ -104,7 +100,7 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
             },
             onRequestExact = { openAccess(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) },
             onClose = onClose)
-        if (!started) AlarmWelcome(Modifier.clickable(remember { MutableInteractionSource() }, null) { started = true })
+        if (!started) PageSplash("Alarms", onSkip = { started = true }) { AlarmClockHero(it, ringing = true) }
         }
         }
     }

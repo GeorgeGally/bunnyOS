@@ -83,14 +83,7 @@ fun ClockPage(ctx: PageContext) {
         if (ctx.active) ClockWorld.context?.let { SpeakingClock.warm(it) }
         onDispose { SpeakingClock.cancel("left the clock") }
     }
-    // the timer and the stopwatch each open on a splash every time you arrive, unless one is already under way
     var onAnalog by remember { mutableStateOf(scene.mode == ClockScene.ANALOG) }
-    var onTimer by remember { mutableStateOf(false) }
-    var onStopwatch by remember { mutableStateOf(false) }
-    var timerOpen by remember { mutableStateOf(false) }
-    var stopwatchOpen by remember { mutableStateOf(false) }
-    var timerIdle by remember { mutableStateOf(true) }
-    var stopwatchIdle by remember { mutableStateOf(true) }
     var alarmsWeight by remember { mutableStateOf(0f) }
     var alarmsOffset by remember { mutableStateOf(0f) }
     val frame = rememberFrames(ctx.active) { dt ->
@@ -98,18 +91,12 @@ fun ClockPage(ctx: PageContext) {
         scene.update(dt, h, m, s.toInt(), s - s.toInt())
         onAnalog = scene.mode == ClockScene.ANALOG
         if (!onAnalog && FacesWorld.open) FacesWorld.close()
-        onTimer = scene.mode == ClockScene.TIMER
-        onStopwatch = scene.mode == ClockScene.STOPWATCH
-        if (!onTimer) timerOpen = false
-        if (!onStopwatch) stopwatchOpen = false
-        timerIdle = !Chrono.timerRunning && Chrono.finishedAt == 0L && Chrono.timerLeftMs() == Chrono.timerTotalMs()
-        stopwatchIdle = !Chrono.swRunning && Chrono.stopwatchMs() == 0L && Chrono.laps.isEmpty()
         val w = scene.faceWeight(ClockScene.ALARMS)
         if (w != alarmsWeight) alarmsWeight = w
         val off = scene.faceOffset(ClockScene.ALARMS)
         if (off != alarmsOffset) alarmsOffset = off
     }
-    LaunchedEffect(ctx.active) { if (!ctx.active) { timerOpen = false; stopwatchOpen = false; FacesWorld.close() } }
+    LaunchedEffect(ctx.active) { if (!ctx.active) { FacesWorld.close() } }
     fun chooseFace(): Boolean = ClockWorld.longPress().also { if (it) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
     Box {
     Canvas(
@@ -145,21 +132,15 @@ fun ClockPage(ctx: PageContext) {
             )
         }
     }
-    val context = ClockWorld.context
+    // the timer and the stopwatch greet with their icon like the alarms, unless one is already under way
     TimeSplash(
-        "Timer", "${Chrono.timerMinutes}:00", ring = 1f,
-        shown = onTimer && !timerOpen && timerIdle, active = ctx.active,
-    ) { start ->
-        timerOpen = true
-        if (start && context != null) Chrono.timerToggle(context)
-    }
+        "Timer", ctx.active, scene.mode == ClockScene.TIMER,
+        scene.faceWeight(ClockScene.TIMER), scene.faceOffset(ClockScene.TIMER), Chrono.timerIdle,
+    ) { modifier, running -> HourglassHero(modifier, running) }
     TimeSplash(
-        "Stopwatch", "0:00", ring = 0f,
-        shown = onStopwatch && !stopwatchOpen && stopwatchIdle, active = ctx.active,
-    ) { start ->
-        stopwatchOpen = true
-        if (start) Chrono.stopwatchToggle()
-    }
+        "Stopwatch", ctx.active, scene.mode == ClockScene.STOPWATCH,
+        scene.faceWeight(ClockScene.STOPWATCH), scene.faceOffset(ClockScene.STOPWATCH), Chrono.stopwatchIdle,
+    ) { modifier, running -> StopwatchHero(modifier, running) }
     // a tap that could not be answered aloud says so
     var toldFailures by remember { mutableIntStateOf(SpeakingClock.failures) }
     if (ctx.active && SpeakingClock.failures != toldFailures) {

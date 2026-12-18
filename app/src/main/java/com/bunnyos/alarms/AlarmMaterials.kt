@@ -238,14 +238,19 @@ internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false, 
     }
 }
 
+/** How long a page's splash stays before it makes way by itself. */
+internal const val SPLASH_MS = 1600L
+
+/** The splash of the alarms, the timer and the stopwatch: the page's icon over its name on the ringed plate. */
 @Composable
-internal fun AlarmWelcome(modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
+internal fun PageSplash(title: String, onSkip: () -> Unit, hero: @Composable (Modifier) -> Unit) {
+    val skip = Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onSkip)
+    BoxWithConstraints(skip.fillMaxSize(), contentAlignment=Alignment.Center) {
         AlarmPlate(Modifier.fillMaxSize(), rings = true)
         val heroSize=maxWidth*.42f
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            AlarmClockHero(Modifier.size(heroSize),ringing=true)
-            AlarmText("Alarms",21)
+            hero(Modifier.size(heroSize))
+            AlarmText(title,21)
         }
     }
 }

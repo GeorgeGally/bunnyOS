@@ -11,13 +11,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import kotlin.math.*
 
-private val brassLit = Color(0xFFFFE27A)
-private val brass = Color(0xFFFFC93C)
-private val brassDeep = Color(0xFFD9961A)
-private val steel = Color(0xFF8E7C78)
-private val ink = Color(0xFF3A2A2C)
+internal val brassLit = Color(0xFFFFE27A)
+internal val brass = Color(0xFFFFC93C)
+internal val brassDeep = Color(0xFFD9961A)
+internal val steel = Color(0xFF8E7C78)
+internal val heroInk = Color(0xFF3A2A2C)
 
-private fun Color.mix(other: Color, k: Float) = Color(
+internal fun Color.mix(other: Color, k: Float) = Color(
     red + (other.red - red) * k, green + (other.green - green) * k, blue + (other.blue - blue) * k, 1f)
 
 /** One bell: a smooth dome tipped outward by [tilt], with a knob on top. */
@@ -39,17 +39,24 @@ private fun DrawScope.bell(cx: Float, cy: Float, r: Float, tilt: Float) {
     }
 }
 
+/** Seconds since [running] turned true, for an icon's own little motion; 0 while it rests. */
+@Composable
+internal fun heroTime(running: Boolean): State<Float> {
+    val time = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(running) {
+        time.floatValue = 0f
+        if (!running) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (true) time.floatValue = (withFrameNanos { it } - start) / 1_000_000_000f
+    }
+    return time
+}
+
 /** An old twin-bell alarm clock, drawn as smooth clay-like vectors at any size; [ringing] gives the gentle ring-shake. */
 @Composable
 internal fun AlarmClockHero(modifier: Modifier = Modifier, ringing: Boolean = false, hour: Int = 7, minute: Int = 0) {
     val body = orange
-    val active = LocalAlarmActive.current
-    var time by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(ringing, active) {
-        if (!ringing || !active) { time = 0f; return@LaunchedEffect }
-        val start = withFrameNanos { it }
-        while (true) time = (withFrameNanos { it } - start) / 1_000_000_000f
-    }
+    val time by heroTime(ringing && LocalAlarmActive.current)
     Canvas(modifier) {
         val w = size.width; val h = size.height
         val s = minOf(w, h * 1.04f)
@@ -90,12 +97,12 @@ internal fun AlarmClockHero(modifier: Modifier = Modifier, ringing: Boolean = fa
                 val a = i * PI.toFloat() / 6f
                 val major = i % 3 == 0
                 val from = fr * if (major) .72f else .8f
-                drawLine(ink, Offset(cx + sin(a) * from, cy - cos(a) * from), Offset(cx + sin(a) * fr * .9f, cy - cos(a) * fr * .9f),
+                drawLine(heroInk, Offset(cx + sin(a) * from, cy - cos(a) * from), Offset(cx + sin(a) * fr * .9f, cy - cos(a) * fr * .9f),
                     r * if (major) .075f else .045f, StrokeCap.Round)
             }
             fun hand(deg: Float, len: Float, width: Float) {
                 val a = deg * PI.toFloat() / 180f
-                drawLine(ink, Offset(cx, cy), Offset(cx + sin(a) * fr * len, cy - cos(a) * fr * len), width, StrokeCap.Round)
+                drawLine(heroInk, Offset(cx, cy), Offset(cx + sin(a) * fr * len, cy - cos(a) * fr * len), width, StrokeCap.Round)
             }
             hand(((hour % 12) + minute / 60f) * 30f, .46f, r * .1f)
             hand(minute * 6f, .68f, r * .075f)

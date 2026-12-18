@@ -165,25 +165,18 @@ class ClockScene {
         if (SpeakingClock.phase != SpeakingClock.Phase.IDLE && wSignal > 0.01f) drawSignal(canvas, size, wSignal)
 
         slide(STOPWATCH) {
-            val total = swMs / 1000L
-            val text = "${total / 60}:" + (total % 60).toString().padStart(2, '0')
-            // big m:ss with a small tenths digit sitting on its baseline
-            val tenths = ((swMs / 100) % 10).toString()
-            val hBig = r * ClockDial.DIGIT_H * SW_S
-            val hSmall = r * ClockDial.DIGIT_H * SW_TENTHS_S
-            val wBig = Glyphs.width(text, ClockDial.DIGIT_GAP, tabular = true) * hBig / 10f
-            val wSmall = Glyphs.TAB_W * hSmall / 10f
-            val gapPx = r * 0.12f
-            val x0 = c - (wBig + gapPx + wSmall) / 2f
-            val cyBig = c - r * 0.1f
+            // big MM:SS with the milliseconds under it, in the system colour; an hour and more shrinks to fit
+            val text = Chrono.minSec(swMs)
+            val unit = Glyphs.width(text, ClockDial.DIGIT_GAP, tabular = true) * ClockDial.DIGIT_H / 10f
+            val big = minOf(SW_S, SW_MAX_W / unit)
+            val cyBig = c + r * SW_Y
             popped(canvas, c, cyBig) {
-                dial.drawPuffyText(canvas, size, text, x0 + wBig / 2f, cyBig, SW_S, wS, if (Chrono.swRunning) 0.5f + 0.5f * cos((swMs % 1000) / 1000f * 2f * PI.toFloat()) else 1f)
+                dial.drawPuffyText(canvas, size, text, c, cyBig, big, wS, if (Chrono.swRunning) 0.5f + 0.5f * cos((swMs % 1000) / 1000f * 2f * PI.toFloat()) else 1f)
             }
-            dial.drawPuffyText(canvas, size, tenths, x0 + wBig + gapPx + wSmall / 2f, cyBig + (hBig - hSmall) / 2f, SW_TENTHS_S, wS, orange = true)
+            dial.drawPuffyText(canvas, size, Chrono.millis(swMs), c, c + r * SW_MS_Y, SW_MS_S, wS, orange = true)
             Chrono.laps.lastOrNull()?.let { lap ->
                 val prev = if (Chrono.laps.size > 1) Chrono.laps[Chrono.laps.size - 2] else 0L
-                val sec = (lap - prev) / 1000L
-                dial.drawPuffyText(canvas, size, "${sec / 60}:" + (sec % 60).toString().padStart(2, '0'), c, c - r * 0.43f, 0.3f, wS * 0.8f, orange = true)
+                dial.drawPuffyText(canvas, size, Chrono.minSec(lap - prev) + "." + Chrono.millis(lap - prev), c, c + r * SW_LAP_Y, 0.3f, wS * 0.8f, orange = true)
             }
             dial.drawRing(canvas, size, (swMs % 60_000L) / 60_000f, wS, 0f)
             button(canvas, size, 10, c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL, false,
@@ -293,7 +286,7 @@ class ClockScene {
             ANALOG, DIGITAL -> { SpeakingClock.toggle(context); return true }
             STOPWATCH -> {
                 if (hit(c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL)) { Chrono.stopwatchLapOrReset(); press(10); pop.kick(0.06f); return true }
-                if (hit(c + r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_BIG) || hit(c, c - r * 0.1f, r * 0.3f)) {
+                if (hit(c + r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_BIG) || hit(c, c + r * SW_Y, r * 0.3f)) {
                     // starting crouches first, then springs; stopping just pops
                     pop.kick(if (Chrono.swRunning) 0.07f else START_CROUCH)
                     Chrono.stopwatchToggle(); press(11); return true
@@ -329,19 +322,20 @@ class ClockScene {
     }
 
     companion object {
-        private const val SW_S = 0.8f
+        /** The stopwatch: numeral scales, the widest its time may get, and the rows' heights, in radii. */
+        private const val SW_S = 0.92f
+        private const val SW_MS_S = 0.44f
+        private const val SW_MAX_W = 1.45f
+        private const val SW_LAP_Y = -0.58f
+        private const val SW_Y = -0.24f
+        private const val SW_MS_Y = 0.135f
         private const val SECONDS_CLEAR_S = 0.6f
-        private const val SW_TENTHS_S = 0.36f
         const val ANALOG = 0
         const val DIGITAL = 1
         const val ALARMS = 2
         const val TIMER = 3
         const val STOPWATCH = 4
         const val FACES = 5
-
-        /** Layout of the timer and stopwatch openings, shared with [TimeSplash]. */
-        const val SPLASH_BTN_Y = 0.5f
-        const val SPLASH_BTN_R = 0.19f
 
         private const val BTN_Y = 0.47f
         private const val TIMER_BTN_Y = 0.55f
