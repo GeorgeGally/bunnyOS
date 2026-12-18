@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.CornerPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -37,7 +36,6 @@ import com.bunnyos.ootd.OotdArt
 import com.bunnyos.pages.PageContext
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.sin
 
 /** One game's opening screen in the games stack: its own picture and name. */
@@ -47,7 +45,7 @@ internal enum class Splash(val title: String) {
     DOWNHILL("Downhill"),
     RACE(RACE_TITLE),
     PUDDLE_HOP(PUDDLE_HOP_TITLE),
-    MAZE("A-Maze-zing"),
+    MAZE(MAZE_TITLE),
     OOTD("OOTD"),
     ORBIT("Orbit"),
     EIGHT_BALL("Eight Ball"),
@@ -70,6 +68,11 @@ internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
     // Race has its own road, with a little car driving up to the finish line
     if (splash == Splash.RACE) {
         RaceSplash(ctx, onTap)
+        return
+    }
+    // A-Maze-zing shows the Friend at the way in to its hedge maze
+    if (splash == Splash.MAZE) {
+        MazeSplash(ctx, onTap)
         return
     }
     val context = LocalContext.current
@@ -95,7 +98,6 @@ private object SplashArt {
     private const val CREAM = ClockPalette.DIAL
     private const val CREAM_LIT = ClockPalette.DIAL_LIT
     private const val CREAM_SHADE = ClockPalette.DIAL_SHADE
-    private const val INK = ClockPalette.INK
 
     private val body = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -142,12 +144,11 @@ private object SplashArt {
         when (splash) {
             Splash.PEEKABOO -> c.drawColor(PLATE)
             Splash.DOWNHILL -> c.drawColor(SNOW)
-            Splash.MAZE -> flat(c, s, 0xfff48aab.toInt(), 0xffe0587f.toInt())
             Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
             Splash.ORBIT -> orbitBackdrop(c, s)
             Splash.EIGHT_BALL -> flat(c, s, 0xFF8C7BD6.toInt(), 0xFF4B3C97.toInt())
             Splash.ZOO -> flat(c, s, 0xFFE6EFC8.toInt(), 0xFFA9C47C.toInt())
-            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP -> Unit
+            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP, Splash.MAZE -> Unit
         }
         val bob = sin(t * 1.7f) * s * 0.008f
         c.save()
@@ -155,23 +156,21 @@ private object SplashArt {
         when (splash) {
             Splash.PEEKABOO -> peekaboo(c, s)
             Splash.DOWNHILL -> downhill(c, s)
-            Splash.MAZE -> maze(c, s, t)
             Splash.OOTD -> ootd(c, s)
             Splash.ORBIT -> orbit(c, s, t)
             Splash.EIGHT_BALL -> eightBall(c, s, t)
             Splash.ZOO -> zoo(c, s)
-            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP -> Unit
+            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP, Splash.MAZE -> Unit
         }
         c.restore()
         when (splash) {
             Splash.PEEKABOO -> name(c, s, splash.title, COCOA, COCOA, false)
             Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
-            Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.55f, 0.135f, 0.38f, 0.12f)
             Splash.OOTD -> name(c, s, splash.title, 0xFFB0305F.toInt(), 0xFF8E2349.toInt(), false, baseline = 0.87f, size = 0.13f, width = 0.5f)
             Splash.ORBIT -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true, baseline = 0.545f, size = 0.15f, width = 0.5f)
             Splash.EIGHT_BALL -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
             Splash.ZOO -> name(c, s, splash.title, 0xFF4B5F2A.toInt(), 0xFF3B4D20.toInt(), false, baseline = 0.79f, size = 0.17f)
-            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP -> Unit
+            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP, Splash.MAZE -> Unit
         }
     }
 
@@ -226,40 +225,6 @@ private object SplashArt {
         }
     }
 
-    /** A moulded shape: soft shadow below, a lit-to-shaded body, and a small highlight. */
-    private fun clay(c: Canvas, p: Path, lit: Int, dark: Int, s: Float, round: Float = 0f, shine: Boolean = true) {
-        p.computeBounds(box, true)
-        val l = box.left; val tp = box.top; val w = box.width(); val h = box.height()
-        val effect = if (round > 0f) CornerPathEffect(round) else null
-        shade.pathEffect = effect
-        shade.shader = null
-        shade.color = Color.BLACK
-        shade.alpha = 90
-        shade.maskFilter = BlurMaskFilter(s * 0.02f, BlurMaskFilter.Blur.NORMAL)
-        c.save()
-        c.translate(s * 0.004f, s * 0.018f)
-        c.drawPath(p, shade)
-        c.restore()
-        shade.maskFilter = null
-        body.pathEffect = effect
-        body.alpha = 255
-        body.shader = RadialGradient(l + w * 0.3f, tp + h * 0.22f, max(w, h) * 0.95f, lit, dark, Shader.TileMode.CLAMP)
-        c.drawPath(p, body)
-        body.shader = null
-        body.pathEffect = null
-        shade.pathEffect = null
-        if (shine) {
-            body.color = Color.WHITE
-            body.alpha = 90
-            c.save()
-            c.rotate(-28f, l + w * 0.3f, tp + h * 0.2f)
-            box.set(l + w * 0.2f, tp + h * 0.12f, l + w * 0.4f, tp + h * 0.2f)
-            c.drawOval(box, body)
-            c.restore()
-            body.alpha = 255
-        }
-    }
-
     /** A bitmap centred at ([cx], [cy]), [width] wide, turned by [turn] degrees. */
     private fun picture(c: Canvas, b: Bitmap, cx: Float, cy: Float, width: Float, turn: Float = 0f, alpha: Int = 255) {
         picture(c, b, null, cx, cy, width, turn, alpha)
@@ -277,41 +242,6 @@ private object SplashArt {
         c.drawBitmap(b, from, box, body)
         c.restore()
         body.alpha = 255
-    }
-
-    /** The companion's look: two puffy white eyes with big dark pupils, a smile and warm cheeks. */
-    private fun face(c: Canvas, cx: Float, cy: Float, eye: Float, ink: Int = INK) {
-        val gap = eye * 1.55f
-        for (side in intArrayOf(-1, 1)) {
-            val x = cx + side * gap
-            box.set(x - eye, cy - eye * 1.2f, x + eye, cy + eye * 1.2f)
-            body.shader = LinearGradient(0f, box.top, 0f, box.bottom, Color.WHITE, CREAM_SHADE, Shader.TileMode.CLAMP)
-            c.drawOval(box, body)
-            body.shader = null
-            body.color = ink
-            c.drawCircle(x, cy + eye * 0.12f, eye * 0.62f, body)
-            body.color = Color.WHITE
-            c.drawCircle(x - eye * 0.2f, cy - eye * 0.22f, eye * 0.2f, body)
-            body.color = 0xFFFF8A9A.toInt()
-            body.alpha = 130
-            c.drawCircle(x + side * eye * 0.95f, cy + eye * 1.65f, eye * 0.42f, body)
-            body.alpha = 255
-        }
-        line.color = ink
-        line.strokeWidth = eye * 0.3f
-        box.set(cx - eye * 0.55f, cy + eye * 0.95f, cx + eye * 0.55f, cy + eye * 1.9f)
-        c.drawArc(box, 25f, 130f, false, line)
-    }
-
-    private fun star(p: Path, cx: Float, cy: Float, r: Float, inner: Float, turn: Float) {
-        p.reset()
-        for (i in 0 until 10) {
-            val rr = if (i % 2 == 0) r else r * inner
-            val a = turn - PI / 2 + i * PI / 5
-            val x = cx + rr * cos(a).toFloat(); val y = cy + rr * sin(a).toFloat()
-            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
-        }
-        p.close()
     }
 
     // ------------------------------------------------------------------ the games
@@ -344,19 +274,6 @@ private object SplashArt {
         val pim = OotdArt.splash ?: return
         box.set(s * 0.255f, s * 0.06f, s * 0.745f, s * 0.06f + s * 0.49f * pim.height / pim.width)
         c.drawBitmap(pim, null, box, body)
-    }
-
-    private fun maze(c: Canvas, s: Float, t: Float) {
-        // the round maze: cream lanes with a gap each, the little star and the name in the middle
-        line.color = 0xFFFFF4E0.toInt()
-        line.strokeWidth = s * 0.05f
-        for ((r, gap) in listOf(0.275f to 200f, 0.355f to 40f, 0.435f to 280f)) {
-            box.set(s * 0.5f - s * r, s * 0.5f - s * r, s * 0.5f + s * r, s * 0.5f + s * r)
-            c.drawArc(box, gap + 28f, 304f, false, line)
-        }
-        star(path, s * 0.5f, s * 0.335f, s * 0.05f, 0.55f, sin(t * 0.9f) * 0.08f)
-        clay(c, path, 0xFFFFE27A.toInt(), 0xFFFFB92E.toInt(), s, s * 0.012f, false)
-        face(c, s * 0.5f, s * 0.338f, s * 0.008f, 0xFF5E2C32.toInt())
     }
 
     private fun orbitBackdrop(c: Canvas, s: Float) {

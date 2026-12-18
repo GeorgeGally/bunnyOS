@@ -43,6 +43,8 @@ internal enum class Figure {
     YAWN,
     /** Looking down with both arms forward, to hold something drawn over the tummy; the second picture blinks. */
     READ,
+    /** Looking about with a smile: [LOOK_TURNS] pictures as the head turns from one side to the other, then the same again mid-blink. */
+    LOOK,
 }
 
 /** How many frames of [Figure.HOP] are the run; the leap and the giggle follow. */
@@ -50,8 +52,11 @@ internal const val HOP_RUN_FRAMES = 12
 
 /** How many frames of [Figure.YAWN] are the yawn after the resting one; the sleepy smile follows. */
 internal const val YAWN_FRAMES = 6
+/** How many pictures [Figure.LOOK] takes to turn its head from one side to the other. */
+internal const val LOOK_TURNS = 7
 
 private const val WALK_FRAMES = 24
+private const val LOOK_YAW = .5f
 private const val CHEER_ARM = 1.9f
 private const val HOP_TURN = .62f
 private const val HOP_ARM = 1.15f
@@ -144,6 +149,19 @@ private object Frames {
             rig[Part.ARM_L, Ch.RZ] = .35f; rig[Part.ARM_R, Ch.RZ] = -.35f
             rig[Part.ARM_L, Ch.TZ] = .3f; rig[Part.ARM_R, Ch.TZ] = .3f
             shot()
+        }
+        if (key.figure == Figure.LOOK) {
+            fun turns(closed: Float) = List(LOOK_TURNS) { i ->
+                val side = i * 2f / (LOOK_TURNS - 1) - 1f
+                toy.face?.pose(Viseme.SMILE.shape.copyOf(), closed)
+                rig.reset()
+                // the head leads and the body follows a little
+                rig[Part.HEAD, Ch.RY] = LOOK_YAW * side
+                rig[Part.ROOT, Ch.RY] = LOOK_YAW * .3f * side
+                rig[Part.HEAD, Ch.RZ] = .06f * side
+                shot()
+            }
+            return turns(0f) + turns(1f)
         }
         if (key.figure != Figure.WALK) return listOf(shot())
         return List(WALK_FRAMES) { frame ->
