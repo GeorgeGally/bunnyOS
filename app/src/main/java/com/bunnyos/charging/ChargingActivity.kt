@@ -79,7 +79,7 @@ class ChargingActivity : ComponentActivity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.also { it.screenBrightness = ChargingPolicy.NIGHT_BRIGHTNESS }
-        ChargingTrigger.showing = true
+        ChargingTrigger.current = this
         setContent {
             ChargingScreen(
                 setTorch = { on ->
@@ -100,6 +100,7 @@ class ChargingActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        ChargingTrigger.showing = true
         val filter = IntentFilter(Intent.ACTION_POWER_DISCONNECTED)
         registerReceiver(unplugged, filter, Context.RECEIVER_EXPORTED)
         // Unplugged while we were stopped: nothing left to show.
@@ -107,12 +108,13 @@ class ChargingActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        ChargingTrigger.showing = false
         unregisterReceiver(unplugged)
         super.onStop()
     }
 
     override fun onDestroy() {
-        ChargingTrigger.showing = false
+        if (ChargingTrigger.current === this) ChargingTrigger.current = null
         super.onDestroy()
     }
 }

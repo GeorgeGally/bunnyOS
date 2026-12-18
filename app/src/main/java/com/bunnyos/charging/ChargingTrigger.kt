@@ -20,7 +20,9 @@ import android.view.WindowManager
  * service, wake lock or polling of its own: it only listens for two system broadcasts.
  */
 internal object ChargingTrigger {
+    /** True while the screen is on display; a stopped copy left in the background does not count. */
     @Volatile var showing = false
+    @Volatile var current: android.app.Activity? = null
     @Volatile var dismissedThisCharge = false
     private var lastLaunch = 0L
 
@@ -40,7 +42,11 @@ internal object ChargingTrigger {
         }
     }
 
-    fun onUnplugged() { dismissedThisCharge = false }
+    fun onUnplugged() {
+        dismissedThisCharge = false
+        // Do not leave a stale copy in the background for the next plug-in to land on.
+        current?.let { screen -> screen.runOnUiThread { screen.finishAndRemoveTask() } }
+    }
 
     fun isPlugged(context: Context): Boolean {
         val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
