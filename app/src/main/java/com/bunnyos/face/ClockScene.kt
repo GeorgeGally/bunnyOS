@@ -139,11 +139,10 @@ class ClockScene {
         }
 
         slide(DIGITAL) {
-            val text = (if (h % 12 == 0) 12 else h % 12).toString() + ":" + m.toString().padStart(2, '0')
+            // one line, HH:MM:SS, one size and one colour (the system accent); tabular digits keep it still
+            val text = (if (h % 12 == 0) 12 else h % 12).toString() + ":" + m.toString().padStart(2, '0') + ":" + s.toString().padStart(2, '0')
             val glow = 0.5f + 0.5f * cos(secFrac * 2f * PI.toFloat())
-            dial.drawDigital(canvas, size, text, wD, 0f, glow)
-            // seconds, small and orange under the time; it changes once a second, in the plain digital face only
-            dial.drawPuffyText(canvas, size, s.toString().padStart(2, '0'), c, c + r * DIGIT_SECONDS_Y, DIGIT_SECONDS_S, wD, orange = true)
+            dial.drawPuffyText(canvas, size, text, c, c, DIGIT_LINE_S, wD, glow, orange = true, vertical = true)
             // seconds: a solid ring filling clockwise round the bezel, read from the frame clock
             // in the draw phase so it sweeps continuously; at the top of the minute the old ring
             // runs off clockwise while the new one starts
@@ -354,8 +353,8 @@ class ClockScene {
         private const val JIGGLE_EVERY_MS = 1600L
 
         private const val SIGNAL_Y = 0.42f
-        private const val DIGIT_SECONDS_Y = 0.31f
-        private const val DIGIT_SECONDS_S = 0.4f
+        /** Scale of the single-line digital time; "12:00:00" spans about 1.5 radii. */
+        private const val DIGIT_LINE_S = 0.6f
         private const val SIGNAL_BEAD_R = 0.05f
         private const val SIGNAL_TICK = 0.25f
         private const val SIGNAL_BURST = 0.6f

@@ -314,7 +314,7 @@ class ClockDial {
     }
 
     /** Fat numerals in ink, or orange. */
-    private fun puffy(canvas: Canvas, c: Float, cy: Float, r: Float, a: Int, colonGlow: Float, s: Float = 1f, orange: Boolean = false) {
+    private fun puffy(canvas: Canvas, c: Float, cy: Float, r: Float, a: Int, colonGlow: Float, s: Float = 1f, orange: Boolean = false, vertical: Boolean = false) {
         val h = r * DIGIT_H * s
         val sw = r * 0.1f * s
         // cast shadow
@@ -325,7 +325,8 @@ class ClockDial {
         // body: lit from the top left
         val lit = if (orange) ClockPalette.ORANGE_LIT else ClockPalette.INK_LIT
         val dark = if (orange) ClockPalette.ORANGE_SHADE else ClockPalette.INK
-        stroke.shader = LinearGradient(c - r * 0.3f * s, cy - h * 0.6f, c + r * 0.2f * s, cy + h * 0.6f, lit, dark, Shader.TileMode.CLAMP)
+        stroke.shader = if (vertical) LinearGradient(c, cy - h * 0.6f, c, cy + h * 0.6f, lit, dark, Shader.TileMode.CLAMP)
+            else LinearGradient(c - r * 0.3f * s, cy - h * 0.6f, c + r * 0.2f * s, cy + h * 0.6f, lit, dark, Shader.TileMode.CLAMP)
         stroke.alpha = a; stroke.strokeWidth = sw
         canvas.drawPath(path, stroke)
         stroke.shader = null
@@ -356,14 +357,14 @@ class ClockDial {
     }
 
     /** Fat inflated numerals at any size (`s` scales the digital clock's numerals). */
-    fun drawPuffyText(canvas: Canvas, size: Float, text: String, cx: Float, cy: Float, s: Float, alpha: Float, colonGlow: Float = 1f, orange: Boolean = false, tabular: Boolean = true) {
+    fun drawPuffyText(canvas: Canvas, size: Float, text: String, cx: Float, cy: Float, s: Float, alpha: Float, colonGlow: Float = 1f, orange: Boolean = false, tabular: Boolean = true, vertical: Boolean = false) {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (a < 3 || text.isEmpty()) return
         ensure(size)
         val r = size / 2f
         Glyphs.path(path, text, cx, cy, r * DIGIT_H * s, DIGIT_GAP, colon, tabular)
         if (!text.contains(':')) colon[0] = Float.NaN
-        puffy(canvas, cx, cy, r, a, colonGlow, s, orange)
+        puffy(canvas, cx, cy, r, a, colonGlow, s, orange, vertical)
     }
 
     /** A moulded round button: orange (primary) or cream (secondary), with an icon. */
