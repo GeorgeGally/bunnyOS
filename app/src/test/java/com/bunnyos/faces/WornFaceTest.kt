@@ -10,7 +10,7 @@ class WornFaceTest {
     /** A scene edited beyond what the app can draw must fail here, not on the watch. */
     @Test fun `every look can be read, with all its images and formulas`() {
         val art = File("../watchface/src/main/res/drawable-nodpi").list()!!.map { it.substringBeforeLast('.') }
-        for (face in FaceChoice.entries) for (colour in FaceColours.all.indices) {
+        for (face in FaceChoice.entries) for (colour in FaceColours.all.keys) {
             val file = File("../watchface/src/main/res/raw/watchface.xml").inputStream().use { FaceFile.read(it, face.mode, colour) }
             assertTrue("${face.mode} is empty", file.scene.child("ListConfiguration")!!.children.single().children.isNotEmpty())
             assertEquals(face.mode, emptySet<String>(), file.images() - art.toSet())
@@ -27,7 +27,7 @@ class WornFaceTest {
             return file.scene.all().flatMap { sequenceOf(it["color"], it["tintColor"]) }.toList() + file.images().sorted()
         }
         for (face in FaceChoice.entries)
-            assertEquals(face.mode, FaceColours.all.size, FaceColours.all.indices.map { parts(face, it) }.toSet().size)
+            assertEquals(face.mode, FaceColours.all.size, FaceColours.all.keys.map { parts(face, it) }.toSet().size)
     }
 
     @Test fun `the Gradient wedge lies the short way between the hands, and its shade falls away from the minute on the wedge's side`() {

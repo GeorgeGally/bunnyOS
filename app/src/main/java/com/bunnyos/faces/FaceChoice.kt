@@ -36,21 +36,21 @@ internal enum class FaceChoice(val value: Int, val mode: String, val label: Stri
 
 /**
  * The system colours as the watch face numbers them: the "colour" options of watchface.xml, COLOURS in
- * tools/generate-watchface-styles.py. New colours go at the end, so a colour set in the system picker stays what it was;
- * for the same reason a colour the app no longer offers (Coral, Slate) keeps its number here.
+ * tools/generate-watchface-styles.py. A number never changes or comes back, wherever the picker shows its colour, so a
+ * colour set in the system picker stays what it was. 11 (Coral) and 13 (Slate) are gone: near twins of Orange and Sky.
  */
 internal object FaceColours {
-    val all = intArrayOf(
-        Accent.DEFAULT, Accent.SORBET, Accent.ROSE, 0xFF85CEFF.toInt(), 0xFFC3A3FA.toInt(), 0xFFFFD36C.toInt(),
-        0xFF2FAE5B.toInt(), 0xFF2E7DE6.toInt(), 0xFF8E5BE8.toInt(), 0xFFFFB388.toInt(), 0xFFBE896E.toInt(),
-        0xFFFF5946.toInt(), 0xFFFFDBAD.toInt(), 0xFF749BBB.toInt(),
+    val all = mapOf(
+        0 to Accent.DEFAULT, 1 to Accent.SORBET, 2 to Accent.ROSE, 3 to 0xFF85CEFF.toInt(), 4 to 0xFFC3A3FA.toInt(),
+        5 to 0xFFFFD36C.toInt(), 6 to 0xFF2FAE5B.toInt(), 7 to 0xFF2E7DE6.toInt(), 8 to 0xFF8E5BE8.toInt(),
+        9 to 0xFFFFB388.toInt(), 10 to 0xFFBE896E.toInt(), 12 to 0xFFFFDBAD.toInt(),
     )
 
     /** What the face adds its colour number to, to tell it from the plain end of the range older versions sent. */
     const val BASE = 100
 
     /** The number of the system colour in use. */
-    val current: Int get() = all.indexOf(Accent.base).coerceAtLeast(0)
+    val current: Int get() = all.entries.firstOrNull { it.value == Accent.base }?.key ?: 0
 }
 
 /** The Friend chosen in the app as the watch face knows it: the "friend" options of watchface.xml are the animals in their own order. */

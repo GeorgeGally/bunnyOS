@@ -32,20 +32,23 @@ object Accent {
     /** Pearly mint that the bunny wears as a rainbow sheen; Rose turns the cat's bib minty. */
     const val SORBET = 0xFF86E8CD.toInt()
     const val ROSE = 0xFFFF9EBF.toInt()
-    /** The colours of the picker, with the name each is known by; default first. */
+    /**
+     * The colours of the picker, with the name each is known by. Rainbow order: red, orange, yellow, green, teal, blue,
+     * purple, pink, then the neutrals; light to dark within each. The colour itself is saved, never its place here.
+     */
     private val named = listOf(
-        "Orange" to DEFAULT,
-        "Green" to 0xFF2FAE5B.toInt(),
-        "Blue" to 0xFF2E7DE6.toInt(),
-        "Violet" to 0xFF8E5BE8.toInt(),
-        "Sorbet" to SORBET,
-        "Rose" to ROSE,
-        "Peach" to 0xFFFFB388.toInt(),
-        "Honey" to 0xFFFFD36C.toInt(),
-        "Sky" to 0xFF85CEFF.toInt(),
-        "Lilac" to 0xFFC3A3FA.toInt(),
-        "Cocoa" to 0xFFBE896E.toInt(),
         "Vanilla" to 0xFFFFDBAD.toInt(),
+        "Peach" to 0xFFFFB388.toInt(),
+        "Cocoa" to 0xFFBE896E.toInt(),
+        "Orange" to DEFAULT,
+        "Honey" to 0xFFFFD36C.toInt(),
+        "Green" to 0xFF2FAE5B.toInt(),
+        "Sorbet" to SORBET,
+        "Sky" to 0xFF85CEFF.toInt(),
+        "Blue" to 0xFF2E7DE6.toInt(),
+        "Lilac" to 0xFFC3A3FA.toInt(),
+        "Violet" to 0xFF8E5BE8.toInt(),
+        "Rose" to ROSE,
     )
     val choices = named.map { it.second }.toIntArray()
 
@@ -70,7 +73,7 @@ object Accent {
         return if (distance(color, best) <= NEAR) best else DEFAULT
     }
 
-    private fun distance(a: Int, b: Int): Double {
+    internal fun distance(a: Int, b: Int): Double {
         val (l1, a1, b1) = lab(a); val (l2, a2, b2) = lab(b)
         return Math.sqrt((l1 - l2) * (l1 - l2) + (a1 - a2) * (a1 - a2) + (b1 - b2) * (b1 - b2))
     }
@@ -175,7 +178,7 @@ object Accent {
         )
     }
 
-    private fun toHsl(c: Int): Triple<Float, Float, Float> {
+    internal fun toHsl(c: Int): Triple<Float, Float, Float> {
         val r = (c shr 16 and 255) / 255f; val g = (c shr 8 and 255) / 255f; val b = (c and 255) / 255f
         val mx = max(r, max(g, b)); val mn = min(r, min(g, b))
         val l = (mx + mn) / 2f

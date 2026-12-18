@@ -74,8 +74,8 @@ object WatchFaceAssets {
         val cellH = ceil(r * ClockDial.DIGIT_H + 2f * pad).toInt()
         val metrics = StringBuilder()
         // every digit has the same width, so the time does not move as the seconds count; one set for each system colour
-        for (colour in FaceColours.all.indices) {
-            Accent.paint(FaceColours.all[colour])
+        for ((colour, argb) in FaceColours.all) {
+            Accent.paint(argb)
             for (ch in "0123456789:") {
                 val w = if (ch == ':') Glyphs.COLON_W + (2f * Glyphs.COLON_GAP - 1f) * gap else Glyphs.TAB_W + gap
                 val cellW = (w * k).roundToInt()
@@ -135,7 +135,7 @@ object WatchFaceAssets {
         val side = 320
         fun save(bmp: Bitmap, face: FaceChoice, colour: Int) =
             FileOutputStream(File(dir, File(face.preview(colour)).name)).use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 88, it) }
-        for (colour in FaceColours.all.indices) {
+        for (colour in FaceColours.all.keys) {
             for (face in FaceChoice.entries) {
                 val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
                 WornFace.load(context, face, colour, "bunny").draw(Canvas(bmp), side.toFloat(), 1f, 10, 8, 36, 0.5f)
@@ -170,7 +170,7 @@ object WatchFaceAssets {
         FileOutputStream(File(dir, "friend_backdrop.webp")).use { back.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }
         for (animal in com.bunnyos.friends.Animal.values()) {
             val id = animal.name.lowercase()
-            FaceColours.all.forEachIndexed { i, colour ->
+            for ((i, colour) in FaceColours.all) {
                 val friend = com.bunnyos.friends.SignPose.render(animal, colour, FRIEND_SIDE)
                 save(friend.body, "f_${id}_${i}_a")
                 save(friend.eyes, "f_${id}_${i}_b")

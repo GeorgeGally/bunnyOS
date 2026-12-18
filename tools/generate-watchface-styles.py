@@ -30,10 +30,11 @@ INK = "#241c2c"   # cartoon outline
 CREAM = "#f4efe6"
 GREY = "#8c8c8c"  # ambient lines
 
-# Every system colour of the app (Accent.choices), in the face's own picker order (same as FaceColours in the app).
-# Coral and Slate are no longer offered by the app; they stay so the numbers of the others, and saved picks, hold.
-COLOURS = ["#ff5a1f", "#86e8cd", "#ff9ebf", "#85ceff", "#c3a3fa", "#ffd36c", "#2fae5b", "#2e7de6", "#8e5be8", "#ffb388",
-           "#be896e", "#ff5946", "#ffdbad", "#749bbb"]
+# Every system colour of the app (Accent.choices) by its number on the face (same as FaceColours in the app). A number
+# never changes or comes back, so saved picks hold; 11 (Coral) and 13 (Slate) are gone. The order the picker shows them
+# in is that of the "colour" setting in watchface.xml.
+COLOURS = {0: "#ff5a1f", 1: "#86e8cd", 2: "#ff9ebf", 3: "#85ceff", 4: "#c3a3fa", 5: "#ffd36c", 6: "#2fae5b",
+           7: "#2e7de6", 8: "#8e5be8", 9: "#ffb388", 10: "#be896e", 12: "#ffdbad"}
 ANIMALS = ["bunny", "hopper", "cat", "bear", "wolf", "cub", "calico", "pear", "sprout", "fox"]
 
 
@@ -218,7 +219,7 @@ def by_colour(fn, indent=0):
     tools/generate-face-choice.py turns it into the app's colour inside the app-choice slot."""
     pad = " " * indent
     out = [pad + '<ListConfiguration id="colour">']
-    for i in range(len(COLOURS)):
+    for i in COLOURS:
         out.append(pad + '    <ListOption id="c%d">' % i)
         out.append(pad + "        " + fn(i))
         out.append(pad + "    </ListOption>")
@@ -794,7 +795,7 @@ def sign_svg(i):
 
 def friend_assets():
     gx, gy, gw, gh, ox, oy = sign_box()
-    for i in range(len(COLOURS)):
+    for i in COLOURS:
         save_svg(sign_svg(i), "friend_sign_%d" % i, size=(gw, gh))
         run("magick", os.path.join(DRAW, "font_colon_%d.webp" % i), "-gravity", "center", "-crop", "%dx+0+0" % COLON_W, "+repage",
             "-define", "webp:lossless=true", "-define", "webp:method=6", os.path.join(DRAW, "sign_colon_%d.webp" % i))
@@ -909,7 +910,7 @@ def puffy_fonts(xml):
     cells = re.search(r'<BitmapFont name="puffy_0">(.*?)</BitmapFont>', xml, re.S).group(1)
     digits = re.findall(r'<Character name="[^"]*" resource="\w+" width="\d+" height="\d+" />', cells)
     out = []
-    for i in range(len(COLOURS)):
+    for i in COLOURS:
         own = [re.sub(r'(resource="font_\w+)_0"', r'\g<1>_%d"' % i, d) for d in digits]
         out.append('<BitmapFont name="puffy_%d">' % i)
         out += ["    " + d for d in own]

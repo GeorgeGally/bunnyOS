@@ -36,6 +36,31 @@ class AccentTest {
         assertEquals(Accent.DEFAULT, Accent.snap(0xFF000000.toInt()))
     }
 
+    @Test fun noTwoChoicesLookAlike() {
+        val all = Accent.choices
+        for (i in all.indices) for (j in 0 until i)
+            assertTrue("${Accent.nameOf(all[i])} and ${Accent.nameOf(all[j])}", Accent.distance(all[i], all[j]) >= 20.0)
+        assertTrue("Coral was too near Orange", Accent.distance(Accent.DEFAULT, 0xFFFF5946.toInt()) < 20.0)
+    }
+
+    @Test fun thereIsOneLightBlue() {
+        fun lightBlue(c: Int) = Accent.toHsl(c).let { (h, _, l) -> h in 195f..250f && l > .55f }
+        assertEquals(listOf("Sky"), Accent.choices.filter(::lightBlue).map(Accent::nameOf))
+        assertTrue("Slate was a second one", lightBlue(0xFF749BBB.toInt()))
+    }
+
+    /** Red, orange, yellow, green, teal, blue, purple, pink, then the neutrals. */
+    private fun family(c: Int): Int {
+        val (h, s, _) = Accent.toHsl(c)
+        if (s < .12f) return 8
+        return listOf(10f, 40f, 70f, 155f, 195f, 250f, 290f, 345f).indexOfFirst { h < it }.coerceAtLeast(0)
+    }
+
+    @Test fun choicesRunThroughTheRainbowLightToDark() {
+        val sorted = Accent.choices.sortedWith(compareBy({ family(it) }, { -Accent.toHsl(it).third }))
+        assertEquals(sorted.map(Accent::nameOf), Accent.choices.map(Accent::nameOf))
+    }
+
     @Test fun savedCoralAndSlateBecomeTheirTwins() {
         val sky = 0xFF85CEFF.toInt()
         assertEquals(Accent.DEFAULT, Accent.snap(0xFFFF5946.toInt()))

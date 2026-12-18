@@ -62,24 +62,33 @@ class FaceChoiceTest {
     }
 
     @Test fun `every system colour has its own number, the same in the app, the face and its app-choice slot`() {
-        assertEquals(emptySet<Int>(), Accent.choices.toSet() - FaceColours.all.toSet())
-        assertEquals(FaceColours.all.size, FaceColours.all.toSet().size)
-        val generator = File("../tools/generate-watchface-styles.py").readText().substringAfter("\nCOLOURS = [").substringBefore("]")
-        assertEquals(FaceColours.all.map { "#%06x".format(it and 0xFFFFFF) }, Regex("#\\w{6}").findAll(generator).map { it.value }.toList())
+        assertEquals("the same colours as the app's picker, no twin of one", Accent.choices.toSet(), FaceColours.all.values.toSet())
+        assertEquals(FaceColours.all.size, FaceColours.all.values.toSet().size)
+        val generator = File("../tools/generate-watchface-styles.py").readText().substringAfter("\nCOLOURS = {").substringBefore("}")
+        assertEquals(FaceColours.all.mapValues { "#%06x".format(it.value and 0xFFFFFF) },
+            Regex("(\\d+): \"(#\\w{6})\"").findAll(generator).associate { it.groupValues[1].toInt() to it.groupValues[2] })
 
         val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
         val options = xml.substringAfter("<ListConfiguration id=\"colour\" displayName").substringBefore("</ListConfiguration>")
-        assertEquals(FaceColours.all.indices.map { "c$it" }, Regex("<ListOption id=\"(\\w+)\"").findAll(options).map { it.groupValues[1] }.toList())
+        assertEquals("in the order of the app's picker", Accent.choices.map { c -> "c${FaceColours.all.entries.single { it.value == c }.key}" }, Regex("<ListOption id=\"(\\w+)\"").findAll(options).map { it.groupValues[1] }.toList())
 
         val slot = xml.substringAfter("<!-- choice:slot begin -->").substringBefore("<!-- choice:slot end -->")
         assertFalse("the app's colour, not the picker's", "ListConfiguration id=\"colour\"" in slot)
         val sent = Regex("name=\"colour_(\\d+)\"><!\\[CDATA\\[\\[COMPLICATION.RANGED_VALUE_MAX] == (\\d+)]]>").findAll(slot)
             .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }.toSet()
-        assertEquals((1 until FaceColours.all.size).map { it to FaceColours.BASE + it }.toSet(), sent)
+        assertEquals((FaceColours.all.keys - 0).map { it to FaceColours.BASE + it }.toSet(), sent)
+    }
+
+    @Test fun `a colour keeps its number, and the numbers of Coral and Slate stay unused`() {
+        val names = mapOf(0 to "Orange", 1 to "Sorbet", 2 to "Rose", 3 to "Sky", 4 to "Lilac", 5 to "Honey", 6 to "Green",
+            7 to "Blue", 8 to "Violet", 9 to "Peach", 10 to "Cocoa", 12 to "Vanilla")
+        assertEquals(names, FaceColours.all.mapValues { Accent.nameOf(it.value) })
+        val strings = File("../watchface/src/main/res/values/strings.xml").readText()
+        assertEquals(names, Regex("name=\"colour_(\\d+)\">(\\w+)<").findAll(strings).associate { it.groupValues[1].toInt() to it.groupValues[2] })
     }
 
     @Test fun `every look has a picture in every colour`() {
-        for (face in FaceChoice.entries) for (colour in FaceColours.all.indices)
+        for (face in FaceChoice.entries) for (colour in FaceColours.all.keys)
             assertTrue(face.preview(colour), File("src/main/assets/${face.preview(colour)}").exists())
     }
 
