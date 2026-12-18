@@ -3,17 +3,26 @@ package com.bunnyos.face
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import com.bunnyos.sound.Loudness
+import com.bunnyos.volume.Volume
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -21,7 +30,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -31,15 +39,17 @@ import kotlin.math.sin
  *
  * Audio: the announcement is synthesized to a WAV first, so its exact length is known and it is
  * played at the engine's own sample rate. Voice and beep go out on one deep-buffered stream,
- * the voice first and the beep after it, each with a short fade so no edge clicks. Gain only ever
- * goes down, never up. The last stream played is kept in `cache/speak/played.wav`.
+ * the voice first and the beep after it, each with a short fade so no edge clicks. It plays the
+ * way the Friend's voice does: assistant usage, ducking other sound, her loudness and volume step.
+ * The last stream played is kept in `cache/speak/played.wav`.
  *
  * Timing: the announced second is mapped once from the wall clock onto [System.nanoTime] (the
  * clock [AudioTimestamp] uses). After the voice, the output's timestamp says which frame will be
  * heard on the second, and the beep is written to start on exactly that frame. Every beep logs
  * target vs presented time under `bunnyOS.speak`.
  *
- * Silent ringer, do not disturb or muted media: nothing is spoken or played; the cue still counts down silently.
+ * Do Not Disturb and a silent ringer do not stop it: a tap is a request. When the time cannot be said,
+ * [failures] goes up and the clock page says so.
  */
 object SpeakingClock {
     private const val TAG = "bunnyOS.speak"
@@ -48,29 +58,36 @@ object SpeakingClock {
     private const val BEEP_FADE_MS = 8
     private const val BEEP_LEVEL = 0.5
     private const val VOICE_FADE_MS = 12
-    /** The voice is never louder than this share of full scale, and never amplified. */
-    private const val VOICE_CEILING = 0.89
     /** Radio-announcer pace: a little slower than the engine default, at its natural pitch. */
     private const val SPEECH_RATE = 0.92f
     private const val SPEECH_PITCH = 1.0f
-    /** Rate for the beep-only stream when there is no voice. */
-    private const val PLAIN_RATE = 48_000
     /** Headroom between the end of the voice and the earliest allowed signal. */
     private const val MARGIN_MS = 600L
-    /** Silent mode has no speech; the shown time is at least this far away. */
-    private const val SILENT_LEAD_MS = 2_500L
+    /** How long a tap waits for a speech engine that is still starting. */
+    private const val ENGINE_WAIT_MS = 4_000L
+    private const val SYNTH_WAIT_MS = 5_000L
+    /** An output that takes no audio for this long is stuck. */
+    private const val STALL_MS = 3_000L
 
     enum class Phase { IDLE, COUNTING, SIGNAL }
 
     @Volatile var phase = Phase.IDLE; private set
-    /** True when this countdown is shown instead of spoken. */
-    @Volatile var silent = false; private set
+    /** Goes up each time a tap could not be answered aloud. */
+    var failures by mutableIntStateOf(0); private set
     /** The announced time as digits, e.g. "12:25:35". */
     @Volatile var shown = ""; private set
     @Volatile var startNanos = 0L; private set
     @Volatile var targetNanos = 0L; private set
 
-    private var tts: TextToSpeech? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val attrs by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
+    @Volatile private var tts: TextToSpeech? = null
     @Volatile private var ttsReady = false
     private var appContext: Context? = null
     @Volatile private var run = 0
@@ -88,7 +105,7 @@ object SpeakingClock {
         appContext = context.applicationContext
         tts = TextToSpeech(appContext) { status ->
             val engine = tts ?: return@TextToSpeech
-            if (status != TextToSpeech.SUCCESS) { Log.w(TAG, "tts init failed: $status"); return@TextToSpeech }
+            if (status != TextToSpeech.SUCCESS) { Log.w(TAG, "tts init failed: $status"); closeEngine(); return@TextToSpeech }
             val locale = if (engine.isLanguageAvailable(Locale.UK) >= TextToSpeech.LANG_AVAILABLE) Locale.UK else Locale.getDefault()
             val lang = engine.setLanguage(locale)
             bestVoice(engine, locale)?.let { engine.voice = it }
@@ -98,6 +115,13 @@ object SpeakingClock {
             ttsReady = lang >= TextToSpeech.LANG_AVAILABLE
             Log.i(TAG, "tts ready=$ttsReady engine=${engine.defaultEngine} locale=$locale voice=${engine.voice?.name} quality=${engine.voice?.quality}")
         }
+    }
+
+    /** Let go of the engine, so the next [warm] starts a new one. */
+    private fun closeEngine() {
+        ttsReady = false
+        tts?.let { runCatching { it.shutdown() } }
+        tts = null
     }
 
     /** The highest-quality installed voice for [locale] that works offline. */
@@ -129,32 +153,59 @@ object SpeakingClock {
     }
 
     private fun start(context: Context) {
-        val quiet = quiet(context)
-        val speak = !quiet && ttsReady
+        // as when the Friend speaks: a tap asks for sound, so the media volume comes up to the chosen step
+        Volume.raiseForVoice()
+        val audio = context.getSystemService(AudioManager::class.java)
+        val filter = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
+        val volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (!canBeHeard(filter, volume)) return fail("no sound allowed: filter=$filter volume=$volume")
+        val focus = takeFocus(audio) ?: return fail("audio focus refused")
         // read the two clocks together so the wall-clock second maps onto the monotonic clock
         val wallNow = System.currentTimeMillis()
         val monoNow = System.nanoTime()
-        val target = if (speak) pickTarget(wallNow, null) else TimeWords.signalAt(wallNow, SILENT_LEAD_MS)
+        val target = pickTarget(wallNow, null)
         aim(target, wallNow, monoNow)
-        silent = !speak
         startNanos = monoNow
         phase = Phase.COUNTING
         val myRun = ++run
-        Log.i(TAG, "tap: ${if (speak) "speak" else if (quiet) "silent (quiet mode)" else "show (no tts)"} target=$shown in ${target - wallNow}ms")
+        Log.i(TAG, "tap: speak target=$shown in ${target - wallNow}ms ready=$ttsReady filter=$filter volume=$volume")
         worker = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             try {
-                when {
-                    speak -> announceAndBeep(context, myRun)
-                    quiet -> showOnly(myRun)
-                    else -> playStream(PLAIN_RATE, ShortArray(0), myRun)
-                }
+                announceAndBeep(context, myRun)
                 if (run == myRun) { phase = Phase.SIGNAL; Thread.sleep(700) }
             } catch (_: InterruptedException) {
+            } catch (e: Exception) {
+                if (run == myRun) fail(e.message ?: e.javaClass.simpleName)
             } finally {
+                audio.abandonAudioFocusRequest(focus)
                 if (run == myRun) phase = Phase.IDLE
             }
         }, "bunnyOS-signal").also { it.start() }
+    }
+
+    /** The time could not be said: the page tells so instead of leaving a dot that ends in nothing. */
+    private fun fail(why: String) {
+        Log.w(TAG, "cannot speak: $why")
+        phase = Phase.IDLE
+        failures++
+    }
+
+    /**
+     * Whether a tap can be answered aloud. Do Not Disturb and a silent ringer hold back interruptions, not
+     * something the wearer just asked for; only total silence, or media that stays muted, stops the voice.
+     */
+    internal fun canBeHeard(interruptionFilter: Int, mediaVolume: Int) =
+        interruptionFilter != NotificationManager.INTERRUPTION_FILTER_NONE && mediaVolume > 0
+
+    private fun takeFocus(audio: AudioManager): AudioFocusRequest? {
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(attrs)
+            .setOnAudioFocusChangeListener({ change ->
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) cancel("lost audio focus")
+            }, main)
+            .build()
+        return request.takeIf { audio.requestAudioFocus(it) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED }
     }
 
     /** The first whole five seconds the announcement can reach, from a measured or learned length. */
@@ -177,10 +228,7 @@ object SpeakingClock {
 
     private fun announceAndBeep(context: Context, myRun: Int) {
         var text = announce(targetWall)
-        var voice = synthesize(context, text, myRun) ?: run {
-            // no voice after all: keep the countdown and the beep
-            playStream(PLAIN_RATE, ShortArray(0), myRun); return
-        }
+        var voice = synthesize(context, text, myRun)
         // the voice must finish, with margin, before the second it announces; if the guess was
         // short, move to the next reachable five seconds and say that instead
         val ends = System.nanoTime() + voice.ms * 1_000_000L + MARGIN_MS * 1_000_000L
@@ -189,56 +237,71 @@ object SpeakingClock {
             aim(pickTarget(wallNow, voice.ms), wallNow, monoNow)
             text = announce(targetWall)
             Log.i(TAG, "re-aimed to $shown")
-            voice = synthesize(context, text, myRun) ?: return
+            voice = synthesize(context, text, myRun)
         }
-        Log.i(TAG, "voice ${voice.ms}ms at ${voice.rate}Hz, peak ${"%.3f".format(voice.peak)} → ${"%.3f".format(voice.peakOut)} of full scale, " +
+        Log.i(TAG, "voice ${voice.ms}ms at ${voice.rate}Hz, ${Loudness.measure(voice.pcm, voice.rate)}, " +
             "ends ${(targetNanos - System.nanoTime()) / 1_000_000L - voice.ms}ms before the signal; \"$text\"")
         playStream(voice.rate, voice.pcm, myRun)
     }
 
-    private class Spoken(val pcm: ShortArray, val rate: Int, val peak: Double, val peakOut: Double) {
+    private class Spoken(val pcm: ShortArray, val rate: Int) {
         val ms get() = pcm.size * 1000L / rate
     }
 
-    /** Synthesize [text] to a WAV and load it, faded and limited to the ceiling. Null on failure. */
-    private fun synthesize(context: Context, text: String, myRun: Int): Spoken? {
-        val engine = tts ?: return null
-        val dir = File(context.cacheDir, "speak").apply { mkdirs() }
-        val file = File(dir, "voice.wav")
+    /** Wait for the engine, which may still be starting. */
+    private fun readyEngine(): TextToSpeech {
+        val give = System.nanoTime() + ENGINE_WAIT_MS * 1_000_000L
+        while (!ttsReady) {
+            if (System.nanoTime() > give) throw IOException("speech engine not ready")
+            Thread.sleep(20)
+        }
+        return tts ?: throw IOException("speech engine gone")
+    }
+
+    /** Synthesize [text] to a WAV and load it, at the Friend's loudness and faded. Throws when there is no voice. */
+    private fun synthesize(context: Context, text: String, myRun: Int): Spoken {
+        val file = File(File(context.cacheDir, "speak").apply { mkdirs() }, "voice.wav")
         val id = "signal-$myRun-${System.nanoTime()}"
         val latch = CountDownLatch(1)
         pending[id] = latch
-        val began = System.nanoTime()
-        engine.synthesizeToFile(text, Bundle(), file, id)
-        val ok = latch.await(5, TimeUnit.SECONDS) && failed.remove(id) == null
-        pending.remove(id)
-        if (!ok || run != myRun) { if (!ok) Log.w(TAG, "synthesis failed"); return null }
-        val wav = Wav.read(file) ?: run { Log.w(TAG, "unreadable wav"); return null }
+        var began = System.nanoTime()
+        try {
+            if (readyEngine().synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) {
+                // the engine's process went away: start it again, once
+                Log.w(TAG, "speech engine lost, restarting")
+                ttsReady = false
+                main.post { closeEngine(); warm(context) }
+                val engine = readyEngine()
+                began = System.nanoTime()
+                if (engine.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) throw IOException("speech engine refused")
+            }
+            if (!latch.await(SYNTH_WAIT_MS, TimeUnit.MILLISECONDS)) throw IOException("synthesis timed out")
+            if (failed.remove(id) != null) throw IOException("synthesis failed")
+        } finally {
+            pending.remove(id)
+        }
+        if (run != myRun) throw InterruptedException()
+        val wav = Wav.read(file)?.takeIf { it.pcm.isNotEmpty() } ?: throw IOException("unreadable wav")
         val synthMs = (System.nanoTime() - began) / 1e6
         synthMsPerChar = synthMsPerChar * 0.5 + synthMs / text.length * 0.5
         voiceMsPerChar = voiceMsPerChar * 0.5 + wav.pcm.size * 1000.0 / wav.rate / text.length * 0.5
         Log.i(TAG, "synthesized in ${"%.0f".format(synthMs)}ms: ${wav.rate}Hz ${wav.channels}ch ${wav.bits}bit")
-        val peak = wav.pcm.maxOfOrNull { abs(it.toInt()) }?.div(32768.0) ?: 0.0
-        val gain = if (peak > VOICE_CEILING) VOICE_CEILING / peak else 1.0
-        val pcm = fade(wav.pcm, wav.rate * VOICE_FADE_MS / 1000, gain)
-        return Spoken(pcm, wav.rate, peak, peak * gain)
+        val pcm = fade(Loudness.normalise(wav.pcm, wav.rate), wav.rate * VOICE_FADE_MS / 1000)
+        return Spoken(pcm, wav.rate)
     }
 
-    /** Short raised-cosine fade in and out, with an optional gain at or below 1. */
-    private fun fade(src: ShortArray, n: Int, gain: Double): ShortArray {
-        val g = gain.coerceAtMost(1.0)
-        return ShortArray(src.size) { i ->
-            val edge = minOf(i, src.size - 1 - i)
-            val env = if (edge < n) 0.5 - 0.5 * cos(PI * edge / n) else 1.0
-            (src[i] * env * g).toInt().toShort()
-        }
+    /** Short raised-cosine fade in and out. */
+    private fun fade(src: ShortArray, n: Int) = ShortArray(src.size) { i ->
+        val edge = minOf(i, src.size - 1 - i)
+        val env = if (edge < n) 0.5 - 0.5 * cos(PI * edge / n) else 1.0
+        (src[i] * env).toInt().toShort()
     }
 
     /** A clean beep at [rate] with soft edges. */
     private fun beep(rate: Int): ShortArray {
         val n = rate * BEEP_MS / 1000
         val tone = ShortArray(n) { i -> (sin(2.0 * PI * BEEP_HZ * i / rate) * BEEP_LEVEL * 32767).toInt().toShort() }
-        return fade(tone, rate * BEEP_FADE_MS / 1000, 1.0)
+        return fade(tone, rate * BEEP_FADE_MS / 1000)
     }
 
     /**
@@ -252,10 +315,8 @@ object SpeakingClock {
             AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT) * 4,
             rate / 2 * 2, // half a second
         )
-        // a beep with no voice waits for the second instead of streaming silence the whole time
-        if (voice.isEmpty() && waitUntil(targetNanos - 600_000_000L, myRun) == null) return
         val track = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioAttributes(attrs)
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setBufferSizeInBytes(bytes)
@@ -264,22 +325,23 @@ object SpeakingClock {
         var finished = false
         try {
             var written = 0L
-            var i = 0
-            // prime the buffer before starting, so the stream never begins empty
-            val prime = minOf(voice.size, bytes / 2)
-            if (prime > 0) { written += track.write(voice, 0, prime); played.add(voice, 0, prime); i = prime }
+            // fill the buffer before starting, so the stream never begins empty
+            var i = maxOf(0, track.write(voice, 0, voice.size, AudioTrack.WRITE_NON_BLOCKING))
+            written += i; played.add(voice, 0, i)
             track.play()
             while (i < voice.size) {
-                if (run != myRun) return
                 val n = minOf(chunk, voice.size - i)
-                written += track.write(voice, i, n); played.add(voice, i, n); i += n
+                put(track, voice, i, n, myRun)
+                written += n; played.add(voice, i, n); i += n
             }
             val silence = ShortArray(chunk)
             val ts = AudioTimestamp()
             var targetFrame = -1L
+            val give = System.nanoTime() + STALL_MS * 1_000_000L
             while (targetFrame < 0) {
-                if (run != myRun) return
-                written += track.write(silence, 0, chunk); played.add(silence, 0, chunk)
+                if (System.nanoTime() > give) throw IOException("audio output never started")
+                put(track, silence, 0, chunk, myRun)
+                written += chunk; played.add(silence, 0, chunk)
                 if (track.getTimestamp(ts) && ts.framePosition > 0) {
                     targetFrame = ts.framePosition + (targetNanos - ts.nanoTime) * rate / 1_000_000_000L
                 }
@@ -289,14 +351,14 @@ object SpeakingClock {
                 targetFrame = written
             }
             while (written < targetFrame) {
-                if (run != myRun) return
                 val n = minOf(chunk.toLong(), targetFrame - written).toInt()
-                written += track.write(silence, 0, n); played.add(silence, 0, n)
+                put(track, silence, 0, n, myRun)
+                written += n; played.add(silence, 0, n)
             }
             val b = beep(rate)
-            track.write(b, 0, b.size); played.add(b, 0, b.size)
+            put(track, b, 0, b.size, myRun); played.add(b, 0, b.size)
             val tail = ShortArray(rate / 5)
-            track.write(tail, 0, tail.size); played.add(tail, 0, tail.size)
+            put(track, tail, 0, tail.size, myRun); played.add(tail, 0, tail.size)
             written += b.size + tail.size
             val presented = presentedNanos(track, targetFrame, rate)
             val drift = if (presented != null) "%.2f".format((presented - targetNanos) / 1e6) else "?"
@@ -322,6 +384,20 @@ object SpeakingClock {
         }
     }
 
+    /** Write all [n] samples as room appears. Throws when cancelled, or when the output is dead or stuck. */
+    private fun put(track: AudioTrack, src: ShortArray, off: Int, n: Int, myRun: Int) {
+        var done = 0
+        var movedAt = System.nanoTime()
+        while (done < n) {
+            if (run != myRun) throw InterruptedException()
+            val w = track.write(src, off + done, n - done, AudioTrack.WRITE_NON_BLOCKING)
+            if (w < 0) throw IOException("audio output failed: $w")
+            if (w > 0) { done += w; movedAt = System.nanoTime(); continue }
+            if (System.nanoTime() - movedAt > STALL_MS * 1_000_000L) throw IOException("audio output stuck")
+            Thread.sleep(5)
+        }
+    }
+
     /** What the stream played, kept so the waveform can be checked. */
     private class Played(val rate: Int) {
         private var buf = ShortArray(rate * 12)
@@ -331,11 +407,6 @@ object SpeakingClock {
             System.arraycopy(src, off, buf, n, len); n += len
         }
         fun save(f: File) = Wav.write(f, buf.copyOf(n), rate)
-    }
-
-    private fun showOnly(myRun: Int) {
-        waitUntil(targetNanos, myRun) ?: return
-        Log.i(TAG, "signal shown target=$shown late=${"%.1f".format((System.nanoTime() - targetNanos) / 1e6)}ms (no sound)")
     }
 
     /** When [frame] reached the output, on the [System.nanoTime] clock, from a timestamp taken after it. */
@@ -351,16 +422,6 @@ object SpeakingClock {
         return null
     }
 
-    /** Sleep to just before [at], then spin the last few milliseconds. Null if cancelled. */
-    private fun waitUntil(at: Long, myRun: Int): Unit? {
-        while (true) {
-            if (run != myRun || Thread.interrupted()) return null
-            val left = at - System.nanoTime()
-            if (left <= 0) return Unit
-            if (left > 4_000_000L) Thread.sleep(minOf(50L, (left - 3_000_000L) / 1_000_000L)) else Thread.yield()
-        }
-    }
-
     private fun announce(targetWallMs: Long): String {
         val t = local(targetWallMs)
         return TimeWords.announcement(t.first, t.second, t.third)
@@ -369,17 +430,6 @@ object SpeakingClock {
     private fun local(wallMs: Long): Triple<Int, Int, Int> {
         val z = Instant.ofEpochMilli(wallMs).atZone(ZoneId.systemDefault())
         return Triple(z.hour, z.minute, z.second)
-    }
-
-    /** Silent ringer, do not disturb, or media muted: no sound. */
-    private fun quiet(context: Context): Boolean {
-        val audio = context.getSystemService(AudioManager::class.java)
-        val nm = context.getSystemService(NotificationManager::class.java)
-        val dnd = nm.currentInterruptionFilter.let { it != NotificationManager.INTERRUPTION_FILTER_ALL && it != NotificationManager.INTERRUPTION_FILTER_UNKNOWN }
-        val ringer = audio.ringerMode != AudioManager.RINGER_MODE_NORMAL
-        val muted = audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
-        if (dnd || ringer || muted) Log.i(TAG, "quiet: dnd=$dnd ringer=${audio.ringerMode} mediaMuted=$muted")
-        return dnd || ringer || muted
     }
 
     /**

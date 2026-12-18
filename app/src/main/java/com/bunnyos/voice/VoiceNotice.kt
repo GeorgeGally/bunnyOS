@@ -48,7 +48,8 @@ internal enum class VoiceNotice(val words: String, val icon: NoticeIcon) {
     NO_WIFI(VoiceSettings.NO_CONNECTION_LINE, NoticeIcon.WIFI),
     VOICE_OFF(VoiceSettings.OFF_LINE, NoticeIcon.POWER),
     UNPAIRED(VoiceSettings.UNPAIRED_LINE, NoticeIcon.LINK),
-    NO_MIC("I can't hear you", NoticeIcon.MIC);
+    NO_MIC("I can't hear you", NoticeIcon.MIC),
+    NO_SOUND("I can't talk now", NoticeIcon.SPEAKER);
 
     companion object {
         /** The notice a line stands for, or null for ordinary hints such as "Hold to talk". */
@@ -66,7 +67,7 @@ internal enum class VoiceNotice(val words: String, val icon: NoticeIcon) {
     }
 }
 
-internal enum class NoticeIcon { WIFI, POWER, LINK, MIC }
+internal enum class NoticeIcon { WIFI, POWER, LINK, MIC, SPEAKER }
 
 private val INK = Color(0xff5a3340)
 private val CREAM = Color(0xfffff6e8)
@@ -157,6 +158,14 @@ private fun DrawScope.drawNoticeIcon(icon: NoticeIcon) {
                 val r = s * .2f
                 drawCircle(color, r, Offset(s * .32f, s * .5f), style = stroke)
                 drawCircle(color, r, Offset(s * .68f, s * .5f), style = stroke)
+            }
+            NoticeIcon.SPEAKER -> {
+                val horn = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(s * .14f, s * .38f); lineTo(s * .28f, s * .38f); lineTo(s * .48f, s * .2f)
+                    lineTo(s * .48f, s * .8f); lineTo(s * .28f, s * .62f); lineTo(s * .14f, s * .62f); close()
+                }
+                drawPath(horn, color, style = Stroke(w, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                drawArc(color, -45f, 90f, false, Offset(s * .42f, s * .32f), Size(s * .36f, s * .36f), style = stroke)
             }
             NoticeIcon.MIC -> {
                 drawRoundRect(color, Offset(s * .38f, s * .08f), Size(s * .24f, s * .44f), androidx.compose.ui.geometry.CornerRadius(s * .12f), style = stroke)

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,6 +28,8 @@ import com.bunnyos.faces.FacesWorld
 import com.bunnyos.friends.detectHold
 import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.Vertical
+import com.bunnyos.voice.VoiceNotice
+import com.bunnyos.voice.VoiceNoticeView
 import java.time.LocalTime
 
 /** The clock app's state, shared so the crown can reach it from the pager. */
@@ -151,6 +154,11 @@ fun ClockPage(ctx: PageContext) {
     ) { start ->
         stopwatchOpen = true
         if (start) Chrono.stopwatchToggle()
+    }
+    // a tap that could not be answered aloud says so
+    var toldFailures by remember { mutableIntStateOf(SpeakingClock.failures) }
+    if (ctx.active && SpeakingClock.failures != toldFailures) {
+        VoiceNoticeView(VoiceNotice.NO_SOUND, SpeakingClock.failures, onDone = { toldFailures = SpeakingClock.failures })
     }
     FaceChooser(scene)
     }
