@@ -102,9 +102,18 @@ class ClockScene {
         if (phase == SpeakingClock.Phase.SIGNAL && signalPhase != phase) signal.kick(SIGNAL_BURST)
         if (phase == SpeakingClock.Phase.COUNTING && signalPhase == SpeakingClock.Phase.IDLE) signal.kick(SIGNAL_TICK)
         signalPhase = phase
+        // a stopped stopwatch holds its digits perfectly still
+        if (mode == STOPWATCH && !Chrono.swRunning) pop.rest()
         squash.step(dt); pop.step(dt); ring.step(dt); jiggle.step(dt); signal.step(dt)
         chips.forEach { it.step(dt) }
     }
+
+    /** How far the numerals are stretched by their pop right now; 0 is at rest. */
+    internal val stretch get() = pop.x
+
+    /** The stopwatch is showing, stopped, and everything around it has settled: the next frame would look the same. */
+    val still get() = mode == STOPWATCH && !Chrono.swRunning && abs(goal - p) < 0.0005f && abs(pv) < 0.005f &&
+        pop.settled && squash.settled && (night < 0.002f || night > 0.998f)
 
     /** Signed distance of face [i] from the stack's position, around the loop. */
     private fun offset(i: Int) = com.bunnyos.pages.Loop.distance(i, p, FACES)
@@ -262,11 +271,12 @@ class ClockScene {
         when (mode) {
             ANALOG -> { SpeakingClock.toggle(context); return true }
             STOPWATCH -> {
-                if (hit(c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL)) { Chrono.stopwatchLapOrReset(); press(10); pop.kick(0.06f); return true }
+                if (hit(c - r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_SMALL)) { Chrono.stopwatchLapOrReset(); press(10); if (Chrono.swRunning) pop.kick(0.06f); return true }
                 if (hit(c + r * BTN_SIDE_X, c + r * BTN_Y, r * BTN_BIG) || hit(c, c + r * SW_Y, r * 0.3f)) {
-                    // starting crouches first, then springs; stopping just pops
-                    pop.kick(if (Chrono.swRunning) 0.07f else START_CROUCH)
-                    Chrono.stopwatchToggle(); press(11); return true
+                    // starting crouches first, then springs; stopping freezes the digits mid-bounce
+                    Chrono.stopwatchToggle()
+                    if (Chrono.swRunning) pop.kick(START_CROUCH) else pop.rest()
+                    press(11); return true
                 }
             }
             TIMER -> {

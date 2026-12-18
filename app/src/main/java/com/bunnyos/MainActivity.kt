@@ -144,11 +144,7 @@ class MainActivity : ComponentActivity() {
                 if (ambient) AmbientClock(ambientTick)
                 else Home(nextAppRequest, nextAppOnce, PageNav.request, interactive, crown, showDiagnostics, ::goHome)
                 com.bunnyos.volume.VolumeIndicator()
-                com.bunnyos.alarms.AlarmPlaybackService.ringing?.let { alarm ->
-                    com.bunnyos.alarms.AlarmRingingScreen(alarm,
-                        { com.bunnyos.alarms.answerAlarm(this@MainActivity, alarm, true) },
-                        { com.bunnyos.alarms.answerAlarm(this@MainActivity, alarm, false) })
-                }
+                com.bunnyos.alarms.RingingLayer()
             }
         }
     }

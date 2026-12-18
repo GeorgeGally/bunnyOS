@@ -1,5 +1,6 @@
 package com.bunnyos.face
 
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -13,6 +14,12 @@ class Bouncy(private val k: Float, private val z: Float, start: Float = 0f) {
 
     /** Jump `amount` away from the target and let the spring bring it back. */
     fun kick(amount: Float) { x = target + amount; v = 0f }
+
+    /** Come to rest on the target at once. */
+    fun rest() { x = target; v = 0f }
+
+    /** Too close to its target and too slow to see. */
+    val settled get() = abs(x - target) < 0.001f && abs(v) < 0.01f
 
     fun step(dt: Float) {
         var rem = dt.coerceAtMost(0.1f)

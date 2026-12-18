@@ -29,11 +29,9 @@ internal fun alarmPlayer(context: android.content.Context, sound: AlarmSound, lo
     }
 
 class AlarmPlaybackService : Service() {
-    private var player: MediaPlayer? = null
-    private var wakeLock: PowerManager.WakeLock? = null
+    private val ringer by lazy { Ringer(this, "alarm") }
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable { stopSelf() }
-    private val vibrator by lazy { getSystemService(Vibrator::class.java) }
 
     override fun onBind(intent: Intent?) = null
 
@@ -54,9 +52,7 @@ class AlarmPlaybackService : Service() {
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 200, 160, 200)
         })
-        val open = PendingIntent.getActivity(this, 0,
-            Intent(this, AlarmRingingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = ringer.screen()
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.alarm_icon).setContentTitle("Time to wake up!")
             .setContentText(alarm.sound.title).setCategory(Notification.CATEGORY_ALARM)
@@ -67,30 +63,10 @@ class AlarmPlaybackService : Service() {
             .addAction(Notification.Action.Builder(null, "I'm up!", action(DISMISS, id)).build())
             .build()
         startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        releaseAudio()
         ringing = alarm
-        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bunnyOS:alarm").apply {
-            acquire(MAX_RING_MILLIS + 10_000)
-        }
-        // lift the watch out of doze / always-on so the ring screen is actually seen
-        @Suppress("DEPRECATION")
-        getSystemService(PowerManager::class.java).newWakeLock(
-            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "bunnyOS:alarm-screen"
-        ).acquire(15_000)
-        player = alarmPlayer(this, alarm.sound, true).apply {
-            setVolume(0.7f, 0.7f)
-            setWakeMode(this@AlarmPlaybackService, PowerManager.PARTIAL_WAKE_LOCK)
-            setOnErrorListener { _, _, _ -> stopSelf(); true }
-            start()
-        }
-        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 200, 160, 200, 2200), 0),
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
-        // the full-screen intent only wakes a sleeping screen; when the watch is awake, bring the ring screen up ourselves
-        runCatching {
-            val options = ActivityOptions.makeBasic()
-            if (Build.VERSION.SDK_INT >= 34) options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-            open.send(this, 0, null, null, null, null, options.toBundle())
-        }
+        TimerRingService.interrupt()
+        ringer.start(alarm.sound, 0.7f, VibrationEffect.createWaveform(longArrayOf(0, 200, 160, 200, 2200), 0),
+            MAX_RING_MILLIS + 10_000) { stopSelf() }
         handler.removeCallbacks(timeout)
         handler.postDelayed(timeout, MAX_RING_MILLIS)
         return START_NOT_STICKY
@@ -103,17 +79,9 @@ class AlarmPlaybackService : Service() {
 
     private fun stop(id: Int): Int { stopSelf(id); return START_NOT_STICKY }
 
-    private fun releaseAudio() {
-        player?.release()
-        player = null
-        vibrator.cancel()
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
-    }
-
     override fun onDestroy() {
         handler.removeCallbacks(timeout)
-        releaseAudio()
+        ringer.stop()
         ringing = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

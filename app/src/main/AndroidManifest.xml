@@ -103,6 +103,8 @@
             android:foregroundServiceType="mediaPlayback|location" />
         <service android:name="com.bunnyos.alarms.AlarmPlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <service android:name="com.bunnyos.alarms.TimerRingService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <receiver android:name=".alarms.AlarmReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

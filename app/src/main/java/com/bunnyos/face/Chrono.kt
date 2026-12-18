@@ -5,17 +5,14 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.util.Log
+import com.bunnyos.alarms.TimerRingService
 
 /**
  * Stopwatch and timer state for the clock app. Times are anchored to `elapsedRealtime`, so both
  * keep running while you scroll away, switch app or the screen sleeps; the timer's finish is an
- * exact alarm, so the chime and buzz arrive even when the watch is dimmed.
+ * exact alarm, so it rings even when the watch is dimmed.
  */
 object Chrono {
     /** Time source; review renders swap in a simulated clock. */
@@ -96,6 +93,7 @@ object Chrono {
         val now = clock()
         finishedAt = 0L
         editing = false
+        TimerRingService.hush(context)
         if (timerRunning) {
             timerPausedLeft = (timerEndsAt - now).coerceAtLeast(0L)
             timerRunning = false
@@ -113,6 +111,7 @@ object Chrono {
         timerRunning = false
         timerPausedLeft = -1L
         finishedAt = 0L
+        TimerRingService.hush(context)
         cancelAlarm(context)
     }
 
@@ -145,29 +144,10 @@ object Chrono {
     }
 }
 
-/** The timer's finish: a short chime and three soft buzzes, even with the screen dimmed. */
+/** The timer's finish: hands over to the ring, which goes on until it is dismissed. */
 class TimerDoneReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Chrono.finish()
-        // alarm usage keeps the buzz and chime alive while the screen is dimmed or off
-        val alarm = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        runCatching {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Vibrator::class.java)?.vibrate(
-                VibrationEffect.createWaveform(longArrayOf(0, 90, 140, 90, 140, 160), intArrayOf(0, 120, 0, 140, 0, 180), -1),
-                alarm,
-            )
-        }
-        runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            RingtoneManager.getRingtone(context, uri)?.apply {
-                audioAttributes = alarm
-                play()
-            }
-        }
-        Log.i("bunnyOS.timer", "timer finished: buzz + chime")
+        runCatching { TimerRingService.ring(context) }.onFailure { Log.e("bunnyOS.timer", "could not ring", it) }
     }
 }

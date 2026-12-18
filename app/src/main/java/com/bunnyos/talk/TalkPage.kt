@@ -49,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.work.WorkManager
 import com.bunnyos.alarms.AlarmPlaybackService
+import com.bunnyos.alarms.TimerRingService
 import com.bunnyos.BuildConfig
 import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.Dispatchers
@@ -176,10 +177,10 @@ internal fun TalkPage(ctx:PageContext){
     var deleteNote by remember{mutableStateOf<String?>(null)}
     var generation by remember{mutableIntStateOf(0)}
     var resumed by remember{mutableStateOf(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
-    val alarm=AlarmPlaybackService.ringing
+    val ringing=AlarmPlaybackService.ringing!=null||TimerRingService.state.audible
     val focused by TalkSignals.focused.collectAsState()
     val revision by TalkSignals.revision.collectAsState()
-    val available=ctx.active&&resumed&&focused&&alarm==null
+    val available=ctx.active&&resumed&&focused&&!ringing
     val activeNow by rememberUpdatedState(available)
     val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ granted->status=if(granted)"Notifications allowed" else "Notifications off";TalkJobs.push(context)}
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->status=if(granted)"Hold to talk" else "Microphone not allowed"}

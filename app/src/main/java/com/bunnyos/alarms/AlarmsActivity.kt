@@ -135,10 +135,18 @@ class AlarmRingingActivity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         setContent {
-            val alarm = AlarmPlaybackService.ringing
-            LaunchedEffect(alarm) { if (alarm == null) finish() }
-            if (alarm != null) AlarmRingingScreen(alarm,
-                { answerAlarm(this, alarm, true) }, { answerAlarm(this, alarm, false) })
+            val quiet = AlarmPlaybackService.ringing == null && !TimerRingService.state.audible
+            LaunchedEffect(quiet) { if (quiet) finish() }
+            RingingLayer()
         }
     }
+}
+
+/** Whatever is ringing, over everything else; nothing when all is quiet. */
+@Composable
+internal fun RingingLayer() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val alarm = AlarmPlaybackService.ringing
+    if (alarm != null) AlarmRingingScreen(alarm, { answerAlarm(context, alarm, true) }, { answerAlarm(context, alarm, false) })
+    else if (TimerRingService.state.audible) TimerRingingScreen { TimerRingService.dismiss(context) }
 }

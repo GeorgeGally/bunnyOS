@@ -85,7 +85,7 @@ fun ClockPage(ctx: PageContext) {
     var onAnalog by remember { mutableStateOf(scene.mode == ClockScene.ANALOG) }
     var alarmsWeight by remember { mutableStateOf(0f) }
     var alarmsOffset by remember { mutableStateOf(0f) }
-    val frame = rememberFrames(ctx.active) { dt ->
+    val frame = rememberFrames(ctx.active, still = { scene.still }) { dt ->
         val (h, m, s) = ClockWorld.now()
         scene.update(dt, h, m, s.toInt(), s - s.toInt())
         onAnalog = scene.mode == ClockScene.ANALOG

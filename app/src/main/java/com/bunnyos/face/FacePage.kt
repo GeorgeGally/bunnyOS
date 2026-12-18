@@ -22,9 +22,12 @@ object FaceWorld {
     fun hourNow(): Float = hourOverride ?: LocalTime.now().let { it.hour + it.minute / 60f }
 }
 
-/** A frame clock for a page: ticks the creature while the page is active and returns the frame time. */
+/**
+ * A frame clock for a page: ticks the creature while the page is active and returns the frame time.
+ * While [still] holds the time stays put, so nothing is drawn again.
+ */
 @Composable
-internal fun rememberFrames(active: Boolean, onFrame: (dt: Float) -> Unit): Long {
+internal fun rememberFrames(active: Boolean, still: () -> Boolean = { false }, onFrame: (dt: Float) -> Unit): Long {
     var frame by remember { mutableLongStateOf(0L) }
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
@@ -33,8 +36,9 @@ internal fun rememberFrames(active: Boolean, onFrame: (dt: Float) -> Unit): Long
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
                 last = now
+                val resting = still()
                 onFrame(dt)
-                frame = now
+                if (!resting || !still()) frame = now
             }
         }
     }
