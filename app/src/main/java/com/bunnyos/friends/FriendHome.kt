@@ -196,7 +196,6 @@ private fun FriendStage(running: Boolean) {
     fun show(line: String) { note = line; noteSeq++ }
     LaunchedEffect(noteSeq) { if (note != null) { delay(if (note!!.length < 16) HINT_MS else REASON_MS); note = null } }
     VoiceSettings.revision
-    val offWhy by rememberUpdatedState(if (voice == null && live) VoiceSettings.offReason(context) else null)
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     val cueState = if (checking) com.bunnyos.voice.VoiceState.THINKING
@@ -225,6 +224,15 @@ private fun FriendStage(running: Boolean) {
         runCatching { cm.registerDefaultNetworkCallback(cb) }
         onDispose { runCatching { cm.unregisterNetworkCallback(cb) } }
     }
+    // why she cannot talk; a watch that must be paired (again) goes on to BunnyTalk's pairing code
+    fun cannotTalk() {
+        VoiceSettings.offReason(context)?.let { show(it) }
+        if (!VoiceSettings.needsPairing(context)) return
+        scope.launch {
+            delay(PAIR_GAP_MS)
+            context.startActivity(android.content.Intent(context, com.bunnyos.MainActivity::class.java).setAction(com.bunnyos.MainActivity.OPEN_BUNNYTALK))
+        }
+    }
     // a press while voice reads off asks the server first, then talks if it is on now or says why not
     fun recheck(stillDown: () -> Boolean, then: (VoiceHold) -> Unit) {
         if (checking) return
@@ -239,7 +247,7 @@ private fun FriendStage(running: Boolean) {
             checking = false
             if (now != null && stillDown()) then(now)
             else if (now != null) show(HOLD_LINE)
-            else VoiceSettings.offReason(context)?.let { show(it) }
+            else cannotTalk()
         }
     }
     // the microphone while she listens (a gentle breath when the device reports none), her mouth while she talks
@@ -320,7 +328,7 @@ private fun FriendStage(running: Boolean) {
                 .fillMaxSize()
                 .semantics {
                     contentDescription = "Your friend, ${look.animal.label}. " +
-                        (if (voice != null) "Hold to talk, swipe up to dress up" else "Tap to play, swipe up to dress up")
+                        (if (voice != null) "Hold to talk, tap or swipe up to dress up" else "Tap or swipe up to dress up")
                 }
                 .pointerInput(Unit) {
                     // follow the finger with the eyes and head; observe only, so swipes still work
@@ -334,9 +342,19 @@ private fun FriendStage(running: Boolean) {
                     }
                 }
                 .pointerInput(Unit) {
-                    var lastTap = 0L
                     var holding = false
                     var down = false
+                    fun listening() { holding = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    // only a deliberate hold talks; a tap is the same as swiping up and never reaches the voice
+                    val touch = FriendTouch(swipe = FriendHome::swipe, talk = {
+                        val v = talk
+                        if (v == null) brain.longPress()
+                        when {
+                            v != null -> if (v.press()) listening()
+                            VoiceRecheck.checkOnPress(false, VoiceSettings.pairedForSync(context)) -> recheck({ down }) { h -> if (h.press()) listening() }
+                            else -> cannotTalk()
+                        }
+                    })
                     detectTapGestures(
                         onPress = {
                             down = true
@@ -345,31 +363,8 @@ private fun FriendStage(running: Boolean) {
                             brain.longPressEnd()
                             if (holding) { holding = false; talk?.release(); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                         },
-                        onTap = { pos ->
-                            // a brief tap never listens: it stops her if she is busy, else plays and hints
-                            val v = talk
-                            if (v == null) {
-                                if (VoiceRecheck.checkOnPress(false, VoiceSettings.pairedForSync(context))) recheck({ false }) { }
-                                else offWhy?.let { show(it) }
-                            }
-                            else if (v.busy) { v.stop(); return@detectTapGestures }
-                            else { v.tapped(); show(HOLD_LINE) }
-                            val at = SystemClock.uptimeMillis()
-                            val nx = pos.x / size.width * 2f - 1f
-                            val ny = pos.y / size.height * 2f - 1f
-                            if (at - lastTap < DOUBLE_TAP_MS) { brain.doubleTap(); lastTap = 0L }
-                            else { brain.tap(nx, ny); lastTap = at }
-                        },
-                        onLongPress = {
-                            val v = talk
-                            if (v == null) {
-                                brain.longPress()
-                                if (VoiceRecheck.checkOnPress(false, VoiceSettings.pairedForSync(context))) {
-                                    recheck({ down }) { h -> if (h.press()) { holding = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
-                                } else offWhy?.let { show(it) }
-                            }
-                            else if (v.press()) { holding = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-                        },
+                        onTap = { touch.tap() },
+                        onLongPress = { touch.hold() },
                     )
                 },
         ) {
@@ -461,7 +456,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         onDispose { session.cancel(); VoiceWorld.session = null }
     }
     LaunchedEffect(live) { if (!live) session.cancel() }
-    LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal) + TAP_LINE) }
+    LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal)) }
     VoiceSettings.revision
     val greetNames = if (live) VoiceSettings.names(app) else emptyList()
     LaunchedEffect(live, greetNames) { if (live && VoiceSettings.enabled(app)) speaker.prepareGreetings(GreetingPlanner.lines(greetNames), com.bunnyos.talk.TalkStore(app)) }
@@ -540,13 +535,19 @@ private const val SHAKE_HOLD_NS = 2_000_000_000L
 private const val RENDER_MAX = 454
 private const val IDLE_GAP_MS = 40L
 private const val ASLEEP_GAP_MS = 140L
-private const val DOUBLE_TAP_MS = 320L
 private const val HINT_MS = 2200L
 private const val REASON_MS = 4500L
 private const val HOLD_LINE = "Hold to talk"
-private const val TAP_LINE = "Hold me to talk!"
+private const val PAIR_GAP_MS = 1800L
 
-/** What the page drives: a hold talks, a tap says how. */
+/** The Friend's touch decision: a tap does what swiping up does and nothing else; only a hold reaches the voice. */
+internal class FriendTouch(private val swipe: (Int) -> Unit, private val talk: () -> Unit) {
+    fun tap() = swipe(UP)
+    fun hold() = talk()
+    companion object { const val UP = 1 }
+}
+
+/** What the page drives: a hold talks. */
 private class VoiceHold(
     val session: VoiceSession,
     val context: Context,
@@ -566,9 +567,6 @@ private class VoiceHold(
     }
 
     fun release() = session.release()
-
-    /** A tap never listens; she says how to talk instead, so a tap is never silent. */
-    fun tapped() = session.speakAloud(TAP_LINE)
 }
 
 /** Where each animal's ears join the head, so they swing from the root and never leave a gap. */

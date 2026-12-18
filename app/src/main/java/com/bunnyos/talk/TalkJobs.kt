@@ -78,7 +78,7 @@ class TalkSendWorker(context:Context,params:WorkerParameters):Worker(context,par
             TalkApi.request("messages",identity.token,"POST",note.bytes,"audio/mp4",mapOf("X-Client-Id" to id,"X-Recipients" to note.recipients))
             store.remove(id);return Result.success()
         }catch(e:TalkHttp){
-            if(e.status==401){if(store.identity()?.id==identity.id)store.clear();return Result.failure()}
+            if(e.status==401){if(store.forget(identity.id))TalkSignals.changed();return Result.failure()}
             if(e.status in listOf(400,403,409,410,413,415,422)){store.markFailed(id);return Result.failure()}
             return Result.retry()
         }catch(_:Exception){if(runAttemptCount>=12){store.markFailed(id);return Result.failure()};return Result.retry()}

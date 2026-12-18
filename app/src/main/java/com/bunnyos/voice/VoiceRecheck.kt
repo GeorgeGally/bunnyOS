@@ -23,4 +23,13 @@ internal object VoiceRecheck {
     /** The line for a watch that cannot talk while paired: a failed check says nothing about the parent's switch. */
     fun offLine(unreachable: Boolean) =
         if (unreachable) VoiceSettings.NO_CONNECTION_LINE else VoiceSettings.OFF_LINE
+
+    enum class Answer { PAIRING_LOST, OFF, KEEP }
+
+    /** What a refused `GET voice` means: 401 is a credential BunnyTalk no longer knows (pair again), 403/404 is off, anything else keeps the last answer. */
+    fun answer(status: Int) = when (status) {
+        401 -> Answer.PAIRING_LOST
+        403, 404 -> Answer.OFF
+        else -> Answer.KEEP
+    }
 }

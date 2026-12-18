@@ -29,4 +29,12 @@ class VoiceRecheckTest {
         assertEquals(VoiceSettings.NO_CONNECTION_LINE, VoiceRecheck.offLine(true))
         assertEquals(VoiceSettings.OFF_LINE, VoiceRecheck.offLine(false))
     }
+
+    @Test fun aRejectedCredentialIsALostPairingNeverVoiceOff() {
+        assertEquals(VoiceRecheck.Answer.PAIRING_LOST, VoiceRecheck.answer(401))
+        assertEquals(VoiceRecheck.Answer.OFF, VoiceRecheck.answer(403))
+        assertEquals(VoiceRecheck.Answer.OFF, VoiceRecheck.answer(404))
+        assertEquals(VoiceRecheck.Answer.KEEP, VoiceRecheck.answer(500))
+        assertEquals(VoiceRecheck.Answer.KEEP, VoiceRecheck.answer(429))
+    }
 }

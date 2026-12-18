@@ -26,7 +26,7 @@ internal data class PendingTalk(val id: String,val device: String,val recipients
 internal class TalkStore(context: Context) {
     private val dir = File(context.noBackupFilesDir,"bunnytalk").apply { mkdirs() }
     private val outbox = File(dir,"outbox").apply { mkdirs() }
-    companion object { private val lock = Any(); private const val KEY = "bunnytalk-v1"; private val idPattern=Regex("^[a-f0-9-]{36}$") }
+    companion object { private val lock = Any(); private const val KEY = "bunnytalk-v1"; private const val REPAIR = "repair"; private val idPattern=Regex("^[a-f0-9-]{36}$") }
     private fun key(): SecretKey {
         val ks=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(KEY,null) as? SecretKey)?.let { return it }
@@ -51,17 +51,32 @@ internal class TalkStore(context: Context) {
     fun identity(): TalkIdentity? = runCatching {
         read(File(dir,"identity"))?.let { val j=JSONObject(String(it,Charsets.UTF_8));TalkIdentity(j.getString("id"),j.getString("token")) }
     }.getOrNull()
+    /** Pairs the watch as [i]. Everything of an earlier pairing goes except unsent notes, which are re-attached to [i] and sent as its own. */
     fun setIdentity(i:TalkIdentity) = synchronized(lock) {
-        clear();write(File(dir,"identity"),JSONObject().put("id",i.id).put("token",i.token).toString().toByteArray())
+        val keep=ids().mapNotNull{id->runCatching{pending(id)}.getOrNull()?.let{id to it}}
+        dropAllButOutbox();write(File(dir,"identity"),JSONObject().put("id",i.id).put("token",i.token).toString().toByteArray())
+        keep.forEach{(id,n)->write(File(outbox,id),noteJson(id,i.id,n.recipients,n.created,n.bytes))}
     }
     fun clear() = synchronized(lock) { dir.listFiles()?.forEach { if(it==outbox)it.listFiles()?.forEach { f->f.delete() } else it.delete() }; Unit }
+    /**
+     * BunnyTalk refused this watch's credential: the pairing is gone. Forgets it and everything that came with it, but keeps the
+     * unsent notes for the next pairing, and remembers that the watch needs pairing again. Only acts while [device] is still the pairing.
+     */
+    fun forget(device:String) = synchronized(lock) {
+        if(identity()?.id!=device)return@synchronized false
+        dropAllButOutbox();File(dir,REPAIR).writeText("1");true
+    }
+    /** True after [forget] until the watch is paired again. */
+    fun needsRepair():Boolean = identity()==null&&File(dir,REPAIR).exists()
+    private fun dropAllButOutbox(){dir.listFiles()?.forEach{if(it!=outbox)it.delete()}}
+    private fun noteJson(id:String,device:String,recipients:String,created:Long,bytes:ByteArray)=
+        JSONObject().put("id",id).put("device",device).put("recipients",recipients).put("created",created)
+            .put("bytes",Base64.encodeToString(bytes,Base64.NO_WRAP)).toString().toByteArray()
     fun save(bytes:ByteArray,recipients:String):String = synchronized(lock) {
         val identity=identity()?:error("Pair watch first");require(bytes.isNotEmpty()&&bytes.size<=2*1024*1024)
         require(recipients in listOf("parent-a","parent-b","parent-a,parent-b"))
         val id=UUID.randomUUID().toString()
-        val j=JSONObject().put("id",id).put("device",identity.id).put("recipients",recipients)
-            .put("created",System.currentTimeMillis()).put("bytes",Base64.encodeToString(bytes,Base64.NO_WRAP))
-        write(File(outbox,id),j.toString().toByteArray());id
+        write(File(outbox,id),noteJson(id,identity.id,recipients,System.currentTimeMillis(),bytes));id
     }
     fun pending(id:String): PendingTalk? {
         require(idPattern.matches(id))

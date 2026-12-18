@@ -19,6 +19,8 @@
         <receiver android:name=".friends.MotionDebugReceiver" android:exported="true" />
         <!-- Debug-only: types a sentence to the Friend instead of speaking it; see the class. -->
         <receiver android:name=".voice.VoiceDebugReceiver" android:exported="true" />
+        <!-- Debug-only: logs a fingerprint of the stored BunnyTalk pairing (never the token); see the class. -->
+        <receiver android:name=".talk.TalkDiagReceiver" android:exported="true" />
         <!-- Debug-only: stands in for the find push on builds without Firebase; see the class. -->
         <receiver android:name="com.bunnyos.find.FindDebugReceiver" android:exported="true" />
         <service android:name="com.bunnyos.find.FindRingService"

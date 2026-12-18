@@ -92,6 +92,13 @@ object VoiceSettings {
     fun enabled(ctx: Context): Boolean = config(ctx).enabled
 
     const val UNPAIRED_LINE = "Pair this watch in BunnyTalk so I can talk"
+    const val REPAIR_LINE = "Pair this watch again in BunnyTalk"
+
+    /** The pairing changed outside [sync]; a page showing the talk affordance asks again. */
+    fun changed() { revision++ }
+
+    /** True when voice cannot work until the watch is paired (again) in BunnyTalk, so a press should open its pairing screen. */
+    fun needsPairing(ctx: Context): Boolean = debugOverride == null && TalkStore(ctx).identity() == null
     const val OFF_LINE = "Voice is off. Turn on Friend voice in BunnyTalk"
     const val NO_CONNECTION_LINE = "No connection. Connect the watch to Wi-Fi or your phone, then try again."
 
@@ -102,6 +109,7 @@ object VoiceSettings {
     /** Why the Friend cannot talk, in plain words for the screen, or null while voice is on. */
     fun offReason(ctx: Context): String? = when {
         enabled(ctx) -> null
+        debugOverride == null && TalkStore(ctx).needsRepair() -> REPAIR_LINE
         debugOverride == null && TalkStore(ctx).identity() == null -> UNPAIRED_LINE
         else -> VoiceRecheck.offLine(unreachable)
     }
@@ -115,7 +123,8 @@ object VoiceSettings {
 
     /**
      * Fetches the parent's switch from BunnyTalk and stores it. Blocking; call off the main thread.
-     * Offline or server errors keep the last known answer; a rejected credential or an explicit "off" turns voice off.
+     * Offline or server errors keep the last known answer; an explicit "off" turns voice off. A rejected credential (401) is a
+     * lost pairing, never "voice off": the pairing is forgotten (unsent notes kept) so the watch asks to be paired again.
      */
     fun sync(ctx: Context) {
         val store = TalkStore(ctx)
@@ -128,7 +137,11 @@ object VoiceSettings {
             revision++
         } catch (e: com.bunnyos.talk.TalkHttp) {
             unreachable = false
-            if (e.status == 401 || e.status == 403 || e.status == 404) { store.setVoice(VoiceConfig.encode(VoiceConfig.OFF), who.id); revision++ }
+            when (VoiceRecheck.answer(e.status)) {
+                VoiceRecheck.Answer.PAIRING_LOST -> if (store.forget(who.id)) { com.bunnyos.talk.TalkSignals.changed(); revision++ }
+                VoiceRecheck.Answer.OFF -> { store.setVoice(VoiceConfig.encode(VoiceConfig.OFF), who.id); revision++ }
+                VoiceRecheck.Answer.KEEP -> {}
+            }
         } catch (e: Exception) {
             if (VoiceRecheck.isUnreachable(e)) { unreachable = true; revision++ }
         }

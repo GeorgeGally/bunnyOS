@@ -210,7 +210,7 @@ internal fun TalkPage(ctx:PageContext){
                     notes=notesFrom(raw);notes.filter{it.sender!="child"&&!it.received}.forEach{TalkJobs.receipt(context,it.id,"received",who.id)};prefetch(who,notes)
                     if(failed>0)status="Some notes not sent" else if(status.startsWith("Offline"))status=""
                 }
-            }catch(e:TalkHttp){if(e.status==401){withContext(Dispatchers.IO){if(store.identity()?.id==who.id)store.clear()};identity=store.identity();notes=emptyList();status="Ask a parent to reconnect"}else status="Offline · saved notes stay"}
+            }catch(e:TalkHttp){if(e.status==401){withContext(Dispatchers.IO){store.forget(who.id)};identity=store.identity();notes=emptyList();com.bunnyos.voice.VoiceSettings.changed()}else status="Offline · saved notes stay"}
             catch(_:Exception){status="Offline · saved notes stay"}finally{busy=false}
         }
     }
@@ -260,7 +260,7 @@ internal fun TalkPage(ctx:PageContext){
                 lastPoll=now
                 try{
                     when(val r=withContext(Dispatchers.IO){TalkApi.poll(c).also{if(it is TalkPoll.Paired)store.setIdentity(it.identity)}}){
-                        is TalkPoll.Paired->{identity=r.identity;challenge=null;status="Paired";TalkJobs.push(context);refresh()
+                        is TalkPoll.Paired->{identity=r.identity;challenge=null;status="Paired";pending=store.ids().size;TalkJobs.resume(context);TalkJobs.push(context);refresh()
                             if(Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)notify.launch(Manifest.permission.POST_NOTIFICATIONS)
                             break}
                         TalkPoll.Locked->{challenge=null;status="Too many wrong tries";break}
@@ -408,10 +408,19 @@ internal fun TalkPage(ctx:PageContext){
         if(swiped){cancelNow();status="";openNow()}
         else if(released&&!away)stopNow(true)else{cancelNow();if(released)status="Cancelled"}
     }}
+    fun pair(){
+        if(busy||challenge!=null)return
+        busy=true;status=""
+        scope.launch{try{challenge=withContext(Dispatchers.IO){TalkApi.challenge()}}
+        catch(e:TalkHttp){status=if(e.status==429)"Try again in a few minutes" else "Could not get a code"}
+        catch(_:Exception){status="Offline"}finally{busy=false}}
+    }
+    // BunnyTalk refused the old pairing: go straight to a fresh code, once each time the page comes up
+    LaunchedEffect(available,identity?.id){if(available&&identity==null&&TalkApi.configured()&&withContext(Dispatchers.IO){store.needsRepair()})pair()}
     val sentAgo=if(undoId!=null)((SystemClock.elapsedRealtime()-sentAt)/1000f).coerceAtLeast(0f) else -1f
     val problem=listOf("Offline","Could not","unavailable","not allowed","Unable","Ask a parent","Too many","Try again","not sent").any{status.contains(it)}
     val live=TalkUi(
-        mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;identity==null->if(challenge==null)TalkMode.PAIR else TalkMode.CODE;inbox->TalkMode.INBOX;else->TalkMode.HOME},
+        mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;challenge!=null->TalkMode.CODE;identity==null->TalkMode.PAIR;inbox->TalkMode.INBOX;else->TalkMode.HOME},
         recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
         unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
@@ -419,10 +428,7 @@ internal fun TalkPage(ctx:PageContext){
         undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},
         playUnread={playQueue(TalkQueue.unread(notes))},openInbox={inbox=true;refresh()},closeInbox={inbox=false;stopQueue()},
         discardFailed={store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Discarded"},
-        pair={busy=true;status=""
-            scope.launch{try{challenge=withContext(Dispatchers.IO){TalkApi.challenge()}}
-            catch(e:TalkHttp){status=if(e.status==429)"Try again in a few minutes" else "Could not get a code"}
-            catch(_:Exception){status="Offline"}finally{busy=false}}},
+        pair=::pair,
         cancelPair={challenge=null;status=""},
         playNote=::playFrom,askDelete={deleteNote=it.id},
         confirmDelete={note->val who=identity;if(who!=null){busy=true;deleteNote=null;scope.launch{try{withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id,who.token,"DELETE")};notes=notes.filterNot{it.id==note.id};status="Deleted"}catch(_:Exception){status="Unable to delete offline"}finally{busy=false;refresh()}}}},
