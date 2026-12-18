@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -31,7 +29,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
@@ -40,7 +37,6 @@ import kotlin.math.roundToInt
 
 private const val MENU_SIZE = .714f
 private const val RING_SIZE = .522f
-private const val FULL_SIZE = .873f
 
 /** Only the settled page receives the shared crown and vertical swipe events. */
 internal object FriendsNav {
@@ -51,14 +47,11 @@ internal object FriendsNav {
 internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     val wardrobe = FriendStore.get(context)
-    var picker by remember { mutableStateOf<Picker?>(null) }
-    val expanded = FriendHome.expanded
-    fun setExpanded(value: Boolean) { FriendHome.expanded = value }
+    var picker by FriendHome::picker
     val look = wardrobe.look
     val view = LocalView.current
 
     fun select(next: Wardrobe) {
-        setExpanded(false)
         if (next == FriendStore.get(context)) return
         FriendStore.set(context, next)
     }
@@ -80,33 +73,12 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
         onDispose { if (active) FriendsNav.step = null }
     }
     BackHandler(active) {
-        if (expanded) setExpanded(false) else if (picker != null) picker = null else onClose()
+        if (picker != null) picker = null else onClose()
     }
-    val zoom = remember { Animatable(0f) }
-    val spin = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
     var yaw by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(expanded, look, active) {
-        if (!active) {
-            setExpanded(false)
-            picker = null
-            zoom.snapTo(0f)
-            spin.snapTo(0f)
-            yaw = 0f
-            dragging = false
-            return@LaunchedEffect
-        }
-        if (expanded) {
-            launch { zoom.animateTo(1f, tween(260)) }
-            val turn = 2f * PI.toFloat()
-            yaw = (yaw + turn / 2f).mod(turn) - turn / 2f
-            spin.snapTo(0f)
-            spin.animateTo(turn - yaw, tween(1150))
-        } else {
-            yaw = 0f
-            spin.snapTo(0f)
-            zoom.animateTo(0f, tween(200))
-        }
+    LaunchedEffect(active) {
+        if (!active) { yaw = 0f; dragging = false }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -116,12 +88,12 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
         val previewSize = if (category == null) MENU_SIZE else RING_SIZE
         val previewY = if (category == null) .383f else .481f
         val frame = rememberToy(look, resolution, active) {
-            Pose(yaw + spin.value, dragging || spin.isRunning, if (expanded) FULL_SIZE else previewSize)
+            Pose(yaw, dragging, previewSize)
         }
         Canvas(Modifier.fillMaxSize()) {
             toyBackdrop()
-            val side = size.width * (previewSize + (FULL_SIZE - previewSize) * zoom.value)
-            val y = size.height * (previewY + (.5f - previewY) * zoom.value)
+            val side = size.width * previewSize
+            val y = size.height * previewY
             val floor = Offset(center.x, y + side * .475f)
             val shadow = Brush.radialGradient(listOf(Color(0x594c2739), Color(0x20613c45),
                 Color(0x00613c45)), floor, side * .293f)
@@ -136,8 +108,8 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
         }
 
         // Keep both edges free for navigating to neighbouring apps.
-        Box(Modifier.offset(y = diameter * (if (expanded) 0f else previewY - .5f))
-            .size(diameter * .59f, diameter * (if (expanded) .92f else previewSize))
+        Box(Modifier.offset(y = diameter * (previewY - .5f))
+            .size(diameter * .59f, diameter * previewSize)
             .semantics {
                 contentDescription = listOfNotNull(
                     look.animal.label,
@@ -148,14 +120,12 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
             }
             .draggable(rememberDraggableState { delta -> yaw += delta * 2f * PI.toFloat() / resolution },
                 orientation = Orientation.Horizontal,
-                onDragStarted = { dragging = true; spin.stop() },
+                onDragStarted = { dragging = true },
                 onDragStopped = { dragging = false })
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                role = Role.Button, onClickLabel = if (expanded) "Edit" else "Enlarge and spin") {
-                setExpanded(!expanded)
-            })
+                role = Role.Button, onClickLabel = "Back to your friend") { onClose() })
 
-        if (!expanded) {
+        run {
             if (category == null) {
                 for (option in Picker.entries) {
                     val angle = (option.ordinal - (Picker.entries.size - 1) / 2f) * PI.toFloat() / 5.5f
@@ -205,7 +175,7 @@ private fun rememberToy(look: Look, size: Int, active: Boolean, pose: () -> Pose
         val mesh = withContext(Dispatchers.Default) { FriendModel(look).build() }
         // Sample four points per display pixel at rest. One smaller buffer is enough in motion.
         fun resolution(scale: Float) = (size * scale).roundToInt() * 2
-        val maxSide = resolution(if (active) FULL_SIZE else MENU_SIZE)
+        val maxSide = resolution(MENU_SIZE)
         val rgb = IntArray(maxSide * maxSide)
         val depth = FloatArray(rgb.size)
         suspend fun paint(pose: Pose) {

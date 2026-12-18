@@ -116,8 +116,8 @@ internal object FriendHome {
     var editing by mutableStateOf(false)
         private set
 
-    /** The friend enlarged on its own, the editor's controls fallen away. Tapping it and scrolling up share this. */
-    var expanded by mutableStateOf(false)
+    /** The editor's open ring, kept here so closing the editor and coming back lands where the user was. */
+    var picker by mutableStateOf<Picker?>(null)
 
     /** A picker the editor should open on, asked for from outside (the voice). */
     var pickerRequest by mutableStateOf<Picker?>(null)
@@ -125,15 +125,17 @@ internal object FriendHome {
     fun open() { editing = true }
 
     fun openColours() { pickerRequest = Picker.COLOR; editing = true }
-    fun close() { expanded = false; editing = false }
+    /** Back up to the home friend, the one full-screen friend. The editor keeps its ring and choices for the return. */
+    fun close() { editing = false }
 
-    /** Up opens the editor, then enlarges the friend; down shrinks it, then closes the editor. */
+    /** Leaving the app: the editor starts afresh next time. */
+    fun leave() { editing = false; picker = null }
+
+    /** Swiping up from home opens the editor; scrolling up inside it, or tapping its friend, returns home. */
     fun swipe(dir: Int) {
         when {
             dir > 0 && !editing -> open()
-            dir > 0 -> expanded = true
-            expanded -> expanded = false
-            else -> close()
+            dir < 0 && editing -> close()
         }
     }
 
@@ -175,7 +177,7 @@ fun FriendHomePage(ctx: PageContext) {
     }
     // arriving back from other apps counts as someone being there; leaving closes the editor
     LaunchedEffect(ctx.active) {
-        FriendHome.close()
+        FriendHome.leave()
         if (ctx.active) FriendWorld.brain.arrive()
     }
 }
