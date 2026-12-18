@@ -22,6 +22,8 @@ import com.bunnyos.steps.StepsPage
 import com.bunnyos.zoo.ZooPage
 import com.bunnyos.zoo.ZooWorld
 import com.bunnyos.weather.WeatherModule
+import com.bunnyos.volume.Volume
+import com.bunnyos.volume.VolumePage
 
 /** What the pager tells a page about its situation. */
 data class PageContext(
@@ -90,6 +92,7 @@ object PageRegistry {
         BunnyPage("heart", vertical = { Vertical(2, heartPage.intValue) }) { ctx ->
             HeartPage(ctx.active) { heartPage.intValue = it }
         },
+        BunnyPage("volume", scroll = { Volume.step(it, test = true) }) { ctx -> VolumePage(ctx) },
         BunnyPage("zoo", scroll = ZooWorld::scroll, vertical = { Vertical(5, ZooWorld.vertical()) }) { ctx -> ZooPage(ctx) },
     ) + (if (com.bunnyos.BuildConfig.DEBUG || com.bunnyos.talk.TalkApi.configured()) listOf(BunnyPage("bunnytalk") { ctx -> com.bunnyos.talk.TalkPage(ctx) }) else emptyList())
 

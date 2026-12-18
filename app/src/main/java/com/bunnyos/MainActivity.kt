@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
         lifecycle.addObserver(ambientObserver)
         ClockWorld.context = applicationContext
         com.bunnyos.music.MusicWorld.init(applicationContext)
+        com.bunnyos.volume.Volume.init(applicationContext)
         setImmersive()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { goHome() }
@@ -130,6 +131,7 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize()) {
                 if (ambient) AmbientClock(ambientTick)
                 else Home(nextAppRequest, pageRequest, interactive, homePage, { homePage = it }, crown, showDiagnostics, ::goHome)
+                com.bunnyos.volume.VolumeIndicator()
                 com.bunnyos.alarms.AlarmPlaybackService.ringing?.let { alarm ->
                     com.bunnyos.alarms.AlarmRingingScreen(alarm,
                         { com.bunnyos.alarms.answerAlarm(this@MainActivity, alarm, true) },
@@ -147,6 +149,7 @@ class MainActivity : ComponentActivity() {
         interactive = hasWindowFocus()
         com.bunnyos.talk.TalkSignals.focused.value = interactive
         com.bunnyos.find.FindRingService.checkSoon(applicationContext)
+        com.bunnyos.volume.Volume.enforce()
     }
 
     override fun onPause() {
@@ -201,6 +204,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            com.bunnyos.volume.Volume.step(if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)
+            return true
+        }
         if (isSideButton(keyCode)) Log.i(TAG, "side button down: $keyCode repeat=${event.repeatCount}")
         return super.onKeyDown(keyCode, event)
     }
@@ -477,7 +484,10 @@ private fun Home(
                 val dir = if (accum > 0) 1 else -1
                 accum = 0f
                 lastStepAt = now
-                scrollPage(dir)
+                val here = pages[pager.settledPage.mod(n)].id
+                // while a Friend reply, walkie message or song is playing the crown is the volume
+                if (here != "music" && here != "volume" && com.bunnyos.volume.Volume.crownOwns()) com.bunnyos.volume.Volume.step(dir)
+                else scrollPage(dir)
             }
         }
     }

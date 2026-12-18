@@ -29,32 +29,15 @@ internal object TalkSignals {
     val focused=MutableStateFlow(false)
     fun changed(){revision.update{it+1}}
 }
-internal class SendHolds(private val after:(Runnable,Long)->Unit,private val drop:(Runnable)->Unit){
-    private val held=LinkedHashMap<String,Runnable>()
-    @Synchronized fun isHeld(id:String)=held.containsKey(id)
-    @Synchronized fun hold(id:String,ms:Long,send:(String)->Unit){
-        held.remove(id)?.let(drop)
-        val r=Runnable{val go=synchronized(this){held.remove(id)!=null};if(go)send(id)}
-        held[id]=r;after(r,ms)
-    }
-    @Synchronized fun undo(id:String):Boolean{val r=held.remove(id)?:return false;drop(r);return true}
-    fun flush(send:(String)->Unit){val ids=synchronized(this){val l=held.keys.toList();held.values.forEach(drop);held.clear();l};ids.forEach(send)}
-}
 internal object TalkJobs {
     const val TAG="bunnytalk-send"
-    const val UNDO_MS=5000L
-    private val handler by lazy{android.os.Handler(android.os.Looper.getMainLooper())}
-    val holds=SendHolds({r,ms->handler.postDelayed(r,ms)},{handler.removeCallbacks(it)})
-    fun sendSoon(context:Context,id:String){holds.hold(id,UNDO_MS){send(context,it)}}
-    fun undo(context:Context,id:String){if(holds.undo(id))TalkStore(context).remove(id)}
-    fun flush(context:Context){holds.flush{send(context,it)}}
     private val network=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     fun send(context:Context,id:String) {
         val request=OneTimeWorkRequestBuilder<TalkSendWorker>().setInputData(workDataOf("id" to id)).setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).addTag(TAG).build()
         WorkManager.getInstance(context).enqueueUniqueWork("bunnytalk-send-$id",ExistingWorkPolicy.KEEP,request)
     }
-    fun resume(context:Context){val store=TalkStore(context);if(store.identity()!=null)store.ids().filterNot(store::failed).filterNot(holds::isHeld).forEach{send(context,it)}}
+    fun resume(context:Context){val store=TalkStore(context);if(store.identity()!=null)store.ids().filterNot(store::failed).forEach{send(context,it)}}
     fun push(context:Context){
         if(TalkStore(context).identity()==null)return
         val request=OneTimeWorkRequestBuilder<TalkPushWorker>().setConstraints(network)

@@ -1,0 +1,98 @@
+package com.bunnyos.volume
+
+import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * One volume for everything the Friend says or plays. Voice replies, walkie messages and music all
+ * use the media stream, so this sets that stream and nothing else: alarms and the ringer are never
+ * touched, and Do Not Disturb is left alone.
+ */
+object Volume {
+    private const val PREFS = "bunnyos_volume"
+    private const val KEY = "level"
+    /** How long the speaker indicator stays up. */
+    const val SHOW_MS = 1500L
+    /** The crown keeps owning volume this long after a sound ends, so a turn does not jump pages. */
+    private const val HOLD_MS = 2500L
+
+    var level by mutableIntStateOf(VolumeLogic.DEFAULT_LEVEL)
+        private set
+    /** Bumped on every change that should show the indicator. */
+    var shown by mutableLongStateOf(0L)
+        private set
+
+    /** True while the Volume page itself is showing: it draws the level, so the pop-up stays away. */
+    var onPage by mutableStateOf(false)
+
+    private var app: Context? = null
+    private var store: VolumeStore? = null
+    private var lastChangeAt = 0L
+    private var tone: ToneGenerator? = null
+
+    private fun audio() = app?.getSystemService(AudioManager::class.java)
+
+    /** Start-up: apply the remembered level, or adopt the current one (held under the cap) on first run. */
+    fun init(context: Context) {
+        val ctx = context.applicationContext
+        app = ctx
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        store = VolumeStore(object : VolumeKeep {
+            override fun get() = if (prefs.contains(KEY)) prefs.getInt(KEY, VolumeLogic.DEFAULT_LEVEL) else null
+            override fun put(level: Int) { prefs.edit().putInt(KEY, level).apply() }
+        })
+        val am = audio() ?: return
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        level = store?.saved() ?: VolumeLogic.levelFor(am.getStreamVolume(AudioManager.STREAM_MUSIC), max)
+        enforce()
+    }
+
+    /** Puts the media stream back on the remembered level when something else moved it past the cap. */
+    fun enforce() {
+        val am = audio() ?: return
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (VolumeLogic.overCap(am.getStreamVolume(AudioManager.STREAM_MUSIC), max)) write(am, max)
+    }
+
+    private fun write(am: AudioManager, max: Int) {
+        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, VolumeLogic.indexFor(level, max), 0) }
+    }
+
+    /** Sets a level (1..5), remembers it and shows the indicator. */
+    fun set(newLevel: Int, test: Boolean = false) {
+        val am = audio() ?: return
+        level = store?.save(newLevel) ?: VolumeLogic.clamp(newLevel)
+        write(am, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+        lastChangeAt = SystemClock.uptimeMillis()
+        shown = lastChangeAt
+        if (test) tick()
+    }
+
+    fun step(dir: Int, test: Boolean = false) = set(VolumeLogic.step(level, dir), test)
+
+    /** Music's own slider: 0..1 of the allowed range, kept under the cap. */
+    fun setFraction(f: Float) = set(Math.round(f.coerceIn(0f, 1f) * VolumeLogic.STEPS))
+
+    fun fraction(): Float = level.toFloat() / VolumeLogic.STEPS
+
+    /** True when the crown should change the volume: a sound is playing, or one just changed it. */
+    fun crownOwns(): Boolean {
+        val am = audio() ?: return false
+        return am.isMusicActive || SystemClock.uptimeMillis() - lastChangeAt < HOLD_MS
+    }
+
+    /** A short tick on the media stream so the child hears the new volume. */
+    private fun tick() {
+        runCatching {
+            val t = tone ?: ToneGenerator(AudioManager.STREAM_MUSIC, 100).also { tone = it }
+            t.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+        }
+    }
+}

@@ -101,19 +101,12 @@ private fun DrawScope.micGlyph(c: Offset, r: Float, color: Color) {
     drawLine(color, c + Offset(-r * .2f, r * .66f), c + Offset(r * .2f, r * .66f), r * .11f, StrokeCap.Round)
 }
 
-/** A curved undo arrow: three quarters of a circle running clockwise, the head at its upper-left start. */
-private fun DrawScope.undoGlyph(c: Offset, r: Float, color: Color) {
-    val R = r * .5f; val w = r * .13f
-    drawArc(color, 225f, 270f, false, c - Offset(R, R), Size(R * 2, R * 2), style = Stroke(w, cap = StrokeCap.Round))
-    val a = 225f * PI.toFloat() / 180f
-    val tip = c + Offset(cos(a) * R, sin(a) * R)
-    val back = Offset(-sin(a), cos(a)) * -1f // the way the arc was travelling, reversed: pointing on past the tip
-    val len = r * .32f
-    for (s in listOf(-1f, 1f)) {
-        val b = PI.toFloat() * .19f * s
-        val dir = Offset(-(back.x * cos(b) - back.y * sin(b)), -(back.x * sin(b) + back.y * cos(b)))
-        drawLine(color, tip, tip + dir * len, w, StrokeCap.Round)
-    }
+/** A plain tick: the note is on its way. */
+private fun DrawScope.tickGlyph(c: Offset, r: Float, color: Color) {
+    val w = r * .17f
+    val a = c + Offset(-r * .5f, r * .02f); val b = c + Offset(-r * .13f, r * .38f); val e = c + Offset(r * .52f, -r * .36f)
+    drawLine(color, a, b, w, StrokeCap.Round)
+    drawLine(color, b, e, w, StrokeCap.Round)
 }
 
 /** A solid cream speech bubble with a smile cut out in the button's orange: "say hi to family". Uses the 32 x 30 grid of [msgBubble]. */
@@ -163,10 +156,7 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
             if (grow > .01f) {
                 val ink = Color(0xFFFFF7EC).copy(alpha = grow.coerceIn(0f, 1f))
                 if (sending) {
-                    val ringR = circleR + d * .035f
-                    val left = (1f - ui.sentAgo / 5f).coerceIn(0f, 1f)
-                    drawArc(toyOrange, -90f, 360f * left, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .008f, cap = StrokeCap.Round))
-                    undoGlyph(c, d * .2f * grow, ink)
+                    tickGlyph(c, d * .2f * grow, ink)
                 } else drawIntoCanvas { micGlyph(c, d * .2f * grow, ink) }
             }
         }

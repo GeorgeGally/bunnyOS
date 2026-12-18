@@ -135,6 +135,8 @@ private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
     }
 }.getOrDefault(emptyList())
 private fun name(id:String)=when(id){"parent-a"->"Dad";"parent-b"->"Mum";else->"You"}
+private const val SENT_MS=1800L
+
 @Composable
 internal fun TalkPage(ctx:PageContext){
     val activity=LocalActivity.current as ComponentActivity
@@ -162,7 +164,7 @@ internal fun TalkPage(ctx:PageContext){
     var leftSec by remember{mutableIntStateOf(0)}
     var recording by remember{mutableStateOf(false)}
     var holdMode by remember{mutableStateOf(false)}
-    var undoId by remember{mutableStateOf<String?>(null)}
+    var sentId by remember{mutableStateOf<String?>(null)}
     var slideAway by remember{mutableStateOf(false)}
     var elapsed by remember{mutableIntStateOf(0)}
     var busy by remember{mutableStateOf(false)}
@@ -220,7 +222,7 @@ internal fun TalkPage(ctx:PageContext){
         scope.launch{
             try{
                 val id=withContext(Dispatchers.IO){store.save(bytes,to)}
-                TalkJobs.sendSoon(context,id);pending=store.ids().size;undoId=id;sentAt=SystemClock.elapsedRealtime();status=""
+                TalkJobs.send(context,id);pending=store.ids().size;sentId=id;sentAt=SystemClock.elapsedRealtime();status=""
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             }catch(_:Exception){status="Could not save note"}
         }
@@ -244,7 +246,7 @@ internal fun TalkPage(ctx:PageContext){
     LaunchedEffect(recording){
         if(recording){val start=SystemClock.elapsedRealtime();while(recording){elapsed=((SystemClock.elapsedRealtime()-start)/1000).toInt();if(elapsed>=30){stopCapture(true);break};delay(200)}}
     }
-    LaunchedEffect(undoId){val id=undoId;if(id!=null){delay(TalkJobs.UNDO_MS);if(undoId==id)undoId=null}}
+    LaunchedEffect(sentId){val id=sentId;if(id!=null){delay(SENT_MS);if(sentId==id)sentId=null}}
     LaunchedEffect(available){
         if(available){TalkJobs.resume(context);TalkJobs.push(context);refresh()}else cancel()
     }
@@ -288,7 +290,7 @@ internal fun TalkPage(ctx:PageContext){
     }
     DisposableEffect(activity){
         val observer=LifecycleEventObserver{_,event->
-            when(event){Lifecycle.Event.ON_RESUME->resumed=true;Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP->{resumed=false;cancel();undoId=null;TalkJobs.flush(context)};else->{}}
+            when(event){Lifecycle.Event.ON_RESUME->resumed=true;Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP->{resumed=false;cancel();sentId=null};else->{}}
         }
         activity.lifecycle.addObserver(observer);onDispose{activity.lifecycle.removeObserver(observer);audio.cancel()}
     }
@@ -346,7 +348,7 @@ internal fun TalkPage(ctx:PageContext){
     val unread=oldestUnread(notes)
     val unreadCount=notes.count{it.sender!="child"&&!it.listened}
     val demo by produceState<String?>(null){if(BuildConfig.DEBUG)while(true){value=runCatching{File(context.filesDir,"talk-demo").readText().trim()}.getOrNull();delay(400)}}
-    val animate=available&&(recording||undoId!=null||unread!=null||playingId!=null)||demo!=null
+    val animate=available&&(recording||sentId!=null||unread!=null||playingId!=null)||demo!=null
     LaunchedEffect(animate){while(animate){withFrameNanos{t=it/1e9f}}}
     LaunchedEffect(recording,playingId!=null,paused,available){levels=emptyList();while(available&&(recording||(playingId!=null&&!paused))){val v=if(recording)audio.level() else Grille.playbackLevel(SystemClock.elapsedRealtime()/1000f)*envAt(playingId,progress);levels=(levels+v).takeLast(30)
         val pid=playingId;val c=if(pid!=null)audio.clock() else null
@@ -417,7 +419,7 @@ internal fun TalkPage(ctx:PageContext){
     }
     // BunnyTalk refused the old pairing: go straight to a fresh code, once each time the page comes up
     LaunchedEffect(available,identity?.id){if(available&&identity==null&&TalkApi.configured()&&withContext(Dispatchers.IO){store.needsRepair()})pair()}
-    val sentAgo=if(undoId!=null)((SystemClock.elapsedRealtime()-sentAt)/1000f).coerceAtLeast(0f) else -1f
+    val sentAgo=if(sentId!=null)((SystemClock.elapsedRealtime()-sentAt)/1000f).coerceAtLeast(0f) else -1f
     val problem=listOf("Offline","Could not","unavailable","not allowed","Unable","Ask a parent","Too many","Try again","not sent").any{status.contains(it)}
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;challenge!=null->TalkMode.CODE;identity==null->TalkMode.PAIR;inbox->TalkMode.INBOX;else->TalkMode.HOME},
@@ -425,7 +427,6 @@ internal fun TalkPage(ctx:PageContext){
         unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
-        undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},
         playUnread={playQueue(TalkQueue.unread(notes))},openInbox={inbox=true;refresh()},closeInbox={inbox=false;stopQueue()},
         discardFailed={store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Discarded"},
         pair=::pair,

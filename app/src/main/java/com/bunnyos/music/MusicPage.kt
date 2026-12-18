@@ -45,16 +45,9 @@ object MusicWorld {
         val app = context.applicationContext
         this.context = app
         MusicType.load(app)
-        val audio = app.getSystemService(AudioManager::class.java)
-        scene.readVolume = {
-            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
-        }
-        scene.writeVolume = { f ->
-            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(f * max), 0) }
-                .onFailure { Log.w(TAG, "volume refused", it) }
-        }
+        // the one app volume, held under the child cap
+        scene.readVolume = { com.bunnyos.volume.Volume.fraction() }
+        scene.writeVolume = { f -> com.bunnyos.volume.Volume.setFraction(f) }
         scene.onSwitch = { switchMode() }
         SongSync.load(app)
         scene.note = { SongSync.status.let { s -> if (s.syncing) "Getting songs  ${s.done + 1} of ${s.total}" else if (s.fresh > 0) (if (s.fresh == 1) "1 new song" else "${s.fresh} new songs") else "" } }

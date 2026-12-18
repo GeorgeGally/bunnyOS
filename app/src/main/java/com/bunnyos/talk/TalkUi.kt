@@ -81,7 +81,7 @@ internal data class TalkUi(
     val away: Boolean = false,
     val levels: List<Float> = emptyList(),
     val elapsed: Float = 0f,
-    /** Seconds since the last note was sent, or -1 when none is in its undo window. */
+    /** Seconds since the last note was sent, or -1 when none was sent just now. */
     val sentAgo: Float = -1f,
     val pending: Int = 0,
     val failed: Int = 0,
@@ -107,7 +107,6 @@ internal data class TalkUi(
 )
 
 internal class TalkActions(
-    val undo: () -> Unit = {},
     val playUnread: () -> Unit = {}, val openInbox: () -> Unit = {}, val closeInbox: () -> Unit = {},
     val discardFailed: () -> Unit = {}, val pair: () -> Unit = {}, val cancelPair: () -> Unit = {},
     val playNote: (TalkNote) -> Unit = {}, val askDelete: (TalkNote) -> Unit = {}, val confirmDelete: (TalkNote) -> Unit = {},
@@ -247,9 +246,7 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
                 Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
                 val slot = maxOf(48.dp, s * .14f)
                 val bottom = place(.5f, .87f, slot)
-                if (ui.sentAgo >= 0f && !ui.recording) {
-                    Box(place(.5f, .5f, area).size(area).semantics { contentDescription = "Undo send" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.undo))
-                } else if (!ui.recording) {
+                if (ui.sentAgo < 0f && !ui.recording) {
                     if (ui.failed > 0) ToyButton(bottom.size(slot), "Discard unsent notes", a.discardFailed) { drawCircle(toyOrange, .36f); drawLine(Color.White, Offset(0f, -.18f), Offset(0f, .05f), .12f, StrokeCap.Round); drawCircle(Color.White, .065f, Offset(0f, .2f)) }
                 }
             }
@@ -267,7 +264,7 @@ internal fun demoUi(name: String, t: Float): TalkUi {
         "inbox-empty" -> TalkUi(mode = TalkMode.INBOX)
         "recording" -> TalkUi(recording = true, levels = wave, elapsed = 7f)
         "away" -> TalkUi(recording = true, away = true, levels = wave, elapsed = 3f, status = "Release to cancel")
-        "sent" -> TalkUi(sentAgo = 1.4f + (t % 3f), hasNotes = true)
+        "sent" -> TalkUi(sentAgo = 1.1f + (t % .6f), hasNotes = true)
         "sent-pulse" -> TalkUi(sentAgo = .5f, hasNotes = true)
         "read-notes" -> TalkUi(hasNotes = true)
         "incoming" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, hasNotes = true)
