@@ -400,6 +400,10 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("hop")?.let { com.bunnyos.game.HopWorld.debugStage(it) }
         intent.getStringExtra("maze")?.let { com.bunnyos.game.MazeWorld.debugStage(it) }
         if (intent.getBooleanExtra("drawdemo", false)) com.bunnyos.location.DrawWorld.demoHeart()
+        // steps staging: "steps" = today's count; "wear" = "HAT:FLOWER_CROWN" etc. on the Friend; "picker" = open the Friend's editor on a ring
+        if (intent.hasExtra("steps")) com.bunnyos.steps.StepHistoryStore.get(this).debugSet(intent.getLongExtra("steps", 0))
+        intent.getStringExtra("wear")?.let { com.bunnyos.friends.FriendHome.debugWear(applicationContext, it) }
+        intent.getStringExtra("picker")?.let { com.bunnyos.friends.FriendHome.debugPicker(it) }
         if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
         if (intent.hasExtra("volume")) com.bunnyos.volume.Volume.set(intent.getIntExtra("volume", 4))
         if (intent.hasExtra("page")) {

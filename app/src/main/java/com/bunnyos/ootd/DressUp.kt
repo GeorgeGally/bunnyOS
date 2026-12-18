@@ -35,7 +35,8 @@ sealed interface Screen {
     data object Colours : Screen
     data object Name : Screen
     data object Closet : Screen
-    data class Look(val outfit: Outfit, val backdrop: Int, val saved: Saved? = null) : Screen
+    /** [locked]: a step reward not yet earned; it can be looked at through its tile only, not opened. */
+    data class Look(val outfit: Outfit, val backdrop: Int, val saved: Saved? = null, val locked: com.bunnyos.steps.Reward? = null) : Screen
 
     /** One step out: the screen behind this one, or null when the next step leaves the dress-up. */
     fun behind(): Screen? = when (this) {

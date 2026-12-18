@@ -35,8 +35,8 @@ class FriendsTest {
                 assertEquals(if (category.removable) initial else changed, repeated)
             }
         }
-        for (category in listOf(Picker.EXTRA, Picker.HAT, Picker.GLASSES)) {
-            assertEquals(Hat.entries.size - 1, category.ringIndices.count())
+        for ((category, size) in listOf(Picker.EXTRA to Accessory.entries.size, Picker.HAT to Hat.entries.size, Picker.GLASSES to Glasses.entries.size)) {
+            assertEquals(size - 1, category.ringIndices.count())
             assertFalse(0 in category.ringIndices)
         }
     }
@@ -59,7 +59,8 @@ class FriendsTest {
         val cat = dressed.step(Picker.FRIEND, 2)
         assertEquals(Look(Animal.CAT, FUR, Accessory.NONE), cat.look)
         val prefs = mutableMapOf<String, String>()
-        cat.step(Picker.HAT, -1).save { key, value -> prefs[key] = value }
+        // with no step rewards earned, the crown goes back past them to the last free hat
+        cat.step(Picker.HAT, -1, emptySet()).save { key, value -> prefs[key] = value }
         val restored = Wardrobe.load(prefs::get)
         assertEquals(Look(Animal.CAT, FUR, hat = Hat.TOP_HAT), restored.look)
         assertEquals(dressed.look, restored.step(Picker.FRIEND, -2).look)
@@ -157,7 +158,9 @@ class FriendsTest {
             // Pitch can move a hat tip by a pixel or two. The head and feet stay fixed.
             assertEquals("Height of $look", hairline.toDouble(), top().toDouble(), 2.0)
             val expected = if (look.accessory == Accessory.HEADPHONES) headphoneWidth else faceWidth
-            assertEquals("Head width of $look", expected, widthAt(size / 3))
+            // the balloon floats beside the head on its string, so it widens that row without moving the head
+            if (look.accessory == Accessory.BALLOON) assertTrue("Head width of $look", widthAt(size / 3) > faceWidth)
+            else assertEquals("Head width of $look", expected, widthAt(size / 3))
             assertEquals("Foot position of $look", footprint, feet())
         }
     }

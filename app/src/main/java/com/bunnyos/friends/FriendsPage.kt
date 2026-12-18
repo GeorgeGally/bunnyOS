@@ -50,6 +50,8 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit, onFriendTap: () -
     var picker by FriendHome::picker
     val look = wardrobe.look
     val view = LocalView.current
+    val unlocked = com.bunnyos.steps.rememberUnlocked()
+    val latestUnlocked by rememberUpdatedState(unlocked)
 
     fun select(next: Wardrobe) {
         if (next == FriendStore.get(context)) return
@@ -68,7 +70,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit, onFriendTap: () -
             picker = category
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             if (category == Picker.COLOR) chooseColour(context, latest.selected(category) + dir)
-            else select(latest.step(category, dir))
+            else select(latest.step(category, dir, latestUnlocked))
         }
         onDispose { if (active) FriendsNav.step = null }
     }
@@ -140,9 +142,9 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit, onFriendTap: () -
                     ) { symbol(option) }
                 }
             } else {
-                ChoiceRing(diameter, category, wardrobe, active) { index ->
+                ChoiceRing(diameter, category, wardrobe, active, unlocked) { index ->
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    if (category == Picker.COLOR) chooseColour(context, index) else select(wardrobe.tap(category, index))
+                    if (category == Picker.COLOR) chooseColour(context, index) else select(wardrobe.tap(category, index, unlocked))
                 }
                 ToyButton(
                     Modifier.offset(y = diameter * .379f).size(diameter * .2f),

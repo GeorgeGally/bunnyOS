@@ -16,6 +16,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -27,6 +29,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.bunnyos.steps.Reward
+import com.bunnyos.steps.drawNeed
+import com.bunnyos.steps.drawPadlock
+import com.bunnyos.steps.rememberCountPaint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -57,7 +63,8 @@ private val icons = mapOf(
 )
 
 @Composable
-internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active: Boolean, choose: (Int) -> Unit) {
+internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active: Boolean, unlocked: Set<Reward>, choose: (Int) -> Unit) {
+    val countPaint = rememberCountPaint()
     val fur = Accent.base and 0xFFFFFF
     val previews = if (picker == Picker.FRIEND) remember(fur) { Animal.entries.map { Icon(Look(it, fur, Accessory.NONE)) } } else icons[picker]
     LaunchedEffect(active, picker, fur) {
@@ -66,22 +73,26 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
 
     // Equally spaced slots clockwise from the back button at six o’clock.
     val radius = diameter * .402f
+    val indices = picker.ringIndices
+    // the rings that gained step rewards hold more than eleven: their buttons give a little so none overlap
+    val pitch = 2f * PI.toFloat() * .402f / (indices.count() + 1)
     val button = diameter * when (picker) {
         Picker.FRIEND -> .19f
         Picker.COLOR -> .125f
-        else -> .196f
+        else -> minOf(.196f, pitch * 1.12f)
     }
-    val indices = picker.ringIndices
     for ((slot, i) in indices.withIndex()) {
         val angle = PI.toFloat() * (2f * (slot + 1) / (indices.count() + 1) - 1f)
         val selected = wardrobe.selected(picker) == i
-        val label = when (picker) {
+        val reward = picker.reward(i)?.takeUnless { it in unlocked }
+        val name = when (picker) {
             Picker.FRIEND -> Animal.entries[i].label
             Picker.COLOR -> Accent.nameOf(Accent.choices[i])
             Picker.EXTRA -> Accessory.entries[i].label
             Picker.HAT -> Hat.entries[i].label
             Picker.GLASSES -> Glasses.entries[i].label
         }
+        val label = if (reward == null) name else "$name, locked. ${reward.need()}"
         val touch = remember { MutableInteractionSource() }
         val down by touch.collectIsPressedAsState()
         val scale by animateFloatAsState(if (down) .89f else if (selected) 1.06f else 1f, label = "Choice")
@@ -92,6 +103,7 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
                 if (selected) stateDescription = "Selected"
             }
             .clickable(touch, indication = null, role = Role.Button,
+                enabled = reward == null,
                 onClickLabel = if (selected && picker.removable) "Remove" else "Select") { choose(i) }) {
             val r = size.width * .381f * scale
             val shadow = center + Offset(.04f * r, .105f * r)
@@ -101,8 +113,14 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
                 drawCircle(plum, r * 1.12f)
                 drawCircle(Color.White, r * 1.015f)
             }
-            when (picker) {
-                Picker.COLOR -> swatch(Accent.choices[i], if (selected) r * .9f else r)
+            when {
+                picker == Picker.COLOR -> swatch(Accent.choices[i], if (selected) r * .9f else r)
+                reward != null -> {
+                    // not yet earned: the thing itself in grey, a padlock, and the badges it takes
+                    portrait(previews?.get(i)?.bitmap, r, false, locked = true)
+                    drawPadlock(center - Offset(0f, r * .3f), r * .74f, plum, Color.White)
+                    drawNeed(reward, center + Offset(0f, r * .5f), r * .5f, plum, countPaint)
+                }
                 else -> portrait(previews?.get(i)?.bitmap, r, picker == Picker.FRIEND)
             }
         }
@@ -121,12 +139,15 @@ private fun DrawScope.swatch(color: Int, r: Float) {
         Color(0x00ffffff), Color(0x42593254)), center - Offset(.32f * r, .42f * r), 1.54f * r), r)
 }
 
-private fun DrawScope.portrait(icon: ImageBitmap?, r: Float, face: Boolean) {
+private val grey = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+
+private fun DrawScope.portrait(icon: ImageBitmap?, r: Float, face: Boolean, locked: Boolean = false) {
     drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xfffff9f3), Color(0xfff5e3df)),
         center - Offset(r * .34f, r * .42f), r * 1.6f), r)
     if (icon != null) {
         val side = (r * (if (face) 1.66f else 1.56f)).roundToInt()
         val offset = ((size.width - side) / 2f).roundToInt()
-        drawImage(icon, dstOffset = IntOffset(offset, offset), dstSize = IntSize(side, side))
+        drawImage(icon, dstOffset = IntOffset(offset, offset), dstSize = IntSize(side, side),
+            alpha = if (locked) .3f else 1f, colorFilter = if (locked) grey else null)
     }
 }

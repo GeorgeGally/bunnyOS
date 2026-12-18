@@ -36,7 +36,7 @@ internal class FriendEffects(private val app: Context) {
         is LocalEffect.SetTimer -> startTimer(effect)
         is LocalEffect.SetAlarm -> addAlarm(effect)
         is LocalEffect.CancelAlarm -> cancelAlarm(effect)
-        is LocalEffect.Dress -> { dress(effect); null }
+        is LocalEffect.Dress -> dress(effect)
         LocalEffect.CancelTimer -> { Chrono.resetTimer(app); Chrono.dismiss(); null }
         is LocalEffect.PlaySong -> MusicWorld.play(effect.id)
         is LocalEffect.Music -> music(effect.command)
@@ -113,20 +113,30 @@ internal class FriendEffects(private val app: Context) {
         return "I could not set that one. Ask a grown-up to let alarms ring."
     }
 
-    private fun dress(effect: LocalEffect.Dress) {
+    /** A step reward that is still locked is not put on; the Friend says how it is earned instead. */
+    private fun dress(effect: LocalEffect.Dress): String? {
         val wardrobe = FriendStore.get(app)
         val look = wardrobe.look
         val none = effect.item == "NONE"
+        val reward = when (effect.slot) {
+            DressSlot.HAT -> Hat.entries.find { it.name == effect.item }?.reward
+            DressSlot.GLASSES -> Glasses.entries.find { it.name == effect.item }?.reward
+            DressSlot.ACCESSORY -> Accessory.entries.find { it.name == effect.item }?.reward
+        }
+        val badges = com.bunnyos.steps.StepHistoryStore.get(app).badges.value
+        if (reward != null && !reward.unlocked(com.bunnyos.steps.BadgeTally.of(badges))) return LOCKED_LINE
         val next = when (effect.slot) {
             DressSlot.HAT -> look.copy(hat = if (none) Hat.NONE else Hat.valueOf(effect.item))
             DressSlot.GLASSES -> look.copy(glasses = if (none) Glasses.NONE else Glasses.valueOf(effect.item))
             DressSlot.ACCESSORY -> look.copy(accessory = if (none) Accessory.NONE else Accessory.valueOf(effect.item))
         }
         FriendStore.set(app, wardrobe.wearing(next))
+        return null
     }
 
     private companion object {
         const val TAG = "FriendEffects"
+        const val LOCKED_LINE = "That one is a step prize! Keep walking and we will unlock it together!"
         const val MAX_CLOCK_TIMER_SECONDS = 99 * 60
     }
 }

@@ -62,7 +62,6 @@ import kotlin.math.abs
 private val ink = Color(ClockPalette.INK)
 private val accent get() = Color(ClockPalette.ORANGE)
 private const val permission = Manifest.permission.ACTIVITY_RECOGNITION
-private const val goal = 5000
 
 @Composable
 internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
@@ -74,7 +73,21 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
     var allowed by remember { mutableStateOf(hasPermission()) }
     var requested by rememberSaveable { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    val history by remember { StepHistoryStore.get(context) }.history.collectAsState()
+    val store = remember { StepHistoryStore.get(context) }
+    val history by store.history.collectAsState()
+    val badges by store.badges.collectAsState()
+    val goals by store.goals.collectAsState()
+    val celebrated by store.celebrated.collectAsState()
+    // the trainer greets every arrival, then makes way by itself (a tap hurries it); leaving the page brings it back
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (!active) started = false
+        else if (!started) { delay(com.bunnyos.alarms.SPLASH_MS); started = true }
+    }
+    // the parent may have changed the goals since the watch last asked
+    LaunchedEffect(active) {
+        if (active) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StepGoalSync.sync(context.applicationContext) }
+    }
     var today by remember { mutableStateOf(LocalDate.now()) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -111,8 +124,9 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
     val page = pager.currentPage.mod(3)
     SideEffect { if (active) onPage(page) }
     LaunchedEffect(active) { if (active) focus.requestFocus() }
+    Box(Modifier.fillMaxSize()) {
     VerticalPager(pager, Modifier.fillMaxSize().onRotaryScrollEvent {
-        if (!active || !allowed) return@onRotaryScrollEvent false
+        if (!active || !allowed || !started) return@onRotaryScrollEvent false
         rotary += it.verticalScrollPixels
         if (abs(rotary) >= 48f) {
             val next = (pager.targetPage + if (rotary > 0) 1 else -1).coerceIn(0, pager.pageCount - 1)
@@ -120,12 +134,13 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
             scope.launch { pager.animateScrollToPage(next) }
         }
         true
-    }.focusRequester(focus).focusable(active), userScrollEnabled = allowed) { virtual ->
+    }.focusRequester(focus).focusable(active), userScrollEnabled = allowed && started) { virtual ->
         val level = virtual.mod(3)
         if (level != 0 && allowed) {
             StepStatsPage(history, today, monthly = level == 2)
         } else {
-            TodaySteps(active && page == 0, allowed, failed, history[today]?.count) {
+            val row = remember(badges, history, goals, today) { prizeRow(badges, history, goals, today) }
+            TodaySteps(active && started && page == 0, allowed, failed, history[today]?.count, row) {
                 if (allowed) retry++
                 else if (requested && activity?.shouldShowRequestPermissionRationale(permission) == false) {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
@@ -136,10 +151,16 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
             }
         }
     }
+    // a reward the badges have just unlocked has its moment once, over the page
+    val pending = remember(badges, celebrated) { Reward.toCelebrate(BadgeTally.of(badges), celebrated) }
+    val next = pending.firstOrNull()
+    if (active && started && next != null) key(next) { UnlockCelebration(next) { store.markCelebrated(next) } }
+    if (!started) com.bunnyos.alarms.PageSplash("Steps", onSkip = { started = true }) { TrainerHero(it, running = active) }
+    }
 }
 
 @Composable
-private fun TodaySteps(active: Boolean, allowed: Boolean, failed: Boolean, count: Long?, onEnable: () -> Unit) {
+private fun TodaySteps(active: Boolean, allowed: Boolean, failed: Boolean, count: Long?, row: List<PrizeDay>, onEnable: () -> Unit) {
     val context = LocalContext.current
     val number = remember(java.util.Locale.getDefault()) { NumberFormat.getIntegerInstance() }
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
@@ -151,34 +172,24 @@ private fun TodaySteps(active: Boolean, allowed: Boolean, failed: Boolean, count
         Canvas(Modifier.size(dial)) {
             val d = size.minDimension
             drawIntoCanvas { clock.drawDial(it.nativeCanvas, d, 0f, 0f) }
-            displayCount?.let {
-                val inset = d * .032f
-                val arc = Size(d - 2 * inset, d - 2 * inset)
-                val stroke = Stroke(d * .014f, cap = StrokeCap.Round)
-                drawArc(ink.copy(alpha = .10f), 110f, 320f, false, Offset(inset, inset), arc, style = stroke)
-                val progress = (it.toFloat() / goal).coerceIn(0f, 1f)
-                if (progress > 0f) drawArc(accent, 110f, 320f * progress, false, Offset(inset, inset), arc, style = stroke)
-            }
-            val feet = Offset(d * .50f, d * .525f)
+            val feet = Offset(d * .50f, d * .405f)
             scale(1f, .16f, pivot = feet) {
                 drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .16f), Color.Transparent),
                     center = feet, radius = d * .103f), d * .103f, feet)
             }
         }
-        WalkingBunny(active, Modifier.offset(y = dial * .079f).size(dial * .463f))
+        WalkingBunny(active, Modifier.offset(y = dial * .035f).size(dial * .385f))
 
         if (displayCount != null) {
             val digits = displayCount.toString()
             val label = "${number.format(displayCount)} steps today"
-            Canvas(Modifier.offset(y = dial * .55f).fillMaxWidth().height(dial * .21f)
+            Canvas(Modifier.offset(y = dial * .425f).fillMaxWidth().height(dial * .18f)
                 .semantics { contentDescription = label }) {
-                drawStepNumber(clock, dial.toPx(), digits, .89f)
+                drawStepNumber(clock, dial.toPx(), digits, .7f)
             }
-            BasicText(if (displayCount >= goal) "Daily goal reached" else "of ${number.format(goal)} steps today",
-                Modifier.offset(y = dial * .785f),
-                style = TextStyle(color = ink, fontFamily = font, fontSize = unit * 11))
+            PrizeRow(row, active, Modifier.size(dial))
         } else {
-            Column(Modifier.offset(y = dial * .57f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.offset(y = dial * .5f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 BasicText(if (failed && allowed) "Steps unavailable" else "Steps today",
                     style = TextStyle(color = ink, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = unit * 20))
                 if (allowed && !failed) {

@@ -21,6 +21,20 @@ internal fun ToyParts.championGear(fur: Int) {
     medal(if (close) RED else ORANGE)
 }
 
+/** True when two colours are near enough that one would vanish on the other. */
+private fun near(a: Int, b: Int): Boolean {
+    fun gap(shift: Int) = abs(((a shr shift) and 255) - ((b shr shift) and 255))
+    return gap(16) + gap(8) + gap(0) < 150
+}
+
+/** The step reward headband: sea green, or navy on a Friend that is green already. */
+internal fun ToyParts.sportBand(fur: Int) {
+    if (near(fur, 0x23b8a5)) headband(0x30508a, 0x5a7fc4) else headband(0x23b8a5, 0x6fe0cf)
+}
+
+/** The step reward medal: the gold star on a blue ribbon, or a red one on a blue Friend. */
+internal fun ToyParts.starMedal(fur: Int) = medal(if (near(fur, 0x397ed7)) 0xe8334f else 0x397ed7)
+
 private fun ToyParts.headband(band: Int, lit: Int) {
     mesh.part = Part.HEAD
     // a soft ring on the forehead, a little lower at the back, open behind the ears

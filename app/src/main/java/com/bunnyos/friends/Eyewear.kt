@@ -11,8 +11,8 @@ private fun Glasses.rim(a: Float, side: Float): Rim {
     val u = cos(a)
     val v = sin(a)
     return when (this) {
-        Glasses.SQUARE, Glasses.GOGGLES -> {
-            val p = if (this == Glasses.SQUARE) .46f else .63f
+        Glasses.SQUARE, Glasses.GOGGLES, Glasses.THREE_D -> {
+            val p = if (this == Glasses.GOGGLES) .63f else .46f
             Rim(.275f * sign(u) * abs(u).pow(p), .212f * sign(v) * abs(v).pow(p))
         }
         Glasses.HEART -> Rim(.293f * v.pow(3), -.016f * (13f * u - 5f * cos(2 * a) - 2f * cos(3 * a) - cos(4 * a)) - .04f)
@@ -44,6 +44,7 @@ internal fun ToyParts.eyewear(style: Glasses, wolf: Boolean, icon: Boolean = fal
         Glasses.GOGGLES -> 0x155281
         Glasses.HEX -> 0xe85938
         Glasses.VISOR -> 0x5d4685
+        Glasses.THREE_D -> 0x3b2f55
     }
     val lens = when (style) {
         Glasses.SUNGLASSES -> 0x292649
@@ -53,8 +54,10 @@ internal fun ToyParts.eyewear(style: Glasses, wolf: Boolean, icon: Boolean = fal
         Glasses.VISOR -> 0x9275fa
         else -> null
     }
+    // paper 3D glasses: one red lens, one blue
+    fun lensOn(side: Float): Int? = if (style == Glasses.THREE_D) (if (side < 0f) 0xf0465a else 0x2fb8e8) else lens
     val wire = when {
-        style == Glasses.GOGGLES -> .058f
+        style == Glasses.GOGGLES || style == Glasses.THREE_D -> .058f
         icon -> .049f
         else -> .033f
     }
@@ -91,16 +94,17 @@ internal fun ToyParts.eyewear(style: Glasses, wolf: Boolean, icon: Boolean = fal
                 val tilt = atan2(before.x - after.x, after.y - before.y)
                 Bend(x + p.x, center + p.y, front - .19f * s * p.x, tilt)
             }
-            if (lens != null) {
+            val glass = lensOn(s)
+            if (glass != null) {
                 mesh.sweep(12, steps, castsShadow = false) { t, a, b ->
                     val outline = style.rim(atan2(b, a), s)
                     val r = sin(t * PI_F)
                     val dx = outline.x * r
                     val dy = outline.y * r
-                    Point(x + dx, center + dy, front - .19f * s * dx + .061f * cos(PI_F * t), lens)
+                    Point(x + dx, center + dy, front - .19f * s * dx + .061f * cos(PI_F * t), glass)
                 }
                 oval(x - .067f, center - .045f, front + .057f + s * .013f,
-                    .027f, .078f, .014f, mix(lens, 0xffffff, .59f), .638f)
+                    .027f, .078f, .014f, mix(glass, 0xffffff, .59f), .638f)
             }
         }
         if (!icon) {

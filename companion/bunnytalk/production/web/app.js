@@ -1,4 +1,5 @@
 import {initVoice} from '/voice.js';
+import {initSteps} from '/steps.js';
 import {initFacts} from '/facts.js';
 import {initFind} from '/find.js';
 import {initMusic} from '/music.js';
@@ -384,6 +385,7 @@ const scrollAt={home:0,settings:0};
 const friendVoice=initVoice({$,api,json,status});
 const gamesLimits=initGames({$,api,json,status,mk,ico});
 const specialDays=initOccasions({$,api,json,status,mk});
+const stepGoals=initSteps({$,api,json,status});
 const friendFacts=initFacts({$,api,json,status,mk,ico,armed});
 const musicPanel=initMusic({$,api,json,status,mk,ico});
 const findPanel=initFind({$,api,json,status,mk,face,ico,armed});
@@ -393,7 +395,7 @@ function showView(next,fromPop=false){
   scrollAt[view]=window.scrollY;view=next;
   $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';$('music-panel').hidden=next!=='music';$('facts-panel').hidden=next!=='facts';document.body.classList.toggle('wide',next==='chats');document.body.classList.toggle('broad',next==='facts');renderTabs();
   if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
-  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();void gamesLimits.show();void specialDays.show();}
+  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();void stepGoals.show();void gamesLimits.show();void specialDays.show();}
   if(next==='chats'){void showChats();}
   chatsPoll();
   if(next==='find')findPanel.show();else findPanel.hide();

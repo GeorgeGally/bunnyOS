@@ -22,6 +22,29 @@ internal fun ToyParts.hat(style: Hat) {
 
     when (style) {
         Hat.NONE -> Unit
+        Hat.SPORT_BAND -> Unit // drawn by the model: it takes the Friend's own colour into account
+        Hat.FLOWER_CROWN -> {
+            // a green vine round the crown of the head with seven little flowers on it
+            val y = -.735f
+            val vine = 0x4fae6a
+            mesh.sweep(40, 12, castsShadow = false) { t, a, b ->
+                val phi = t * 2f * PI_F
+                Point((.47f + .035f * b) * sin(phi), y + .035f * a + .02f * cos(phi), .2f + (.43f + .035f * b) * cos(phi), vine)
+            }
+            val petals = listOf(0xff8fb3, 0xfff8e9, 0xc9a4ff, 0xffd166)
+            for (i in 0 until 7) {
+                val phi = (i - 3) * .62f
+                val fx = .5f * sin(phi)
+                val fz = .2f + .46f * cos(phi)
+                val fy = y - .03f + .02f * cos(phi)
+                val r = if (i % 2 == 0) .1f else .085f
+                for (p in 0 until 5) {
+                    val a = p * 2f * PI_F / 5f
+                    oval(fx + r * sin(a) * cos(phi), fy - r * cos(a), fz - r * sin(a) * sin(phi), r * .62f, r * .62f, r * .5f, petals[i % petals.size], rings = 8)
+                }
+                oval(fx + .03f * sin(phi), fy, fz + .03f * cos(phi), r * .5f, r * .5f, r * .5f, GOLD, rings = 8)
+            }
+        }
         Hat.BEANIE -> {
             oval(-.073f, -.749f, .022f, .524f, .317f, .49f, 0x8c573c, -.13f, 20)
             oval(-.053f, -.691f, .048f, .618f, .153f, .564f, 0x72412e, -.104f, 20)

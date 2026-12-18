@@ -1,5 +1,7 @@
 package com.bunnyos.ootd
 
+import com.bunnyos.steps.Reward
+
 /** One item on the figure: which item, its two colours and its pattern (-1 = plain). */
 data class Worn(val id: String, val main: Int, val trim: Int, val pattern: Int)
 
@@ -155,6 +157,48 @@ class Wardrobe(val m: Manifest) {
             look("Nori", "long", 9, 1, "wide",
                 p("top_hoodie_01", sw[1], sw[2]), p("dress_pinafore_01", sw[3], sw[0]), p("bottom_skirt_pleat_01"),
                 p("shoes_boots_chunky_01", sw[0], sw[1]), p("glasses_square_01")),
+        )
+    }
+
+    /**
+     * Five more characters, each a prize for step badges ([Reward]): a sporty one first, an all-gold one last.
+     * They are built from the closet's own pieces in colours and patterns the swatches do not offer.
+     */
+    fun rewardLooks(): List<Pair<Reward, Outfit>> {
+        class Piece(val id: String, val main: Int? = null, val trim: Int? = null, val pattern: Int = -1)
+        fun look(name: String, hair: String, hairColour: Int, skin: Int, face: String, vararg parts: Piece) =
+            Outfit(name, hair, m.hairColours[hairColour], skin, face, parts.associate { p ->
+                val item = m.item(p.id)
+                item.slot to Worn(p.id, p.main ?: item.main, p.trim ?: item.trim, if (item.patternable) p.pattern else -1)
+            })
+        fun c(rgb: Int) = 0xFF000000.toInt() or rgb
+        val stripes = m.patterns.indexOf("stripes")
+        val dots = m.patterns.indexOf("dots")
+        val hearts = m.patterns.indexOf("hearts")
+        val flowers = m.patterns.indexOf("flowers")
+        val white = c(0xFFFDF6)
+        val navy = c(0x2B3A67)
+        return listOf(
+            Reward.SKYE to look("Skye", "long", 8, 1, "wide",
+                Piece("top_tee_01", c(0x7CC6F2), white, stripes), Piece("bottom_trousers_wide_01", navy, white),
+                Piece("shoes_sneakers_01", c(0xFFD84D), white), Piece("hat_cap_01", c(0x7CC6F2), white)),
+            Reward.JUNO to look("Juno", "braids", 7, 2, "dot",
+                Piece("top_hoodie_01", c(0xC3A6F2), c(0x58C7B5), dots), Piece("bottom_skirt_pleat_01", c(0x58C7B5), white),
+                Piece("socks_striped_knee_01", c(0xC3A6F2), white), Piece("shoes_sneakers_01", c(0xFF7FB0), white),
+                Piece("bag_bucket_01", c(0x58C7B5), c(0xC3A6F2))),
+            Reward.PEPPER to look("Pepper", "bob", 4, 0, "sleepy",
+                Piece("top_tee_01", white, c(0xE5484D)), Piece("dress_pinafore_01", c(0xE5484D), white, hearts),
+                Piece("bottom_skirt_pleat_01", c(0xE5484D)), Piece("shoes_boots_chunky_01", c(0x3B2A2A), c(0xE5484D)),
+                Piece("glasses_round_01", c(0x3B2A2A)), Piece("clip_flower_01", c(0xE5484D), c(0xFFD84D))),
+            Reward.COMET to look("Comet", "long", 6, 1, "wide",
+                Piece("top_hoodie_01", navy, c(0xFFD84D), dots), Piece("bottom_trousers_wide_01", c(0x3FB1AA), navy, stripes),
+                Piece("shoes_boots_chunky_01", c(0xFFD84D), navy), Piece("glasses_square_01", c(0xFFD84D)),
+                Piece("hat_cap_01", navy, c(0xFFD84D))),
+            Reward.GOLDIE to look("Goldie", "braids", 3, 0, "dot",
+                Piece("top_tee_01", white, c(0xF2B01E)), Piece("outer_cardigan_01", c(0xF7C948), white, flowers),
+                Piece("bottom_skirt_pleat_01", c(0xF2B01E), white, stripes), Piece("shoes_boots_chunky_01", c(0xF7C948), white),
+                Piece("earrings_hoop_01", c(0xF2B01E)), Piece("bag_bucket_01", c(0xF7C948), white),
+                Piece("clip_flower_01", c(0xF7C948), white)),
         )
     }
 

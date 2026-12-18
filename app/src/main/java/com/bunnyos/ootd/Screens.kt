@@ -51,6 +51,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bunnyos.steps.drawNeed
+import com.bunnyos.steps.drawPadlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
@@ -232,10 +234,15 @@ fun NameScreen(st: DressUpState, family: FontFamily) {
 }
 
 
-/** Newest saved outfits first, plus eight studio characters that don't use any closet space. */
+/**
+ * Newest saved outfits first, then the five step rewards (greyed with a padlock and the badges they take
+ * until they are earned), then eight studio characters. Neither group uses any closet space.
+ */
 @Composable
 fun ClosetScreen(st: DressUpState) {
     val examples = remember { st.wardrobe.studioLooks() }
+    val rewards = remember { st.wardrobe.rewardLooks() }
+    val unlocked = com.bunnyos.steps.rememberUnlocked()
     BoxWithConstraints(Modifier.fillMaxSize().background(Pal.stage)) {
         val s = minOf(maxWidth, maxHeight)
         LazyVerticalGrid(
@@ -248,6 +255,10 @@ fun ClosetScreen(st: DressUpState) {
             items(st.closet, key = { it.id }) { saved ->
                 LookTile(st, Screen.Look(saved.outfit, saved.backdrop, saved))
             }
+            items(rewards.size) { i ->
+                val (reward, look) = rewards[i]
+                LookTile(st, Screen.Look(look, (i + 2) % Pal.backdrops.size, locked = reward.takeUnless { it in unlocked }))
+            }
             items(examples.size) { i ->
                 LookTile(st, Screen.Look(examples[i], (i + 5) % Pal.backdrops.size))
             }
@@ -259,8 +270,13 @@ fun ClosetScreen(st: DressUpState) {
     }
 }
 
+private val greyed = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+    androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+
 @Composable
 private fun LookTile(st: DressUpState, look: Screen.Look) {
+    val locked = look.locked
+    val count = com.bunnyos.steps.rememberCountPaint()
     val thumb by produceState<ImageBitmap?>(null, look) {
         value = withContext(Dispatchers.Default) {
             // Rebuild visible tiles from the saved styling so artwork revisions also reach old looks.
@@ -270,11 +286,26 @@ private fun LookTile(st: DressUpState, look: Screen.Look) {
     }
     Box(
         Modifier.fillMaxWidth().aspectRatio(.75f).clip(RoundedCornerShape(18.dp))
-            .background(Pal.backdrops[look.backdrop % Pal.backdrops.size])
-            .semantics { contentDescription = if (look.saved == null) "studio outfit" else "saved outfit" }
-            .clickable(interactionSource = remember0(), indication = null) { st.go(look) },
+            .background(if (locked != null) Pal.buttonDim else Pal.backdrops[look.backdrop % Pal.backdrops.size])
+            .semantics {
+                contentDescription = when {
+                    locked != null -> "${locked.label}, locked. ${locked.need()}"
+                    look.saved == null -> "studio outfit"
+                    else -> "saved outfit"
+                }
+            }
+            .clickable(interactionSource = remember0(), indication = null, enabled = locked == null) { st.go(look) },
     ) {
-        thumb?.let { Image(it, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium) }
+        thumb?.let {
+            Image(it, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium,
+                alpha = if (locked != null) .32f else 1f, colorFilter = if (locked != null) greyed else null)
+        }
+        if (locked != null) Canvas(Modifier.fillMaxSize()) {
+            // a padlock over the greyed figure, and the badges it takes underneath
+            val s = size.width
+            drawPadlock(Offset(s / 2f, size.height * .4f), s * .3f, Pal.ink.copy(alpha = .78f), Pal.buttonDim)
+            drawNeed(locked, Offset(s / 2f, size.height * .66f), s * .2f, Pal.ink.copy(alpha = .78f), count)
+        }
     }
 }
 

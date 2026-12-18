@@ -6,6 +6,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {icon,iconSvg,ICON_SIZES} from './icons.mjs';
 import {createVoiceSettings} from './voice.mjs';
+import {createStepGoals} from './steps.mjs';
 import {createFind} from './find.mjs';
 import {createTrack} from './track.mjs';
 import {createMusic} from './music.mjs';
@@ -21,7 +22,7 @@ const parent=m=>m!=='child';
 const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const web=fileURLToPath(new URL('./web/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/facts.js','facts.js'],['/find.js','find.js'],['/map.js','map.js'],['/track.js','track.js'],['/music.js','music.js'],['/games.js','games.js'],['/occasions.js','occasions.js'],['/manifest.webmanifest','manifest.webmanifest']]);
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/steps.js','steps.js'],['/facts.js','facts.js'],['/find.js','find.js'],['/map.js','map.js'],['/track.js','track.js'],['/music.js','music.js'],['/games.js','games.js'],['/occasions.js','occasions.js'],['/manifest.webmanifest','manifest.webmanifest']]);
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 export function validateSubscription(s){
   if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');
@@ -46,6 +47,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   function seal(value,aad,k=key){const nonce=randomBytes(12),c=createCipheriv('aes-256-gcm',k,nonce);c.setAAD(Buffer.from(aad));return Buffer.concat([nonce,c.update(value),c.final(),c.getAuthTag()]);}
   function open(value,aad,k=key){const b=Buffer.from(value),c=createDecipheriv('aes-256-gcm',k,b.subarray(0,12));c.setAAD(Buffer.from(aad));c.setAuthTag(b.subarray(-16));return Buffer.concat([c.update(b.subarray(12,-16)),c.final()]);}
   const voiceSettings=createVoiceSettings({q,voice});
+  const stepGoals=createStepGoals({q});
   let limit;
   const find=createFind({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,label});
   const track=createTrack({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),tell:find.tell,label,place:find.place,forget:find.forget});
@@ -161,6 +163,11 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(p==='/api/v1/voice'){
       if(method==='GET')return write(res,200,voiceSettings.read(m));
       if(method==='PUT'){if(!parent(m))throw err(403,'parent_only');limit('voice:'+d.id,30,60000);const f=voiceSettings.write(await json(req));if(f)throw err(f.status,f.code);return write(res,200,voiceSettings.read(m));}
+      throw err(405,'method_not_allowed');
+    }
+    if(p==='/api/v1/steps'){
+      if(method==='GET')return write(res,200,stepGoals.read());
+      if(method==='PUT'){if(!parent(m))throw err(403,'parent_only');limit('steps:'+d.id,30,60000);const f=stepGoals.write(await json(req));if(f)throw err(f.status,f.code);return write(res,200,stepGoals.read());}
       throw err(405,'method_not_allowed');
     }
     if(p.startsWith('/api/v1/friend-chats')){

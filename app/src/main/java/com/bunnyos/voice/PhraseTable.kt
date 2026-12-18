@@ -242,6 +242,8 @@ internal object PhraseTable {
         hat("WITCH", "a witch hat", "witch hat", "witchs hat"),
         hat("SAILOR", "a sailor hat", "sailor hat", "sailors hat"),
         hat("TOP_HAT", "a top hat", "top hat", "fancy hat"),
+        hat("SPORT_BAND", "a sports band", "sports band", "sport band", "sweatband", "headband"),
+        hat("FLOWER_CROWN", "a flower crown", "flower crown", "flower garland"),
         glasses("GLASSES", "round glasses", "round glasses", "glasses", "spectacles"),
         glasses("SQUARE", "square glasses", "square glasses"),
         glasses("HEART", "heart glasses", "heart glasses", "heart shaped glasses"),
@@ -253,6 +255,7 @@ internal object PhraseTable {
         glasses("GOGGLES", "goggles", "goggles", "swimming goggles"),
         glasses("HEX", "hexagon glasses", "hexagon glasses", "hexagonal glasses"),
         glasses("VISOR", "a visor", "visor"),
+        glasses("THREE_D", "three D glasses", "3d glasses", "three d glasses", "cinema glasses"),
         extra("BOW", "a bow", "bow", "ribbon", "hair bow"),
         extra("DAISY", "a daisy", "daisy", "flower"),
         extra("BELL", "a bell", "bell"),
@@ -264,6 +267,9 @@ internal object PhraseTable {
         extra("BOW_TIE", "a bow tie", "bow tie"),
         extra("CAMERA", "a camera", "camera"),
         extra("RAINBOW", "a rainbow", "rainbow"),
+        extra("STAR_MEDAL", "a star medal", "star medal", "medal", "gold medal"),
+        extra("BALLOON", "a balloon", "balloon", "red balloon"),
+        extra("HERO_CAPE", "a hero cape", "hero cape", "cape", "superhero cape", "super hero cape"),
     )
 
     /** "take off your hat": the whole slot. */

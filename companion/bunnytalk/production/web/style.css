@@ -334,6 +334,14 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(120px 
 
 .names{display:grid;gap:10px}.name-input{width:100%;min-height:52px;padding:0 18px;border:0;border-radius:26px;background:var(--bg);color:var(--ink);font:inherit;font-size:18px}
 .names[hidden]{display:none}
+.goals{display:grid;gap:10px}.goals .tile-title{margin-bottom:6px}
+.goal{display:flex;align-items:center;gap:14px;min-height:60px;padding:0 8px 0 16px;border-radius:30px;background:var(--bg);font-size:18px;font-weight:600}
+.medal{flex:none;width:26px;height:26px;border-radius:50%;background:var(--metal);box-shadow:inset 0 0 0 3px var(--rim),inset 0 6px 0 -2px rgba(255,255,255,.45)}
+.medal.bronze{--metal:#dd8e57;--rim:#a85c2c}.medal.silver{--metal:#cbd3dd;--rim:#8b96a6}.medal.gold{--metal:#f7bc2b;--rim:#c98510}
+.goal-input{flex:none;width:116px;min-height:44px;padding:0 8px;border:2px solid transparent;border-radius:22px;background:var(--panel);color:var(--ink);font:inherit;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center;outline:none}
+.goal-input:focus{border-color:var(--orange)}
+.goal-input[aria-invalid=true]{border-color:var(--danger)}
+.goals .pair-state{margin-top:4px}
 
 /* what Friend knows */
 body.broad main{max-width:1000px}

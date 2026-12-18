@@ -1,28 +1,33 @@
 package com.bunnyos.friends
 
 import com.bunnyos.Accent
+import com.bunnyos.steps.Reward
 
 internal enum class Animal(val label: String) {
     BUNNY("Bunny"), HOPPER("Hopper"), CAT("Cat"), BEAR("Bear"), WOLF("Wolf"), CUB("Mouse"),
     CALICO("Calico"), PEAR("Hamster"), SPROUT("Sprout"), FOX("Fox"),
 }
 
-internal enum class Accessory(val label: String) {
+/** [reward]: a step reward, locked until its badges are earned. */
+internal enum class Accessory(val label: String, val reward: Reward? = null) {
     NONE("None"), BOW("Bow"), DAISY("Daisy"), BELL("Bell"), SCARF("Scarf"),
     HEADPHONES("Headphones"), WINGS("Wings"), CHERRIES("Cherries"), SATCHEL("Satchel"),
     BOW_TIE("Bow tie"), CAMERA("Camera"), RAINBOW("Rainbow"),
+    STAR_MEDAL("Star medal", Reward.STAR_MEDAL), BALLOON("Balloon", Reward.BALLOON), HERO_CAPE("Hero cape", Reward.HERO_CAPE),
 }
 
-internal enum class Hat(val label: String) {
+internal enum class Hat(val label: String, val reward: Reward? = null) {
     NONE("None"), CAP("Baseball cap"), BEANIE("Beanie"), CHEF("Chef hat"), BERET("Beret"),
     SUN("Sun hat"), CROWN("Crown"), PARTY("Party hat"), BUCKET("Bucket hat"),
     WITCH("Witch hat"), SAILOR("Sailor hat"), TOP_HAT("Top hat"),
+    SPORT_BAND("Sports band", Reward.SPORT_BAND), FLOWER_CROWN("Flower crown", Reward.FLOWER_CROWN),
 }
 
-internal enum class Glasses(val label: String) {
+internal enum class Glasses(val label: String, val reward: Reward? = null) {
     NONE("None"), GLASSES("Round glasses"), SQUARE("Square glasses"), HEART("Heart glasses"),
     OVAL("Oval glasses"), AVIATOR("Aviators"), SUNGLASSES("Sunglasses"), STAR("Star glasses"),
     CAT_EYE("Cat eyes"), GOGGLES("Goggles"), HEX("Hexagonal glasses"), VISOR("Visor"),
+    THREE_D("3D glasses", Reward.THREE_D),
 }
 
 internal enum class Picker(val label: String, val count: Int, val removable: Boolean = false) {
@@ -35,6 +40,16 @@ internal enum class Picker(val label: String, val count: Int, val removable: Boo
 
     // The crown can scroll through None. On the ring, tapping a worn item removes it.
     val ringIndices = (if (removable) 1 else 0) until count
+
+    /** The step reward behind choice [index], or null when it was always free. */
+    fun reward(index: Int): Reward? = when (this) {
+        HAT -> Hat.entries[index].reward
+        EXTRA -> Accessory.entries[index].reward
+        GLASSES -> Glasses.entries[index].reward
+        FRIEND, COLOR -> null
+    }
+
+    fun open(index: Int, unlocked: Set<Reward>): Boolean = reward(index)?.let { it in unlocked } ?: true
 }
 
 internal data class Look(
@@ -62,10 +77,18 @@ internal data class Wardrobe(val current: Animal, val looks: Map<Animal, Look>) 
         Picker.GLASSES -> look.glasses.ordinal
     }
 
-    fun step(picker: Picker, direction: Int) =
-        choose(picker, (selected(picker) + direction).mod(picker.count))
+    /** The crown passes over rewards that are still locked. */
+    fun step(picker: Picker, direction: Int, unlocked: Set<Reward> = Reward.entries.toSet()): Wardrobe {
+        var index = selected(picker)
+        repeat(picker.count) {
+            index = (index + direction).mod(picker.count)
+            if (picker.open(index, unlocked)) return choose(picker, index)
+        }
+        return this
+    }
 
-    fun tap(picker: Picker, index: Int): Wardrobe {
+    fun tap(picker: Picker, index: Int, unlocked: Set<Reward> = Reward.entries.toSet()): Wardrobe {
+        if (!picker.open(index, unlocked)) return this
         val remove = picker.removable && selected(picker) == index
         return choose(picker, if (remove) 0 else index)
     }

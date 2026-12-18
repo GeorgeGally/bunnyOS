@@ -137,6 +137,8 @@ object VoiceSettings {
             store.setVoice(VoiceConfig.encode(VoiceConfig.parse(raw)), who.id)
             unreachable = false
             revision++
+            // the parent's step goals travel with the same check
+            com.bunnyos.steps.StepGoalSync.sync(ctx)
         } catch (e: com.bunnyos.talk.TalkHttp) {
             unreachable = false
             when (VoiceRecheck.answer(e.status)) {

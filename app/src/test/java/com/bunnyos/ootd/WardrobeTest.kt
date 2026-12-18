@@ -312,3 +312,32 @@ class TintTest {
         assertEquals(0xFF8A5A4A.toInt(), Tint.ink(0xFFF4E9D3.toInt()))
     }
 }
+
+class RewardLooksTest {
+    private val wardrobe = Wardrobe(manifest())
+
+    @Test fun every_outfit_reward_has_one_look_built_from_the_closet() {
+        val looks = wardrobe.rewardLooks()
+        val outfits = com.bunnyos.steps.Reward.entries.filter { it.kind == com.bunnyos.steps.RewardKind.OUTFIT }
+        assertEquals(outfits, looks.map { it.first })
+        assertTrue(looks.size >= 4)
+        for ((reward, look) in looks) {
+            assertTrue(reward.name, reward.label.startsWith(look.name))
+            // a whole figure: never bare, every piece real, each in its own slot
+            assertTrue(look.worn.keys.containsAll(listOf("top", "bottom", "shoes")))
+            for ((slot, worn) in look.worn) assertEquals(slot, wardrobe.m.item(worn.id).slot)
+            assertTrue(wardrobe.layers(look).isNotEmpty())
+        }
+    }
+
+    @Test fun reward_looks_are_new_characters_not_copies_of_the_studio_ones() {
+        val studio = wardrobe.studioLooks()
+        val rewards = wardrobe.rewardLooks().map { it.second }
+        assertEquals(rewards.size, rewards.map { it.name }.toSet().size)
+        assertTrue(rewards.none { r -> studio.any { it.name == r.name || it.worn == r.worn } })
+        // patterns only where the piece can carry one
+        for (look in rewards) for (worn in look.worn.values) {
+            if (worn.pattern >= 0) assertTrue(worn.id, wardrobe.m.item(worn.id).patternable)
+        }
+    }
+}

@@ -145,6 +145,28 @@ internal object FriendHome {
         }
     }
 
+    /** Debug builds only: dress the current Friend from "HAT:CROWN,GLASSES:THREE_D,EXTRA:HERO_CAPE". */
+    fun debugWear(context: Context, spec: String) {
+        var wardrobe = FriendStore.get(context)
+        for (part in spec.split(',')) {
+            val (slot, name) = part.trim().split(':').takeIf { it.size == 2 } ?: continue
+            val look = wardrobe.look
+            wardrobe = wardrobe.wearing(when (slot.uppercase()) {
+                "HAT" -> look.copy(hat = Hat.entries.find { it.name == name } ?: continue)
+                "GLASSES" -> look.copy(glasses = Glasses.entries.find { it.name == name } ?: continue)
+                "EXTRA" -> look.copy(accessory = Accessory.entries.find { it.name == name } ?: continue)
+                else -> continue
+            })
+        }
+        FriendStore.set(context, wardrobe)
+    }
+
+    /** Debug builds only: open the editor on the ring called [name]. */
+    fun debugPicker(name: String) {
+        pickerRequest = Picker.entries.find { it.name == name } ?: return
+        editing = true
+    }
+
     /** Crown: steps the wardrobe while editing, otherwise turns the friend round. */
     fun crown(dir: Int) {
         if (editing) FriendsNav.step?.invoke(dir) else FriendWorld.brain.crown(dir)

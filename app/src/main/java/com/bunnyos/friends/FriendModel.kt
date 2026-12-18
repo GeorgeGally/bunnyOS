@@ -14,7 +14,8 @@ private const val TANGERINE = 0xff7a2e
 
 internal class FriendModel(private val look: Look, private val sleeping: Boolean = false) : ToyParts() {
     private val festiveHat = look.occasion != null && !look.keepHat && look.occasion != com.bunnyos.occasions.Occasion.VALENTINES
-    private val hasHat = look.hat != Hat.NONE || festiveHat
+    /** Something that covers the top of the head; the sports band and the flower crown go round it and leave it free. */
+    private val hasHat = look.hat !in listOf(Hat.NONE, Hat.SPORT_BAND, Hat.FLOWER_CROWN) || festiveHat
     private val hopper = look.animal == Animal.HOPPER
     private val bunny = look.animal == Animal.BUNNY || hopper
     private val cat = look.animal == Animal.CAT
@@ -382,6 +383,41 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
         oval(.212f, 1.036f, .506f, .088f, .06f, .072f, navy)
     }
 
+    private fun balloon(icon: Boolean) {
+        val red = 0xf2465f
+        // held in the right hand: a string up to a round balloon beside the head
+        val bx = if (icon) 0f else 1.02f
+        val by = if (icon) -.1f else -.42f
+        if (!icon) cord(0x8e6f66, .014f, rows = 18) { t ->
+            Bend(.72f + (bx - .72f) * t + .05f * sin(PI_F * t), 1.36f + (by + .36f - 1.36f) * t, .12f, 0f)
+        }
+        oval(bx, by, .1f, .3f, .36f, .3f, red, rings = 20)
+        oval(bx, by + .37f, .1f, .05f, .04f, .05f, 0xc92f49)
+        oval(bx - .11f, by - .14f, .34f, .05f, .1f, .02f, 0xffb3bf, .5f)
+    }
+
+    private fun cape(icon: Boolean) {
+        val red = 0xe8334f
+        val lining = 0xb81f3d
+        // behind the body, wider at the hem, with a gentle ripple along it
+        mesh.sweep(28, 40) { t, a, b ->
+            val v = -cos(t * PI_F)
+            val down = (v + 1f) / 2f
+            val r = sin(t * PI_F).pow(.3f)
+            val width = .56f + .52f * down
+            val ripple = .035f * down * sin(a * 7f)
+            Point(a * width * r, 1.2f + .5f * v, -.56f - .12f * down + b * .07f * r + ripple, if (b > 0f) lining else red)
+        }
+        // the tie round the neck and its gold clasp
+        mesh.sweep(14, 40) { t, a, b ->
+            val v = -cos(t * PI_F)
+            val r = sin(t * PI_F).pow(.52f)
+            Point(a * .56f * r, .8f + .1f * v, b * .5f * r, red)
+        }
+        oval(0f, .84f, .5f, .1f, .1f, .06f, GOLD, rings = 12)
+        if (icon) oval(0f, .84f, .55f, .05f, .05f, .03f, 0xffe38a, rings = 8)
+    }
+
     private fun accessory(icon: Boolean = false) {
         mesh.part = when (look.accessory) {
             Accessory.BOW, Accessory.DAISY, Accessory.HEADPHONES, Accessory.CHERRIES, Accessory.RAINBOW -> Part.HEAD
@@ -415,6 +451,9 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
             Accessory.BELL -> bell()
             Accessory.RAINBOW -> rainbow()
             Accessory.SATCHEL -> satchel(icon)
+            Accessory.STAR_MEDAL -> starMedal(look.fur)
+            Accessory.BALLOON -> balloon(icon)
+            Accessory.HERO_CAPE -> cape(icon)
             Accessory.SCARF -> {
                 val neck = .805f
                 val width = .574f
@@ -450,7 +489,8 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
     // The ring uses the same sculpted heads and accessories as the large preview.
     fun iconMesh(): ToyMesh {
         when {
-            hasHat -> hat(look.hat)
+            look.hat == Hat.SPORT_BAND -> sportBand(Accent.DEFAULT and 0xFFFFFF)
+            look.hat != Hat.NONE -> hat(look.hat)
             look.glasses != Glasses.NONE -> eyewear(look.glasses, wolf, icon = true)
             look.accessory != Accessory.NONE -> accessory(icon = true)
             else -> {
@@ -467,6 +507,8 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
     fun sleepingHead(): ToyMesh {
         portrait()
         hat(look.hat)
+        if (look.hat == Hat.SPORT_BAND) sportBand(look.fur)
+        mesh.part = Part.HEAD
         eyewear(look.glasses, wolf)
         mesh.shadeContacts()
         return mesh
@@ -484,19 +526,23 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
             return mesh
         }
         when (look.animal) {
-            Animal.WOLF -> if (look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL)) pendant()
+            Animal.WOLF -> if (look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL, Accessory.STAR_MEDAL)) pendant()
             Animal.FOX -> starFox(portrait = false)
             Animal.CALICO -> if (look.accessory != Accessory.SATCHEL) apron()
             else -> Unit
         }
         mesh.part = Part.HEAD
         val day = look.occasion
-        if (!festiveHat || !seasonalHat(day!!, look.fur, bunny)) hat(look.hat)
+        if (!festiveHat || !seasonalHat(day!!, look.fur, bunny)) {
+            hat(look.hat)
+            if (look.hat == Hat.SPORT_BAND) sportBand(look.fur)
+            mesh.part = Part.HEAD
+        }
         // heart glasses for Valentine's, unless she already wears a pair
         eyewear(if (day == com.bunnyos.occasions.Occasion.VALENTINES && look.glasses == Glasses.NONE) Glasses.HEART else look.glasses, wolf)
         // what she holds on the day takes the place of anything else in front of her tummy
         val holding = day != null && day != com.bunnyos.occasions.Occasion.FESTIVE
-        if (!holding || look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL)) accessory()
+        if (!holding || look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL, Accessory.STAR_MEDAL)) accessory()
         if (holding) {
             mesh.part = Part.BODY
             seasonalProp(day!!, look.fur)
