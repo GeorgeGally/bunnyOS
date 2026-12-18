@@ -31,7 +31,8 @@ import java.util.concurrent.Executors
  *
  * The offline [fallback] says the sentence instead when voice is off, there is no token or network, the
  * cloud has just failed twice, the request errors, or the first audio is slower than
- * [CloudVoicePolicy.FIRST_AUDIO_MS]. Repeated lines come from [cache] with no wait at all, and
+ * [CloudVoicePolicy.FIRST_AUDIO_MS]. When the audio breaks off in the middle (the watch often loses Wi-Fi) it says the
+ * sentence again from the start, so the child never gets half an answer. Repeated lines come from [cache] with no wait at all, and
  * [prefetch] fetches the few common lines ahead, once.
  *
  * Main thread only, except the network reads. Same contract as [Speaker].
@@ -69,7 +70,7 @@ internal class CloudSpeaker(
     private var current: Turn? = null
     private var focus: AudioFocusRequest? = null
 
-    private inner class Turn(val text: String, val face: FriendFaceController, val onDone: () -> Unit) {
+    private inner class Turn(val text: String, val face: FriendFaceController, val whole: Boolean, val onDone: () -> Unit) {
         val race = FirstAudioRace()
         @Volatile var cancelled = false
         var track: AudioTrack? = null
@@ -82,8 +83,7 @@ internal class CloudSpeaker(
         var carry = -1                         // a lone byte left by an odd-sized chunk
         @Volatile var written = 0L
         var started = false
-        var lastHead = -1L
-        var movedAt = SystemClock.uptimeMillis()
+        val watch = PlayWatch()
         var done = false
         var fromCache = false
         var envelope: StreamingEnvelope? = null
@@ -99,20 +99,24 @@ internal class CloudSpeaker(
                 val t = track ?: return
                 if (current !== this@Turn || finished) return
                 val head = t.playbackHeadPosition.toLong() and 0xffffffffL
-                if (done && head >= written) return finish(this@Turn)
-                // sound is waiting but the output never drains (a stuck audio sink): give up instead of speaking for ever
-                val now = SystemClock.uptimeMillis()
-                if (head != lastHead || head >= written) { lastHead = head; movedAt = now }
-                else if (now - movedAt > STALL_MS) { Log.w(TAG, "audio output stalled, ending the sentence"); return finish(this@Turn) }
-                main.postDelayed(this, POLL_MS)
+                when (watch.look(SystemClock.uptimeMillis(), head, written, done)) {
+                    PlayWatch.Now.PLAYING -> main.postDelayed(this, POLL_MS)
+                    PlayWatch.Now.FINISHED -> finish(this@Turn)
+                    PlayWatch.Now.STALLED -> { Log.w(TAG, "audio output stalled, ending the sentence"); finish(this@Turn) }
+                    PlayWatch.Now.STARVED -> { Log.w(TAG, "cloud voice ran dry, saying it again offline"); breaker.failed(); useOffline(this@Turn) }
+                }
             }
         }
     }
 
-    override fun speak(text: String, face: FriendFaceController, onDone: () -> Unit) {
+    override fun speak(text: String, face: FriendFaceController, onDone: () -> Unit) = say(text, face, whole = false, onDone)
+
+    override fun speakWhole(text: String, face: FriendFaceController, onDone: () -> Unit) = say(text, face, whole = true, onDone)
+
+    private fun say(text: String, face: FriendFaceController, whole: Boolean, onDone: () -> Unit) {
         stop()
         val clean = text.trim()
-        val turn = Turn(clean, face, onDone)
+        val turn = Turn(clean, face, whole, onDone)
         current = turn
         if (clean.isEmpty()) return finish(turn)
         val slug = turn.slug
@@ -126,7 +130,7 @@ internal class CloudSpeaker(
         }
         val gw = gateway()
         if (!CloudVoicePolicy.usable(enabled(), gw != null, online(), breaker.isOpen())) return useOffline(turn)
-        main.postDelayed(turn.timeout, CloudVoicePolicy.FIRST_AUDIO_MS)
+        main.postDelayed(turn.timeout, if (whole) CloudVoicePolicy.WHOLE_MS else CloudVoicePolicy.FIRST_AUDIO_MS)
         io.execute {
             val ok = runCatching {
                 SpeakClient(gw!!.first, gw.second).stream(clean, slug, { turn.cancelled },
@@ -143,7 +147,7 @@ internal class CloudSpeaker(
 
     override fun speakHere(text: String, face: FriendFaceController, onDone: () -> Unit) {
         stop()
-        val turn = Turn(text.trim(), face, onDone)
+        val turn = Turn(text.trim(), face, whole = false, onDone)
         current = turn
         if (turn.text.isEmpty()) finish(turn) else useOffline(turn)
     }
@@ -151,7 +155,7 @@ internal class CloudSpeaker(
     /**
      * More audio for [turn], on the network thread: once the voice has started it goes straight into the
      * AudioTrack, so a busy main thread cannot starve it. Before that it is kept until a tenth of a second
-     * is in hand, then the main thread starts the voice.
+     * is in hand, then the main thread starts the voice; a [Turn.whole] sentence waits for all of it ([complete]).
      */
     private fun feed(turn: Turn, bytes: ByteArray) {
         var start = false
@@ -160,7 +164,7 @@ internal class CloudSpeaker(
             turn.held.write(bytes)
             if (turn.started) return push(turn, bytes)
             turn.waiting.write(bytes)
-            if (turn.waiting.size() >= PREBUFFER_BYTES && !turn.beginPosted) { turn.beginPosted = true; start = true }
+            if (!turn.whole && turn.waiting.size() >= PREBUFFER_BYTES && !turn.beginPosted) { turn.beginPosted = true; start = true }
         }
         if (start) main.post {
             if (current !== turn || turn.finished || turn.started) return@post
@@ -182,6 +186,7 @@ internal class CloudSpeaker(
             else if (turn.race.failed() != null) useOffline(turn)
             return
         }
+        if (!ok) { Log.w(TAG, "cloud voice broke off, saying it again offline"); return useOffline(turn) }
         synchronized(turn) { end(turn) }
     }
 
@@ -302,8 +307,9 @@ internal class CloudSpeaker(
 
     private fun useOffline(turn: Turn) {
         if (turn.finished || current !== turn || turn.offline) return
-        turn.offline = true
         turn.cancelled = true
+        if (turn.started) { main.removeCallbacks(turn.poll); release(turn) } // it had begun: let go of the sound and the mouth first
+        turn.offline = true
         fallback.speak(turn.text, turn.face) { finish(turn) }
     }
 
@@ -374,7 +380,6 @@ internal class CloudSpeaker(
         const val TAG = "CloudSpeaker"
         const val POLL_MS = 40L
         const val CUTE = 1.08
-        const val STALL_MS = 3_000L
         /** Shared by every speaker the page makes, so scrolling away and back never fetches a line again. */
         val kept = AudioCache()
         val gate = PrefetchGate()

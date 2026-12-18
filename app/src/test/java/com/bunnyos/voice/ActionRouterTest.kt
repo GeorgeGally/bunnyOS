@@ -6,6 +6,7 @@ import com.bunnyos.friends.Glasses
 import com.bunnyos.friends.Hat
 import com.bunnyos.game.GamesWorld
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,6 +38,26 @@ class ActionRouterTest {
     @Test fun timeAtNight() =
         assertEquals("It is three o'clock in the afternoon.", local("what time is it", router(now = at.withHour(15).withMinute(0))).reply)
     @Test fun tellsTheDay() = assertTrue(local("what day is it today").reply.contains("Thursday, December 17th"))
+
+    @Test fun everyMinuteOfTheDayIsAWholeSentence() {
+        val shape = Regex("It is (\\w+) (o'clock|oh \\w+|[\\w-]+) (in the morning|in the afternoon|in the evening|at night)\\.")
+        for (h in 0..23) for (m in 0..59) {
+            val reply = local("what time is it", router(now = at.withHour(h).withMinute(m))).reply
+            assertTrue(reply, shape.matches(reply))
+        }
+    }
+    @Test fun timeIsToldAsItIsNow() {
+        fun told(h: Int, m: Int) = local("what's the time", router(now = at.withHour(h).withMinute(m))).reply
+        assertEquals("It is six twenty in the evening.", told(18, 20))
+        assertEquals("It is twelve oh one at night.", told(0, 1))
+        assertEquals("It is twelve o'clock in the afternoon.", told(12, 0))
+        assertEquals("It is nine fifty-nine at night.", told(21, 59))
+    }
+    @Test fun timeAndDayAreOnlySaidWhole() {
+        for (p in listOf("what's the time", "what time is it", "what is the time", "tell me the time", "what day is it"))
+            assertTrue(p, local(p).whole)
+        assertFalse(local("tell me a joke").whole)
+    }
 
     // ---- timers ---------------------------------------------------------------------------
 

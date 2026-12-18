@@ -344,27 +344,28 @@ internal class VoiceSession(
         val instead = effect?.let {
             try { onEffect(it) } catch (e: CancellationException) { throw e } catch (e: Exception) { if (it is LocalEffect.PlaySong) throw e else null }
         }
-        say(mine, instead ?: routed.reply, "idle", if (instead == null) effect else null, kind = "local")
+        say(mine, instead ?: routed.reply, "idle", if (instead == null) effect else null, kind = "local", whole = routed.whole)
     }
 
     /** Says [reply], a long one piece by piece with the next piece fetched while one is heard. */
-    private fun say(mine: Int, reply: String, mood: String, arrive: LocalEffect? = null, kind: String = "") {
+    private fun say(mine: Int, reply: String, mood: String, arrive: LocalEffect? = null, kind: String = "", whole: Boolean = false) {
         if (mine != run) return
         state = VoiceState.SPEAKING
         firstAudioFor = kind
-        sayPieces(mine, SpokenText.pieces(reply), mood, arrive)
+        sayPieces(mine, SpokenText.pieces(reply), mood, arrive, whole)
     }
 
-    private fun sayPieces(mine: Int, pieces: List<String>, mood: String, arrive: LocalEffect?) {
+    private fun sayPieces(mine: Int, pieces: List<String>, mood: String, arrive: LocalEffect?, whole: Boolean) {
         val rest = pieces.drop(1)
         nextPiece = rest.firstOrNull()
         try {
-            speaker.speak(pieces.first(), face) {
+            val onDone: () -> Unit = {
                 scope.launch {
                     if (mine != run) return@launch
-                    if (rest.isEmpty()) after(mine, mood, arrive) else sayPieces(mine, rest, mood, arrive)
+                    if (rest.isEmpty()) after(mine, mood, arrive) else sayPieces(mine, rest, mood, arrive, whole)
                 }
             }
+            if (whole) speaker.speakWhole(pieces.first(), face, onDone) else speaker.speak(pieces.first(), face, onDone)
         } catch (e: RuntimeException) {
             fail()
         }

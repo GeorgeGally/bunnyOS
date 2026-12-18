@@ -43,8 +43,8 @@ enum class MusicCommand { PAUSE, RESUME, NEXT, PREVIOUS, LOUDER, QUIETER }
 enum class DressSlot { HAT, GLASSES, ACCESSORY }
 
 sealed class RouteResult {
-    /** Handled on the watch. An empty [reply] means say nothing. */
-    data class Local(val reply: String, val effect: LocalEffect?) : RouteResult()
+    /** Handled on the watch. An empty [reply] means say nothing. [whole]: half of it is no answer, see [Speaker.speakWhole]. */
+    data class Local(val reply: String, val effect: LocalEffect?, val whole: Boolean = false) : RouteResult()
 
     /** No rule matched: the caller may send the text to the gateway. */
     object Cloud : RouteResult() {

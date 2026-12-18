@@ -42,6 +42,8 @@ internal class FakeSpeaker : Speaker {
     val preloaded = mutableListOf<String>()
     var audio: () -> Unit = {}
     override fun speakHere(text: String, face: FriendFaceController, onDone: () -> Unit) { here += text; done = onDone }
+    val whole = mutableListOf<String>()
+    override fun speakWhole(text: String, face: FriendFaceController, onDone: () -> Unit) { whole += text; speak(text, face, onDone) }
     override fun onFirstAudio(listener: () -> Unit) { audio = listener }
     override fun preload(text: String) { preloaded += text }
     override fun speak(text: String, face: FriendFaceController, onDone: () -> Unit) {
@@ -84,6 +86,26 @@ class VoiceSessionTest {
         speaker.done()
         assertEquals(VoiceState.IDLE, s.state); assertEquals(FaceState.IDLE, face.state)
         assertEquals(listOf(VoiceState.LISTENING, VoiceState.THINKING, VoiceState.SPEAKING, VoiceState.IDLE), states)
+    }
+
+    @Test fun theTimeIsSaidInOneGoAndNeverSentAnywhere() {
+        val router = ActionRouter(now = { java.time.LocalDateTime.of(2031, 3, 4, 18, 20) })
+        route = router::route
+        val s = session()
+        s.toggle()
+        mic.final("what's the time")
+        assertEquals(listOf("It is six twenty in the evening."), speaker.said)
+        assertEquals(speaker.said, speaker.whole)
+        assertTrue(sent.isEmpty())
+        speaker.done()
+        assertEquals(VoiceState.IDLE, s.state)
+    }
+
+    @Test fun otherRepliesStartAsSoonAsTheyCan() {
+        route = { RouteResult.Local("Let us play a game!", null) }
+        session().inject("play")
+        assertEquals(listOf("Let us play a game!"), speaker.said)
+        assertTrue(speaker.whole.isEmpty())
     }
 
     @Test fun holdListensUntilReleaseThenSends() {

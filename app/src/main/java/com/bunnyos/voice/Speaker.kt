@@ -15,6 +15,9 @@ internal interface Speaker {
     /** Like [speak], but with the watch's own voice only: [text] is never sent anywhere. For the greeting. */
     fun speakHere(text: String, face: FriendFaceController, onDone: () -> Unit) = speak(text, face, onDone)
 
+    /** Like [speak], but not a word is said until the whole sentence can be: "It is" without the time is no answer. */
+    fun speakWhole(text: String, face: FriendFaceController, onDone: () -> Unit) = speak(text, face, onDone)
+
     /** [listener] runs on the main thread when sound first reaches the speaker for a sentence; for latency timing only. */
     fun onFirstAudio(listener: () -> Unit) {}
 

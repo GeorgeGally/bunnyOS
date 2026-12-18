@@ -66,8 +66,8 @@ class ActionRouter(
     private fun flavour() = RouterContent.FLAVOUR[friend().uppercase(Locale.ROOT)] ?: RouterContent.GENERIC
 
     private fun answer(intent: Intent): RouteResult = when (intent) {
-        Intent.TIME -> local(timeReply())
-        Intent.DATE -> local(dateReply())
+        Intent.TIME -> RouteResult.Local(timeReply(), null, whole = true)
+        Intent.DATE -> RouteResult.Local(dateReply(), null, whole = true)
         Intent.JOKE -> local(joke())
         Intent.HELLO -> local(flavour().hello)
         Intent.GOODBYE -> local(flavour().bye)

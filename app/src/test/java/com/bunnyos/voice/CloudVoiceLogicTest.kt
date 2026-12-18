@@ -37,6 +37,35 @@ class CloudVoiceLogicTest {
         assertFalse(r.open)
     }
 
+    @Test fun aSentenceThatRunsDryInTheMiddleIsStarvedNotFinished() {
+        val w = PlayWatch(starveMs = 1_500, stallMs = 3_000)
+        assertEquals(PlayWatch.Now.PLAYING, w.look(0, 0, 2_400, done = false))
+        assertEquals(PlayWatch.Now.PLAYING, w.look(100, 2_400, 2_400, done = false))
+        assertEquals(PlayWatch.Now.PLAYING, w.look(1_600, 2_400, 2_400, done = false))
+        assertEquals(PlayWatch.Now.STARVED, w.look(1_601, 2_400, 2_400, done = false))
+    }
+
+    @Test fun aShortGapInTheNetworkIsRiddenOut() {
+        val w = PlayWatch(starveMs = 1_500, stallMs = 3_000)
+        w.look(0, 2_400, 2_400, done = false)
+        assertEquals(PlayWatch.Now.PLAYING, w.look(1_400, 2_400, 4_800, done = false))
+        assertEquals(PlayWatch.Now.PLAYING, w.look(2_000, 4_800, 4_800, done = false))
+        assertEquals(PlayWatch.Now.FINISHED, w.look(2_100, 4_800, 4_800, done = true))
+    }
+
+    @Test fun stoppingJustShortOfTheEndWhileMoreIsDueIsStarvedToo() {
+        val w = PlayWatch(starveMs = 1_500, stallMs = 3_000)
+        w.look(0, 2_390, 2_400, done = false)
+        assertEquals(PlayWatch.Now.STARVED, w.look(3_001, 2_390, 2_400, done = false))
+    }
+
+    @Test fun soundThatNeverDrainsIsStalled() {
+        val w = PlayWatch(starveMs = 1_500, stallMs = 3_000)
+        w.look(0, 0, 2_400, done = true)
+        assertEquals(PlayWatch.Now.PLAYING, w.look(3_000, 0, 2_400, done = true))
+        assertEquals(PlayWatch.Now.STALLED, w.look(3_001, 0, 2_400, done = true))
+    }
+
     @Test fun breakerOpensAfterTwoFailuresAndClosesAfterTheRest() {
         var t = 1_000L
         val b = CloudBreaker({ t })

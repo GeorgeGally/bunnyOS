@@ -5,6 +5,9 @@ internal object CloudVoicePolicy {
     /** No audio this soon after asking: that sentence is said with the offline voice. */
     const val FIRST_AUDIO_MS = 2_000L
 
+    /** A sentence that is only started once all of it is here gets a little longer. */
+    const val WHOLE_MS = 3_000L
+
     fun usable(voiceOn: Boolean, hasToken: Boolean, online: Boolean, breakerOpen: Boolean) =
         voiceOn && hasToken && online && !breakerOpen
 }
@@ -48,6 +51,39 @@ internal class FirstAudioRace {
         if (settled) return null
         settled = true
         return o
+    }
+}
+
+/**
+ * Watches one sentence being played while it is still arriving, from the player's position ([look]'s head) and how much it
+ * was given (written), both in frames.
+ */
+internal class PlayWatch(private val starveMs: Long = 1_500L, private val stallMs: Long = 3_000L) {
+    enum class Now {
+        PLAYING,
+        /** All of it was heard. */
+        FINISHED,
+        /** Everything that arrived was heard and no more is coming: the network has gone quiet in the middle of the sentence. */
+        STARVED,
+        /** Sound is waiting but the output never drains (a stuck audio sink). */
+        STALLED,
+    }
+
+    private var head = -1L
+    private var dry = false
+    private var movedAt = 0L
+
+    fun look(now: Long, head: Long, written: Long, done: Boolean): Now {
+        val dry = head >= written
+        if (done && dry) return Now.FINISHED
+        if (head != this.head || dry != this.dry) { this.head = head; this.dry = dry; movedAt = now }
+        val still = now - movedAt
+        return when {
+            dry && still > starveMs -> Now.STARVED
+            // a player that ran dry can stop a few frames short of the end
+            !dry && still > stallMs -> if (done) Now.STALLED else Now.STARVED
+            else -> Now.PLAYING
+        }
     }
 }
 
