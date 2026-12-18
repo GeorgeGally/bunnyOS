@@ -4,6 +4,7 @@ import com.bunnyos.alarms.AlarmRepeat
 import com.bunnyos.game.GamesSchedule
 import com.bunnyos.music.Track
 import com.bunnyos.occasions.Birthday
+import com.bunnyos.weather.WeatherUiState
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.util.Locale
@@ -19,6 +20,7 @@ import kotlin.random.Random
  * [friend] is the current Friend's animal enum name (BUNNY, CAT, ...) for its own flavour.
  * [songs] are the ones on the watch, [musicOn] whether music is playing: then a plain "stop" means the music.
  * [birthday] and [school] are what a parent set, for "how many sleeps until ...", see [DateQuestions].
+ * [weather] is the last forecast fetched, for "will it rain tomorrow", see [WeatherQuestions].
  * [now] and [random] are injectable for tests.
  */
 class ActionRouter internal constructor(
@@ -29,8 +31,10 @@ class ActionRouter internal constructor(
     private val musicOn: () -> Boolean = { false },
     birthday: () -> Birthday? = { null },
     school: () -> GamesSchedule? = { null },
+    weather: () -> WeatherUiState = { WeatherUiState() },
 ) {
     private val dates = DateQuestions(now, birthday, school)
+    private val forecasts = WeatherQuestions(now, weather)
     private val last = HashMap<Any, Int>()
     /** She has just asked "shall I play something else?". */
     private var offered = false
@@ -54,6 +58,7 @@ class ActionRouter internal constructor(
         if (tokens.isEmpty()) return local(pick(RouterContent.DID_NOT_HEAR))
         if (SpeechText.tooLong(tokens)) return RouteResult.Cloud
         PhraseTable.intent(tokens)?.let { return answer(it) }
+        forecasts.answer(tokens)?.let { return it }
         dates.answer(tokens)?.let { return RouteResult.Local(it, null, whole = true) }
         val songs = songs()
         SongRequests.understand(text, tokens, songs)?.let { return it }
@@ -66,6 +71,9 @@ class ActionRouter internal constructor(
         SongRequests.named(text, tokens, songs)?.let { return it }
         return RouteResult.Cloud
     }
+
+    /** [text] will be answered from the forecast, so a fresh one is worth a short wait. */
+    fun asksForecast(text: String) = WeatherQuestions.parse(SpeechText.clean(text)) != null
 
     /**
      * [partial] asks for an alarm or a timer but its time is missing or could still change: "set alarm", "set alarm for 8"

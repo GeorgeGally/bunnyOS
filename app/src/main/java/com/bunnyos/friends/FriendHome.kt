@@ -505,11 +505,13 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         )
     }
     val effects = remember(app) { FriendEffects(app) }
+    val weather = remember(app) { com.bunnyos.weather.WeatherRepository(app) }
     val router = remember(app) {
         ActionRouter(
             now = { com.bunnyos.occasions.OccasionWorld.today().atTime(java.time.LocalTime.now()) },
             friend = { FriendStore.get(app).look.animal.name }, songs = MusicWorld::songs, musicOn = { MusicWorld.going },
             birthday = { com.bunnyos.occasions.OccasionSettings.config(app).birthday }, school = com.bunnyos.game.GamesCurfew::school,
+            weather = weather::cached,
         )
     }
     val session = remember(app) {
@@ -522,6 +524,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
                 if (com.bunnyos.voice.SongRequests.mayName(it)) MusicWorld.songsRead()
                 // the first read of the birthday decrypts
                 if ("birthday" in it.lowercase()) withContext(Dispatchers.IO) { com.bunnyos.occasions.OccasionSettings.config(app) }
+                if (router.asksForecast(it)) weather.freshen(scope)
                 router.route(it)
             },
             song = { MusicWorld.songsRead(); router.song(it) },

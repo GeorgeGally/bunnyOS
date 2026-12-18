@@ -3,12 +3,16 @@ package com.bunnyos.voice
 import com.bunnyos.alarms.Alarm
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** What the watch should do locally after a phrase was understood. Nothing here leaves the watch. */
 sealed class LocalEffect {
     /** Go to a page of the app by its [com.bunnyos.pages.PageRegistry] id: "weather", "compass", "music", "games". */
     data class OpenPage(val pageId: String) : LocalEffect()
+
+    /** Go to the weather page, on [day] when it has that day, else as it is. */
+    data class OpenWeather(val day: LocalDate?) : LocalEffect()
 
     /** Go to the games page and open one game; [game] is a [com.bunnyos.game.GamesWorld] index. */
     data class OpenGame(val game: Int) : LocalEffect()

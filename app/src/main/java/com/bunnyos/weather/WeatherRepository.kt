@@ -1,10 +1,17 @@
 package com.bunnyos.weather
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /** What the weather screen shows. [forecast] is null when nothing has ever been fetched. */
 data class WeatherUiState(
@@ -15,7 +22,14 @@ data class WeatherUiState(
     val where: Where = Where.KNOWN,
     /** The picked town, when the weather is pinned to one. */
     val town: Town? = null,
-)
+) {
+    /** The date it is now where the forecast is for, which an older forecast does not say itself; [here] is the watch's own date. */
+    fun today(here: LocalDate, zone: ZoneId): LocalDate {
+        val then = forecast?.localDate ?: return here
+        val fetched = updatedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: return then
+        return then.plusDays(ChronoUnit.DAYS.between(fetched, here))
+    }
+}
 
 /** How the weather knows where it is. Everything but [KNOWN] means no place is available. */
 enum class Where { KNOWN, SEARCHING, NO_PERMISSION, LOCATION_OFF, NO_FIX }
@@ -90,6 +104,16 @@ class WeatherRepository(
         val now = clock()
         prefs.edit().putString(KEY_JSON, json).putLong(KEY_AT, now).apply()
         return WeatherUiState(forecast, now, town = town)
+    }
+
+    /**
+     * Gets a newer forecast when the last one is due, waiting [WeatherConfig.ASK_WAIT_MS] at most: a slow fetch or
+     * fix goes on in [scope] and is there for the next time.
+     */
+    suspend fun freshen(scope: CoroutineScope) {
+        if (!needsRefresh(cached())) return
+        val fetching = scope.async { runCatching { refresh() } }
+        withTimeoutOrNull(WeatherConfig.ASK_WAIT_MS) { fetching.await() }
     }
 
     private companion object {

@@ -27,6 +27,12 @@ object WeatherConfig {
 
     /** Past this age the current conditions are no longer trusted. */
     const val STALE_AFTER_MS = 12L * 60 * 60 * 1000
+
+    /** Past this age the Friend no longer tells the coming days from it. */
+    const val FORECAST_TRUST_MS = 24L * 60 * 60 * 1000
+
+    /** How long the Friend waits for a fresh forecast before answering from the last one. */
+    const val ASK_WAIT_MS = 4_000L
 }
 
 /** A town picked on the weather page. Bali uses Denpasar. */

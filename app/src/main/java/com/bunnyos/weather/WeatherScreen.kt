@@ -104,6 +104,7 @@ fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
     var picking by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { attempt++ }
+    DisposableEffect(active) { onDispose { if (active) WeatherNav.wanted = null } }
     // only once the page is really on screen: the pager composes its neighbours ahead of time
     LaunchedEffect(active) {
         if (active && state.town == null && !location.allowed() && !prefs.getBoolean("asked_location", false)) {
@@ -169,6 +170,8 @@ object WeatherNav {
         internal set
     var index by mutableIntStateOf(0)
         internal set
+    /** The day to show, set by whoever opens the page; taken once the forecast has that day, dropped when the page is left. */
+    var wanted by mutableStateOf<LocalDate?>(null)
     /** The town picker is open: a list, not a day, so no day indicator. */
     var picking by mutableStateOf(false)
         internal set
@@ -192,7 +195,7 @@ fun WeatherScreen(
 ) {
     val forecast = state.forecast
     // Use the date where the forecast is for; the watch's clock may be in another time zone.
-    val today = forecast?.localDate ?: Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val today = state.today(Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate(), zone)
     val fresh = forecast != null && state.updatedAt != null && nowMillis - state.updatedAt < WeatherConfig.STALE_AFTER_MS
     val days = forecast?.upcoming(today).orEmpty()
     // the days loop: past the last day comes today again, sliding on in the same direction
@@ -200,6 +203,13 @@ fun WeatherScreen(
     val pager = rememberPagerState(LOOP_PAGES / 2 + initialPage) { if (count > 1) LOOP_PAGES else 1 }
     val page = if (count > 1) pager.currentPage.mod(count) else 0
     SideEffect { WeatherNav.count = count; WeatherNav.index = page }
+    LaunchedEffect(WeatherNav.wanted, today, days) {
+        val wanted = WeatherNav.wanted ?: return@LaunchedEffect
+        val at = if (wanted == today) 0 else days.indexOfFirst { it.date == wanted } + 1
+        if (forecast == null || at == 0 && wanted != today) return@LaunchedEffect
+        pager.scrollToPage(pager.currentPage - page + at)
+        WeatherNav.wanted = null
+    }
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var crown by remember { mutableFloatStateOf(0f) }

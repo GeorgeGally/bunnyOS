@@ -2,6 +2,7 @@ package com.bunnyos.voice
 
 import com.bunnyos.face.ClockScene
 import com.bunnyos.location.CompassWorld
+import java.time.LocalDate
 
 /**
  * Where a [LocalEffect] takes the child: the app (a [com.bunnyos.pages.PageRegistry] id) plus the
@@ -14,12 +15,14 @@ internal data class Destination(
     val game: Int? = null,
     /** Open the Friend editor on its colour ring. */
     val colours: Boolean = false,
+    val weatherDay: LocalDate? = null,
 )
 
 internal object EffectMap {
     /** Where [effect] ends up on screen, or null when it changes nothing visible (dressing up, stopping). */
     fun destination(effect: LocalEffect): Destination? = when (effect) {
         is LocalEffect.OpenPage -> page(effect.pageId)
+        is LocalEffect.OpenWeather -> Destination("weather", weatherDay = effect.day)
         is LocalEffect.OpenGame -> Destination("games", game = effect.game)
         is LocalEffect.SetTimer -> Destination("clock", clockFace = ClockScene.TIMER)
         is LocalEffect.SetAlarm, is LocalEffect.CancelAlarm -> Destination("clock", clockFace = ClockScene.ALARMS)
