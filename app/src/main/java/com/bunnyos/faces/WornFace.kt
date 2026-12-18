@@ -225,7 +225,8 @@ internal class FaceNode(val tag: String, private val attributes: Map<String, Str
     operator fun get(name: String) = attributes[name].orEmpty()
     fun num(name: String) = numbers.getOrPut(name) { attributes[name]?.toFloat() ?: 0f }
     val color by lazy { Color.parseColor(this["color"]) }
-    val tint by lazy { attributes["tintColor"]?.let { PorterDuffColorFilter(Color.parseColor(it), PorterDuff.Mode.SRC_ATOP) } }
+    /** The watch multiplies a tint with the picture, so tinted pictures are white. */
+    val tint by lazy { attributes["tintColor"]?.let { PorterDuffColorFilter(Color.parseColor(it), PorterDuff.Mode.MULTIPLY) } }
     fun child(tag: String) = children.firstOrNull { it.tag == tag }
     /** The node's one formula, [source]. */
     fun formula(source: String): Formula = formula ?: FaceFormula.parse(source).also { formula = it }

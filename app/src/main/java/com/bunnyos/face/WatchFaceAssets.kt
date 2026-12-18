@@ -53,7 +53,11 @@ object WatchFaceAssets {
             "hour_shadow" to ClockDial.PART_HOUR_SHADOW, "minute_shadow" to ClockDial.PART_MINUTE_SHADOW,
             "second_shadow" to ClockDial.PART_SECOND_SHADOW, "rivet" to ClockDial.PART_RIVET,
         )
-        for ((name, part) in parts) layer(name) { dial.drawHandParts(it, s, 0f, 0f, 0f, 1f, part, shadowOffset = false) }
+        for ((name, part) in parts) layer(name) {
+            dial.drawHandParts(it, s, 0f, 0f, 0f, 1f, part, shadowOffset = false)
+            // the face tints this one, by multiplying, so it has to be white
+            if (part == ClockDial.PART_SECOND) it.drawColor(android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+        }
 
         layer("amb_marks") { dial.drawAmbientParts(it, s, 0f, 0f, ClockDial.AMB_MARKS) }
         layer("amb_hour") { dial.drawAmbientParts(it, s, 0f, 0f, ClockDial.AMB_HOUR) }
