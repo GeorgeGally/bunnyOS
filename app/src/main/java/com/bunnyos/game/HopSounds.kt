@@ -11,44 +11,46 @@ import kotlin.random.Random
 
 /** Puddle Hop's sounds, made here from soft tones and a little noise. They play at the watch's media volume. */
 internal class HopSounds {
-    private val hop = track(Tunes.hop())
-    private val heart = track(Tunes.heart())
-    private val cheer = track(Tunes.cheer())
-    private val splash = track(Tunes.splash())
+    private val hop = staticTrack(Tunes.hop())
+    private val heart = staticTrack(Tunes.heart())
+    private val cheer = staticTrack(Tunes.cheer())
+    private val splash = staticTrack(Tunes.splash())
 
-    fun hop() = play(hop)
-    fun heart() = play(heart)
-    fun cheer() = play(cheer)
-    fun splash() = play(splash)
+    fun hop() = replay(hop)
+    fun heart() = replay(heart)
+    fun cheer() = replay(cheer)
+    fun splash() = replay(splash)
 
     fun release() {
         for (t in listOf(hop, heart, cheer, splash)) t?.release()
     }
 
-    private fun play(track: AudioTrack?) {
-        runCatching {
-            track?.run {
-                stop()
-                reloadStaticData()
-                play()
+    companion object {
+        fun replay(track: AudioTrack?) {
+            runCatching {
+                track?.run {
+                    stop()
+                    reloadStaticData()
+                    play()
+                }
             }
         }
-    }
 
-    private fun track(pcm: ShortArray): AudioTrack? = runCatching {
-        AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
-            )
-            .setAudioFormat(
-                AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Tunes.RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-            )
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(pcm.size * 2)
-            .build().also { it.write(pcm, 0, pcm.size) }
-    }.getOrNull()
+        fun staticTrack(pcm: ShortArray): AudioTrack? = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Tunes.RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.size * 2)
+                .build().also { it.write(pcm, 0, pcm.size) }
+        }.getOrNull()
+    }
 
     internal object Tunes {
         const val RATE = 22050
@@ -103,6 +105,21 @@ internal class HopSounds {
                 out[i] = 0.7f * water + 0.6f * plop
             }
             return pcm(out, 0.5f)
+        }
+
+        /** The sleeping Friend's two drowsy little hums, the second lower. Much quieter than the game's own sounds. */
+        fun sleepy(): ShortArray {
+            val out = FloatArray(RATE * 460 / 1000)
+            for ((atMs, tone) in listOf(0 to 494f, 170 to 392f)) {
+                val from = RATE * atMs / 1000
+                var phase = 0f
+                for (i in from until out.size) {
+                    val t = (i - from) / RATE.toFloat()
+                    phase += TAU * tone * (1f + .12f * exp(-t * 18f)) / RATE
+                    out[i] += (sin(phase) + .2f * sin(2f * phase)) * swell(t, .025f) * exp(-t * 11f)
+                }
+            }
+            return pcm(out, 0.14f)
         }
 
         private fun bell(out: FloatArray, atMs: Int, tone: Float, gain: Float) {
