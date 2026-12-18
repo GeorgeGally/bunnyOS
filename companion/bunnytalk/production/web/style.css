@@ -240,12 +240,13 @@ body.wide main{max-width:700px}
 /* find the watch */
 #find-panel{padding-top:20px}
 #find{display:flex;flex-direction:column;gap:20px}
-.find-card{padding:24px 20px 26px;border-radius:38px;background:var(--panel)}
+.find-card{display:block;padding:24px 20px 26px;border-radius:38px;background:var(--panel)}
 .find-top{display:flex;align-items:center;gap:14px}
 .find-top b{font-size:20px}
 .find-state{min-height:24px;margin:28px 0 0;text-align:center;font-size:17px;font-weight:700;color:var(--muted)}
 .find-state.on{color:var(--orange-d)}
 .find-btn{margin-top:20px}
+.find-card .secondary{background:var(--bg);color:var(--ink)}
 .find-loc{margin-top:36px;padding:20px;border-radius:28px;background:var(--bg);text-align:center}
 .find-loc>.sub{font-size:15px}
 .coords{margin:0 0 6px;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;user-select:all}

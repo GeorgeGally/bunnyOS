@@ -124,6 +124,7 @@ class TalkApplication:Application(){
     override fun onCreate(){
         super.onCreate()
         com.bunnyos.Accent.load(this)
+        TalkApi.battery={com.bunnyos.find.FindBattery.header(this)}
         // Raw recording/playing scratch files never survive a process restart.
         cacheDir.listFiles()?.filter{it.name.startsWith("bunnytalk-raw-")||it.name.startsWith("bunnytalk-play-")}?.forEach{it.delete()}
         if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkJobs.resume(this);TalkJobs.push(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
@@ -133,6 +134,7 @@ class TalkPushService:FirebaseMessagingService(){
     override fun onNewToken(token:String){TalkJobs.push(applicationContext)}
     override fun onMessageReceived(message:RemoteMessage){
         if(TalkStore(this).identity()==null)return
+        com.bunnyos.find.FindLogic.parsePush(message.data)?.let{com.bunnyos.find.FindRingService.onPush(applicationContext,it);return}
         val id=message.data["messageId"]?:return
         if(!Regex("^[a-f0-9-]{36}$").matches(id))return
         TalkSignals.changed()

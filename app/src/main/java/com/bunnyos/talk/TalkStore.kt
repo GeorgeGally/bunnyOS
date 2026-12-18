@@ -117,6 +117,8 @@ internal class TalkStore(context: Context) {
 
 internal class TalkHttp(val status:Int):Exception("HTTP $status")
 internal object TalkApi {
+    /** The watch's battery, sent on every request so parents see it under Find the watch; set by the application. */
+    @Volatile var battery: (() -> String?)? = null
     fun configured():Boolean = runCatching {
         val u=URL(BuildConfig.BUNNYTALK_ORIGIN);u.protocol=="https"&&u.host.isNotBlank()&&u.userInfo==null&&u.path.isEmpty()&&u.query==null&&u.ref==null
     }.getOrDefault(false)
@@ -125,7 +127,7 @@ internal object TalkApi {
         val c=URL(BuildConfig.BUNNYTALK_ORIGIN+"/api/v1/"+path).openConnection() as HttpURLConnection
         try {
             c.requestMethod=method;c.instanceFollowRedirects=false;c.connectTimeout=10000;c.readTimeout=45000;c.useCaches=false
-            if(token!=null)c.setRequestProperty("Authorization","Bearer $token")
+            if(token!=null){c.setRequestProperty("Authorization","Bearer $token");runCatching{battery?.invoke()}.getOrNull()?.let{c.setRequestProperty("X-Bunny-Battery",it)}}
             headers.forEach{(k,v)->c.setRequestProperty(k,v)}
             if(data!=null){c.doOutput=true;c.setRequestProperty("Content-Type",type);c.setFixedLengthStreamingMode(data.size);c.outputStream.use{it.write(data)}}
             val status=c.responseCode;if(status !in 200..299)throw TalkHttp(status)

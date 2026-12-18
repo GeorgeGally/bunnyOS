@@ -91,6 +91,11 @@
         </activity>
         <activity android:name=".alarms.AlarmRingingActivity" android:exported="false"
             android:excludeFromRecents="true" android:launchMode="singleTop" />
+        <!-- Find the watch: a parent rings it from BunnyTalk. -->
+        <activity android:name=".find.FindRingActivity" android:exported="false"
+            android:excludeFromRecents="true" android:launchMode="singleTop" android:taskAffinity="com.bunnyos.find" />
+        <service android:name=".find.FindRingService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <service android:name="com.bunnyos.alarms.AlarmPlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <receiver android:name=".alarms.AlarmReceiver" android:exported="false">

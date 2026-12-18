@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
         setImmersive()
         interactive = hasWindowFocus()
         com.bunnyos.talk.TalkSignals.focused.value = interactive
+        com.bunnyos.find.FindRingService.checkSoon(applicationContext)
     }
 
     override fun onPause() {
