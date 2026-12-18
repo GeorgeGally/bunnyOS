@@ -16,4 +16,11 @@ internal object VoiceRecheck {
 
     /** Whether a background check is due; [last] is 0 when none has run yet. */
     fun due(now: Long, last: Long, gapMs: Long) = last == 0L || now - last >= gapMs
+
+    /** Network failures (no network, DNS, timeout, refused), as opposed to an answer from BunnyTalk means we could not ask. */
+    fun isUnreachable(e: Throwable) = e is java.io.IOException
+
+    /** The line for a watch that cannot talk while paired: a failed check says nothing about the parent's switch. */
+    fun offLine(unreachable: Boolean) =
+        if (unreachable) VoiceSettings.NO_CONNECTION_LINE else VoiceSettings.OFF_LINE
 }

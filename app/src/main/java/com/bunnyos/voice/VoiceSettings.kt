@@ -93,12 +93,17 @@ object VoiceSettings {
 
     const val UNPAIRED_LINE = "Pair this watch in BunnyTalk so I can talk"
     const val OFF_LINE = "Voice is off. Turn on Friend voice in BunnyTalk"
+    const val NO_CONNECTION_LINE = "No connection. Connect the watch to Wi-Fi or your phone, then try again."
+
+    /** True when the last check could not reach BunnyTalk at all; cleared by any real answer. Never changes the stored switch. */
+    var unreachable by androidx.compose.runtime.mutableStateOf(false)
+        private set
 
     /** Why the Friend cannot talk, in plain words for the screen, or null while voice is on. */
     fun offReason(ctx: Context): String? = when {
         enabled(ctx) -> null
         debugOverride == null && TalkStore(ctx).identity() == null -> UNPAIRED_LINE
-        else -> OFF_LINE
+        else -> VoiceRecheck.offLine(unreachable)
     }
 
     /** The names the parent set for the greeting; empty while voice is off. */
@@ -119,10 +124,13 @@ object VoiceSettings {
         try {
             val raw = String(TalkApi.request("voice", who.token), Charsets.UTF_8)
             store.setVoice(VoiceConfig.encode(VoiceConfig.parse(raw)), who.id)
+            unreachable = false
             revision++
         } catch (e: com.bunnyos.talk.TalkHttp) {
+            unreachable = false
             if (e.status == 401 || e.status == 403 || e.status == 404) { store.setVoice(VoiceConfig.encode(VoiceConfig.OFF), who.id); revision++ }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (VoiceRecheck.isUnreachable(e)) { unreachable = true; revision++ }
         }
     }
 }

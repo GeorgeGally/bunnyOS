@@ -213,6 +213,18 @@ private fun FriendStage(running: Boolean) {
             delay(VoiceRecheck.PERIOD_MS)
         }
     }
+    // when the check could not reach BunnyTalk, ask again as soon as a network turns up (no polling)
+    val cantReach = VoiceSettings.unreachable
+    DisposableEffect(live, cantReach) {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (!live || !cantReach || cm == null || !VoiceSettings.pairedForSync(context)) return@DisposableEffect onDispose { }
+        val app = context.applicationContext
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { Thread { VoiceSettings.sync(app) }.start() }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb) }
+        onDispose { runCatching { cm.unregisterNetworkCallback(cb) } }
+    }
     // a press while voice reads off asks the server first, then talks if it is on now or says why not
     fun recheck(stillDown: () -> Boolean, then: (VoiceHold) -> Unit) {
         if (checking) return

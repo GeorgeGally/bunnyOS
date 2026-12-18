@@ -20,4 +20,13 @@ class VoiceRecheckTest {
         assertEquals(false, VoiceRecheck.due(10_000, 1_000, VoiceRecheck.RESUME_GAP_MS))
         assertEquals(true, VoiceRecheck.due(21_000, 1_000, VoiceRecheck.RESUME_GAP_MS))
     }
+
+    @Test fun noNetworkIsNotOff() {
+        assertEquals(true, VoiceRecheck.isUnreachable(java.net.UnknownHostException()))
+        assertEquals(true, VoiceRecheck.isUnreachable(java.net.SocketTimeoutException()))
+        assertEquals(true, VoiceRecheck.isUnreachable(java.net.ConnectException()))
+        assertEquals(false, VoiceRecheck.isUnreachable(com.bunnyos.talk.TalkHttp(403)))
+        assertEquals(VoiceSettings.NO_CONNECTION_LINE, VoiceRecheck.offLine(true))
+        assertEquals(VoiceSettings.OFF_LINE, VoiceRecheck.offLine(false))
+    }
 }
