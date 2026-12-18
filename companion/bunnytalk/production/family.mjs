@@ -18,7 +18,7 @@ const parent=m=>m!=='child';
 const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const web=fileURLToPath(new URL('./web/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/find.js','find.js'],['/manifest.webmanifest','manifest.webmanifest']]);
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/find.js','find.js'],['/music.js','music.js'],['/manifest.webmanifest','manifest.webmanifest']]);
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 export function validateSubscription(s){
   if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');

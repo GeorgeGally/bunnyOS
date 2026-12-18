@@ -1,5 +1,6 @@
 import {initVoice} from '/voice.js';
 import {initFind} from '/find.js';
+import {initMusic} from '/music.js';
 const $=id=>document.getElementById(id), apiBase='/api/v1/';
 let lastNotes='',playingId=null,view='home',held=new Set(),sentNote=null,away=false,again=false,pollTimer=null,pendingTarget=null,freshIds=new Set(),pushOn=false,testSent=false,setupWarn='',watchCode='',watchPaired=false,me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
 let toastTimer=0;
@@ -87,9 +88,9 @@ function liveWake(){
   }
   if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
 }
-function signedOut(){forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
+function signedOut(){forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();$('music-panel').hidden=true;musicPanel?.hide();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
-function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('tab-find').setAttribute('aria-current',view==='find'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
+function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('tab-find').setAttribute('aria-current',view==='find'?'page':'false');$('tab-music').setAttribute('aria-current',view==='music'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
   let info;
   try{info=await(await api('me')).json();}
@@ -377,16 +378,18 @@ async function showDevices(){try{const devices=await loadDevices();$('devices').
 }));}catch(e){status(e.message);}}
 const scrollAt={home:0,settings:0};
 const friendVoice=initVoice({$,api,json,status});
+const musicPanel=initMusic({$,api,json,status,mk,ico});
 const findPanel=initFind({$,api,json,status,mk,ico,face,ios:/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)});
 function showView(next,fromPop=false){
   if(!me||next===view)return;
   scrollAt[view]=window.scrollY;view=next;
-  $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';document.body.classList.toggle('wide',next==='chats');renderTabs();
+  $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';$('music-panel').hidden=next!=='music';document.body.classList.toggle('wide',next==='chats');renderTabs();
   if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
   if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();}
   if(next==='chats'){void showChats();}
   chatsPoll();
   if(next==='find')findPanel.show();else findPanel.hide();
+  if(next==='music')musicPanel.show();else musicPanel.hide();
   window.scrollTo(0,scrollAt[next]||0);
   if(next==='home')void sync();
 }
@@ -394,8 +397,9 @@ const closeOverlay=()=>{if(history.state?.view===view)history.back();else showVi
 $('settings').onclick=()=>{if(view!=='settings')showView('settings');};
 $('tab-chats').onclick=()=>{if(view!=='chats')showView('chats');};
 $('tab-find').onclick=()=>{if(view!=='find')showView('find');};
+$('tab-music').onclick=()=>{if(view!=='music')showView('music');};
 $('tab-talk').onclick=()=>{if(view!=='home')closeOverlay();else window.scrollTo({top:0,behavior:reduced.matches?'auto':'smooth'});};
-window.addEventListener('popstate',()=>showView(['settings','chats','find'].includes(history.state?.view)?history.state.view:'home',true));
+window.addEventListener('popstate',()=>showView(['settings','chats','find','music'].includes(history.state?.view)?history.state.view:'home',true));
 let chatsFlagged=false,chatDay=null;
 const chatClock=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 const dayKey=t=>{const d=new Date(t);return d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate();};
