@@ -18,6 +18,10 @@ private class FakeRecognizer : Recognizer {
     var stops = 0
     var cancels = 0
     var failStart = false
+    var warms = 0
+    var cools = 0
+    override fun warm() { warms++ }
+    override fun cool() { cools++ }
     override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
         starts++
         if (failStart) throw IllegalStateException("no mic")
@@ -103,6 +107,45 @@ class VoiceSessionTest {
         assertEquals(VoiceState.SPEAKING, s.state)
         s.press()
         assertEquals(1, speaker.stops); assertEquals(VoiceState.LISTENING, s.state); assertEquals(2, mic.starts)
+    }
+
+    @Test fun releaseShowsThinkingAtOnceAndSendsTheFinalWords() {
+        var now = 0L
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { t, f, c -> sent += Triple(t, f, c); reply() },
+            listenMs = 60_000, graceMs = 60_000, moodMs = 40, clock = { now })
+        s.onState = { states += it }
+        s.press(); now = 1_000
+        s.release()
+        assertEquals(VoiceState.THINKING, s.state); assertEquals(FaceState.THINKING, face.state)
+        mic.final("hello")
+        assertEquals(listOf(VoiceState.LISTENING, VoiceState.THINKING, VoiceState.SPEAKING), states)
+    }
+
+    @Test fun rapidPressesNeverQueueUpOrStick() {
+        val s = session()
+        repeat(5) { s.press() }
+        assertEquals(VoiceState.LISTENING, s.state); assertEquals(5, mic.starts)
+        s.cancel()
+        assertEquals(VoiceState.IDLE, s.state)
+        s.press()
+        assertEquals(VoiceState.LISTENING, s.state)
+    }
+
+    @Test fun cancelFromEveryStateReturnsToIdleAndAcceptsThePress() {
+        val s = session()
+        s.press(); s.cancel(); assertEquals(VoiceState.IDLE, s.state)
+        s.press(); mic.final("hi"); assertEquals(VoiceState.SPEAKING, s.state)
+        s.cancel(); assertEquals(VoiceState.IDLE, s.state)
+        s.press(); mic.error("recognizer error 5"); assertEquals(VoiceState.IDLE, s.state)
+        s.press(); assertEquals(VoiceState.LISTENING, s.state)
+    }
+
+    @Test fun warmAndCoolReachTheRecogniserOnlyWhenQuiet() {
+        val s = session()
+        s.warm(); s.cool()
+        assertEquals(1, mic.warms); assertEquals(1, mic.cools)
+        s.press(); s.warm()
+        assertEquals(1, mic.warms)
     }
 
     @Test fun holdStopsItselfAtTheMaximum() {

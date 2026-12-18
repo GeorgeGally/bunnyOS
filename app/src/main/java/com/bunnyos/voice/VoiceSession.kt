@@ -35,6 +35,8 @@ internal class VoiceSession(
     private val onArrive: (LocalEffect) -> Unit = {},
     private val listenMs: Long = LISTEN_MS,
     private val graceMs: Long = GRACE_MS,
+    /** After a release, how long to wait for the recogniser's own result before using the partial one; short, so a sent question never idles. */
+    private val releaseGraceMs: Long = graceMs,
     private val moodMs: Long = MOOD_MS,
     /** A cloud answer slower than this gets one short spoken "hmm, let me think" ([filler]); 0 turns it off. */
     private val fillerMs: Long = FILLER_MS,
@@ -77,6 +79,13 @@ internal class VoiceSession(
 
     private var holding = false
     private var pressedAt = 0L
+    private var greetingPlaying = false
+
+    /** Gets the recogniser ready ahead of a hold; harmless to repeat. */
+    fun warm() { if (state == VoiceState.IDLE) runCatching { recognizer.warm() } }
+
+    /** Lets the prepared recogniser go when the Friend is no longer on screen. */
+    fun cool() { runCatching { recognizer.cool() } }
 
     /** A tap on the Friend: start talking when quiet, otherwise stop whatever is going on. Kept for the tools; the page uses [press] and [release]. */
     fun toggle() { if (state == VoiceState.IDLE) listen() else cancel() }
@@ -87,6 +96,7 @@ internal class VoiceSession(
         if (!fresh) cancel()
         holding = true
         pressedAt = clock()
+        android.util.Log.d("VoiceSession", "press fresh=$fresh")
         // interrupting the Friend gets no greeting, only her attention
         val line = if (fresh) runCatching { greeting() }.getOrNull() else null
         if (line != null && greet(line)) return
@@ -97,11 +107,13 @@ internal class VoiceSession(
     private fun greet(line: String): Boolean {
         val mine = ++run
         state = VoiceState.SPEAKING
+        greetingPlaying = true
         face.setState(FaceState.SPEAKING)
         try {
             speaker.speak(line, face) {
                 scope.launch {
                     if (mine != run) return@launch
+                    greetingPlaying = false
                     if (!holding) { rest(); return@launch }
                     pressedAt = clock()
                     startListening(holdMaxMs)
@@ -109,6 +121,7 @@ internal class VoiceSession(
             }
         } catch (e: RuntimeException) {
             run++
+            greetingPlaying = false
             state = VoiceState.IDLE
             face.setState(FaceState.IDLE)
             return false
@@ -120,13 +133,19 @@ internal class VoiceSession(
     fun release() {
         if (!holding) return
         holding = false
+        // letting go during the greeting means she was not wanted yet: stop at once
+        if (greetingPlaying) { cancel(); return }
         if (state != VoiceState.LISTENING) return
         if (clock() - pressedAt < MIN_HOLD_MS) { cancel(); VoiceWorld.noticeNothing(); return }
         val mine = run
         job?.cancel()
         recognizer.stop()
+        // thinking shows the moment the finger lifts, not when the words come back
+        state = VoiceState.THINKING
+        face.setState(FaceState.THINKING)
+        android.util.Log.d("VoiceSession", "release sent after ${clock() - pressedAt}ms held")
         job = scope.launch {
-            delay(graceMs)
+            delay(releaseGraceMs)
             // the recognizer never answered: use what was caught, or give up
             if (mine == run) heard(mine, latest)
         }
@@ -207,7 +226,7 @@ internal class VoiceSession(
         val text = said.trim().take(MAX_TEXT)
         if (text.isEmpty()) { fail(); return }
         onConversation()
-        state = VoiceState.THINKING
+        if (state != VoiceState.THINKING) state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
         heardAt = clock()
         fillerPlaying = false
@@ -315,6 +334,7 @@ internal class VoiceSession(
 
     private fun rest() {
         holding = false
+        greetingPlaying = false
         VoiceWorld.micLevel = 0f
         face.setState(FaceState.IDLE)
         state = VoiceState.IDLE
@@ -324,7 +344,9 @@ internal class VoiceSession(
         const val LISTEN_MS = 8_000L
         const val HOLD_MAX_MS = 15_000L
         /** A hold shorter than this was a slip, not a question. */
-        const val MIN_HOLD_MS = 250L
+        const val MIN_HOLD_MS = 150L
+        /** The short wait for the recogniser's own answer after a release, before the partial words are used. */
+        const val RELEASE_GRACE_MS = 600L
         const val GRACE_MS = 1_500L
         const val MOOD_MS = 1_400L
         const val FILLER_MS = 1_200L

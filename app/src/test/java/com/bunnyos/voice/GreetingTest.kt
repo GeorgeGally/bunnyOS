@@ -123,8 +123,7 @@ class GreetingSessionTest {
         val s = session()
         s.press(); now = 400
         s.release()
-        assertEquals(VoiceState.SPEAKING, s.state)
-        speaker.done()
+        // letting go stops the greeting at once and she is ready for the next hold
         assertEquals(VoiceState.IDLE, s.state); assertEquals(0, mic.starts); assertEquals(FaceState.IDLE, face.state)
     }
 

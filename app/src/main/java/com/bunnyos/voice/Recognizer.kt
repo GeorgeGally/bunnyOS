@@ -17,6 +17,12 @@ interface Recognizer {
 
     /** Drop the phrase without a result and free the microphone at once. */
     fun cancel() = stop()
+
+    /** Get ready to listen so the next [start] begins at once. May do nothing. */
+    fun warm() {}
+
+    /** Let go of anything [warm] prepared. */
+    fun cool() {}
 }
 
 /**
@@ -27,11 +33,30 @@ interface Recognizer {
 internal class AndroidRecognizer(private val context: Context) : Recognizer {
     private var engine: SpeechRecognizer? = null
     private var done = true
+    private var spare: SpeechRecognizer? = null
+    private var startedAt = 0L
+
+    override fun warm() {
+        if (spare != null || engine != null) return
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) return
+        spare = try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: RuntimeException) { null }
+    }
+
+    override fun cool() {
+        val old = spare ?: return
+        spare = null
+        try { old.destroy() } catch (e: RuntimeException) { }
+    }
 
     override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
         release()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) { onError("unavailable"); return }
-        val made = try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: RuntimeException) { null }
+        // a recogniser made ahead of the hold starts at once; otherwise make one now
+        val ready = spare
+        spare = null
+        val made = ready ?: try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: RuntimeException) { null }
+        startedAt = android.os.SystemClock.uptimeMillis()
+        android.util.Log.d("VoiceSession", "recogniser start warm=${ready != null}")
         if (made == null) { onError("unavailable"); return }
         engine = made
         done = false
@@ -56,7 +81,9 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
                 onError(describe(error))
             }
 
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                android.util.Log.d("VoiceSession", "timing recogniser_ready_ms=${android.os.SystemClock.uptimeMillis() - startedAt}")
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) { if (!done) VoiceWorld.micLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -126,4 +153,6 @@ internal class StandInRecognizer(private val inner: Recognizer) : Recognizer {
     }
 
     override fun cancel() { finalCb = null; inner.cancel() }
+    override fun warm() = inner.warm()
+    override fun cool() = inner.cool()
 }

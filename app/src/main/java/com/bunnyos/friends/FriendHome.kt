@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlin.math.PI
 import kotlin.math.sin
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -361,7 +360,12 @@ private fun FriendStage(running: Boolean) {
                 .pointerInput(Unit) {
                     var holding = false
                     var down = false
-                    fun listening() { holding = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    var downAt = 0L
+                    fun listening() {
+                        holding = true
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        android.util.Log.d("FriendHold", "listening cue +${SystemClock.uptimeMillis() - downAt}ms after touch-down")
+                    }
                     // only a deliberate hold talks; a tap is the same as swiping up and never reaches the voice
                     val touch = FriendTouch(swipe = FriendHome::swipe, talk = {
                         val v = talk
@@ -372,16 +376,28 @@ private fun FriendStage(running: Boolean) {
                             else -> cannotTalk()
                         }
                     })
-                    detectTapGestures(
-                        onPress = {
+                    detectHold(
+                        onDown = {
                             down = true
-                            tryAwaitRelease()
-                            down = false
-                            brain.longPressEnd()
-                            if (holding) { holding = false; talk?.release(); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                            downAt = SystemClock.uptimeMillis()
+                            // the recogniser is made ready now, so the hold finds it waiting
+                            talk?.warm()
+                        },
+                        onHold = {
+                            android.util.Log.d("FriendHold", "hold recognised +${SystemClock.uptimeMillis() - downAt}ms after touch-down")
+                            touch.hold()
                         },
                         onTap = { touch.tap() },
-                        onLongPress = { touch.hold() },
+                        onEnd = { _, cancelled ->
+                            down = false
+                            brain.longPressEnd()
+                            if (holding) {
+                                holding = false
+                                // a clear drag throws the phrase away; a lifted finger sends it at once
+                                if (cancelled) talk?.stop() else talk?.release()
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                        },
                     )
                 },
         ) {
@@ -454,6 +470,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             route = ActionRouter(friend = { FriendStore.get(app).look.animal.name })::route,
             onEffect = effects::apply,
             onArrive = effects::arrive,
+            releaseGraceMs = VoiceSession.RELEASE_GRACE_MS,
             filler = { LocalVoice.pick(FriendStore.get(app).look.animal, LocalLine.THINKING) },
             friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
             greeting = greeter::next,
@@ -476,7 +493,9 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         VoiceWorld.session = session
         onDispose { session.cancel(); VoiceWorld.session = null }
     }
-    LaunchedEffect(live) { if (!live) session.cancel() }
+    LaunchedEffect(live) { if (!live) { session.cancel(); session.cool() } }
+    // keep the recogniser ready whenever the Friend is on screen and quiet, so a hold starts listening at once
+    LaunchedEffect(live, voiceState.value) { if (live && voiceState.value == com.bunnyos.voice.VoiceState.IDLE && VoiceSettings.enabled(app)) session.warm() }
     LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal)) }
     VoiceSettings.revision
     val greetNames = if (live) VoiceSettings.names(app) else emptyList()
@@ -579,6 +598,8 @@ private class VoiceHold(
     val busy get() = shownState.value != com.bunnyos.voice.VoiceState.IDLE
 
     fun stop() = session.cancel()
+
+    fun warm() = session.warm()
 
     /** Starts listening, or asks for the microphone first (nothing listens this time). Returns whether it listens now. */
     fun press(): Boolean {
