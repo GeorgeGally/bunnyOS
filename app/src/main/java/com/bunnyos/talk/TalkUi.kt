@@ -196,9 +196,6 @@ private fun StatusNote(text: String, error: Boolean, modifier: Modifier) {
     Box(modifier.background(if (error) Color(0xFFFFE3E3) else Color(0xFFFFF9EF), androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp)) { Soft(text, 11, if (error) Color(0xFFB4455F) else ink) }
 }
 
-private fun DrawScope.drawLinkGlyph() {
-    for (s in listOf(-1f, 1f)) drawCircle(Color(com.bunnyos.Accent.shade), .27f, Offset(s * .2f, 0f), style = Stroke(.13f))
-}
 private fun DrawScope.playGlyph() {
     val p = androidx.compose.ui.graphics.Path().apply { moveTo(-.2f, -.34f); lineTo(.38f, 0f); lineTo(-.2f, .34f); close() }
     drawPath(p, plum)
@@ -488,7 +485,7 @@ internal fun DrawScope.peekBubble(c: Offset, d: Float, unheard: Boolean, blink: 
 }
 
 /** On a 32 x 30 grid: body 6..26 x 8..22, tail at the bottom left. */
-private val msgBubble: Path = Path().apply {
+internal val msgBubble: Path = Path().apply {
     val body = Path().apply { addRoundRect(RoundRect(Rect(6f, 8f, 26f, 22f), CornerRadius(6.5f))) }
     val tail = Path().apply { moveTo(10f, 20f); lineTo(8f, 27f); lineTo(16f, 21.5f); close() }
     op(body, tail, PathOperation.Union)

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import com.bunnyos.music.MusicType
 import kotlin.math.PI
@@ -115,8 +116,13 @@ private fun DrawScope.undoGlyph(c: Offset, r: Float, color: Color) {
     }
 }
 
-private fun DrawScope.linkGlyph(c: Offset, r: Float, color: Color) {
-    for (s in listOf(-1f, 1f)) drawCircle(color, r * .27f, c + Offset(s * r * .2f, 0f), style = Stroke(r * .13f))
+/** A solid cream speech bubble with a smile cut out in the button's orange: "say hi to family". Uses the 32 x 30 grid of [msgBubble]. */
+private fun DrawScope.smileBubbleGlyph(c: Offset, r: Float, color: Color, smile: Color) {
+    val k = r * .075f
+    withTransform({ translate(c.x - 16f * k, c.y - 15f * k + r * .04f); scale(k, k, Offset.Zero) }) {
+        drawPath(msgBubble, color)
+        drawArc(smile, 25f, 130f, false, Offset(10.6f, 7.6f), Size(10.8f, 10.8f), style = Stroke(2.1f, cap = StrokeCap.Round))
+    }
 }
 
 /** The big orange button of the reference: raised, lit from above, with a glyph painted on it. */
@@ -169,17 +175,20 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
             drawArc(toyOrange.copy(alpha = .16f), -90f, 360f, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f))
             drawArc(toyOrange, -90f, 360f * ui.progress, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f, cap = StrokeCap.Round))
         }
-        val tint = if (ui.error) greyDot else toyOrange
-        // status dot at the top: pulses for a waiting note, blinks once a note is sent
-        val top = Offset(c.x, c.y - r * .84f)
-        val dr = d * .017f
-        val pulse = if (ui.unread != null) 1f + .38f * (.5f + .5f * sin(t * 5f)) else 1f
-        if (ui.unread != null) drawCircle(tint.copy(alpha = .22f * (1.4f - (pulse - 1f) * 2f).coerceIn(0f, 1f)), dr * pulse * 2.1f, top)
-        drawCircle(tint.copy(alpha = Grille.blink(if (sending) ui.sentAgo else -1f)), dr * pulse, top)
-        if (ui.pending > 0 && !ui.error) drawCircle(tint.copy(alpha = .55f), dr * 1.9f, top, style = Stroke(d * .004f))
-        // one small dot per waiting note
-        val waiting = ui.unreadCount.coerceAtMost(5)
-        for (k in 0 until waiting) drawCircle(tint, d * .0085f, Offset(c.x + (k - (waiting - 1) / 2f) * d * .034f, top.y + d * .068f))
+        // the status dot only has a job on the home screen: pairing and setup have nothing to report
+        if (ui.mode == TalkMode.HOME) {
+            val tint = if (ui.error) greyDot else toyOrange
+            // status dot at the top: pulses for a waiting note, blinks once a note is sent
+            val top = Offset(c.x, c.y - r * .84f)
+            val dr = d * .017f
+            val pulse = if (ui.unread != null) 1f + .38f * (.5f + .5f * sin(t * 5f)) else 1f
+            if (ui.unread != null) drawCircle(tint.copy(alpha = .22f * (1.4f - (pulse - 1f) * 2f).coerceIn(0f, 1f)), dr * pulse * 2.1f, top)
+            drawCircle(tint.copy(alpha = Grille.blink(if (sending) ui.sentAgo else -1f)), dr * pulse, top)
+            if (ui.pending > 0 && !ui.error) drawCircle(tint.copy(alpha = .55f), dr * 1.9f, top, style = Stroke(d * .004f))
+            // one small dot per waiting note
+            val waiting = ui.unreadCount.coerceAtMost(5)
+            for (k in 0 until waiting) drawCircle(tint, d * .0085f, Offset(c.x + (k - (waiting - 1) / 2f) * d * .034f, top.y + d * .068f))
+        }
         if (ui.progress >= 0f && ui.wave.isNotEmpty()) playWave(c, d, ui.wave, ui.progress)
         extras(c, d)
     }
@@ -207,5 +216,5 @@ internal fun DrawScope.pairButton(busy: Boolean, t: Float) {
     val d = size.minDimension; val c = center
     val r = d * .17f * (if (busy) 1f + .05f * sin(t * 6f) else 1f)
     orangeDisc(c, r, false)
-    linkGlyph(c, r * 1.15f, Color(0xFFFFF7EC))
+    smileBubbleGlyph(c, r, Color(0xFFFFF7EC), orangeDeep)
 }
