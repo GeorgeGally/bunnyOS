@@ -80,6 +80,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
+import com.bunnyos.friends.face.FaceState
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -194,7 +196,19 @@ private fun FriendStage(running: Boolean) {
     var note by remember { mutableStateOf<String?>(null) }
     var noteSeq by remember { mutableIntStateOf(0) }
     fun show(line: String) { note = line; noteSeq++ }
-    LaunchedEffect(noteSeq) { if (note != null) { delay(if (note!!.length < 16) HINT_MS else REASON_MS); note = null } }
+    val notice = com.bunnyos.voice.VoiceNotice.of(note)
+    LaunchedEffect(noteSeq) {
+        if (note == null) return@LaunchedEffect
+        // a notice fades by itself and goes away when it is done; hints and long reasons keep their own times
+        delay(if (com.bunnyos.voice.VoiceNotice.of(note) != null) com.bunnyos.voice.VoiceNotice.SHOWN_MS + 200 else if (note!!.length < 16) HINT_MS else REASON_MS)
+        note = null
+    }
+    // she looks sleepy while a notice says she cannot talk
+    LaunchedEffect(notice, noteSeq) {
+        if (notice == null) return@LaunchedEffect
+        if (face.state == FaceState.IDLE) face.setState(FaceState.SLEEPY)
+        try { awaitCancellation() } finally { if (face.state == FaceState.SLEEPY) face.setState(FaceState.IDLE) }
+    }
     VoiceSettings.revision
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
@@ -392,7 +406,8 @@ private fun FriendStage(running: Boolean) {
             }
             voiceCue(cueState, pulse, level)
         }
-        if (note != null) Box(
+        if (notice != null) com.bunnyos.voice.VoiceNoticeView(notice, noteSeq, onDone = { note = null })
+        else if (note != null) Box(
             Modifier.align(Alignment.BottomCenter).padding(start = 26.dp, end = 26.dp, bottom = 26.dp)
                 .background(Color(0xf2fff6e8), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 9.dp),
         ) {

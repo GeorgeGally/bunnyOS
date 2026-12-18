@@ -177,3 +177,7 @@ Owner setup, in the gateway env (see `companion/bunnyvoice/deploy/production.env
 Each Friend has its own voice and speaking style in `companion/bunnyvoice/speech.mjs`. Only the reply text is sent to OpenAI. Models that ignore speaking style (`tts-1`) work too; the style line is dropped for them.
 
 Offline fallback: the watch ranks its installed offline English voices (quality, neural or enhanced names first, legacy and compact last) and shares out only the best ones. Look at the choice with `adb logcat -s TtsSpeaker` (line `offline voices`).
+
+## 3. Short notices
+
+When the Friend cannot talk she shows one short, big, centred line with a tiny icon: "No wifi!", "Ask a grown-up", "Pair me!" or "I can't hear you". It bounces in and fades after a few seconds or on a tap. `tools/voice/e2e-notices.sh` saves a screenshot of each at font scale 1.0 and 1.3 (airplane mode is on only for the no-wifi one).

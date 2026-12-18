@@ -68,7 +68,7 @@ internal data class VoiceConfig(
  * in the same encrypted store as the watch's BunnyTalk credential, so unpairing the watch removes them too.
  */
 object VoiceSettings {
-    const val OFF_MESSAGE = "Ask a grown-up to turn on talking"
+    const val OFF_MESSAGE = "Ask a grown-up"
 
     /** Debug builds only: set by the adb `voiceurl`/`voicetoken`/`voiceoff` extras so the emulator can test without pairing. Never set in a release build. */
     @Volatile internal var debugOverride: VoiceConfig? = null
@@ -91,16 +91,16 @@ object VoiceSettings {
     /** True only while a parent has switched Friend voice on for a paired watch. The microphone must not start otherwise. */
     fun enabled(ctx: Context): Boolean = config(ctx).enabled
 
-    const val UNPAIRED_LINE = "Pair this watch in BunnyTalk so I can talk"
-    const val REPAIR_LINE = "Pair this watch again in BunnyTalk"
+    const val UNPAIRED_LINE = "Pair me!"
+    const val REPAIR_LINE = "Pair me again!"
 
     /** The pairing changed outside [sync]; a page showing the talk affordance asks again. */
     fun changed() { revision++ }
 
     /** True when voice cannot work until the watch is paired (again) in BunnyTalk, so a press should open its pairing screen. */
     fun needsPairing(ctx: Context): Boolean = debugOverride == null && TalkStore(ctx).identity() == null
-    const val OFF_LINE = "Voice is off. Turn on Friend voice in BunnyTalk"
-    const val NO_CONNECTION_LINE = "No connection. Connect the watch to Wi-Fi or your phone, then try again."
+    const val OFF_LINE = "Ask a grown-up"
+    const val NO_CONNECTION_LINE = "No wifi!"
 
     /** True when the last check could not reach BunnyTalk at all; cleared by any real answer. Never changes the stored switch. */
     var unreachable by androidx.compose.runtime.mutableStateOf(false)

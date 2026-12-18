@@ -27,7 +27,9 @@ internal enum class FaceState(
     THINKING(Viseme.U, gazeX = .032f, gazeY = -.036f, roll = -.07f, pitch = .07f, yaw = .1f),
     SPEAKING(eyeTall = 1.04f, lean = -.02f),
     HAPPY(Viseme.SMILE, arc = 1f, roll = .05f, pitch = .05f, ears = .06f),
-    SURPRISED(Viseme.O, eyeTall = 1.32f, eyeWide = 1.12f, pitch = .06f, lean = .06f, ears = .16f);
+    SURPRISED(Viseme.O, eyeTall = 1.32f, eyeWide = 1.12f, pitch = .06f, lean = .06f, ears = .16f),
+    /** Heavy lids, head down, ears low: cannot talk right now. */
+    SLEEPY(eyeTall = .42f, roll = -.05f, pitch = .1f, lean = .04f, ears = -.1f);
 
     val pose = floatArrayOf(eyeTall, eyeWide, gazeX, gazeY, arc, roll, pitch, yaw, lean, ears)
 
