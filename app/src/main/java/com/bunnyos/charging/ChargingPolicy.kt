@@ -25,7 +25,7 @@ internal object ChargingPolicy {
     const val DOZE_REDRAW_MILLIS = 60_000L
 
     /** Breathing is drawn at this period only; the sleeping Friend does not need smooth motion. */
-    const val BREATH_FRAME_MILLIS = 120L
+    const val BREATH_FRAME_MILLIS = 240L
 
     fun isGoogleChargingScreen(packageName: CharSequence?, className: CharSequence?): Boolean =
         packageName == GOOGLE_PACKAGE && className == GOOGLE_CHARGING

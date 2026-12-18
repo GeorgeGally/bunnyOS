@@ -25,12 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -208,10 +210,14 @@ private fun SleepingFriend(size: androidx.compose.ui.unit.Dp, awake: Boolean) {
     }
     // Friend only ever shown at about a third of full brightness.
     val night = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(.34f, .32f, .3f, 1f) }) }
-    Canvas(Modifier.size(size)) {
+    // Breathing moves the finished layer, so the picture itself is drawn once.
+    Canvas(Modifier.size(size).graphicsLayer {
+        scaleX = breathing
+        scaleY = breathing
+        transformOrigin = TransformOrigin(.5f, 1f)
+        compositingStrategy = CompositingStrategy.Offscreen
+    }) {
         val image = art.value?.asImageBitmap() ?: return@Canvas
-        withTransform({ scale(breathing, breathing, Offset(this.size.width / 2f, this.size.height)) }) {
-            drawImage(image, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()), colorFilter = night)
-        }
+        drawImage(image, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()), colorFilter = night)
     }
 }
