@@ -35,18 +35,13 @@ object Accent {
     /** The colours of the picker, with the name each is known by; default first. */
     private val named = listOf(
         "Orange" to DEFAULT,
-        "Amber" to 0xFFF2A81D.toInt(),
         "Green" to 0xFF2FAE5B.toInt(),
-        "Teal" to 0xFF14A6A6.toInt(),
         "Blue" to 0xFF2E7DE6.toInt(),
         "Violet" to 0xFF8E5BE8.toInt(),
-        "Pink" to 0xFFEE4C8B.toInt(),
-        "Red" to 0xFFD6343A.toInt(),
         "Sorbet" to SORBET,
         "Rose" to ROSE,
         "Peach" to 0xFFFFB388.toInt(),
         "Honey" to 0xFFFFD36C.toInt(),
-        "Mint" to 0xFF7CDEC3.toInt(),
         "Sky" to 0xFF85CEFF.toInt(),
         "Lilac" to 0xFFC3A3FA.toInt(),
         "Cocoa" to 0xFFBE896E.toInt(),
@@ -55,6 +50,40 @@ object Accent {
         "Slate" to 0xFF749BBB.toInt(),
     )
     val choices = named.map { it.second }.toIntArray()
+
+    /** Colours that were once choices; a saved one snaps to the nearest choice that is left. */
+    private val retired = listOf(
+        "Amber" to 0xFFF2A81D.toInt(),
+        "Teal" to 0xFF14A6A6.toInt(),
+        "Pink" to 0xFFEE4C8B.toInt(),
+        "Red" to 0xFFD6343A.toInt(),
+        "Mint" to 0xFF7CDEC3.toInt(),
+    )
+
+    /** Furthest (CIELAB) a saved colour may be from a choice and still become it; else the default. */
+    private const val NEAR = 45.0
+
+    /** [color] if it is a choice, else the nearest choice, else [DEFAULT] when none is near. */
+    fun snap(color: Int): Int {
+        if (color in choices) return color
+        val best = choices.minByOrNull { distance(color, it) } ?: return DEFAULT
+        return if (distance(color, best) <= NEAR) best else DEFAULT
+    }
+
+    private fun distance(a: Int, b: Int): Double {
+        val (l1, a1, b1) = lab(a); val (l2, a2, b2) = lab(b)
+        return Math.sqrt((l1 - l2) * (l1 - l2) + (a1 - a2) * (a1 - a2) + (b1 - b2) * (b1 - b2))
+    }
+
+    private fun lab(c: Int): Triple<Double, Double, Double> {
+        fun lin(v: Int): Double { val x = v / 255.0; return if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+        val r = lin((c shr 16) and 0xFF); val g = lin((c shr 8) and 0xFF); val b = lin(c and 0xFF)
+        fun t(v: Double) = if (v > 0.008856) Math.cbrt(v) else 7.787 * v + 16.0 / 116.0
+        val x = t((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047)
+        val y = t(0.2126 * r + 0.7152 * g + 0.0722 * b)
+        val z = t((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883)
+        return Triple(116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z))
+    }
 
     /** The name of a choice, or an empty string for a colour that is not one of them. */
     fun nameOf(color: Int): String = named.firstOrNull { it.second == color }?.first.orEmpty()
@@ -94,7 +123,9 @@ object Accent {
     /** Loads the saved choice once at start-up (safe to call again from any entry point). */
     fun load(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val saved = if (prefs.contains(KEY)) prefs.getInt(KEY, DEFAULT) else migrated(context.applicationContext)
+        val stored = if (prefs.contains(KEY)) prefs.getInt(KEY, DEFAULT) else migrated(context.applicationContext)
+        val saved = snap(stored)
+        if (saved != stored && prefs.contains(KEY)) prefs.edit().putInt(KEY, saved).apply()
         if (saved != state.intValue) state.intValue = saved
     }
 
@@ -114,13 +145,15 @@ object Accent {
             "CALICO" -> "PEACH"; "PEAR", "FOX" -> "LILAC"; "SPROUT" -> "CORAL"
             else -> return null
         }
-        return named.firstOrNull { it.first.equals(name, ignoreCase = true) && it.second != DEFAULT }?.second
+        val hex = (named + retired).firstOrNull { it.first.equals(name, ignoreCase = true) && it.second != DEFAULT }?.second
+        return hex?.let { snap(it) }
     }
 
     /** Applies and saves a new accent; the app repaints with it at once. */
     fun choose(context: Context, color: Int) {
-        state.intValue = color
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY, color).apply()
+        val c = snap(color)
+        state.intValue = c
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY, c).apply()
     }
 
     /** Tints derived from the hue: lit and shaded facets, a pressed state and pale washes. */
