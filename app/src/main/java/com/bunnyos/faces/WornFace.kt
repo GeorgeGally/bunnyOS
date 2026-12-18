@@ -169,6 +169,8 @@ internal class WornFace private constructor(
             "h" -> "$h"
             "hh" -> "%02d".format(Locale.ROOT, h)
             "mm" -> "%02d".format(Locale.ROOT, now.getValue("MINUTE").toInt())
+            "ss" -> "%02d".format(Locale.ROOT, now.getValue("SECOND").toInt())
+            "h:mm:ss" -> "%d:%02d:%02d".format(Locale.ROOT, h, now.getValue("MINUTE").toInt(), now.getValue("SECOND").toInt())
             else -> "%d:%02d".format(Locale.ROOT, h, now.getValue("MINUTE").toInt())
         }
         val w = node.num("width"); val high = node.num("height")

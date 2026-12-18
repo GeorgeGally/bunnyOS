@@ -30,7 +30,7 @@ class FaceChoiceService : ComplicationDataSourceService() {
     }
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? =
-        if (type == ComplicationType.RANGED_VALUE) data(FaceChoice.AUTO) else null
+        if (type == ComplicationType.RANGED_VALUE) data(FaceChoice.DEFAULT) else null
 
     override fun onComplicationRequest(request: ComplicationRequest, listener: ComplicationRequestListener) {
         Accent.load(this) // the system may start the app for this alone

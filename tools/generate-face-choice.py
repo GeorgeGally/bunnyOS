@@ -3,8 +3,8 @@
 
 A Watch Face Format face can read a complication's number only inside that complication's slot. So the face carries a
 full-size slot, hidden from the system editor, bound to com.bunnyos.faces.FaceChoiceService. Its ranged value is the
-face chosen in the app: 1..N draws that scene over everything else, 0 (Auto) draws nothing and leaves the system
-picker's choice showing. The end of its range carries the app's system colour as 100 + the colour's number, so inside the
+face chosen in the app: 1..N draws that scene over everything else. The system picker's choice shows only while
+the app has not answered. The end of its range carries the app's system colour as 100 + the colour's number, so inside the
 slot every "colour" setting is replaced by that number: a face chosen in the app always wears the app's colour.
 
 The scenes are written once, in the "awake" and "ambient" groups of watchface.xml. This script rebuilds the slot

@@ -2,8 +2,7 @@
 """Generate the extra watch face styles (Hands, Big digits, Night) for the Watch Face Format face in watchface/.
 
 Artwork is plain code: SVG shapes rendered with rsvg-convert and packed as lossless WebP with ImageMagick, drawn at
-600 px for the 450-unit face so it stays crisp on a 384 px Pixel Watch 2. The Friend's head for the Hands face is
-cropped from the Friend stills the app already exports (f_bunny_<colour>_a/_s), so it is the same character.
+600 px for the 450-unit face so it stays crisp on a 384 px Pixel Watch 2.
 
 The script writes the image layers into watchface/src/main/res/drawable-nodpi and rewrites the blocks of
 watchface/src/main/res/raw/watchface.xml that sit between "<!-- styles:NAME begin -->" and "<!-- styles:NAME end -->".
@@ -156,31 +155,13 @@ def dial_svg():
 
 
 def ambient_back_svg():
-    """Ambient dial: twelve faint dots and the Friend's head as a thin outline, asleep."""
+    """Ambient dial: twelve faint dots."""
     dots = []
     for h in range(12):
         a = h * math.pi / 6
         dots.append('<circle cx="%.2f" cy="%.2f" r="%.1f" fill="%s"/>' % (
             C + 204 * math.sin(a), C - 204 * math.cos(a), 3.2 if h % 3 == 0 else 2.2, GREY))
-    # head in the same box as the awake crop: 158 x 151 at (146, 50), source box 150 x 144
-    k = 1.05
-    def X(x): return 146 + x * k
-    def Y(y): return 50 + y * k
-    st = 'fill="none" stroke="%s" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"' % GREY
-    head = [
-        '<path d="M %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f" %s/>' % (
-            X(13), Y(112), X(2), Y(60), X(36), Y(40), X(75), Y(40), X(114), Y(40), X(148), Y(60), X(137), Y(112), st),
-        '<path d="M %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f" %s/>' % (X(13), Y(112), X(30), Y(138), X(120), Y(138), X(137), Y(112), st),
-        '<path d="M %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f" %s/>' % (
-            X(35), Y(46), X(24), Y(20), X(36), Y(2), X(46), Y(8), X(56), Y(14), X(58), Y(36), X(60), Y(42), st),
-        '<path d="M %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f" %s/>' % (
-            X(115), Y(46), X(126), Y(20), X(114), Y(2), X(104), Y(8), X(94), Y(14), X(92), Y(36), X(90), Y(42), st),
-        # closed eyes and a tiny nose
-        '<path d="M %.1f %.1f Q %.1f %.1f %.1f %.1f" %s/>' % (X(38), Y(86), X(46), Y(92), X(54), Y(86), st),
-        '<path d="M %.1f %.1f Q %.1f %.1f %.1f %.1f" %s/>' % (X(96), Y(86), X(104), Y(92), X(112), Y(86), st),
-        '<circle cx="%.1f" cy="%.1f" r="2.4" fill="%s"/>' % (X(75), Y(98), GREY),
-    ]
-    return svg450("".join(dots) + "".join(head))
+    return svg450("".join(dots))
 
 
 def ambient_pivot_svg():
@@ -198,37 +179,17 @@ def moon_svg(colour, ambient=False):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# The Friend's head for the Hands face, cropped from the app's own Friend stills.
-# ---------------------------------------------------------------------------------------------------------------
-HEAD_BOX = "150x144+53+14"   # in the 256 px still: hood, ears and face, down to the chin
-HEAD_SIZE = (158, 151)       # drawn size in face units
-HEAD_POS = (146, 50)
-
-
-def head_crops():
-    for i in range(len(COLOURS)):
-        for kind in ("a", "s"):
-            src = os.path.join(DRAW, "f_bunny_%d_%s.webp" % (i, kind))
-            dst = os.path.join(DRAW, "hhead_%d_%s.webp" % (i, kind))
-            with tempfile.TemporaryDirectory() as tmp:
-                head = os.path.join(tmp, "h.png")
-                run("magick", src, "-crop", HEAD_BOX, "+repage", head)
-                # fade the last few rows, where the hood meets the body, so nothing ends in a hard edge;
-                # multiply the alpha channel by a vertical ramp
-                ramp = os.path.join(tmp, "ramp.png")
-                run("magick", "-size", "150x144", "xc:white", "(", "-size", "150x7", "gradient:white-black", ")",
-                    "-geometry", "+0+137", "-composite", ramp)
-                alpha = os.path.join(tmp, "alpha.png")
-                run("magick", head, "-alpha", "extract", ramp, "-compose", "multiply", "-composite", alpha)
-                run("magick", head, "-alpha", "off", alpha, "-compose", "copy_opacity", "-composite",
-                    "-define", "webp:method=6", "-quality", "88", dst)
-
-
-# ---------------------------------------------------------------------------------------------------------------
 # XML
 # ---------------------------------------------------------------------------------------------------------------
 LAUNCH = '<Group name="open_app" x="0" y="0" width="450" height="450"><Launch target="com.bunnyos/com.bunnyos.MainActivity" /></Group>'
 BLINK = '(([SECOND] % 5) * 1000 + [SECOND_MILLISECOND]) < 160'
+
+
+def seconds(x, y, w, h, size, colour, align="CENTER"):
+    """Small seconds in the system font. Awake scenes only: always-on updates once a minute."""
+    return ('<DigitalClock x="%d" y="%d" width="%d" height="%d"><TimeText format="ss" align="%s" x="0" y="0" width="%d" height="%d">'
+            '<Font family="SYNC_TO_DEVICE" size="%d" weight="BOLD" color="%s" /></TimeText></DigitalClock>'
+            % (x, y, w, h, align, w, h, size, colour))
 
 
 def img(res, x=0, y=0, w=450, h=450):
@@ -256,19 +217,12 @@ def by_colour(fn, indent=0):
 
 def hands_awake():
     def option(i):
-        hx, hy = HEAD_POS
-        w, h = HEAD_SIZE
         return (
-            '<Group name="hands_friend" x="%d" y="%d" width="%d" height="%d">'
-            '<Transform target="y" value="%d + 2 * sin((([SECOND] %% 4) * 1000 + [SECOND_MILLISECOND]) * 0.0015708)" />'
-            '<Condition><Expressions><Expression name="blink"><![CDATA[%s]]></Expression></Expressions>'
-            '<Compare expression="blink">%s</Compare><Default>%s</Default></Condition></Group>'
             '%s'
             '<PartDraw x="%d" y="%d" width="30" height="30">'
             '<Ellipse x="0" y="0" width="30" height="30"><Fill color="%s" /><Stroke color="%s" thickness="3" cap="ROUND" /></Ellipse>'
             '<Ellipse x="10" y="10" width="10" height="10"><Fill color="#fff4efe6" /></Ellipse></PartDraw>'
-            % (hx, hy, w, h, hy, BLINK, img("hhead_%d_s" % i, 0, 0, w, h), img("hhead_%d_a" % i, 0, 0, w, h),
-               analog("Hour", "hands_hour_arm", argb(i)) + analog("Hour", "hands_hour")
+            % (analog("Hour", "hands_hour_arm", argb(i)) + analog("Hour", "hands_hour")
                + analog("Minute", "hands_min_arm", argb(i)) + analog("Minute", "hands_min"),
                C - 15, C - 15, argb(i), "#ff241c2c"))
     seconds = ('<AnalogClock x="0" y="0" width="450" height="450">'
@@ -297,7 +251,8 @@ def big_awake():
     def minutes(i):
         return ('<DigitalClock x="0" y="190" width="450" height="190">'
                 '<TimeText format="mm" align="CENTER" x="0" y="0" width="450" height="190">'
-                '<Font family="SYNC_TO_DEVICE" size="190" weight="BOLD" color="#ff%s" /></TimeText></DigitalClock>' % COLOURS[i][1:])
+                '<Font family="SYNC_TO_DEVICE" size="190" weight="BOLD" color="#ff%s" /></TimeText></DigitalClock>' % COLOURS[i][1:]
+                + seconds(350, 305, 70, 60, 48, argb(i), "START"))
     return "\n".join([
         '<PartText x="100" y="34" width="250" height="40"><Text align="CENTER">'
         '<Font family="SYNC_TO_DEVICE" size="30" weight="BOLD" color="#ffb9b1a8">'
@@ -337,11 +292,11 @@ def night_awake():
         return ('<DigitalClock x="0" y="140" width="450" height="130">'
                 '<TimeText format="h:mm" hourFormat="12" align="CENTER" x="0" y="0" width="450" height="130">'
                 '<Font family="SYNC_TO_DEVICE" size="110" weight="BOLD" color="#ff%s" /></TimeText></DigitalClock>'
-                % dim(COLOURS[i], NIGHT_K)[1:])
+                % dim(COLOURS[i], NIGHT_K)[1:] + seconds(100, 264, 250, 44, 36, argb(i, NIGHT_K)))
     return "\n".join([
         img("night_moon"),
         by_colour(time, 0),
-        '<PartText x="100" y="272" width="250" height="40"><Text align="CENTER">'
+        '<PartText x="100" y="312" width="250" height="40"><Text align="CENTER">'
         '<Font family="SYNC_TO_DEVICE" size="28" color="#ff6f685f">'
         '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>',
         LAUNCH,
@@ -487,9 +442,10 @@ def bg(colour):
 
 
 def amber_awake():
-    parts = [bg("#ffffa700"),
+    parts = [by_colour(lambda i: bg(argb(i))),
              date(96, 62, 200, 34, 28, BLOCK_INK, "START"),
              clock("h", 96, 98, 240, 150, 150, "blk", "LEFT"),
+             clock("ss", 340, 150, 70, 40, 40, "blk", "LEFT"),
              ampm(340, 196, "blk")]
     for r in range(6):
         for c in range(10):
@@ -509,7 +465,8 @@ def blocks_awake():
     parts = [by_colour(lambda i: bg(argb(i))),
              date(0, 52, 450, 34, 26, BLOCK_INK, "CENTER"),
              clock("hh", 0, 92, 450, 120, 120, "blk", hour="24"),
-             clock("mm", 0, 232, 450, 64, 64, "blk")]
+             clock("mm", 0, 232, 450, 64, 64, "blk"),
+             clock("ss", 284, 260, 70, 32, 32, "blk", "LEFT")]
     for k in range(10):
         x = 78 + k * 30
         parts.append(rect(x + 9, 348, 6, 6, BLOCK_INK))
@@ -536,7 +493,7 @@ def rows_awake():
             x = 206 + c * 15
             parts.append(rect(x, y + 14, 4, 6, "#5517120b"))
             parts.append(fade(x, y + 2, 4, 30, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 4, 30, BLOCK_INK, 2)))
-    parts.append(clock("h:mm", 0, 352, 450, 28, 28, "blk"))
+    parts.append(clock("h:mm:ss", 0, 352, 450, 28, 28, "blk"))
     parts.append(LAUNCH)
     return "\n".join(parts)
 
@@ -559,7 +516,7 @@ def mond_awake():
             x, y = 220 + c * 13, 282 + r * 11
             parts.append(rect(x + 2, y + 2, 2.5, 2.5, "#55000000"))
             parts.append(fade(x, y, 7, 7, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 7, 7, "#ff000000", 1)))
-    parts.append(clock("h:mm", 78, 340, 150, 34, 34, "blk", "LEFT"))
+    parts.append(clock("h:mm:ss", 74, 342, 160, 28, 28, "blk", "LEFT"))
     parts.append(date(246, 338, 130, 34, 26, "#ff000000", "START"))
     parts.append(LAUNCH)
     return "\n".join(parts).replace('"#ff17120b"', '"#ff000000"')
@@ -688,8 +645,9 @@ def friend_awake():
     return "\n".join(out + ["</ListConfiguration>"])
 
 
-def puffy_clock(y, size):
-    return by_colour(lambda i: clock("h:mm", 0, y, 450, size, size, "puffy_%d" % i))
+def puffy_clock(y, size, *small):
+    """Hours and minutes in the moulded digits; small is the place and size of the seconds."""
+    return by_colour(lambda i: clock("h:mm", 0, y, 450, size, size, "puffy_%d" % i) + seconds(*small[:5], argb(i), *small[5:]))
 
 
 def dial_second():
@@ -741,7 +699,6 @@ def main():
         save_svg(hand_svg(tip, scale, arm, cuff, ambient=True), "amb_hands_%s" % name)
     save_svg(ambient_back_svg(), "amb_hands_back")
     save_svg(ambient_pivot_svg(), "amb_hands_pivot")
-    head_crops()
     # Night: a dim crescent, awake and as an outline
     save_svg(moon_svg("#8c7c66"), "night_moon")
     save_svg(moon_svg(None, ambient=True), "amb_night_moon")
@@ -749,8 +706,8 @@ def main():
     grad_assets()
     patch_fonts()
     patch_xml({
-        "friend awake": friend_awake(), "friend clock": puffy_clock(40, 84),
-        "dial second": dial_second(), "digital clock": puffy_clock(158, 133),
+        "friend awake": friend_awake(), "friend clock": puffy_clock(40, 84, 338, 78, 60, 40, 30, "START"),
+        "dial second": dial_second(), "digital clock": puffy_clock(158, 133, 100, 290, 250, 64, 54),
         "hands awake": hands_awake(), "hands ambient": hands_ambient(),
         "big awake": big_awake(), "big ambient": big_ambient(),
         "night awake": night_awake(), "night ambient": night_ambient(),

@@ -8,7 +8,7 @@ import com.bunnyos.Accent
  * The looks of the bunnyOS watch face, in the order the app shows them.
  *
  * [value] is what the face reads from the app's complication: it must be the position (from 1) of [mode] in the face's
- * own "mode" options (watchface.xml); [AUTO] draws nothing, so the choice made in the system picker shows.
+ * own "mode" options (watchface.xml).
  */
 internal enum class FaceChoice(val value: Int, val mode: String, val label: String) {
     FRIEND(1, "friend", "Friend"),
@@ -22,11 +22,15 @@ internal enum class FaceChoice(val value: Int, val mode: String, val label: Stri
     GRADIENT(9, "gradient", "Gradient"),
     ORBIT(10, "orbit", "Orbit"),
     DIAL(11, "analog", "Dial"),
-    NUMBERS(12, "digital", "Numbers"),
-    AUTO(0, "", "Auto");
+    NUMBERS(12, "digital", "Numbers");
 
-    /** The asset with this look's picture in system colour [colour]. Amber is always amber: that is the look. */
-    fun preview(colour: Int) = "faces/${name.lowercase()}_${if (this == AMBER) 0 else colour}.webp"
+    /** The asset with this look's picture in system colour [colour]. */
+    fun preview(colour: Int) = "faces/${name.lowercase()}_$colour.webp"
+
+    companion object {
+        /** The clock the app has always shown. */
+        val DEFAULT = DIAL
+    }
 }
 
 /**
@@ -52,9 +56,9 @@ internal object FaceColours {
 internal class FaceChoiceStore(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.applicationContext.getSharedPreferences("faces", Context.MODE_PRIVATE))
 
-    /** [FaceChoice.AUTO] until something is chosen, and for a saved name this version no longer has. */
+    /** [FaceChoice.DEFAULT] until something is chosen, and for a saved name this version no longer has (Auto, once). */
     var choice: FaceChoice
-        get() = prefs.getString(CHOICE, null).let { name -> FaceChoice.entries.firstOrNull { it.name == name } } ?: FaceChoice.AUTO
+        get() = prefs.getString(CHOICE, null).let { name -> FaceChoice.entries.firstOrNull { it.name == name } } ?: FaceChoice.DEFAULT
         set(value) { prefs.edit().putString(CHOICE, value.name).apply() }
 
     /** True while the face's slot is bound to the app, which the system does only for the active watch face. */

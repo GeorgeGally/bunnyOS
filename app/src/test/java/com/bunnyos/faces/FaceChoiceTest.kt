@@ -12,9 +12,8 @@ import org.junit.Test
 class FaceChoiceTest {
     private val saved = mutableMapOf<String, Any?>()
 
-    @Test fun `nothing chosen means Auto, which the face reads as zero`() {
-        assertEquals(FaceChoice.AUTO, FaceChoiceStore(prefs()).choice)
-        assertEquals(0, FaceChoice.AUTO.value)
+    @Test fun `nothing chosen means the dial`() {
+        assertEquals(FaceChoice.DIAL, FaceChoiceStore(prefs()).choice)
     }
 
     @Test fun `every choice is still there in a new store`() {
@@ -24,9 +23,11 @@ class FaceChoiceTest {
         }
     }
 
-    @Test fun `a saved face that no longer exists falls back to Auto`() {
-        saved["choice"] = "CUCKOO"
-        assertEquals(FaceChoice.AUTO, FaceChoiceStore(prefs()).choice)
+    @Test fun `a saved Auto, or any face that no longer exists, is the dial`() {
+        for (gone in listOf("AUTO", "CUCKOO")) {
+            saved["choice"] = gone
+            assertEquals(FaceChoice.DIAL, FaceChoiceStore(prefs()).choice)
+        }
     }
 
     @Test fun `the choice and the active flag do not disturb each other`() {
@@ -44,7 +45,7 @@ class FaceChoiceTest {
         val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
         val options = xml.substringAfter("<ListConfiguration id=\"mode\"").substringBefore("</ListConfiguration>")
         val modes = Regex("<ListOption id=\"(\\w+)\"").findAll(options).map { it.groupValues[1] }.toList()
-        val faces = (FaceChoice.entries - FaceChoice.AUTO).sortedBy { it.value }
+        val faces = FaceChoice.entries.sortedBy { it.value }
         assertEquals(modes, faces.map { it.mode })
         assertEquals((1..modes.size).toList(), faces.map { it.value })
 

@@ -121,30 +121,19 @@ object WatchFaceAssets {
         Log.i("bunnyOS.wff", "watch face assets exported")
     }
 
-    /** Every look in every system colour at 10:08, as the chooser shows them; Auto is four of them together. */
+    /** Every look in every system colour at 10:08, as the chooser shows them. */
     fun previews(context: Context) {
         val dir = File(context.filesDir, "previews").apply { deleteRecursively(); mkdirs() }
         val side = 320
         fun save(bmp: Bitmap, face: FaceChoice, colour: Int) =
             FileOutputStream(File(dir, File(face.preview(colour)).name)).use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 88, it) }
         for (colour in FaceColours.all.indices) {
-            val drawn = (FaceChoice.entries - FaceChoice.AUTO).associateWith { face ->
-                Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also {
-                    WornFace.load(context, face, colour).draw(Canvas(it), side.toFloat(), 1f, 10, 8, 36, 0.5f)
-                    save(it, face, colour)
-                }
+            for (face in FaceChoice.entries) {
+                val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+                WornFace.load(context, face, colour).draw(Canvas(bmp), side.toFloat(), 1f, 10, 8, 36, 0.5f)
+                save(bmp, face, colour)
+                bmp.recycle()
             }
-            val auto = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(auto).apply { drawColor(android.graphics.Color.BLACK) }
-            val small = side * 0.35f
-            listOf(FaceChoice.FRIEND, FaceChoice.BLOCKS, FaceChoice.GRADIENT, FaceChoice.DIAL).forEachIndexed { i, face ->
-                canvas.save()
-                canvas.translate(side * (if (i % 2 == 0) 0.135f else 0.515f), side * (if (i < 2) 0.135f else 0.515f))
-                canvas.clipPath(android.graphics.Path().apply { addCircle(small / 2f, small / 2f, small / 2f, android.graphics.Path.Direction.CW) })
-                canvas.drawBitmap(drawn.getValue(face), null, android.graphics.RectF(0f, 0f, small, small), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-                canvas.restore()
-            }
-            save(auto, FaceChoice.AUTO, colour)
         }
         File(dir, "DONE").writeText("ok")
         Log.i("bunnyOS.wff", "face previews exported")

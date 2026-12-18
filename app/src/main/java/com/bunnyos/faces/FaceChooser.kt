@@ -84,7 +84,7 @@ internal object FacesWorld {
     /** The bunnyOS face is not the one on the watch: ask for it. */
     var asking by mutableStateOf(false)
         private set
-    var worn by mutableStateOf(FaceChoice.AUTO)
+    var worn by mutableStateOf(FaceChoice.DEFAULT)
         private set
     /** Which preview is in front. Unbounded, so the reel loops like every other stack. */
     var goal by mutableIntStateOf(0)
@@ -99,11 +99,11 @@ internal object FacesWorld {
     fun scroll(dir: Int) { if (!asking) goal += dir }
     fun vertical() = if (asking) null else Vertical(FaceChoice.entries.size, goal.mod(FaceChoice.entries.size))
 
-    /** Puts the saved look, in the system colour, on the clock in the app. Dial is the clock's own, and Auto has no look to show. */
+    /** Puts the saved look, in the system colour, on the clock in the app. Dial is the clock's own. */
     suspend fun wear(context: Context, scene: ClockScene) {
         val face = FaceChoiceStore(context).choice
         val colour = FaceColours.current
-        val look = if (face == FaceChoice.AUTO || face == FaceChoice.DIAL) null else withContext(Dispatchers.IO) {
+        val look = if (face == FaceChoice.DIAL) null else withContext(Dispatchers.IO) {
             try {
                 WornFace.load(context, face, colour)
             } catch (e: Exception) {

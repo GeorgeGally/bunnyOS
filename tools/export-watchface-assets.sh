@@ -73,3 +73,9 @@ done
 mkdir -p "$ROOT/app/src/main/assets/faces"
 cp "$TMP"/files/previews/*.webp "$ROOT/app/src/main/assets/faces/"
 echo "chooser pictures updated"
+
+# and the system picker's are the same ones, round, in the first colour
+for pair in friend:friend hands:hands big:big night:night amber:amber blocks:blocks rows:rows mondrian:mond gradient:gradient orbit:orbit; do
+  magick "$TMP/files/previews/${pair%%:*}_0.webp" -resize 200x200 \( -size 200x200 xc:black -fill white -draw "circle 99.5,99.5 99.5,0" \) \
+    -compose multiply -composite -define webp:method=6 -quality 90 "$RES/drawable-nodpi/icon_${pair##*:}.webp"
+done
