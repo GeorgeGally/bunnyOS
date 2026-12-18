@@ -2,7 +2,6 @@ package com.bunnyos.volume
 
 import android.content.Context
 import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,7 +34,6 @@ object Volume {
     private var app: Context? = null
     private var store: VolumeStore? = null
     private var lastChangeAt = 0L
-    private var tone: ToneGenerator? = null
 
     private fun audio() = app?.getSystemService(AudioManager::class.java)
 
@@ -73,20 +71,26 @@ object Volume {
         runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, VolumeLogic.indexFor(level, max), 0) }
     }
 
-    /** Sets a level (1..5), remembers it and shows the indicator. */
-    fun set(newLevel: Int, test: Boolean = false) {
+    /** Sets a level (1..5) and remembers it. The pop-up shows it unless [show] is false, for a page that draws the level itself. */
+    fun set(newLevel: Int, test: Boolean = false, show: Boolean = true) {
         val am = audio() ?: return
         level = store?.save(newLevel) ?: VolumeLogic.clamp(newLevel)
         write(am, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
         lastChangeAt = SystemClock.uptimeMillis()
-        shown = lastChangeAt
-        if (test) tick()
+        if (show) shown = lastChangeAt
+        if (test) VolumeSounds.play(level)
+    }
+
+    /** The Friend was tapped on the Volume page: it says the current step again. */
+    fun sample() {
+        shown = SystemClock.uptimeMillis()
+        VolumeSounds.play(level)
     }
 
     fun step(dir: Int, test: Boolean = false) = set(VolumeLogic.step(level, dir), test)
 
     /** Music's own slider: 0..1 of the allowed range, kept under the cap. */
-    fun setFraction(f: Float) = set(Math.round(f.coerceIn(0f, 1f) * VolumeLogic.STEPS))
+    fun setFraction(f: Float, show: Boolean = true) = set(Math.round(f.coerceIn(0f, 1f) * VolumeLogic.STEPS), show = show)
 
     fun fraction(): Float = level.toFloat() / VolumeLogic.STEPS
 
@@ -94,13 +98,5 @@ object Volume {
     fun crownOwns(): Boolean {
         val am = audio() ?: return false
         return am.isMusicActive || SystemClock.uptimeMillis() - lastChangeAt < HOLD_MS
-    }
-
-    /** A short tick on the media stream so the child hears the new volume. */
-    private fun tick() {
-        runCatching {
-            val t = tone ?: ToneGenerator(AudioManager.STREAM_MUSIC, 100).also { tone = it }
-            t.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
-        }
     }
 }

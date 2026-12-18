@@ -59,6 +59,8 @@ class MusicScene {
     /** Volume, 0..1, and a setter; provided by [MusicWorld] (system media volume). */
     var readVolume: () -> Float = { 0.5f }
     var writeVolume: (Float) -> Unit = {}
+    /** The Friend in headphones at each volume step, quietest first, to stand under the volume arc; null until drawn. */
+    var volumeFriend: List<Bitmap>? = null
     var haptic: (strong: Boolean) -> Unit = {}
 
     // ---- state the input changes
@@ -813,9 +815,25 @@ class MusicScene {
         fill.shader = null
         stroke.color = INK; stroke.alpha = (ai * 0.14f).toInt(); stroke.strokeWidth = r * 0.008f
         canvas.drawCircle(kx, ky, kr, stroke)
-        // the number, in the clock's inflated numerals
-        val n = (f * 10f).roundToInt().toString()
-        dial.drawPuffyText(canvas, size, n, c, c - r * 0.02f, 1.15f, a, orange = false)
+        val friends = volumeFriend
+        if (friends.isNullOrEmpty()) {
+            // the number, in the clock's inflated numerals
+            val n = (f * 10f).roundToInt().toString()
+            dial.drawPuffyText(canvas, size, n, c, c - r * 0.02f, 1.15f, a, orange = false)
+        } else {
+            // the Friend stands under the arc and gets louder with it: a hush at the bottom, a hopping cheer at the top
+            val step = (f * friends.size).roundToInt().coerceIn(1, friends.size)
+            val side = r * 1.12f * sc
+            val feet = c + r * 0.52f
+            val hop = if (step == friends.size) abs(sin(t * 6.2f)) * side * 0.05f else 0f
+            fill.color = INK; fill.alpha = (ai * 0.13f).toInt()
+            oval.set(c - side * 0.2f, feet - side * 0.025f, c + side * 0.2f, feet + side * 0.045f)
+            canvas.drawOval(oval, fill)
+            artPaint.alpha = ai
+            oval.set(c - side / 2f, feet - side * 0.935f - hop, c + side / 2f, feet + side * 0.065f - hop)
+            canvas.drawBitmap(friends[step - 1], null, oval, artPaint)
+            artPaint.alpha = 255
+        }
         stroke.alpha = 255; fill.alpha = 255
     }
 

@@ -43,6 +43,8 @@ internal enum class Figure {
     YAWN,
     /** Looking down with both arms forward, to hold something drawn over the tummy; the second picture blinks. */
     READ,
+    /** In headphones, one picture for each volume step: a hush with a paw at the lips up to a cheer with both arms high. */
+    LOUD,
 }
 
 /** How many frames of [Figure.HOP] are the run; the leap and the giggle follow. */
@@ -76,8 +78,13 @@ private object Frames {
     /** Rendered off the UI thread. The mesh is built per call and dropped, only the pictures stay. */
     fun render(key: Key): List<ImageBitmap> {
         val champion = key.figure == Figure.CHAMPION
-        val toy = FriendModel(if (champion) key.look.copy(hat = Hat.NONE, accessory = Accessory.NONE, glasses = Glasses.NONE) else key.look)
-            .build(champion)
+        val loud = key.figure == Figure.LOUD
+        val worn = when {
+            champion -> key.look.copy(hat = Hat.NONE, accessory = Accessory.NONE, glasses = Glasses.NONE)
+            loud -> key.look.copy(hat = Hat.NONE, accessory = Accessory.HEADPHONES)
+            else -> key.look
+        }
+        val toy = FriendModel(worn).build(champion)
         val rig = Rig()
         rig.fit(key.look.animal)
         if (champion) {
@@ -97,6 +104,7 @@ private object Frames {
             toy.render(rig, side, rgb, depth, from, to)
             return Bitmap.createBitmap(rgb, side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
+        if (loud) return List(LoudPose.STEPS) { step -> LoudPose.apply(rig, toy.face, step + 1); shot() }
         if (champion) return listOf(shot(), run { toy.face?.pose(Viseme.SMILE.shape.copyOf(), 1f); shot() })
         if (key.figure == Figure.HOP) {
             val run = List(HOP_RUN_FRAMES) { frame ->

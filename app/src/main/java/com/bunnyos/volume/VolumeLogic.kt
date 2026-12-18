@@ -43,6 +43,23 @@ object VolumeLogic {
     fun step(level: Int, dir: Int) = clamp(level + dir.coerceIn(-1, 1))
 }
 
+/** Where the Volume page puts things on the round dial, in dial widths from its top left. */
+object VolumeLayout {
+    const val BUTTON_R = .112f
+    const val BUTTON_Y = .5f
+    const val QUIETER_X = .165f
+    const val LOUDER_X = .835f
+    /** How far round the smile the bubbles spread, in degrees either side of straight down. */
+    private const val SPREAD = 40.0
+    private const val SMILE_R = .365
+
+    /** Bubble [i] of five (0 is the quietest): its centre and radius. They sit on a smile under the Friend, each bigger than the last. */
+    fun bubble(i: Int): FloatArray {
+        val a = Math.toRadians(90.0 + SPREAD - 2 * SPREAD * i / (VolumeLogic.STEPS - 1))
+        return floatArrayOf((.5 + SMILE_R * Math.cos(a)).toFloat(), (.5 + SMILE_R * Math.sin(a)).toFloat(), .028f + .0058f * i)
+    }
+}
+
 /** The little bit of storage the volume needs; a SharedPreferences in the app, a map in tests. */
 interface VolumeKeep {
     fun get(): Int?

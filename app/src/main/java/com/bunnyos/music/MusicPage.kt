@@ -11,7 +11,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,7 +51,7 @@ object MusicWorld {
         MusicType.load(app)
         // the one app volume, held under the child cap
         scene.readVolume = { com.bunnyos.volume.Volume.fraction() }
-        scene.writeVolume = { f -> com.bunnyos.volume.Volume.setFraction(f) }
+        scene.writeVolume = { f -> com.bunnyos.volume.Volume.setFraction(f, show = false) }
         scene.onSwitch = { switchMode() }
         SongSync.load(app)
         scene.note = { SongSync.status.let { s -> if (s.syncing) "Getting songs  ${s.done + 1} of ${s.total}" else if (s.fresh > 0) (if (s.fresh == 1) "1 new song" else "${s.fresh} new songs") else "" } }
@@ -297,6 +299,8 @@ fun MusicPage(ctx: PageContext) {
             if (ctx.active) source.stop()
         }
     }
+    val loud = com.bunnyos.friends.rememberFriendFrames(com.bunnyos.friends.Figure.LOUD, 256)
+    scene.volumeFriend = remember(loud) { loud?.map { it.asAndroidBitmap() } }
     val frame = rememberFrames(ctx.active) { dt ->
         val s = MusicWorld.source.state
         // a new song from a parent is no longer new once the child plays My music

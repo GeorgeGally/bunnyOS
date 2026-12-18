@@ -370,6 +370,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("maze")?.let { com.bunnyos.game.MazeWorld.debugStage(it) }
         if (intent.getBooleanExtra("drawdemo", false)) com.bunnyos.location.DrawWorld.demoHeart()
         if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
+        if (intent.hasExtra("volume")) com.bunnyos.volume.Volume.set(intent.getIntExtra("volume", 4))
         if (intent.hasExtra("page")) {
             PageNav.open(intent.getIntExtra("page", 0).coerceIn(0, PageRegistry.pages.size - 1))
         }
