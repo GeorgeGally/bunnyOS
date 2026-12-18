@@ -11,7 +11,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.SystemClock
+import android.util.Log
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import com.bunnyos.location.rememberResumed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,8 +98,9 @@ internal object LittleNotesDeck {
 
 @Composable
 @OptIn(ExperimentalTextApi::class)
-internal fun LittleNotes() {
+internal fun LittleNotes(active: Boolean = true) {
     val context = LocalContext.current
+    ListenForShake(active && rememberResumed()) { LittleNotesDeck.step(1) }
     val assets = context.assets
     remember(context) { LittleNotesDeck.attach(context) }
     DisposableEffect(Unit) {
@@ -230,5 +239,29 @@ private fun Garland() {
             drawCircle(bloom.heart, big * 0.36f, c)
             drawCircle(plateLit.copy(alpha = 0.7f), big * 0.1f, c - Offset(big * 0.1f, big * 0.11f))
         }
+    }
+}
+
+/** The accelerometer, only while the page is the visible one and the app is in front. */
+@Composable
+private fun ListenForShake(on: Boolean, onShake: () -> Unit) {
+    val context = LocalContext.current
+    val next by rememberUpdatedState(onShake)
+    DisposableEffect(on) {
+        val sm = context.getSystemService(SensorManager::class.java)
+        val sensor = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (!on || sm == null || sensor == null) return@DisposableEffect onDispose {}
+        val shake = ShakeToNext()
+        val listener = object : SensorEventListener {
+            private var last = 0L
+            override fun onSensorChanged(e: SensorEvent) {
+                val dt = if (last == 0L) 0.02f else ((e.timestamp - last) / 1e9f).coerceIn(0.001f, 0.2f)
+                last = e.timestamp
+                if (shake.sample(e.values[0], e.values[1], e.values[2], dt)) { Log.i("bunnyOS.notes", "shake -> next"); next() }
+            }
+            override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
+        }
+        sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        onDispose { sm.unregisterListener(listener) }
     }
 }
