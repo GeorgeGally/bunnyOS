@@ -19,6 +19,8 @@ import com.bunnyos.location.CompassWorld
 import com.bunnyos.music.MusicPage
 import com.bunnyos.music.MusicWorld
 import com.bunnyos.steps.StepsPage
+import com.bunnyos.zoo.ZooPage
+import com.bunnyos.zoo.ZooWorld
 import com.bunnyos.weather.WeatherModule
 
 /** What the pager tells a page about its situation. */
@@ -88,6 +90,7 @@ object PageRegistry {
         BunnyPage("heart", vertical = { Vertical(2, heartPage.intValue) }) { ctx ->
             HeartPage(ctx.active) { heartPage.intValue = it }
         },
+        BunnyPage("zoo", scroll = ZooWorld::scroll, vertical = { Vertical(5, ZooWorld.vertical()) }) { ctx -> ZooPage(ctx) },
     ) + (if (com.bunnyos.BuildConfig.DEBUG || com.bunnyos.talk.TalkApi.configured()) listOf(BunnyPage("bunnytalk") { ctx -> com.bunnyos.talk.TalkPage(ctx) }) else emptyList())
 
     const val HOME = 0
