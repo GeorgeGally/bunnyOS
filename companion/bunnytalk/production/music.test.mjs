@@ -5,6 +5,7 @@ import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {request} from 'node:http';
 import {createFamily} from './family.mjs';
 import {normalize,song} from './adapters.mjs';
 import {cleanText,namesFromFile,SONG_MAX} from './music.mjs';
@@ -55,7 +56,9 @@ test('parent adds, renames and deletes songs; only the paired watch downloads th
     // Not audio, wrong type, too big, not a parent.
     assert.equal((await upload(a,Buffer.from('<html>not a song</html>'.repeat(50)),'audio/mpeg','x.mp3')).status,422);
     assert.equal((await upload(a,mp3,'video/mp4','x.mp4')).status,415);
-    assert.equal((await upload(a,Buffer.alloc(SONG_MAX+1),'audio/mpeg','big.mp3')).status,413);
+    // Refused on the declared length, before the body is read.
+    const big=await new Promise((res,rej)=>{const r=request(url+'/api/v1/music',{method:'POST',headers:{...a.auth,'Content-Type':'audio/mpeg','Content-Length':String(SONG_MAX+1)}},x=>{x.resume();res(x.statusCode);});r.on('error',rej);r.flushHeaders();});
+    assert.equal(big,413);
     assert.equal((await upload(watch,mp3,'audio/mpeg','w.mp3')).status,403);
 
     let lib=await(await call('music',watch.auth)).json();
