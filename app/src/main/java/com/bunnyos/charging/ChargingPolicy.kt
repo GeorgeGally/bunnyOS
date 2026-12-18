@@ -1,5 +1,7 @@
 package com.bunnyos.charging
 
+import android.media.AudioAttributes
+import android.media.AudioManager
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -20,6 +22,7 @@ internal object ChargingPolicy {
 
     /** How often the clock, battery and drift are redrawn. A once-a-second tick would be wasted work. */
     const val REDRAW_MILLIS = 1000L
+    const val DOZE_REDRAW_MILLIS = 60_000L
 
     /** Breathing is drawn at this period only; the sleeping Friend does not need smooth motion. */
     const val BREATH_FRAME_MILLIS = 120L
@@ -27,9 +30,22 @@ internal object ChargingPolicy {
     fun isGoogleChargingScreen(packageName: CharSequence?, className: CharSequence?): Boolean =
         packageName == GOOGLE_PACKAGE && className == GOOGLE_CHARGING
 
-    /** Show once per plug-in: a long press hides the screen until the charger is removed and put back. */
-    fun shouldLaunch(plugged: Boolean, showing: Boolean, dismissedThisCharge: Boolean): Boolean =
-        plugged && !showing && !dismissedThisCharge
+    /** After a ring ends, wait this long before covering the screen again. */
+    const val AFTER_RING_MILLIS = 3000L
+
+    /**
+     * Shown for the whole charge, except after the wearer leaves it (until the next plug-in) and while
+     * something is ringing: the window lies above every app, so it would hide the alarm or call.
+     */
+    fun shouldShow(plugged: Boolean, dismissedThisCharge: Boolean, ringing: Boolean): Boolean =
+        plugged && !dismissedThisCharge && !ringing
+
+    /** Alarms, timers, Find, incoming calls and calls in progress; not music, speech or message chimes. */
+    fun isRinging(activeUsages: Collection<Int>, audioMode: Int): Boolean =
+        audioMode != AudioManager.MODE_NORMAL || activeUsages.any {
+            it == AudioAttributes.USAGE_ALARM || it == AudioAttributes.USAGE_NOTIFICATION_RINGTONE ||
+                it == AudioAttributes.USAGE_VOICE_COMMUNICATION
+        }
 
     /** Slow wander of the whole layout so no pixel stays lit; each axis returns -1..1. */
     fun drift(seconds: Double): Pair<Float, Float> = Pair(

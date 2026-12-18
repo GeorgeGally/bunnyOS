@@ -1,17 +1,11 @@
 package com.bunnyos.charging
 
 import android.app.AlarmManager
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.os.BatteryManager
-import android.os.Bundle
 import android.text.format.DateFormat
-import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -28,13 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -64,73 +56,18 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Dim night clock shown on the charger in place of Google's charging screen. */
-class ChargingActivity : ComponentActivity() {
-    private val unplugged = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            ChargingTrigger.onUnplugged()
-            finishAndRemoveTask()
-        }
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.attributes = window.attributes.also { it.screenBrightness = ChargingPolicy.NIGHT_BRIGHTNESS }
-        ChargingTrigger.current = this
-        setContent {
-            ChargingScreen(
-                setTorch = { on ->
-                    window.attributes = window.attributes.also {
-                        it.screenBrightness = if (on) ChargingPolicy.TORCH_BRIGHTNESS else ChargingPolicy.NIGHT_BRIGHTNESS
-                    }
-                },
-                onExit = {
-                    ChargingTrigger.dismissedThisCharge = true
-                    // Leave for bunnyOS itself, not for Google's screen waiting underneath.
-                    startActivity(Intent(this, com.bunnyos.MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
-                    finishAndRemoveTask()
-                },
-            )
-        }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        ChargingTrigger.showing = true
-        val filter = IntentFilter(Intent.ACTION_POWER_DISCONNECTED)
-        registerReceiver(unplugged, filter, Context.RECEIVER_EXPORTED)
-        // Unplugged while we were stopped: nothing left to show.
-        if (!ChargingTrigger.isPlugged(this)) finishAndRemoveTask()
-    }
-
-    override fun onStop() {
-        ChargingTrigger.showing = false
-        unregisterReceiver(unplugged)
-        super.onStop()
-    }
-
-    override fun onDestroy() {
-        if (ChargingTrigger.current === this) ChargingTrigger.current = null
-        super.onDestroy()
-    }
-}
-
-private const val INK = 0xffffffff.toInt()
-
+/** Dim night clock shown on the charger, hosted by [ChargingOverlay]. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChargingScreen(setTorch: (Boolean) -> Unit, onExit: () -> Unit) {
+internal fun ChargingScreen(awake: Boolean, torch: Boolean, onTorch: () -> Unit, onExit: () -> Unit) {
     val context = LocalContext.current
-    var torch by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    // With the watch screen off this window can still be visible on the always-on display.
+    LaunchedEffect(awake) {
+        val period = if (awake) ChargingPolicy.REDRAW_MILLIS else ChargingPolicy.DOZE_REDRAW_MILLIS
         while (true) {
             now = System.currentTimeMillis()
-            delay(ChargingPolicy.REDRAW_MILLIS - now % ChargingPolicy.REDRAW_MILLIS)
+            delay(period - now % period)
         }
     }
     val is24 = DateFormat.is24HourFormat(context)
@@ -145,19 +82,19 @@ private fun ChargingScreen(setTorch: (Boolean) -> Unit, onExit: () -> Unit) {
             .background(if (torch) Color.White else Color.Black)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null,
-                onClick = { torch = !torch; setTorch(torch) },
+                onClick = onTorch,
                 onLongClick = onExit,
             )
             .semantics { contentDescription = if (torch) "Light on. Tap to turn off. Long press to leave" else "Tap for light. Long press to leave" },
     ) {
-        if (!torch) NightClock(now, is24, accent, battery, alarmAt)
+        if (!torch) NightClock(awake, now, is24, accent, battery, alarmAt)
     }
 }
 
 private class Battery(val percent: Int, val charging: Boolean)
 
 private fun readBattery(context: Context): Battery {
-    val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val sticky = context.registerReceiver(null, IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
     val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
     val plugged = (sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
@@ -169,7 +106,7 @@ private fun systemAccent(context: Context): Int =
     if (android.os.Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_200) else 0xffffd79a.toInt()
 
 @Composable
-private fun NightClock(now: Long, is24: Boolean, accent: Int, battery: Battery, alarmAt: Long) {
+private fun NightClock(awake: Boolean, now: Long, is24: Boolean, accent: Int, battery: Battery, alarmAt: Long) {
     val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
     val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault())
     val bright = Color(ChargingPolicy.dim(accent, .62f))
@@ -180,7 +117,7 @@ private fun NightClock(now: Long, is24: Boolean, accent: Int, battery: Battery, 
         val (dx, dy) = ChargingPolicy.drift(now / 1000.0)
         val range = w * .045f
         Box(Modifier.fillMaxSize().offset(range * dx, range * dy)) {
-            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .075f)) { SleepingFriend(w * .31f) }
+            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .075f)) { SleepingFriend(w * .31f, awake) }
             Box(Modifier.align(Alignment.Center).offset(y = w * .02f)) {
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Bottom) {
@@ -250,7 +187,7 @@ private fun Bell(size: androidx.compose.ui.unit.Dp, color: Color) {
 }
 
 @Composable
-private fun SleepingFriend(size: androidx.compose.ui.unit.Dp) {
+private fun SleepingFriend(size: androidx.compose.ui.unit.Dp, awake: Boolean) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
     val art = remember { mutableStateOf<Bitmap?>(null) }
@@ -263,8 +200,8 @@ private fun SleepingFriend(size: androidx.compose.ui.unit.Dp) {
         }
     }
     var breathing by remember { mutableStateOf(1f) }
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(awake) {
+        while (awake) {
             breathing = ChargingPolicy.breath(System.currentTimeMillis() / 1000.0)
             delay(ChargingPolicy.BREATH_FRAME_MILLIS)
         }

@@ -63,14 +63,6 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".charging.ChargingActivity"
-            android:exported="false"
-            android:launchMode="singleInstance"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:showWhenLocked="true"
-            android:turnScreenOn="true" />
-        <activity
             android:name=".compass.CompassActivity"
             android:exported="true"
             android:label="Compass"

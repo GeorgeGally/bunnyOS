@@ -4,108 +4,191 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.PixelFormat
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import android.view.View
 import android.view.WindowManager
+import com.bunnyos.MainActivity
 
 /**
- * Starts [ChargingActivity] when power is connected. Lives in whichever system-bound service
- * (accessibility, notification listener) the system already keeps running, so it adds no
- * service, wake lock or polling of its own: it only listens for two system broadcasts.
+ * Keeps [ChargingOverlay] up for as long as the watch is on the charger. Lives in whichever
+ * system-bound service (accessibility, notification listener) the system already keeps running, so it
+ * adds no service, wake lock or polling: off the charger it only listens for two system broadcasts.
+ *
+ * It is a window, not an activity, because Google's charging activity is started again during a charge
+ * (a minute after the screen goes off, or when the system UI restarts) with no new power broadcast, and
+ * the last activity started wins. An overlay window is above every activity, whoever starts last.
+ *
+ * Everything here runs on the main thread.
  */
 internal object ChargingTrigger {
-    /** True while the screen is on display; a stopped copy left in the background does not count. */
-    @Volatile var showing = false
-    @Volatile var current: android.app.Activity? = null
-    @Volatile var dismissedThisCharge = false
-    private var lastLaunch = 0L
+    private const val TAG = "BunnyCharging"
+    private const val DISMISSED = "dismissed"
 
-    private var appContext: Context? = null
     private val hosts = mutableListOf<Pair<Context, Boolean>>()
     private val main = Handler(Looper.getMainLooper())
+    private var app: Context? = null
+    private var overlay: ChargingOverlay? = null
+    private var overlayHost: Context? = null
+    private var session = false
 
-    private val receiver = object : BroadcastReceiver() {
+    private val power = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
-                    dismissedThisCharge = false
-                    launch(context, "power")
+                    setDismissed(false)
+                    update(plugged = true, why = "power", wake = true)
                 }
-                Intent.ACTION_POWER_DISCONNECTED -> onUnplugged()
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    setDismissed(false)
+                    update(plugged = false, why = "unplugged")
+                }
             }
         }
     }
 
-    fun onUnplugged() {
-        dismissedThisCharge = false
-        // Do not leave a stale copy in the background for the next plug-in to land on.
-        current?.let { screen -> screen.runOnUiThread { screen.finishAndRemoveTask() } }
+    /** Registered only during a charge. */
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> overlay?.setScreenOn(true)
+                Intent.ACTION_SCREEN_OFF -> overlay?.setScreenOn(false)
+                // The side button went home.
+                @Suppress("DEPRECATION") Intent.ACTION_CLOSE_SYSTEM_DIALOGS ->
+                    if (intent.getStringExtra("reason") == "homekey" && overlay != null) leave()
+            }
+        }
     }
 
-    fun isPlugged(context: Context): Boolean {
+    private val playback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) = ringChanged()
+    }
+    private val mode by lazy { AudioManager.OnModeChangedListener { ringChanged() } }
+    private val afterRing = Runnable { refresh("ring over") }
+
+    /** Called by each bound service when it connects; the receiver exists once, whoever asks. */
+    fun attach(context: Context, accessibility: Boolean = false) {
+        hosts += context to accessibility
+        if (hosts.size == 1) {
+            app = context.applicationContext
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+            }
+            app?.registerReceiver(power, filter, Context.RECEIVER_EXPORTED)
+        }
+        // The app was restarted or updated while already on the charger.
+        refresh("attached")
+    }
+
+    fun detach(context: Context) {
+        hosts.removeAll { it.first === context }
+        // An accessibility window goes away with its service.
+        if (overlayHost === context) hide()
+        if (hosts.isNotEmpty()) return refresh("host changed")
+        update(plugged = false, why = "detached")
+        runCatching { app?.unregisterReceiver(power) }
+    }
+
+    fun refresh(why: String) {
+        val context = app ?: return
+        update(isPlugged(context), why)
+    }
+
+    private fun update(plugged: Boolean, why: String, wake: Boolean = false) {
+        val context = app ?: return
+        setSession(context, plugged && !isDismissed())
+        main.removeCallbacks(afterRing)
+        if (ChargingPolicy.shouldShow(plugged, isDismissed(), session && isRinging(context))) show(why, wake) else hide()
+    }
+
+    private fun ringChanged() {
+        val context = app ?: return
+        if (!session) return
+        if (isRinging(context)) {
+            main.removeCallbacks(afterRing)
+            if (overlay != null) Log.i(TAG, "hidden (ringing)")
+            hide()
+        } else if (overlay == null && !main.hasCallbacks(afterRing)) {
+            main.postDelayed(afterRing, ChargingPolicy.AFTER_RING_MILLIS)
+        }
+    }
+
+    private fun show(why: String, wake: Boolean) {
+        if (overlay != null) return
+        val (host, type) = window() ?: run {
+            Log.w(TAG, "\"display over other apps\" is not allowed; cannot cover Google's screen")
+            return
+        }
+        val next = ChargingOverlay(host, type, wake, onExit = {
+            // Leave for bunnyOS itself, not for Google's screen waiting underneath. Started while the
+            // window is still up, which is what allows a start from the background.
+            host.startActivity(Intent(host, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            leave()
+        })
+        runCatching { next.show() }
+            .onSuccess { overlay = next; overlayHost = host; Log.i(TAG, "shown ($why)") }
+            .onFailure { Log.w(TAG, "could not show", it) }
+    }
+
+    private fun window(): Pair<Context, Int>? {
+        val context = app ?: return null
+        if (Settings.canDrawOverlays(context)) return context to WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        return hosts.firstOrNull { it.second }?.let { it.first to WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY }
+    }
+
+    private fun hide() {
+        overlay?.hide()
+        overlay = null
+        overlayHost = null
+    }
+
+    private fun leave() {
+        Log.i(TAG, "left until the next plug-in")
+        setDismissed(true)
+        update(plugged = true, why = "left")
+    }
+
+    private fun setSession(context: Context, on: Boolean) {
+        if (on == session) return
+        session = on
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (on) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                @Suppress("DEPRECATION") addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+            }
+            context.registerReceiver(screen, filter, Context.RECEIVER_EXPORTED)
+            audio.registerAudioPlaybackCallback(playback, main)
+            if (Build.VERSION.SDK_INT >= 31) audio.addOnModeChangedListener(context.mainExecutor, mode)
+        } else {
+            context.unregisterReceiver(screen)
+            audio.unregisterAudioPlaybackCallback(playback)
+            if (Build.VERSION.SDK_INT >= 31) audio.removeOnModeChangedListener(mode)
+        }
+    }
+
+    private fun isRinging(context: Context): Boolean {
+        val audio = context.getSystemService(AudioManager::class.java)
+        return ChargingPolicy.isRinging(audio.activePlaybackConfigurations.map { it.audioAttributes.usage }, audio.mode)
+    }
+
+    private fun isPlugged(context: Context): Boolean {
         val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         return (sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
     }
 
-    /** Called by each bound service when it connects; the receiver exists once, whoever asks. */
-    @Synchronized fun attach(context: Context, accessibility: Boolean = false) {
-        hosts += context to accessibility
-        if (hosts.size > 1) return
-        appContext = context.applicationContext
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_POWER_CONNECTED)
-            addAction(Intent.ACTION_POWER_DISCONNECTED)
-        }
-        appContext?.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-    }
-
-    @Synchronized fun detach(context: Context) {
-        hosts.removeAll { it.first === context }
-        if (hosts.isNotEmpty()) return
-        runCatching { appContext?.unregisterReceiver(receiver) }
-    }
-
-    fun launch(context: Context, why: String) {
-        if (!ChargingPolicy.shouldLaunch(isPlugged(context), showing, dismissedThisCharge)) return
-        // The power broadcast and Google's window event arrive within a moment of each other.
-        val tick = SystemClock.elapsedRealtime()
-        if (tick - lastLaunch < 3000) return
-        lastLaunch = tick
-        Log.i("BunnyCharging", "launch ($why)")
-        val intent = Intent(context, ChargingActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-        // A background app may only start an activity while it owns a visible window of its own, so
-        // hold a 1-pixel invisible overlay (accessibility overlay, else "display over other apps") for
-        // the instant of the launch.
-        val host = synchronized(this) { hosts.firstOrNull { it.second } ?: hosts.firstOrNull() }
-        val overlay = host?.let { (owner, accessibility) ->
-            when {
-                accessibility -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-                Settings.canDrawOverlays(owner) -> WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                else -> null
-            }?.let { owner to it }
-        }
-        if (overlay == null) {
-            Log.w("BunnyCharging", "no overlay permission; launching without one")
-            context.startActivity(intent)
-            return
-        }
-        val (owner, type) = overlay
-        val windows = owner.getSystemService(WindowManager::class.java)
-        val pixel = View(owner)
-        val params = WindowManager.LayoutParams(1, 1, type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
-        windows.addView(pixel, params)
-        main.postDelayed({
-            runCatching { owner.startActivity(intent) }.onFailure { Log.w("BunnyCharging", "start failed", it) }
-            main.postDelayed({ runCatching { windows.removeView(pixel) } }, 1500)
-        }, 60)
+    /** Kept on disk so a restart of the app during the same charge does not bring the screen back. */
+    private fun prefs() = app?.getSharedPreferences("bunnyos_charging", Context.MODE_PRIVATE)
+    private fun isDismissed() = prefs()?.getBoolean(DISMISSED, false) ?: false
+    private fun setDismissed(value: Boolean) {
+        if (value != isDismissed()) prefs()?.edit()?.putBoolean(DISMISSED, value)?.apply()
     }
 }

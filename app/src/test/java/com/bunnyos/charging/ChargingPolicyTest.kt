@@ -1,5 +1,7 @@
 package com.bunnyos.charging
 
+import android.media.AudioAttributes
+import android.media.AudioManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,11 +13,20 @@ import java.time.ZoneOffset
 import java.util.Locale
 
 class ChargingPolicyTest {
-    @Test fun launchesOncePerPlugIn() {
-        assertTrue(ChargingPolicy.shouldLaunch(plugged = true, showing = false, dismissedThisCharge = false))
-        assertFalse(ChargingPolicy.shouldLaunch(plugged = true, showing = true, dismissedThisCharge = false))
-        assertFalse(ChargingPolicy.shouldLaunch(plugged = true, showing = false, dismissedThisCharge = true))
-        assertFalse(ChargingPolicy.shouldLaunch(plugged = false, showing = false, dismissedThisCharge = false))
+    @Test fun showsWhilePluggedUntilLeftOrRinging() {
+        assertTrue(ChargingPolicy.shouldShow(plugged = true, dismissedThisCharge = false, ringing = false))
+        assertFalse(ChargingPolicy.shouldShow(plugged = false, dismissedThisCharge = false, ringing = false))
+        assertFalse(ChargingPolicy.shouldShow(plugged = true, dismissedThisCharge = true, ringing = false))
+        assertFalse(ChargingPolicy.shouldShow(plugged = true, dismissedThisCharge = false, ringing = true))
+    }
+
+    @Test fun alarmsAndCallsRingButMusicDoesNot() {
+        val normal = AudioManager.MODE_NORMAL
+        assertTrue(ChargingPolicy.isRinging(listOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_ALARM), normal))
+        assertTrue(ChargingPolicy.isRinging(listOf(AudioAttributes.USAGE_NOTIFICATION_RINGTONE), normal))
+        assertTrue(ChargingPolicy.isRinging(emptyList(), AudioManager.MODE_IN_CALL))
+        assertFalse(ChargingPolicy.isRinging(listOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_NOTIFICATION), normal))
+        assertFalse(ChargingPolicy.isRinging(emptyList(), normal))
     }
 
     @Test fun recognisesOnlyGoogleChargingScreen() {

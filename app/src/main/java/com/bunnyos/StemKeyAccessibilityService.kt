@@ -35,7 +35,7 @@ class StemKeyAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Backstop: Google's screen came up (e.g. the power broadcast was missed), so cover it.
         if (ChargingPolicy.isGoogleChargingScreen(event?.packageName, event?.className)) {
-            ChargingTrigger.launch(this, "window")
+            ChargingTrigger.refresh("window")
         }
         if (AccessibilityKeyPolicy.shouldReturnHome(event?.packageName, event?.className)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
