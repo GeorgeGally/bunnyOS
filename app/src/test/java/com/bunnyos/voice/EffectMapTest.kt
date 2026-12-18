@@ -31,6 +31,7 @@ class EffectMapTest {
 
     @Test fun aGameOpensTheGamesAppOnThatGame() {
         assertEquals(Destination("games", game = GamesWorld.SKI), to(LocalEffect.OpenGame(GamesWorld.SKI)))
+        assertEquals(Destination("games", game = GamesWorld.ZOO), to(LocalEffect.OpenGame(GamesWorld.ZOO)))
     }
 
     @Test fun timersAndAlarmsShowTheirFace() {

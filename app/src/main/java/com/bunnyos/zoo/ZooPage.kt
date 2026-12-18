@@ -1,5 +1,6 @@
 package com.bunnyos.zoo
 
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.text.style.TextAlign
@@ -23,6 +24,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,12 +43,14 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.setValue
@@ -64,6 +68,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.semantics.contentDescription
@@ -77,7 +83,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.bunnyos.face.ClockPalette
 import com.bunnyos.pages.PageContext
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 private val Ink = Color(ClockPalette.INK)
@@ -90,9 +98,9 @@ private val Bad = Color(0xFFD8402A)
 private const val APART = 0.72f
 
 /** Where a mess lands, as parts of the screen. */
-private val MESS = listOf(0.16f to 0.52f, 0.80f to 0.50f, 0.20f to 0.34f, 0.77f to 0.33f)
+private val MESS = listOf(0.20f to 0.53f, 0.80f to 0.50f, 0.21f to 0.34f, 0.77f to 0.33f)
 
-/** The Zoo section: five animals, one on show; the crown or a vertical swipe moves along them. */
+/** The Zoo game: five animals, one on show; the crown or a sideways swipe moves along them. */
 @Composable
 fun ZooPage(ctx: PageContext) {
     val context = LocalContext.current
@@ -156,7 +164,7 @@ private fun ZooScreen(zoo: Zoo, pictures: Pictures, active: Boolean) {
             settling = false
         }
     }
-    // The crown and vertical swipes are routed here by the pager.
+    // The crown is routed here by the games stack.
     val request = ZooWorld.request
     var handled by remember { mutableIntStateOf(request.seq) }
     LaunchedEffect(request.seq) {
@@ -183,6 +191,13 @@ private fun ZooScreen(zoo: Zoo, pictures: Pictures, active: Boolean) {
                     // A tap on the animal itself is a stroke.
                     if (at.x > size.width * 0.26f && at.x < size.width * 0.74f && at.y > size.height * 0.24f && at.y < size.height * 0.66f) zoo.act(Act.LOVE)
                 }
+            }
+            .pointerInput(zoo) {
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = { if (abs(total) > 18.dp.toPx()) ZooWorld.scroll(if (total < 0) 1 else -1) },
+                ) { change, dx -> change.consume(); total += dx }
             },
     ) {
         val wide = maxWidth
@@ -227,7 +242,8 @@ private fun ZooScreen(zoo: Zoo, pictures: Pictures, active: Boolean) {
                 }
             }
         }
-        BackHandler(enabled = stats) { stats = false }
+        // Back closes the figures first, then returns to the splash.
+        BackHandler(enabled = active) { if (stats) stats = false else ZooWorld.leave() }
         if (stats) {
             Stats(kind.title, pet.age, pet.weight, (pet.calories / 100).toFloat(), (pet.happy / 100).toFloat(), (pet.health / 100).toFloat()) { stats = false }
         }
@@ -263,15 +279,10 @@ private fun Scene(zoo: Zoo, pictures: Pictures, kind: Animal, pet: Pet, doing: S
     Box(modifier.fillMaxSize()) {
         Image(clip[((now / if (name == "sleep") 280 else 100) % clip.size).toInt()], contentDescription = "${kind.title}, $name", Modifier.fillMaxSize())
 
-        MESS.take(if (pet.alive) pet.poo else 0).forEach { (x, y) ->
-            Box(
-                Modifier
-                    .offset(wide * x - 20.dp, tall * y - 20.dp)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable { zoo.act(Act.SCOOP) }
-                    .semantics { contentDescription = "Clean up" },
-            ) { Canvas(Modifier.fillMaxSize()) { mess() } }
+        MESS.forEachIndexed { spot, (x, y) ->
+            key(kind, spot) {
+                Mess(pet.alive && pet.messAt(spot), Modifier.offset(wide * x - 22.dp, tall * y - 22.dp)) { zoo.scoop(spot) }
+            }
         }
 
         if (pet.alive) Signs(doing, pet.sleeping && doing == null, now - zoo.startedAt, now)
@@ -294,6 +305,30 @@ private fun Scene(zoo: Zoo, pictures: Pictures, kind: Animal, pet: Pet, doing: S
     }
 }
 
+/** One mess. A tap picks up this one alone: it hops, shrinks away and leaves a ring of sparkles. */
+@Composable
+private fun Mess(there: Boolean, modifier: Modifier, onScoop: () -> Unit) {
+    val gone = remember { Animatable(if (there) 0f else 1f) }
+    val view = LocalView.current
+    LaunchedEffect(there) { if (there) gone.snapTo(0f) else gone.animateTo(1f, tween(450)) }
+    if (!there && gone.value == 1f) return
+    val tap = if (!there) Modifier else Modifier
+        .clickable(interactionSource = null, indication = null) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            onScoop()
+        }
+        .semantics { contentDescription = "Clean up" }
+    Canvas(modifier.size(44.dp).then(tap)) {
+        val t = gone.value
+        if (t > 0f) repeat(6) { index ->
+            val angle = index * PI.toFloat() / 3 + 0.3f
+            val far = size.width * (0.16f + 0.30f * t)
+            drawCircle(Cream, size.width * 0.06f * (1 - t), center + Offset(cos(angle) * far, sin(angle) * far))
+        }
+        translate(top = -size.height * 0.28f * t) { scale(1 - t) { mess() } }
+    }
+}
+
 /** How one animal is doing, in figures. A tap anywhere goes back. */
 @Composable
 private fun Stats(name: String, age: Double, weight: Double, food: Float, joy: Float, health: Float, onClose: () -> Unit) {
@@ -302,7 +337,7 @@ private fun Stats(name: String, age: Double, weight: Double, food: Float, joy: F
             .fillMaxSize()
             .background(Cream)
             // Swipes stop here, so the animals do not change behind the card.
-            .pointerInput(Unit) { detectHorizontalDragGestures { change, _ -> change.consume() } }
+            .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }
             .clickable(interactionSource = null, indication = null, onClick = onClose),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -432,8 +467,9 @@ private fun DrawScope.again() {
 
 private fun DrawScope.mess() {
     val w = size.width
-    val brown = Color(0xFF6B4324)
-    listOf(0.22f to 0.70f, 0.30f to 0.55f, 0.40f to 0.42f).forEach { (left, top) ->
-        drawOval(brown, Offset(w * left, w * (top - 0.04f)), Size(w * (1 - 2 * left), w * 0.2f))
+    val piles = listOf(0.22f to 0.66f, 0.30f to 0.51f, 0.40f to 0.38f)
+    // A pale rim lifts it off the ground by day and by night.
+    for ((colour, rim) in listOf(Cream to w * 0.035f, Color(0xFF6B4324) to 0f)) piles.forEach { (left, top) ->
+        drawOval(colour, Offset(w * left - rim, w * top - rim), Size(w * (1 - 2 * left) + 2 * rim, w * 0.2f + 2 * rim))
     }
 }

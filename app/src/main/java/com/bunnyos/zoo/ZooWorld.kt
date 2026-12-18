@@ -17,12 +17,20 @@ import androidx.compose.ui.graphics.asImageBitmap
 import org.json.JSONObject
 import java.util.Calendar
 
-/** The Zoo section's state, shared by the page and the crown. Created on first use. */
+/** The Zoo game's state, shared by the page, the crown and the games stack. Created on first use. */
 object ZooWorld {
     private var instance: Zoo? = null
     private var pics: Pictures? = null
 
-    /** A crown detent or vertical swipe asking the page to slide to the next or previous animal. */
+    /** Its splash in the games stack has been tapped. */
+    var open by mutableStateOf(false)
+        private set
+
+    fun begin() { open = true }
+
+    fun leave() { open = false }
+
+    /** A crown detent or sideways swipe asking the page to slide to the next or previous animal. */
     var request by mutableStateOf(StepRequest(0, 0))
         private set
 
@@ -37,9 +45,6 @@ object ZooWorld {
     fun scroll(dir: Int) {
         request = StepRequest(request.seq + 1, dir)
     }
-
-    /** Where the animal on show stands among the five, for the edge indicator. */
-    fun vertical() = instance?.current?.ordinal ?: 0
 }
 
 class StepRequest(val seq: Int, val by: Int)
@@ -94,6 +99,13 @@ class Zoo(private val store: SharedPreferences, private val sounds: Sounds) {
 
     fun act(what: Act) {
         show(pet.act(what))
+        version++
+        save()
+    }
+
+    /** Picks up the one mess lying at [spot]. */
+    fun scoop(spot: Int) {
+        show(pet.scoop(spot))
         version++
         save()
     }
@@ -170,11 +182,11 @@ fun hourAt(time: Long): Int = Calendar.getInstance().apply { timeInMillis = time
 
 fun Pet.toJson(): JSONObject = JSONObject()
     .put("alive", alive).put("sleeping", sleeping).put("health", health).put("healthRate", healthRate)
-    .put("happy", happy).put("calories", calories).put("poo", poo).put("pooWait", pooWait)
+    .put("happy", happy).put("calories", calories).put("poo", poo).put("mess", mess).put("pooWait", pooWait)
     .put("sleep", sleep).put("piggy", piggy).put("age", age).put("weight", weight)
 
 fun petFrom(kind: Animal, json: JSONObject) = Pet(
     kind, json.getBoolean("alive"), json.getBoolean("sleeping"), json.getDouble("health"), json.getDouble("healthRate"),
-    json.getDouble("happy"), json.getDouble("calories"), json.getInt("poo"), json.getDouble("pooWait"),
+    json.getDouble("happy"), json.getDouble("calories"), json.optInt("mess", firstSpots(json.getInt("poo"))), json.getDouble("pooWait"),
     json.getDouble("sleep"), json.getInt("piggy"), json.getDouble("age"), json.getDouble("weight"),
 )

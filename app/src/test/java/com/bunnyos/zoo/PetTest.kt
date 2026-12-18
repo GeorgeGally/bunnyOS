@@ -17,11 +17,35 @@ class PetTest {
     }
 
     @Test
-    fun cleaningRemovesTheMessAndDoesNothingWithoutOne() {
-        val pet = Pet(Animal.RHINO, poo = 2)
-        assertTrue(Seen.SCOOP in pet.act(Act.SCOOP, Random(1)))
-        assertEquals(0, pet.poo)
-        assertTrue(pet.act(Act.SCOOP, Random(1)).isEmpty())
+    fun eachTapPicksUpOnlyTheMessItLandsOn() {
+        val pet = Pet(Animal.RHINO, mess = firstSpots(4))
+        assertTrue(Seen.SCOOP in pet.scoop(1, Random(1)))
+        assertEquals(3, pet.poo)
+        assertEquals(listOf(true, false, true, true), List(SPOTS) { pet.messAt(it) })
+        assertTrue(pet.scoop(1, Random(1)).isEmpty())
+        assertEquals(3, pet.poo)
+        for ((left, spot) in listOf(2 to 0, 1 to 3, 0 to 2)) {
+            pet.scoop(spot, Random(1))
+            assertEquals(left, pet.poo)
+        }
+    }
+
+    @Test
+    fun aNewMessFillsTheFirstEmptySpotAndNeverPassesFour() {
+        val pet = Pet(Animal.RHINO, mess = 0b1101, pooWait = 5000.0)
+        assertTrue(Seen.POO in pet.tick(false, Random(1)))
+        assertEquals(0b1111, pet.mess)
+        pet.pooWait = 5000.0
+        pet.tick(false, Random(1))
+        assertEquals(0b1111, pet.mess)
+    }
+
+    @Test
+    fun messesSurviveSavingAndOlderSavesKeepTheirCount() {
+        val saved = Pet(Animal.LION, mess = 0b1010).toJson()
+        assertEquals(0b1010, petFrom(Animal.LION, saved).mess)
+        saved.remove("mess")
+        assertEquals(2, petFrom(Animal.LION, saved).poo)
     }
 
     @Test

@@ -2,7 +2,6 @@ package com.bunnyos.zoo
 
 import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.random.Random
 
 /**
@@ -17,13 +16,20 @@ enum class Animal(val title: String, val maxAge: Double, val startWeight: Double
     BUFFALO("Buffalo", 18.0, 20.0, 880.0),
 }
 
-enum class Act { FEED, PLAY, LOVE, MEDICINE, SCOOP }
+enum class Act { FEED, PLAY, LOVE, MEDICINE }
 
 enum class Seen { EAT, PLAY, LOVE, MEDICINE, SCOOP, GRUMPY, ANGRY, FULL, POO, WAKE, SLEEP, HAPPY, DEAD }
 
 const val DAY_TICK = 200.0 / 12 // seconds
 const val NIGHT_TICK = 3000.0 / 12
 private const val POO_TIME = 1100.0
+
+/** How many messes can lie around at once, each in its own spot. */
+const val SPOTS = 4
+
+/** [count] messes filling the spots from the first. */
+fun firstSpots(count: Int) = (1 shl count.coerceIn(0, SPOTS)) - 1
+
 private const val AGE_RATE = 0.0013
 private const val CAL_PER_TICK = 0.002
 
@@ -38,13 +44,19 @@ data class Pet(
     var happy: Double = 50.0,
     // The sketch started at 150, which made the very first meal "too full".
     var calories: Double = 70.0,
-    var poo: Int = 0,
+    /** Which spots have a mess in them, one bit each. */
+    var mess: Int = 0,
     var pooWait: Double = 0.0,
     var sleep: Double = 0.0,
     var piggy: Int = 0,
     var age: Double = 0.1,
     var weight: Double = kind.startWeight,
 ) {
+    /** How many messes are lying around. */
+    val poo: Int get() = mess.countOneBits()
+
+    fun messAt(spot: Int) = mess shr spot and 1 == 1
+
     private fun settle() {
         happy = happy.coerceIn(0.0, 100.0)
         health = health.coerceIn(0.0, 100.0)
@@ -152,14 +164,20 @@ data class Pet(
                 health += 10
                 happy -= 10
             }
-            Act.SCOOP -> if (poo > 0) {
-                poo = 0
-                out += Seen.SCOOP
-                makeHappy(2.0, 0.02)
-                if (rng.nextInt(25) == 15) grumpy(rng, out)
-            }
         }
         settle()
+        return out
+    }
+
+    /** Picks up the one mess at [spot], leaving the others where they lie. */
+    fun scoop(spot: Int, rng: Random = Random.Default): List<Seen> {
+        val out = mutableListOf<Seen>()
+        if (!alive || !messAt(spot)) return out
+        mess = mess and (1 shl spot).inv()
+        out += Seen.SCOOP
+        makeHappy(2.0, 0.02)
+        // a whole clean-up carries the one chance of a grump, however many taps it takes
+        if (poo == 0 && rng.nextInt(25) == 15) grumpy(rng, out)
         return out
     }
 
@@ -173,7 +191,8 @@ data class Pet(
         pooWait += 1
         if (pooWait > POO_TIME && !sleeping) {
             makeHappy(1.0, 4.0)
-            poo = min(4, poo + 1)
+            // into the first empty spot
+            mess = mess or (mess + 1) and firstSpots(SPOTS)
             pooWait = 0.0
             out += Seen.POO
         }

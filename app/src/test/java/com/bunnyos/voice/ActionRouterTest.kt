@@ -142,6 +142,7 @@ class ActionRouterTest {
         plays(GamesWorld.EIGHT_BALL, "play the magic eight ball", "open the magic eight ball", "play the 8 ball")
         plays(GamesWorld.MATHS_CHAMPION, "play maths champion", "play the math champion game", "open maths champion",
             "play moonshot", "play the math race", "play maths race", "play the rocket game")
+        plays(GamesWorld.ZOO, "open the zoo", "go to the zoo", "take me to the zoo", "play the zoo game", "show me the zoo", "zoo")
     }
     @Test fun settingAnAlarmForSevenFromNoon() = assertEquals(LocalEffect.SetAlarm(19, 0), effect("set an alarm for seven"))
     @Test fun timerForFiveMinutesWithFiller() = assertEquals(LocalEffect.SetTimer(300), effect("hey bunny can you start a timer for five minutes please"))

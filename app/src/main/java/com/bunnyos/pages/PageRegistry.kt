@@ -18,8 +18,6 @@ import com.bunnyos.location.CompassWorld
 import com.bunnyos.music.MusicPage
 import com.bunnyos.music.MusicWorld
 import com.bunnyos.steps.StepsPage
-import com.bunnyos.zoo.ZooPage
-import com.bunnyos.zoo.ZooWorld
 import com.bunnyos.weather.WeatherModule
 import com.bunnyos.volume.Volume
 import com.bunnyos.volume.VolumePage
@@ -84,7 +82,7 @@ object PageRegistry {
             "games", scroll = { GamesWorld.scroll(it, fromSwipe = false) },
             swipe = { GamesWorld.scroll(it, fromSwipe = true) },
             vertical = { GamesWorld.vertical() },
-            locked = { GamesWorld.playing() },
+            locked = { GamesWorld.locked() },
         ) { ctx -> GamesSection(ctx) },
         BunnyPage(LITTLE_NOTES_PAGE_ID, scroll = LittleNotesDeck::step) { ctx -> LittleNotes(ctx.active) },
         BunnyPage("steps", vertical = { Vertical(3, stepsPage.intValue) }) { ctx ->
@@ -94,7 +92,6 @@ object PageRegistry {
             HeartPage(ctx.active) { heartPage.intValue = it }
         },
         BunnyPage("volume", scroll = { Volume.step(it, test = true) }) { ctx -> VolumePage(ctx) },
-        BunnyPage("zoo", scroll = ZooWorld::scroll, vertical = { Vertical(5, ZooWorld.vertical()) }) { ctx -> ZooPage(ctx) },
     ) + (if (com.bunnyos.BuildConfig.DEBUG || com.bunnyos.talk.TalkApi.configured()) listOf(BunnyPage("bunnytalk") { ctx -> com.bunnyos.talk.TalkPage(ctx) }) else emptyList())
 
     const val HOME = 0

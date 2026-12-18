@@ -51,6 +51,7 @@ internal enum class Splash(val title: String) {
     OOTD("OOTD"),
     ORBIT("Orbit"),
     EIGHT_BALL("Eight Ball"),
+    ZOO("Zoo"),
 }
 
 /** A full-screen splash; tapping it starts the game. */
@@ -110,6 +111,8 @@ private object SplashArt {
     private lateinit var pine: Bitmap
     private lateinit var skier: Bitmap
     private lateinit var car: Bitmap
+    private lateinit var lion: Bitmap
+    private lateinit var elephant: Bitmap
 
     fun load(context: Context) {
         if (loaded) return
@@ -127,6 +130,9 @@ private object SplashArt {
         pine = art(R.drawable.downhill_pine)
         skier = art(R.drawable.downhill_skier)
         car = art(R.drawable.circuit_race)
+        fun animal(name: String) = context.assets.open("zoo/$name/idle/0.webp").use { BitmapFactory.decodeStream(it) }
+        lion = animal("lion")
+        elephant = animal("elephant")
     }
 
     fun draw(c: Canvas, s: Float, splash: Splash, t: Float) {
@@ -138,6 +144,7 @@ private object SplashArt {
             Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
             Splash.ORBIT -> orbitBackdrop(c, s)
             Splash.EIGHT_BALL -> flat(c, s, 0xFF8C7BD6.toInt(), 0xFF4B3C97.toInt())
+            Splash.ZOO -> flat(c, s, 0xFFE6EFC8.toInt(), 0xFFA9C47C.toInt())
             Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
         }
         val bob = sin(t * 1.7f) * s * 0.008f
@@ -151,6 +158,7 @@ private object SplashArt {
             Splash.OOTD -> ootd(c, s)
             Splash.ORBIT -> orbit(c, s, t)
             Splash.EIGHT_BALL -> eightBall(c, s, t)
+            Splash.ZOO -> zoo(c, s)
             Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
         }
         c.restore()
@@ -162,6 +170,7 @@ private object SplashArt {
             Splash.OOTD -> name(c, s, splash.title, 0xFFB0305F.toInt(), 0xFF8E2349.toInt(), false, baseline = 0.87f, size = 0.13f, width = 0.5f)
             Splash.ORBIT -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true, baseline = 0.545f, size = 0.15f, width = 0.5f)
             Splash.EIGHT_BALL -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
+            Splash.ZOO -> name(c, s, splash.title, 0xFF4B5F2A.toInt(), 0xFF3B4D20.toInt(), false, baseline = 0.79f, size = 0.17f)
             Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
         }
     }
@@ -393,6 +402,16 @@ private object SplashArt {
             c.drawCircle(x - r * 0.36f, y - r * 0.43f, r * 0.3f, body)
             body.alpha = 255
         }
+    }
+
+    private fun zoo(c: Canvas, s: Float) {
+        // the lion out in front of the elephant; each frame holds a lot of empty space, so only the animal is taken
+        fun animal(b: Bitmap, left: Float, top: Float, right: Float, bottom: Float, cx: Float, cy: Float, width: Float) {
+            src.set((left * b.width).toInt(), (top * b.height).toInt(), (right * b.width).toInt(), (bottom * b.height).toInt())
+            picture(c, b, src, s * cx, s * cy, s * width, 0f, 255)
+        }
+        animal(elephant, 0.14f, 0.26f, 0.70f, 0.69f, 0.33f, 0.31f, 0.50f)
+        animal(lion, 0.16f, 0.24f, 0.68f, 0.65f, 0.58f, 0.43f, 0.56f)
     }
 
     private fun eightBall(c: Canvas, s: Float, t: Float) {

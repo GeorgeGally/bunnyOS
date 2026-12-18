@@ -32,6 +32,8 @@ import com.bunnyos.orbit.OrbitWorld
 import com.bunnyos.pages.Loop
 import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.Vertical
+import com.bunnyos.zoo.ZooPage
+import com.bunnyos.zoo.ZooWorld
 import kotlin.math.abs
 
 /**
@@ -49,7 +51,8 @@ object GamesWorld {
     const val OOTD = 6
     const val ORBIT = 7
     const val EIGHT_BALL = 8
-    const val PAGES = 9
+    const val ZOO = 9
+    const val PAGES = 10
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
     var goal by mutableIntStateOf(POCKET_MEMORY)
@@ -69,6 +72,9 @@ object GamesWorld {
         else -> false
     }
 
+    /** Sideways swipes stay inside the page: a game in play, or the Zoo, where they walk along the animals. */
+    fun locked(): Boolean = playing() || (page == ZOO && ZooWorld.open)
+
     /** Crown detent or vertical swipe. In play the crown steers the game; otherwise it pages, looping. */
     fun scroll(dir: Int, fromSwipe: Boolean) {
         // Peekaboo only needs taps, so swipes always leave it; the crown still moves its focus ring
@@ -78,6 +84,11 @@ object GamesWorld {
         }
         // Maths Champion only needs taps too: a swipe leaves it, and the race waits until you are back
         if (!fromSwipe && page == MATHS_CHAMPION && MoonshotWorld.racing) return
+        // the Zoo: the crown walks along the animals, a vertical swipe moves on to the next game
+        if (!fromSwipe && page == ZOO && ZooWorld.open) {
+            ZooWorld.scroll(dir)
+            return
+        }
         if (playing()) {
             if (fromSwipe) return
             when (page) {
@@ -134,6 +145,9 @@ fun GamesSection(ctx: PageContext) {
         }
         layer(GamesWorld.EIGHT_BALL) {
             GameLayer(it, Splash.EIGHT_BALL, init = {}, idle = { EightBallWorld.atSplash }, start = EightBallWorld::begin, onLeave = EightBallWorld::leave) { MagicEightBall(it.active) }
+        }
+        layer(GamesWorld.ZOO) {
+            GameLayer(it, Splash.ZOO, init = {}, idle = { !ZooWorld.open }, start = ZooWorld::begin, onLeave = ZooWorld::leave) { ZooPage(it) }
         }
     }
 }

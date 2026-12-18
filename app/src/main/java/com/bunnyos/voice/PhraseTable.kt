@@ -155,6 +155,7 @@ internal object PhraseTable {
         game(GamesWorld.OOTD, "Dress Up", "dress up", "dressing up", "dress up game", "outfits", "outfit of the day", "ootd", "fashion game", "dress up friend"),
         game(GamesWorld.ORBIT, "Orbit", "orbit", "planets", "orbit game", "planet game", "space game", "solar system"),
         game(GamesWorld.EIGHT_BALL, "the Magic Eight Ball", "eight ball", "magic eight ball", "magic ball", "magic 8 ball", "8 ball", "magic 8"),
+        game(GamesWorld.ZOO, "the Zoo", "zoo", "zoo game", "zoo page", "zoo animals", "animal game", "animals game"),
         page(LITTLE_NOTES_PAGE_ID, "Little Notes", "notes", "little notes", "my notes", "love notes", "sweet notes"),
         page(
             "steps", "your steps", "steps", "step count", "how many steps", "how many steps have i taken",
