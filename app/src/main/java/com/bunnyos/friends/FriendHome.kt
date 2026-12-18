@@ -63,7 +63,6 @@ import com.bunnyos.pages.PageContext
 import com.bunnyos.voice.ActionRouter
 import com.bunnyos.voice.AndroidRecognizer
 import com.bunnyos.voice.GatewayClient
-import com.bunnyos.voice.GreetingPlanner
 import com.bunnyos.voice.LocalLine
 import com.bunnyos.voice.LocalVoice
 import com.bunnyos.voice.CloudPrefetch
@@ -384,6 +383,7 @@ private fun FriendStage(running: Boolean) {
                             // the recogniser is made ready now, so the hold finds it waiting
                             talk?.warm()
                         },
+                        onArm = { talk?.arm() },
                         onHold = {
                             android.util.Log.d("FriendHold", "hold recognised +${SystemClock.uptimeMillis() - downAt}ms after touch-down")
                             touch.hold()
@@ -392,6 +392,7 @@ private fun FriendStage(running: Boolean) {
                         onEnd = { _, cancelled ->
                             down = false
                             brain.longPressEnd()
+                            talk?.disarm()
                             if (holding) {
                                 holding = false
                                 // a clear drag throws the phrase away; a lifted finger sends it at once
@@ -461,7 +462,6 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         )
     }
     val effects = remember(app) { FriendEffects(app) }
-    val greeter = remember(app) { GreetingPlanner(names = { VoiceSettings.names(app) }, clock = SystemClock::elapsedRealtime, start = (System.nanoTime() and 0xff).toInt()) }
     val session = remember(app) {
         VoiceSession(
             scope = scope,
@@ -472,10 +472,9 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             onEffect = effects::apply,
             onArrive = effects::arrive,
             releaseGraceMs = VoiceSession.RELEASE_GRACE_MS,
+            releaseMaxMs = VoiceSession.RELEASE_MAX_MS,
             filler = { LocalVoice.pick(FriendStore.get(app).look.animal, LocalLine.THINKING) },
             friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
-            greeting = greeter::next,
-            onConversation = greeter::noteActivity,
             talk = { text, who, history ->
                 val mark: (String, Long) -> Unit = { stage, at -> if (BuildConfig.DEBUG) VoiceWorld.session?.mark(stage, at) }
                 GatewayClient(VoiceSettings.gatewayUrl(app), { VoiceSettings.gatewayToken(app) }, mark).talk(text, who, history)
@@ -500,10 +499,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
     LaunchedEffect(live) { if (!live) { session.cancel(); session.cool() } }
     // keep the recogniser ready whenever the Friend is on screen and quiet, so a hold starts listening at once
     LaunchedEffect(live, voiceState.value) { if (live && voiceState.value == com.bunnyos.voice.VoiceState.IDLE && VoiceSettings.enabled(app)) session.warm() }
-    LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal)) }
-    VoiceSettings.revision
-    val greetNames = if (live) VoiceSettings.names(app) else emptyList()
-    LaunchedEffect(live, greetNames) { if (live && VoiceSettings.enabled(app)) speaker.prepareGreetings(GreetingPlanner.lines(greetNames), com.bunnyos.talk.TalkStore(app)) }
+    LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal), com.bunnyos.talk.TalkStore(app)) }
     val say = com.bunnyos.voice.VoiceWorld.sayRequest
     LaunchedEffect(say.seq, live) {
         if (live) com.bunnyos.voice.VoiceWorld.takeSay()?.let { session.speakAloud(it) }
@@ -605,9 +601,17 @@ private class VoiceHold(
 
     fun warm() = session.warm()
 
+    /** Opens the microphone ahead of a likely hold; only when it is already allowed. */
+    fun arm() { if (micAllowed()) session.arm() }
+
+    fun disarm() = session.disarm()
+
+    private fun micAllowed() =
+        context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
     /** Starts listening, or asks for the microphone first (nothing listens this time). Returns whether it listens now. */
     fun press(): Boolean {
-        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) { askMic(); return false }
+        if (!micAllowed()) { askMic(); return false }
         session.press()
         return true
     }

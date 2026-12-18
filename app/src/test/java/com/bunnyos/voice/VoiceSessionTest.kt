@@ -10,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class FakeRecognizer : Recognizer {
+internal class FakeRecognizer : Recognizer {
     var partial: (String) -> Unit = {}
     var final: (String) -> Unit = {}
     var error: (String) -> Unit = {}
@@ -31,7 +31,7 @@ private class FakeRecognizer : Recognizer {
     override fun cancel() { cancels++ }
 }
 
-private class FakeSpeaker : Speaker {
+internal class FakeSpeaker : Speaker {
     val said = mutableListOf<String>()
     var done: () -> Unit = {}
     var stops = 0
@@ -86,7 +86,6 @@ class VoiceSessionTest {
         assertEquals(VoiceState.LISTENING, s.state)
         mic.partial("what is the moon"); now = 2_000
         s.release()
-        assertEquals(1, mic.stops)
         mic.final("what is the moon")
         assertEquals(VoiceState.SPEAKING, s.state); assertEquals("what is the moon", sent.single().first)
     }
@@ -98,6 +97,8 @@ class VoiceSessionTest {
         s.press(); now = 1_500
         s.release()
         mic.error("nothing heard")
+        assertEquals(listOf(VoiceSession.DID_NOT_HEAR), speaker.said)
+        speaker.done(); Thread.sleep(150)
         assertEquals(VoiceState.IDLE, s.state); assertTrue(sent.isEmpty())
     }
 
@@ -124,7 +125,7 @@ class VoiceSessionTest {
     @Test fun rapidPressesNeverQueueUpOrStick() {
         val s = session()
         repeat(5) { s.press() }
-        assertEquals(VoiceState.LISTENING, s.state); assertEquals(5, mic.starts)
+        assertEquals(VoiceState.LISTENING, s.state); assertEquals(1, mic.starts)
         s.cancel()
         assertEquals(VoiceState.IDLE, s.state)
         s.press()
@@ -136,7 +137,8 @@ class VoiceSessionTest {
         s.press(); s.cancel(); assertEquals(VoiceState.IDLE, s.state)
         s.press(); mic.final("hi"); assertEquals(VoiceState.SPEAKING, s.state)
         s.cancel(); assertEquals(VoiceState.IDLE, s.state)
-        s.press(); mic.error("recognizer error 5"); assertEquals(VoiceState.IDLE, s.state)
+        s.press(); mic.error("recognizer error 5"); assertEquals(VoiceState.LISTENING, s.state)
+        s.cancel(); assertEquals(VoiceState.IDLE, s.state)
         s.press(); assertEquals(VoiceState.LISTENING, s.state)
     }
 
@@ -233,24 +235,26 @@ class VoiceSessionTest {
         assertEquals(VoiceSession.NO_MIC, speaker.said.last())
     }
 
-    @Test fun aQuietChildIsNotTroubleAndGetsNoSpeech() {
+    @Test fun aSlipGetsTheSilentHintOnly() {
         val s = session()
-        val before = VoiceWorld.trouble.seq
-        s.press(); mic.error("nothing heard")
+        val before = VoiceWorld.trouble.seq; val hints = VoiceWorld.nothingHeard
+        s.press(); s.release(); mic.error("nothing heard")
         assertTrue(speaker.said.isEmpty()); assertEquals(before, VoiceWorld.trouble.seq); assertEquals(VoiceState.IDLE, s.state)
+        assertEquals(hints + 1, VoiceWorld.nothingHeard)
     }
 
     @Test fun everyFailureRecoversToIdle() {
         val s = session()
-        s.toggle(); mic.error("nothing heard"); assertEquals(VoiceState.IDLE, s.state)
+        s.toggle(); mic.error("nothing heard"); s.cancel(); assertEquals(VoiceState.IDLE, s.state)
         mic.failStart = true; s.toggle(); assertEquals(VoiceSession.CANNOT_HEAR, speaker.said.last()); mic.failStart = false
         s.cancel(); assertEquals(VoiceState.IDLE, s.state)
         reply = { throw IllegalStateException("boom") }
-        s.toggle(); mic.final("hi"); assertEquals(VoiceState.IDLE, s.state); assertEquals(FaceState.IDLE, face.state)
+        s.toggle(); mic.final("hi"); assertEquals(VoiceSession.LOST_WORDS, speaker.said.last())
+        s.cancel(); assertEquals(VoiceState.IDLE, s.state); assertEquals(FaceState.IDLE, face.state)
         reply = { GatewayReply("Hi", "idle", false) }; speaker.boom = true
         s.toggle(); mic.final("hi"); assertEquals(VoiceState.IDLE, s.state)
         speaker.boom = false
-        s.toggle(); mic.final("   "); assertEquals(VoiceState.IDLE, s.state)
+        s.toggle(); mic.final("   "); assertEquals(VoiceSession.DID_NOT_HEAR, speaker.said.last()); s.cancel()
         s.toggle(); assertEquals(VoiceState.LISTENING, s.state)
     }
 
@@ -266,7 +270,7 @@ class VoiceSessionTest {
     @Test fun silenceAtTheLimitEndsInIdle() {
         val s = session(listenMs = 30, graceMs = 30)
         s.toggle(); Thread.sleep(150)
-        assertEquals(VoiceState.IDLE, s.state); assertTrue(sent.isEmpty())
+        assertEquals(listOf(VoiceSession.DID_NOT_HEAR), speaker.said); assertTrue(sent.isEmpty())
     }
 
     @Test fun happyReplyShowsAHappyFaceThenRests() {

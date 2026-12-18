@@ -114,9 +114,6 @@ object VoiceSettings {
         else -> VoiceRecheck.offLine(unreachable)
     }
 
-    /** The names the parent set for the greeting; empty while voice is off. */
-    fun names(ctx: Context): List<String> = config(ctx).takeIf { it.enabled }?.names.orEmpty()
-
     fun gatewayToken(ctx: Context): String? = config(ctx).gatewayToken
 
     fun gatewayUrl(ctx: Context): String = config(ctx).gatewayUrl ?: VoiceConfig.DEFAULT_URL

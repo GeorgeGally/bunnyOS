@@ -29,9 +29,18 @@ class GatewayClient(
             if (token == null || !base.startsWith("https://") && !base.startsWith("http://")) {
                 return@withContext fallback(Failure.NOT_SET_UP)
             }
+            val body = requestBody(text, friend, context)
+            val startedAt = nowMs()
             try {
-                post("$base/v1/talk", token, requestBody(text, friend, context))
+                try {
+                    post("$base/v1/talk", token, body)
+                } catch (e: java.io.IOException) {
+                    // a pooled socket gone stale or a radio waking up fails at once: ask once more, but never make the child wait twice
+                    if (nowMs() - startedAt > RETRY_WITHIN_MS) throw e
+                    post("$base/v1/talk", token, body)
+                }
             } catch (e: java.io.IOException) {
+                android.util.Log.w("GatewayClient", "talk failed: ${e.javaClass.simpleName}")
                 fallback(Failure.OFFLINE)
             } catch (e: RuntimeException) {
                 fallback(Failure.BROKEN)
@@ -88,6 +97,7 @@ class GatewayClient(
 
     companion object {
         const val TIMEOUT_MS = 10_000
+        private const val RETRY_WITHIN_MS = 2_000L
         private const val WARM_TIMEOUT_MS = 4_000
         /** A pooled socket is good for a few minutes; warming again sooner than this does nothing useful. */
         const val WARM_EVERY_MS = 30_000L

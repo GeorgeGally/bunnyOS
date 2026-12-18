@@ -73,12 +73,41 @@ internal class AudioCache(private val capBytes: Int = 3 * 1024 * 1024) {
     @Synchronized fun count() = map.size
 }
 
-/** The short authored lines a Friend says most, fetched ahead so they play with no wait. */
+/**
+ * Lets the prefetch of a Friend's lines run once: after a complete round never again while the app lives, after a broken
+ * one not before [retryMs]. One round at a time.
+ */
+internal class PrefetchGate(private val retryMs: Long = 10 * 60_000L) {
+    private val done = HashSet<String>()
+    private var running = false
+    private var retryAt = Long.MIN_VALUE
+
+    @Synchronized fun begin(friend: String, now: Long): Boolean {
+        if (running || friend in done || now < retryAt) return false
+        running = true
+        return true
+    }
+
+    @Synchronized fun end(friend: String, complete: Boolean, now: Long) {
+        running = false
+        if (complete) done += friend else retryAt = now + retryMs
+    }
+}
+
+internal object PhraseAudio {
+    /** Kept lines are fetched again after this, in case the Friend's voice has changed. */
+    const val STALE_MS = 30L * 24 * 60 * 60_000
+
+    /** A file key for one friend's one line. */
+    fun key(friend: String, text: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("$friend|${text.trim()}".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+}
+
+/** The few authored lines that must play with no wait, fetched ahead. Anything else is fetched when it is said. */
 internal object CloudPrefetch {
     fun lines(animal: com.bunnyos.friends.Animal): List<String> {
         val flavour = RouterContent.FLAVOUR[animal.name] ?: RouterContent.GENERIC
-        // the "let me think" fillers first: they are the lines that must play with no wait
-        return LocalVoice.lines(animal, LocalLine.THINKING) + listOf(flavour.hello, flavour.bye) + RouterContent.DID_NOT_HEAR +
-            RouterContent.ACK + RouterContent.THANKS
+        // the "let me think" fillers first: they fill a silence
+        return LocalVoice.lines(animal, LocalLine.THINKING) + listOf(VoiceSession.DID_NOT_HEAR, flavour.hello, flavour.bye)
     }
 }

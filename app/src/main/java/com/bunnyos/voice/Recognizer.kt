@@ -35,12 +35,30 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
     private var done = true
     private var spare: SpeechRecognizer? = null
     private var startedAt = 0L
+    /** The loudest moment of this phrase, logged at its end: tells a silent microphone from words not understood. */
+    private var peakDb = -99f
 
     override fun warm() {
         if (spare != null || engine != null) return
         if (!SpeechRecognizer.isRecognitionAvailable(context)) return
-        spare = try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: RuntimeException) { null }
+        spare = try { SpeechRecognizer.createSpeechRecognizer(context).also(::connect) } catch (e: RuntimeException) { null }
     }
+
+    /** Making a recogniser does not reach the speech service; asking what it supports does, so the connection is up before the press. */
+    private fun connect(made: SpeechRecognizer) {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        made.checkRecognitionSupport(request(), context.mainExecutor, object : android.speech.RecognitionSupportCallback {
+            override fun onSupportResult(support: android.speech.RecognitionSupport) {}
+            override fun onError(error: Int) {}
+        })
+    }
+
+    private fun request() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
 
     override fun cool() {
         val old = spare ?: return
@@ -56,6 +74,7 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
         spare = null
         val made = ready ?: try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: RuntimeException) { null }
         startedAt = android.os.SystemClock.uptimeMillis()
+        peakDb = -99f
         android.util.Log.d("VoiceSession", "recogniser start warm=${ready != null}")
         if (made == null) { onError("unavailable"); return }
         engine = made
@@ -70,13 +89,15 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
                 if (done) return
                 done = true
                 val text = best(results)
+                ended("words=${!text.isNullOrBlank()}")
                 release()
-                if (text.isNullOrBlank()) onError("nothing heard") else onFinal(text)
+                if (text.isNullOrBlank()) onError(VoiceSession.NOTHING_HEARD) else onFinal(text)
             }
 
             override fun onError(error: Int) {
                 if (done) return
                 done = true
+                ended("error=$error")
                 release()
                 onError(describe(error))
             }
@@ -85,18 +106,16 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
                 android.util.Log.d("VoiceSession", "timing recogniser_ready_ms=${android.os.SystemClock.uptimeMillis() - startedAt}")
             }
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) { if (!done) VoiceWorld.micLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
+            override fun onRmsChanged(rmsdB: Float) {
+                if (done) return
+                peakDb = maxOf(peakDb, rmsdB)
+                VoiceWorld.micLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        try { made.startListening(intent) } catch (e: RuntimeException) { done = true; release(); onError("unavailable") }
+        try { made.startListening(request()) } catch (e: RuntimeException) { done = true; release(); onError("unavailable") }
     }
 
     override fun stop() {
@@ -119,11 +138,14 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
         try { old.destroy() } catch (e: RuntimeException) { }
     }
 
+    private fun ended(how: String) =
+        android.util.Log.d("VoiceSession", "recogniser $how peak_db=$peakDb after ${android.os.SystemClock.uptimeMillis() - startedAt}ms")
+
     private fun best(bundle: Bundle?): String? =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
 
     private fun describe(code: Int) = when (code) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "nothing heard"
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceSession.NOTHING_HEARD
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "no microphone permission"
         SpeechRecognizer.ERROR_AUDIO -> "microphone unavailable"
         else -> "recognizer error $code"

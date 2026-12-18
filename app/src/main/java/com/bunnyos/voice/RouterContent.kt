@@ -106,8 +106,8 @@ internal object RouterContent {
     )
 
     val DID_NOT_HEAR: List<String> = listOf(
-        "I did not hear anything. Can you say it again?",
-        "Shh, I am listening. What would you like?",
+        "I did not catch that. Try again!",
+        "Oops, say that again?",
     )
 
     val THANKS: List<String> = listOf("You are welcome!", "Any time!", "My pleasure!", "Happy to help!")

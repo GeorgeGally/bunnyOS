@@ -48,7 +48,7 @@ $ADB shell am force-stop "$PKG"; start; sleep 4
 
 note "2. a hold talks while paired"
 start; sleep 2; $ADB logcat -c; hold; sleep 1
-[[ "$(states)" -ge 1 ]] && note "hold reached the voice (greeting or listening)" || bad "hold did not reach the voice"
+[[ "$(states)" -ge 1 ]] && note "hold reached the voice (listening)" || bad "hold did not reach the voice"
 sleep 2
 
 note "3. BunnyTalk forgets the watch: the next check gets 401"

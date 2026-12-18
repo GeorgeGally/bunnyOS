@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
  * The offline [fallback] says the sentence instead when voice is off, there is no token or network, the
  * cloud has just failed twice, the request errors, or the first audio is slower than
  * [CloudVoicePolicy.FIRST_AUDIO_MS]. Repeated lines come from [cache] with no wait at all, and
- * [prefetch] opens the connection and fetches the common lines ahead.
+ * [prefetch] fetches the few common lines ahead, once.
  *
  * Main thread only, except the network reads. Same contract as [Speaker].
  */
@@ -38,48 +38,17 @@ internal class CloudSpeaker(
     now: () -> Long = SystemClock::elapsedRealtime,
     private val enabled: () -> Boolean,
     private val gateway: () -> Pair<String, String>?,
-    private val cache: AudioCache = AudioCache(),
+    private val cache: AudioCache = kept,
 ) : Speaker {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var firstAudio: () -> Unit = {}
-    private val prefetching = java.util.concurrent.atomic.AtomicBoolean(false)
 
     override fun preload(text: String) {
         val gw = gateway() ?: return
         if (!enabled()) return
         val slug = VoiceWorld.slug(friend().name)
         io.execute { fetchLine(gw, slug, text.trim()) }
-    }
-
-    /**
-     * Makes every greeting in [lines] play at once: kept ones are read from the watch into memory, missing ones are
-     * fetched one by one (each name leaves the watch only for that single request) and kept. Files for lines no longer
-     * wanted (a name the parent changed) are removed. Best effort; works off the main thread.
-     */
-    fun prepareGreetings(lines: List<String>, store: com.bunnyos.talk.TalkStore) {
-        val slug = VoiceWorld.slug(friend().name)
-        io.execute {
-            val keep = lines.map { GreetingAudio.key(slug, it) }.toSet()
-            runCatching { store.trimGreetings(keep) }
-            for (line in lines) {
-                val memKey = cache.key(slug, line)
-                if (cache.get(memKey) != null) continue
-                val file = GreetingAudio.key(slug, line)
-                val kept = store.greeting(file)
-                if (kept != null) { cache.put(memKey, kept); continue }
-                val gw = gateway() ?: continue
-                if (!enabled() || !online() || breaker.isOpen()) continue
-                val all = ByteArrayOutputStream()
-                val ok = runCatching { SpeakClient(gw.first, gw.second).stream(line, slug, { false }, {}, { all.write(it) }) }.isSuccess
-                if (ok && all.size() > 0) {
-                    cache.put(memKey, all.toByteArray())
-                    runCatching { store.saveGreeting(file, all.toByteArray()) }
-                }
-                Log.d(TAG, "greeting ${if (ok) "ready" else "failed"} ${all.size()}B")
-                Thread.sleep(PREFETCH_GAP_MS)
-            }
-        }
     }
 
     override fun onFirstAudio(listener: () -> Unit) { firstAudio = listener; fallback.onFirstAudio(listener) }
@@ -222,6 +191,9 @@ internal class CloudSpeaker(
             val first = turn.waiting.toByteArray()
             turn.waiting.reset()
             push(turn, first)
+            // the buffer holds a whole sentence, and by default Android plays nothing until it is full: on a real watch
+            // every sentence stayed silent until the stall check ended it
+            if (android.os.Build.VERSION.SDK_INT >= 31) player.setStartThresholdInFrames((first.size / 2).coerceIn(1, PREBUFFER_BYTES / 2))
             turn.started = true
         }
         if (turn.done) env.finish()
@@ -249,31 +221,40 @@ internal class CloudSpeaker(
     }
 
     /**
-     * Open the connection and fetch the common lines ahead so they play at once later, one after the other
-     * (a burst of parallel requests made the gateway drop some). Failures are ignored.
+     * Makes the few [lines] that must play with no wait ready in memory: read from the watch's [store] when kept and fresh,
+     * otherwise fetched one after the other (parallel requests made the gateway drop some) and kept. [PrefetchGate] lets this
+     * run once per Friend while the app lives, however often the page comes and goes.
      */
-    fun prefetch(lines: List<String>) {
-        val gw = gateway() ?: return
+    fun prefetch(lines: List<String>, store: com.bunnyos.talk.TalkStore) {
         if (!enabled()) return
+        val gw = gateway() ?: return
         val slug = VoiceWorld.slug(friend().name)
-        if (!prefetching.compareAndSet(false, true)) return // the page coming and going must not start a second round
+        if (!gate.begin(slug, SystemClock.elapsedRealtime())) return
         io.execute {
+            var complete = false
             try {
-                if (online()) SpeakClient(gw.first, gw.second).warm()
-                for (line in lines) if (fetchLine(gw, slug, line.trim())) Thread.sleep(PREFETCH_GAP_MS)
-            } finally { prefetching.set(false) }
+                runCatching { store.trimPhrases(lines.map { PhraseAudio.key(slug, it) }.toSet()) }
+                // not stopping at the first failure would only knock on a dead network again
+                complete = lines.all { line ->
+                    val file = PhraseAudio.key(slug, line)
+                    val kept = store.phrase(file, PhraseAudio.STALE_MS)
+                    if (kept != null) { cache.put(cache.key(slug, line), kept); true }
+                    else fetchLine(gw, slug, line.trim())?.also { runCatching { store.savePhrase(file, it) } } != null
+                }
+            } finally { gate.end(slug, complete, SystemClock.elapsedRealtime()) }
         }
     }
 
-    /** True when a request was made (so the caller paces the next one). */
-    private fun fetchLine(gw: Pair<String, String>, slug: String, text: String): Boolean {
-        if (text.isEmpty() || cache.get(cache.key(slug, text)) != null) return false
-        if (!online() || breaker.isOpen()) return false
+    /** The audio of [text], now in memory, or null when it could not be fetched. */
+    private fun fetchLine(gw: Pair<String, String>, slug: String, text: String): ByteArray? {
+        if (text.isEmpty()) return null
+        cache.get(cache.key(slug, text))?.let { return it }
+        if (!online() || breaker.isOpen()) return null
         val all = ByteArrayOutputStream()
         val ok = runCatching { SpeakClient(gw.first, gw.second).stream(text, slug, { false }, {}, { all.write(it) }) }.isSuccess
-        if (ok && all.size() > 0) cache.put(cache.key(slug, text), all.toByteArray())
-        Log.d(TAG, "prefetch ${if (ok) "ok" else "failed"} ${all.size()}B: ${text.take(30)}")
-        return true
+        Log.d(TAG, "prefetch ${if (ok) "ok" else "failed"} ${all.size()}B")
+        if (!ok || all.size() == 0) return null
+        return all.toByteArray().also { cache.put(cache.key(slug, text), it) }
     }
 
     private fun useOffline(turn: Turn) {
@@ -350,8 +331,9 @@ internal class CloudSpeaker(
         const val TAG = "CloudSpeaker"
         const val POLL_MS = 40L
         const val STALL_MS = 3_000L
-        /** The gateway allows 30 spoken lines a minute: leave room for the child's own sentences. */
-        const val PREFETCH_GAP_MS = 2_600L
+        /** Shared by every speaker the page makes, so scrolling away and back never fetches a line again. */
+        val kept = AudioCache()
+        val gate = PrefetchGate()
         const val MAX_SECONDS = 20
         /** 0.1 s of 24 kHz mono 16-bit audio: enough to start without a stutter, small enough to feel instant. */
         const val PREBUFFER_BYTES = 4_800

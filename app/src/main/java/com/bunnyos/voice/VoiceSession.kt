@@ -35,8 +35,12 @@ internal class VoiceSession(
     private val onArrive: (LocalEffect) -> Unit = {},
     private val listenMs: Long = LISTEN_MS,
     private val graceMs: Long = GRACE_MS,
-    /** After a release, how long to wait for the recogniser's own result before using the partial one; short, so a sent question never idles. */
+    /** After a release, how long to wait for the recogniser's own result before using the partial one. */
     private val releaseGraceMs: Long = graceMs,
+    /** After a release with no words at all yet, how long to wait before believing nothing was said. */
+    private val releaseMaxMs: Long = releaseGraceMs,
+    /** How long the microphone stays open after the finger lifts, for the last word. */
+    private val tailMs: Long = TAIL_MS,
     private val moodMs: Long = MOOD_MS,
     /** A cloud answer slower than this gets one short spoken "hmm, let me think" ([filler]); 0 turns it off. */
     private val fillerMs: Long = FILLER_MS,
@@ -44,10 +48,6 @@ internal class VoiceSession(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
     /** The longest one hold may listen for, a safety so a stuck finger never leaves the microphone open. */
     private val holdMaxMs: Long = HOLD_MAX_MS,
-    /** The short line to say when a hold starts from quiet (a name from the parent), or null for none. Speak-only: it never goes to [talk]. */
-    private val greeting: () -> String? = { null },
-    /** Called when a turn of conversation happens, so the greeting leaves an ongoing one alone. */
-    private val onConversation: () -> Unit = {},
     /** Called the moment a hold starts, so the network can be made ready while the child is still talking. */
     private val prepareNetwork: () -> Unit = {},
     /** Debug builds only: log how long each stage took. Always false in release. */
@@ -91,10 +91,15 @@ internal class VoiceSession(
 
     private var holding = false
     private var pressedAt = 0L
-    private var greetingPlaying = false
+    /** The recogniser is open for a press that is not yet known to be a hold. */
+    private var armed = false
+    /** How often the recogniser was opened again during this hold. */
+    private var reopened = 0
+    /** How long the last hold lasted, or -1 when the phrase did not come from a hold. */
+    private var heldMs = -1L
 
     /** Gets the recogniser ready ahead of a hold; harmless to repeat. */
-    fun warm() { if (state == VoiceState.IDLE) runCatching { recognizer.warm() } }
+    fun warm() { if (state == VoiceState.IDLE && !armed) runCatching { recognizer.warm() } }
 
     /** Lets the prepared recogniser go when the Friend is no longer on screen. */
     fun cool() { runCatching { recognizer.cool() } }
@@ -102,64 +107,68 @@ internal class VoiceSession(
     /** A tap on the Friend: start talking when quiet, otherwise stop whatever is going on. Kept for the tools; the page uses [press] and [release]. */
     fun toggle() { if (state == VoiceState.IDLE) listen() else cancel() }
 
-    /** The child holds the Friend: stop whatever she is doing and listen until [release] (or [holdMaxMs]). */
+    /**
+     * The finger is down and may become a hold: open the recogniser now, showing nothing, so it already hears when the hold
+     * is recognised. [disarm] throws it away when the finger turns out to be a tap or a swipe.
+     */
+    fun arm() {
+        if (state != VoiceState.IDLE || armed) return
+        armed = true
+        runCatching { prepareNetwork() }
+        openRecognizer(++run)
+    }
+
+    /** It was not a hold after all: close the microphone without a trace. */
+    fun disarm() {
+        if (!armed) return
+        armed = false
+        run++
+        recognizer.cancel()
+        warm()
+    }
+
+    /** The child holds the Friend: stop whatever she is doing and listen at once until [release] (or [holdMaxMs]). Nothing is ever said first. */
     fun press() {
+        // a second touch-down of the same press must not restart the phrase
+        if (holding && state == VoiceState.LISTENING) return
         val fresh = state == VoiceState.IDLE
         if (!fresh) cancel()
         holding = true
+        reopened = 0
         pressedAt = clock()
-        android.util.Log.d("VoiceSession", "press fresh=$fresh")
-        runCatching { prepareNetwork() }
-        // interrupting the Friend gets no greeting, only her attention
-        val line = if (fresh) runCatching { greeting() }.getOrNull() else null
-        if (line != null && greet(line)) return
-        listen(holdMaxMs)
-    }
-
-    /** Says [line] first, mouth moving, and listens when it ends if the finger is still down. False when it could not be said. */
-    private fun greet(line: String): Boolean {
-        val mine = ++run
-        state = VoiceState.SPEAKING
-        greetingPlaying = true
-        face.setState(FaceState.SPEAKING)
-        try {
-            speaker.speak(line, face) {
-                scope.launch {
-                    if (mine != run) return@launch
-                    greetingPlaying = false
-                    if (!holding) { rest(); return@launch }
-                    pressedAt = clock()
-                    startListening(holdMaxMs)
-                }
-            }
-        } catch (e: RuntimeException) {
-            run++
-            greetingPlaying = false
-            state = VoiceState.IDLE
-            face.setState(FaceState.IDLE)
-            return false
+        android.util.Log.d("VoiceSession", "press fresh=$fresh armed=$armed")
+        if (armed) {
+            armed = false
+            showListening(run, holdMaxMs)
+        } else {
+            runCatching { prepareNetwork() }
+            startListening(holdMaxMs)
         }
-        return true
     }
 
-    /** The child lets go: send what was heard. A hold that caught no speech just returns to idle. */
+    /**
+     * The child lets go: think at once, keep hearing for [tailMs] so the last word is whole, then wait for the words. However
+     * short the hold was, what it caught is sent. On a watch the speech engine may still be loading, so its answer can take
+     * seconds: partial words are used after [releaseGraceMs], silence is only believed after [releaseMaxMs].
+     */
     fun release() {
         if (!holding) return
         holding = false
-        // letting go during the greeting means she was not wanted yet: stop at once
-        if (greetingPlaying) { cancel(); return }
         if (state != VoiceState.LISTENING) return
-        if (clock() - pressedAt < MIN_HOLD_MS) { cancel(); VoiceWorld.noticeNothing(); return }
         val mine = run
         job?.cancel()
-        recognizer.stop()
         releasedAt = clock()
+        heldMs = releasedAt - pressedAt
         // thinking shows the moment the finger lifts, not when the words come back
         state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
-        android.util.Log.d("VoiceSession", "release sent after ${clock() - pressedAt}ms held")
+        android.util.Log.d("VoiceSession", "release after ${heldMs}ms held")
         job = scope.launch {
+            delay(tailMs)
+            if (mine != run) return@launch
+            recognizer.stop()
             delay(releaseGraceMs)
+            if (mine == run && latest.isBlank()) delay(releaseMaxMs - releaseGraceMs)
             // the recognizer never answered: use what was caught, or give up
             if (mine == run) heard(mine, latest)
         }
@@ -211,7 +220,12 @@ internal class VoiceSession(
 
     private fun startListening(maxMs: Long) {
         val mine = ++run
-        latest = ""
+        showListening(mine, maxMs)
+        openRecognizer(mine)
+    }
+
+    /** The listening face and the time limit for phrase [mine]. */
+    private fun showListening(mine: Int, maxMs: Long) {
         state = VoiceState.LISTENING
         face.setState(FaceState.LISTENING)
         job = scope.launch {
@@ -223,23 +237,45 @@ internal class VoiceSession(
             // the recognizer never answered: use what was caught, or give up
             if (mine == run) heard(mine, latest)
         }
+    }
+
+    private fun openRecognizer(mine: Int) {
+        latest = ""
         try {
             recognizer.start(
                 onPartial = { if (mine == run) latest = it },
-                onFinal = { text -> if (mine == run) heard(mine, text) },
-                onError = { why -> if (mine == run) { if (latest.isNotBlank()) heard(mine, latest) else fail(troubleFor(why)) } },
+                onFinal = { text -> if (mine == run) { if (armed) armed = false else heard(mine, text) } },
+                onError = { why -> if (mine == run) lost(mine, why) },
             )
         } catch (e: RuntimeException) {
-            if (mine == run) fail(CANNOT_HEAR)
+            if (mine == run) lost(mine, "unavailable")
         }
     }
+
+    /** The recogniser ended phrase [mine] without a result. */
+    private fun lost(mine: Int, why: String) {
+        android.util.Log.w("VoiceSession", "recogniser ended: $why")
+        val trouble = troubleFor(why)
+        when {
+            // only getting ready: the hold, if it comes, starts afresh and reports for itself
+            armed -> armed = false
+            latest.isNotBlank() -> heard(mine, latest)
+            trouble != null -> fail(trouble)
+            // the finger is still down, so she is still listening: open it again rather than give up on the child
+            holding && state == VoiceState.LISTENING && reopened < MAX_REOPEN -> { reopened++; openRecognizer(mine) }
+            why == NOTHING_HEARD -> nothing()
+            else -> fail(EARS_STUCK)
+        }
+    }
+
+    /** The hold is over and caught no words: a slip gets the silent hint, a real try is told so. */
+    private fun nothing() = fail(if (heldMs in 0 until SLIP_MS) null else DID_NOT_HEAR)
 
     private fun heard(mine: Int, said: String) {
         if (mine != run) return
         job?.cancel()
         val text = said.trim().take(MAX_TEXT)
-        if (text.isEmpty()) { fail(); return }
-        onConversation()
+        if (text.isEmpty()) { nothing(); return }
         if (state != VoiceState.THINKING) state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
         heardAt = clock()
@@ -262,7 +298,7 @@ internal class VoiceSession(
                         val cue = if (fillerMs > 0) launch { delay(fillerMs); if (mine == run) startFiller(mine) } else null
                         val reply = try { talk(text, friend(), turns.toList()) } finally { cue?.cancel() }
                         if (mine != run) return@launch
-                        if (!reply.fallback) remember(text, reply.text)
+                        if (reply.fallback) VoiceWorld.troubled(reply.text) else remember(text, reply.text)
                         timing("release_to_answer_ms=${clock() - releasedAt} end_of_speech_to_answer_ms=${clock() - heardAt}")
                         // the answer came while the filler was still being said: let it finish, then answer
                         if (fillerPlaying) {
@@ -275,7 +311,8 @@ internal class VoiceSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (mine == run) fail()
+                android.util.Log.w("VoiceSession", "answer failed: ${e.javaClass.simpleName}")
+                if (mine == run) fail(LOST_WORDS)
             }
         }
     }
@@ -316,7 +353,6 @@ internal class VoiceSession(
     /** Speech is over: go where the effect says, a happy or surprised face for a moment, then rest. */
     private fun after(mine: Int, mood: String, arrive: LocalEffect? = null) {
         arrive?.let { runCatching { onArrive(it) } }
-        onConversation()
         val feel = when (mood) { "happy" -> FaceState.HAPPY; "surprised" -> FaceState.SURPRISED; else -> null }
         if (feel == null) { rest(); return }
         face.setState(feel)
@@ -332,7 +368,7 @@ internal class VoiceSession(
         while (turns.size > MAX_TURNS) turns.removeFirst()
     }
 
-    /** Back to rest. With [trouble] (the watch cannot listen at all) she says why, aloud and on screen, instead of the "Hold and talk" shake. */
+    /** Back to rest, ready for the next hold. With [trouble] she says what went wrong, aloud and on screen, instead of the "Hold and talk" shake. */
     private fun fail(trouble: String? = null) {
         if (trouble == null) VoiceWorld.noticeNothing()
         run++
@@ -342,7 +378,7 @@ internal class VoiceSession(
         speaker.stop()
         rest()
         if (trouble != null) {
-            android.util.Log.w("VoiceSession", "cannot listen: $trouble")
+            android.util.Log.w("VoiceSession", "trouble: $trouble")
             VoiceWorld.troubled(trouble)
             speakAloud(trouble)
         }
@@ -350,7 +386,8 @@ internal class VoiceSession(
 
     private fun rest() {
         holding = false
-        greetingPlaying = false
+        armed = false
+        heldMs = -1L
         VoiceWorld.micLevel = 0f
         face.setState(FaceState.IDLE)
         state = VoiceState.IDLE
@@ -359,10 +396,13 @@ internal class VoiceSession(
     companion object {
         const val LISTEN_MS = 8_000L
         const val HOLD_MAX_MS = 15_000L
-        /** A hold shorter than this was a slip, not a question. */
-        const val MIN_HOLD_MS = 150L
-        /** The short wait for the recogniser's own answer after a release, before the partial words are used. */
-        const val RELEASE_GRACE_MS = 600L
+        /** A hold that caught nothing and lasted less than this was a slip: the hint shows how, nothing is said. */
+        const val SLIP_MS = 300L
+        const val TAIL_MS = 400L
+        const val RELEASE_GRACE_MS = 1_500L
+        /** The Pixel Watch 2 loads its speech engine anew for each phrase, about two seconds, before it answers. */
+        const val RELEASE_MAX_MS = 6_000L
+        const val MAX_REOPEN = 5
         const val GRACE_MS = 1_500L
         const val MOOD_MS = 1_400L
         const val FILLER_MS = 1_200L
@@ -371,6 +411,10 @@ internal class VoiceSession(
         const val MAX_SAY = 400
         const val CANNOT_HEAR = "I can't hear on this watch. Ask a grown-up to turn on speech."
         const val NO_MIC = "Microphone is off. Allow it in watch Settings."
+        const val NOTHING_HEARD = "nothing heard"
+        const val DID_NOT_HEAR = "I didn't hear you. Try again!"
+        const val EARS_STUCK = "My ears got stuck. Try again!"
+        const val LOST_WORDS = "I lost my words. Try again!"
 
         /** The recognizer's error words that mean listening cannot work here at all, rather than a quiet child. */
         internal fun troubleFor(why: String): String? = when (why) {

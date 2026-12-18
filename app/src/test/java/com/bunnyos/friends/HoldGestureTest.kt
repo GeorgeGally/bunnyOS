@@ -60,4 +60,25 @@ class HoldGestureTest {
         g.tick(250)
         assertEquals(-1L, g.remaining(260))
     }
+
+    @Test fun aLikelyHoldIsArmedOnceBeforeItIsRecognised() {
+        val g = HoldGesture(slopPx = 24f, armMs = 100).also { it.down(0) }
+        assertEquals(100L, g.remaining(0))
+        assertEquals(Event.NONE, g.tick(99)); assertEquals(Event.ARM, g.tick(100)); assertEquals(Event.NONE, g.tick(101))
+        assertEquals(150L, g.remaining(100)); assertEquals(Event.HOLD, g.tick(250))
+    }
+
+    @Test fun aBouncingPanelIsOnePress() {
+        val g = HoldGesture(slopPx = 24f, armMs = 100).also { it.down(0) }
+        assertEquals(Event.NONE, g.up(12))
+        g.down(30)
+        assertEquals("timed from the first contact", Event.HOLD, g.tick(250))
+        assertEquals(Event.RELEASED, g.up(900))
+    }
+
+    @Test fun aVeryShortTapIsStillATap() {
+        val g = g()
+        assertEquals(Event.NONE, g.up(10))
+        assertEquals(60L, g.remaining(10)); assertEquals(Event.TAP, g.tick(70)); assertEquals(Event.NONE, g.tick(200))
+    }
 }

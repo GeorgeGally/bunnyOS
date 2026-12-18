@@ -251,7 +251,7 @@ class MainActivity : ComponentActivity() {
     /**
      * Debug-only Friend voice test hooks (see docs/voice-testing.md):
      *   --es voiceurl https://host --es voicetoken T   voice on, gateway and token for this run (memory only)
-     *   --es voicenames "Test Child,Nicky"             names the greeting may use (invented ones only)
+     *   --es voicenames "Test Child,Nicky"             names as the parent would set them (kept, not spoken)
      *   --ez voiceoff true                             voice off, as when a parent has not switched it on
      *   --es talkid ID --es talktoken T                pairs the watch to the BunnyTalk origin it was built with (tools/voice/e2e-voice-sync.sh)
      *   --ez songsnow true|false                       the parent-songs push arrived, with or without Send now
