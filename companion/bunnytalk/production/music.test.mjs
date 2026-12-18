@@ -22,9 +22,9 @@ test('names and text are cleaned',()=>{
 });
 
 test('parent adds, renames and deletes songs; only the paired watch downloads them, resumably; the watch is told each change',{timeout:120000},async()=>{
-  const dir=mkdtempSync(join(tmpdir(),'music-')),dbPath=join(dir,'family.sqlite'),origin='https://127.0.0.1:18790',url='http://127.0.0.1:18790';
+  const dir=mkdtempSync(join(tmpdir(),'music-')),dbPath=join(dir,'family.sqlite'),origin='https://127.0.0.1:18820',url='http://127.0.0.1:18820';
   let app,key=randomBytes(32);const pushed=[];const deliver=async(kind,sub,note)=>{pushed.push({kind,note});};
-  const start=async()=>{app=createFamily({dbPath,key,origin,normalize,song,deliver,autoWorker:false,vapidPublic:'test'});await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18790,'127.0.0.1',r);});};
+  const start=async()=>{app=createFamily({dbPath,key,origin,normalize,song,deliver,autoWorker:false,vapidPublic:'test'});await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18820,'127.0.0.1',r);});};
   const close=()=>new Promise(r=>app.server.close(r));
   const call=(path,auth={},opts={})=>fetch(url+'/api/v1/'+path,{...opts,headers:{Connection:'close',...auth,...opts.headers}});
   const json=(method,data)=>({method,headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(data)});
@@ -95,11 +95,11 @@ test('parent adds, renames and deletes songs; only the paired watch downloads th
 });
 
 test('library caps: 40 songs and 500 MB per family',{timeout:60000},async()=>{
-  const dir=mkdtempSync(join(tmpdir(),'music-cap-')),origin='https://127.0.0.1:18791',url='http://127.0.0.1:18791';
+  const dir=mkdtempSync(join(tmpdir(),'music-cap-')),origin='https://127.0.0.1:18821',url='http://127.0.0.1:18821';
   // A stand-in decoder that returns a stored size without decoding, to reach the caps quickly.
   let size=1000;const fake=async()=>({bytes:randomBytes(size),durationMs:2000,title:'',artist:''});
   const app=createFamily({dbPath:join(dir,'f.sqlite'),key:randomBytes(32),origin,normalize,song:fake,deliver:async()=>{},autoWorker:false});
-  await new Promise(r=>app.server.listen(18791,'127.0.0.1',r));
+  await new Promise(r=>app.server.listen(18821,'127.0.0.1',r));
   try{
     const code=app.invite('parent-a'),e=await fetch(url+'/api/v1/enroll',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify({code,kind:'pwa'})});
     const auth={Cookie:e.headers.get('set-cookie').split(';')[0],Origin:origin};
