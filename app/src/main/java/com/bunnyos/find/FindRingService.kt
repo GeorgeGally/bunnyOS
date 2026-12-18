@@ -81,9 +81,17 @@ class FindRingService : Service() {
     /** Fetches the live ring; rings only when there is one (and, after a push, only that one). */
     private fun check(wanted: String?) {
         val token = identity()?.token
-        val command = try {
-            if (token == null) null else FindLogic.parsePending(String(TalkApi.request("find/pending", token), Charsets.UTF_8))
-        } catch (e: Exception) { Log.i(TAG, "check failed: ${(e as? TalkHttp)?.status ?: e.javaClass.simpleName}"); null }
+        // A push often lands as the network wakes up: a few quick tries before giving up (a 4xx answer is final).
+        var command: FindCommand? = null
+        for (attempt in 0 until 3) {
+            if (token == null) break
+            try { command = FindLogic.parsePending(String(TalkApi.request("find/pending", token), Charsets.UTF_8)); break }
+            catch (e: Exception) {
+                Log.i(TAG, "check failed: ${(e as? TalkHttp)?.status ?: e.javaClass.simpleName}")
+                if (e is TalkHttp && e.status in 400..499) break
+                Thread.sleep(2000L * (attempt + 1))
+            }
+        }
         main.post {
             if (command == null || (wanted != null && command.id != wanted)) { Log.i(TAG, "no live ring"); if (ringing == null) stopSelf(); return@post }
             if (ringing?.id == command.id) return@post
