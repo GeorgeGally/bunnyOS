@@ -301,7 +301,7 @@ fun MusicPage(ctx: PageContext) {
     }
     val loud = (1..com.bunnyos.volume.VolumeLogic.STEPS).map { com.bunnyos.friends.rememberLoudFriend(it) }
     scene.volumeFriend = remember(loud) { if (loud.any { it == null }) null else loud.map { it!!.asAndroidBitmap() } }
-    val frame = rememberFrames(ctx.active) { dt ->
+    val frame = rememberFrames(ctx.active, still = { scene.still }) { dt ->
         val s = MusicWorld.source.state
         // a new song from a parent is no longer new once the child plays My music
         if (s.playing && MusicWorld.mode == MusicMode.MINE && SongSync.status.fresh > 0) SongSync.seen(context)

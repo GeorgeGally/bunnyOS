@@ -47,12 +47,15 @@ internal class Spring(var x: Float = 0f) {
         return x
     }
     fun snap(to: Float) { x = to; v = 0f }
+    /** True once it has come to rest on [target]. */
+    fun at(target: Float) = abs(x - target) < 0.002f && abs(v) < 0.02f
 }
 
 /**
  * The music page, drawn on one moulded cream plate (see docs/design/music-art-direction.md):
  * a turning record, fat rounded title and artist, an inflated orange play button between cream
  * previous/next buttons, and a solid orange progress ring just inside the edge of the full-bleed plate.
+ * While a song plays the record sounds: the system colour blooms on the plate under it and slow rings go out.
  * The crown scrolls a wheel of the songs; tapping the record reveals the volume arc.
  */
 class MusicScene {
@@ -96,6 +99,17 @@ class MusicScene {
     private var stateNow = MusicState()
     private var progress = Spring()
     private var noteShown = ""
+    private var noteWas = ""
+    /** How much the record is sounding, 0 (stopped, or the arm is up) to 1; it rises and falls with the record's turning. */
+    private var live = 0f
+    /** Where the rings going out from the record are, in turns; it only moves while the record sounds. */
+    private var wave = 0f
+    /**
+     * True once a paused song has settled and nothing on the page is moving: the page is then not drawn
+     * again until something changes. See [com.bunnyos.face.rememberFrames].
+     */
+    var still = false
+        private set
 
     // ---- paints
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -112,6 +126,8 @@ class MusicScene {
     private var corner: CornerPathEffect? = null
     private var plateShader: Shader? = null
     private var rimShader: Shader? = null
+    private var glowShader: Shader? = null
+    private var glowColor = 0
     private val artShaders = HashMap<Bitmap, BitmapShader>()
 
     /** Which source is showing, and the name of the one the switch text leads to; set by [MusicWorld]. */
@@ -274,10 +290,14 @@ class MusicScene {
     // ------------------------------------------------------------------ time
 
     fun update(dt: Float, s: MusicState) {
+        val was = stateNow
         stateNow = s
         t += dt
         idle += dt
-        titleAge += dt
+        // a paused song lets a long title finish its trip, then holds it at its start
+        val r = sized / 2f
+        val titleRests = !s.playing && s.track != null && r > 0f && MusicType.glideResting(s.track.title, r * TITLE_SIZE, r * TITLE_W, titleAge)
+        if (!titleRests) titleAge += dt
         if (volumeOpen && idle > 3f && pressed == NONE) volumeOpen = false
         if (queueOpen && idle > 8f) queueOpen = false
         if (queueOpen) follow(s) else { queueWas = s.queue; playingWas = s.queue.getOrNull(s.playingIndex())?.id }
@@ -317,7 +337,19 @@ class MusicScene {
         if (abs(p - progress.x) > 0.2f) progress.snap(p)
         val targetSpin = if (s.playing) 60f else 0f
         spin += (targetSpin - spin) * (1f - exp(-dt * if (s.playing) 1.6f else 2.4f))
+        if (!s.playing && spin < 0.02f) spin = 0f
         angle = (angle + spin * dt) % 360f
+        live = (spin / 60f).coerceIn(0f, 1f) * arm.x.coerceIn(0f, 1f)
+        if (live > 0f) wave = (wave + dt * WAVE_TURNS) % 1f
+
+        val noteNow = note()
+        val same = was.track == s.track && was.playing == s.playing && was.status == s.status &&
+            was.canPrevious == s.canPrevious && was.canNext == s.canNext && noteNow == noteWas
+        noteWas = noteNow
+        still = same && titleRests && s.status == SourceStatus.READY && spin == 0f &&
+            !queueOpen && !volumeOpen && pressed == NONE &&
+            qp.at(0f) && vp.at(0f) && squish.at(0f) && sidePress.at(0f) && discPress.at(0f) &&
+            slide.at(0f) && bounce.at(0f) && arm.at(0f) && progress.at(p)
     }
 
     private var lastTrack: Track? = null
@@ -414,6 +446,12 @@ class MusicScene {
                 val ri = rr - w * 0.18f
                 oval.set(c - ri, c - ri, c + ri, c + ri)
                 canvas.drawArc(oval, RING_START, sweep, false, shade)
+                // a bead of light on the band's leading end
+                val head = Math.toRadians((RING_START + sweep).toDouble())
+                val bead = (sweep / 8f).coerceIn(0f, 1f)
+                shade.style = Paint.Style.FILL
+                shade.color = Color.WHITE; shade.alpha = (225 * ringA * bead).toInt()
+                canvas.drawCircle(c + rr * cos(head).toFloat() - w * 0.08f, c + rr * sin(head).toFloat() - w * 0.12f, w * 0.17f, shade)
                 shade.alpha = 255
             }
         }
@@ -436,10 +474,47 @@ class MusicScene {
             drawTitles(canvas, r, ox, c, old, a)
         }
         val nx = c + sl * w
+        drawSound(canvas, r, nx, c + r * DISC_Y, r * DISC_R, discAlpha * a.coerceIn(0f, 1f))
         drawDisc(canvas, r, nx, dy, dr, track.art, angle, discAlpha * a.coerceIn(0f, 1f), sleepy = false)
         drawArm(canvas, r, c, c + r * DISC_Y, arm.x, discAlpha * a.coerceIn(0f, 1f))
         drawTitles(canvas, r, nx, c, track, a)
         drawTransport(canvas, r, c, s, a)
+    }
+
+    /**
+     * The record sounding: a soft bloom of the system colour on the plate under it, breathing with the
+     * record's bob, and slow rings going out from it like a speaker's. Nothing is drawn once it stops.
+     */
+    private fun drawSound(canvas: Canvas, r: Float, cx: Float, cy: Float, dr: Float, alpha: Float) {
+        val lv = live * alpha.coerceIn(0f, 1f)
+        if (lv < 0.01f) return
+        // a pale system colour would not show on the cream plate: its shade does
+        val color = if (com.bunnyos.Accent.onBase == Color.WHITE) ORANGE else ORANGE_SHADE
+        if (glowShader == null || glowColor != color) {
+            glowColor = color
+            val rgb = color and 0xFFFFFF
+            glowShader = RadialGradient(0f, 0f, 1f, intArrayOf(rgb or (0x66 shl 24), rgb or (0x66 shl 24), rgb or (0x22 shl 24), rgb),
+                floatArrayOf(0f, 1f / GLOW_R, 0.5f + 0.5f / GLOW_R, 1f), Shader.TileMode.CLAMP)
+        }
+        val glow = dr * GLOW_R
+        m.reset(); m.setScale(glow, glow); m.postTranslate(cx, cy)
+        glowShader?.setLocalMatrix(m)
+        fill.reset(); fill.isAntiAlias = true
+        fill.shader = glowShader
+        fill.alpha = (255 * lv * (0.8f + 0.2f * sin(t * Math.PI.toFloat()))).toInt()
+        canvas.drawCircle(cx, cy, glow, fill)
+        fill.shader = null; fill.alpha = 255
+
+        stroke.reset(); stroke.isAntiAlias = true; stroke.style = Paint.Style.STROKE
+        for (k in 0 until WAVES) {
+            val p = (wave + k.toFloat() / WAVES) % 1f
+            // out fast, then slowing, fading as it goes
+            val rad = dr * (1.03f + (WAVE_R - 1.03f) * (1f - (1f - p) * (1f - p)))
+            val fade = (p * 5f).coerceAtMost(1f) * (1f - p) * (1f - p) * lv
+            stroke.color = color; stroke.alpha = (150 * fade).toInt(); stroke.strokeWidth = r * 0.02f * (1f - 0.45f * p)
+            canvas.drawCircle(cx, cy, rad, stroke)
+        }
+        stroke.alpha = 255
     }
 
     /**
@@ -499,8 +574,7 @@ class MusicScene {
     }
 
     private fun drawTitles(canvas: Canvas, r: Float, cx: Float, c: Float, track: Track, a: Float) {
-        val maxW = r * 1.34f
-        MusicType.draw(canvas, track.title, cx, c + r * TITLE_Y, r * 0.16f, MusicType.Tone.INK, a, maxW, titleAge)
+        MusicType.draw(canvas, track.title, cx, c + r * TITLE_Y, r * TITLE_SIZE, MusicType.Tone.INK, a, r * TITLE_W, titleAge)
         MusicType.draw(canvas, track.artist, cx, c + r * ARTIST_Y, r * 0.095f, MusicType.Tone.SOFT, a, r * 1.2f)
     }
 
@@ -525,6 +599,11 @@ class MusicScene {
         fill.reset(); fill.isAntiAlias = true
         fill.maskFilter = blur; fill.color = Color.BLACK; fill.alpha = (ai * (0.32f - 0.14f * press.coerceIn(0f, 1f))).toInt()
         canvas.drawOval(-radius * sx + r * 0.012f, -radius * sy + r * 0.035f * (1f - 0.6f * press), radius * sx + r * 0.012f, radius * sy + r * 0.035f * (1f - 0.6f * press), fill)
+        // the play button glows in its own colour while the song sounds
+        if (primary && live > 0.01f) {
+            fill.color = ORANGE; fill.alpha = (ai * 0.5f * live).toInt()
+            canvas.drawCircle(0f, r * 0.022f, radius * 1.1f, fill)
+        }
         fill.maskFilter = null
         canvas.scale(sx, sy)
         val lit = if (primary) ORANGE_LIT else DIAL_LIT
@@ -860,6 +939,14 @@ class MusicScene {
         private const val DISC_Y = -0.37f
         private const val DISC_R = 0.3f
         private const val TITLE_Y = 0.1f
+        private const val TITLE_SIZE = 0.16f
+        private const val TITLE_W = 1.34f
+        /** The bloom under the record and the rings going out from it, as multiples of the record's radius; kept inside the progress ring. */
+        private const val GLOW_R = 1.5f
+        private const val WAVE_R = 1.62f
+        private const val WAVES = 3
+        /** Turns of the rings a second: each takes about two and a half seconds to go out. */
+        private const val WAVE_TURNS = 0.4f
         private const val ARTIST_Y = 0.255f
         private const val ROW_Y = 0.535f
         private const val PLAY_R = 0.175f

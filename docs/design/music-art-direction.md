@@ -21,7 +21,7 @@ A cream plastic turntable lid, one fat orange button, a tiny record that turns w
 | Progress ring | just inside the edge, radius 0.915, width 0.052 (the clock's ring) | a solid orange moulded band on a faint track, starting just left of the bottom and growing clockwise, leaving a gap for the page dots. No ticks, no numbers. It steps aside while volume is open. |
 | Record | centre (0, -0.37), radius 0.3 | artwork printed on a picture disc inside a thin charcoal vinyl edge, with a cream centre label and an orange spindle. No artwork: a charcoal record with grooves and an orange label with a little face. |
 | Tonearm | pivot at the record's top right | charcoal arm with a counterweight, orange head, cream pivot. It rests on the record while playing and swings off when paused. |
-| Title | (0, 0.1) | heavy rounded type, charcoal, one line; long titles glide sideways slowly with their ends fading into the plate. |
+| Title | (0, 0.1) | heavy rounded type, charcoal, one line; a long title rests whole at its start, glides sideways slowly with its ends fading into the plate, and rests again each time it comes round. |
 | Artist | (0, 0.255) | smaller, warm grey, one line. |
 | Transport | row at y 0.535 | big orange inflated play/pause (radius 0.175), cream previous/next (radius 0.118) at x ±0.43. Only the three transport icons. |
 
@@ -36,9 +36,11 @@ Tap the record to reveal volume. A chunky moulded arc opens round the plate, ora
 ## Motion
 
 - Playing: the record turns at a slow 10 rpm and floats on a two-second breathing bob. Paused: it eases to a stop and settles.
+- Playing, the record sounds: the system colour blooms softly on the plate under it and under the play button, and three thin rings go out from the record, slowing and fading before they reach the progress ring or the title. A pale system colour uses its shade so it still shows on cream. All of it fades away with the record when the song pauses or the arm lifts.
+- A paused song is still: once the record has stopped and a long title has come back to its start, the page is not drawn again until something changes.
 - Play/pause is squishy: press squashes the button down 8 % with its shadow tightening, release overshoots on a spring.
 - Track change: the tonearm lifts, the record slides out the way it was sent and the new one slides in with its title, then the arm drops back on.
-- Progress ring grows smoothly, never steps.
+- Progress ring grows smoothly, never steps, with a small bead of light on its leading end.
 - Nothing flashes. Nothing moves faster than a child can follow.
 
 ## States

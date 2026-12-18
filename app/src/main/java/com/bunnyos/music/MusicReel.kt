@@ -46,6 +46,7 @@ object MusicReel {
             "skip" to { skip(context, tunes) },
             "volume" to { volume(context, tunes) },
             "idle" to { idle(context, tunes) },
+            "title" to { title(context, tunes) },
         )
         for ((name, run) in all) if (names == null || name in names) run()
         Log.i(TAG, "reels done")
@@ -84,7 +85,9 @@ object MusicReel {
             val st = src.s
             val nowReal = SystemClock.elapsedRealtime()
             val shifted = st.copy(positionAt = st.positionAt - src.clock + nowReal)
+            val rested = scene.still
             scene.update(dt, shifted)
+            if (scene.still != rested) Log.i(TAG, "reel $name: ${if (scene.still) "still" else "moving"} at %.2f s".format(t))
             if (f % every != 0) continue
             scene.draw(canvas, SIZE.toFloat())
             FileOutputStream(File(dir, "%03d.png".format(f / every))).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -149,6 +152,18 @@ object MusicReel {
                 scene.drag(x, yy, SIZE.toFloat())
             }
             if (once(t, 3.6f)) scene.cancel()
+        }
+    }
+
+    /** A title too long for its line rests, glides round to its start and rests again; pausing lets it finish, then all is still until play is pressed. */
+    private fun title(context: Context, tunes: List<Track>) {
+        val long = tunes[0].copy(title = "The Snail Who Sailed Away To Sea")
+        val src = Scripted(base(listOf(long) + tunes.drop(1), 0, 0.7f, true))
+        val c = SIZE / 2f
+        val y = c + c * 0.535f
+        reel(context, "title", 24f, src, every = 6) { scene, t, _ ->
+            if (once(t, 12f) || once(t, 21f)) scene.down(c, y, SIZE.toFloat())
+            if (once(t, 12.2f) || once(t, 21.2f)) scene.tap(c, y, SIZE.toFloat(), src, context)
         }
     }
 

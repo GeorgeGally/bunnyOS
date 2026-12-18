@@ -44,6 +44,9 @@ object MusicType {
 
     /** How far the body sits down-right of the light rim, as a fraction of the size. */
     private const val RIM = 0.05f
+    /** A gliding title: the space before it comes round again and its speed, as fractions of the size. */
+    private const val GLIDE_GAP = 2.2f
+    private const val GLIDE_SPEED = 1.1f
 
     fun width(text: String, size: Float): Float {
         body.typeface = heavy; body.textSize = size
@@ -58,10 +61,6 @@ object MusicType {
         return text.substring(0, n).trimEnd() + "…"
     }
 
-    /**
-     * Draw `text` centred on (cx, cy). When wider than `maxW` and `glide` ≥ 0 it glides sideways
-     * (glide = seconds since it appeared), with its ends fading into the plate.
-     */
     /** The height of a drawn numeral at [size], measured from the glyph outlines and not from the font's ascent and descent. */
     fun digitHeight(size: Float): Float {
         body.typeface = heavy; body.textSize = size
@@ -73,6 +72,16 @@ object MusicType {
     /** The [cy] to hand [draw] so that the drawn numerals, not the font box, are centred on [glyphCentre]. */
     fun cyForGlyphCentre(glyphCentre: Float, size: Float): Float = glyphCentre - size * 0.36f + digitHeight(size) / 2f
 
+    /** True while `text` drawn with `glide` would hold still: it fits `maxW`, or it is resting at its start. */
+    fun glideResting(text: String, size: Float, maxW: Float, glide: Float): Boolean {
+        val w = width(text, size)
+        return w <= maxW || TitleGlide.resting(glide, w + size * GLIDE_GAP, size * GLIDE_SPEED)
+    }
+
+    /**
+     * Draw `text` centred on (cx, cy). When wider than `maxW` and `glide` ≥ 0 it glides sideways
+     * (glide = seconds since it appeared, see [TitleGlide]), with its ends fading into the plate.
+     */
     fun draw(canvas: Canvas, text: String, cx: Float, cy: Float, size: Float, tone: Tone, alpha: Float, maxW: Float = Float.MAX_VALUE, glide: Float = -1f) {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (a < 3 || text.isEmpty()) return
@@ -89,9 +98,9 @@ object MusicType {
         val shown = if (w > maxW && !gliding) fit(text, size, maxW) else text
         val sw = body.measureText(shown)
         val base = cy + size * 0.36f
-        val gap = size * 2.2f
-        val travelled = if (gliding) (glide - 1.6f).coerceAtLeast(0f) * size * 1.1f else 0f
-        val offset = -(travelled % (sw + gap))
+        val gap = size * GLIDE_GAP
+        val travelled = if (gliding) TitleGlide.travelled(glide, sw + gap, size * GLIDE_SPEED) else 0f
+        val offset = -travelled
         val x0 = if (gliding) cx - maxW / 2f + offset else cx - sw / 2f
         val left = if (gliding) cx - maxW / 2f else x0 - size
         val right = if (gliding) cx + maxW / 2f else x0 + sw + size
@@ -131,8 +140,8 @@ object MusicType {
         canvas.restore()
         if (gliding) {
             val fade = size * 0.9f
-            // the left edge only fades once the words have started to move past it
-            val leftAlpha = (255 * (1f - (travelled / fade).coerceIn(0f, 1f))).toInt()
+            // the left edge only fades while words are moving past it, so the title is whole at its start
+            val leftAlpha = (255 * (1f - (kotlin.math.min(travelled, sw + gap - travelled) / fade).coerceIn(0f, 1f))).toInt()
             mask.shader = LinearGradient(left, 0f, right, 0f,
                 intArrayOf(leftAlpha shl 24, -0x1000000, -0x1000000, 0), floatArrayOf(0f, fade / maxW, 1f - fade / maxW, 1f), Shader.TileMode.CLAMP)
             canvas.drawRect(left, top, right, bottom, mask)
