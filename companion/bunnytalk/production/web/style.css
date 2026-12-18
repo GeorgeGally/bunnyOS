@@ -193,6 +193,9 @@ body.wide main{max-width:700px}
 .chat-text{padding:14px 18px;border-radius:22px;background:var(--bg);font-size:17px;line-height:1.55;text-wrap:wrap;overflow-wrap:anywhere;white-space:pre-wrap}
 .chat-line.friend .chat-text{background:var(--bubble-own)}
 .chat.alert .chat-line.friend .chat-text,.chat.mild .chat-line.friend .chat-text{background:var(--panel)}
+.chats-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px;color:var(--muted);font-size:15px}
+.chats-bar p.bad{color:var(--ink)}
+.chats-bar button{display:grid;place-items:center;width:48px;height:48px;border:0;border-radius:99px;background:none;color:var(--muted)}
 .empty-note{margin-top:32px;text-align:center;color:var(--muted);font-size:17px}
 .keep{margin-top:32px;text-align:center;color:var(--muted);font-size:16px;line-height:1.5;text-wrap:wrap}
 

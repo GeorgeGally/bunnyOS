@@ -87,7 +87,7 @@ function liveWake(){
   }
   if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
 }
-function signedOut(){forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
+function signedOut(){forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
 function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('tab-find').setAttribute('aria-current',view==='find'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
@@ -384,7 +384,8 @@ function showView(next,fromPop=false){
   $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';document.body.classList.toggle('wide',next==='chats');renderTabs();
   if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
   if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();}
-  if(next==='chats')void showChats();
+  if(next==='chats'){void showChats();}
+  chatsPoll();
   if(next==='find')findPanel.show();else findPanel.hide();
   window.scrollTo(0,scrollAt[next]||0);
   if(next==='home')void sync();
@@ -424,12 +425,19 @@ function chatPills(days){
   const all=[[null,'Any day'],...days];
   bar.replaceChildren(...all.map(([k,label])=>{const b=mk('button',null,label);b.setAttribute('aria-pressed',String(chatDay===k));b.onclick=()=>{chatDay=k;renderChats();};return b;}));
 }
-let chatRows=[],chatRetention=0;
+let chatRows=[],chatRetention=0,chatsAt=0,chatsTried=0,chatsSeq=0,chatsFailed=false,chatsDrawn='',chatsTimer=null;
+const CHATS_MS=20000;
+const chatsSig=()=>chatRows.map(c=>c.id+(c.flagged?'!':'')).join()+'|'+chatRetention+'|'+dayKey(Date.now());
+function chatsNote(){
+  const n=$('chats-updated'),m=chatsAt?Math.floor((Date.now()-chatsAt)/60000):0;
+  n.textContent=chatsFailed?'Could not refresh':!chatsAt?'':m<1?'Updated just now':'Updated '+m+' min ago';
+  n.classList.toggle('bad',chatsFailed);
+}
 function renderChats(){
   const box=$('chats'),days=[],seen=new Set();
   for(const c of chatRows){const k=dayKey(c.created);if(!seen.has(k)){seen.add(k);days.push([k,dayLabel(c.created)]);}}
   if(chatDay&&!seen.has(chatDay))chatDay=null;
-  chatPills(days);
+  chatPills(days);chatsDrawn=chatsSig();
   const rows=chatDay?chatRows.filter(c=>dayKey(c.created)===chatDay):chatRows;
   if(!rows.length){box.replaceChildren(mk('p','empty-note',chatsFlagged?'Nothing flagged':'No chats yet'));$('chats-keep').hidden=true;return;}
   const out=[];let cur=null;
@@ -441,14 +449,31 @@ function renderChats(){
   box.replaceChildren(...out);
   const keep=$('chats-keep');keep.hidden=!chatRetention;if(chatRetention)keep.textContent='Chats are kept for '+chatRetention+' days, then deleted.';
 }
-async function showChats(){
-  const box=$('chats'),e=epoch;
+// Fetches the list. A refresh that fails or brings nothing new leaves the screen as it is (scroll, armed buttons).
+async function showChats(soft=false){
+  if(soft&&Date.now()-chatsTried<1500)return;
+  const box=$('chats'),e=epoch,n=++chatsSeq,had=chatsAt>0;chatsTried=Date.now();
   try{
-    const j=await(await api('friend-chats'+(chatsFlagged?'?flagged=1':''))).json();if(e!==epoch)return;
-    chatRows=[...j.conversations].sort((x,y)=>y.created-x.created);chatRetention=Number(j.retentionDays)||0;renderChats();
-  }catch(x){if(e===epoch){chatRows=[];$('chats-days').hidden=true;$('chats-keep').hidden=true;box.replaceChildren(mk('p','empty-note',x.message==='friend_chats_unavailable'||x.message==='http_503'?'Friend chats are not connected':'Could not load chats'));}}
+    const j=await(await api('friend-chats'+(chatsFlagged?'?flagged=1':''))).json();if(e!==epoch||n!==chatsSeq)return;
+    const rows=[...j.conversations].sort((x,y)=>y.created-x.created),old=new Set(chatRows.map(c=>c.id)),today=dayKey(Date.now());
+    // A day chosen earlier must never hide chats that just arrived today.
+    if(had&&chatDay&&chatDay!==today&&rows.some(c=>!old.has(c.id)&&dayKey(c.created)===today))chatDay=null;
+    chatRows=rows;chatRetention=Number(j.retentionDays)||0;chatsAt=Date.now();chatsFailed=false;
+    if(!had||chatsSig()!==chatsDrawn||(chatDay&&!rows.some(c=>dayKey(c.created)===chatDay)))renderChats();
+    chatsNote();
+  }catch(x){
+    if(e!==epoch||n!==chatsSeq)return;
+    if(had){chatsFailed=true;chatsNote();return;}
+    chatRows=[];chatsDrawn='';$('chats-days').hidden=true;$('chats-keep').hidden=true;box.replaceChildren(mk('p','empty-note',x.message==='friend_chats_unavailable'||x.message==='http_503'?'Friend chats are not connected':'Could not load chats'));
+  }
 }
-for(const [id,f] of [['chats-all',false],['chats-flagged',true]])$(id).onclick=()=>{chatsFlagged=f;$('chats-all').setAttribute('aria-pressed',String(!f));$('chats-flagged').setAttribute('aria-pressed',String(f));void showChats();};
+// Every 20 s while the Friend chats screen is showing and the page is visible; nowhere else.
+function chatsPoll(){
+  clearInterval(chatsTimer);chatsTimer=null;
+  if(view==='chats'&&me&&!document.hidden)chatsTimer=setInterval(()=>{if(view==='chats'&&me&&!document.hidden)void showChats();},CHATS_MS);
+}
+$('chats-refresh').onclick=()=>void showChats();
+for(const [id,f] of [['chats-all',false],['chats-flagged',true]])$(id).onclick=()=>{chatsFlagged=f;chatsAt=0;$('chats-all').setAttribute('aria-pressed',String(!f));$('chats-flagged').setAttribute('aria-pressed',String(f));void showChats();};
 document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const code=await makeInvite(b.dataset.invite);$('invite').textContent=code;status('Code ready. Tap it to copy.');}catch(e){status(e.message);}});
 $('invite').onclick=async()=>{const t=$('invite').textContent;if(!t)return;try{await navigator.clipboard.writeText(t);status('Copied');}catch{}};
 const enrollError=x=>{
@@ -511,9 +536,9 @@ async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=tr
 const POLL_MS=30000;
 function startPolling(){stopPolling();if(document.hidden)return;pollTimer=setInterval(()=>{if(!document.hidden&&me&&!recording)void sync();},POLL_MS);}
 function stopPolling(){clearInterval(pollTimer);pollTimer=null;}
-const back=()=>{if(!document.hidden){if(me)startPolling();void resumeSession();}};
+const back=()=>{if(!document.hidden){if(me)startPolling();if(view==='chats'&&me){void showChats(true);chatsPoll();}void resumeSession();}};
 window.addEventListener('online',back);window.addEventListener('offline',()=>setOffline(true));window.addEventListener('focus',back);window.addEventListener('pageshow',back);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopPolling();endHold(false);stopRecord(true);stopPlayer();finalizeSent();}else back();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopPolling();chatsPoll();endHold(false);stopRecord(true);stopPlayer();finalizeSent();}else back();});
 function openNote(id){if(/^[a-f0-9-]{36}$/.test(id||'')){pendingTarget=id;if(me){showView('home');void sync();}}}
 navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='bunnytalk-push')void sync();else if(e.data?.type==='bunnytalk-open'){openNote(e.data.id);void sync();}});
 {const q=new URLSearchParams(location.search).get('note');if(q){openNote(q);try{history.replaceState(null,'',location.pathname);}catch{}}}
