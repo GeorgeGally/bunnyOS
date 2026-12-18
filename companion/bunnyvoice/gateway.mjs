@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { MOODS } from './providers.mjs';
+import { MAX_FACTS, acceptFacts, cleanFact, mayHoldFact, ruleFacts } from './memory.mjs';
 import { SPEAK_LIMITS } from './speech.mjs';
 
 export const LIMITS = Object.freeze({
@@ -180,10 +181,17 @@ export function wantsStory({ text, context }) {
 
 const OPENER = /^(?:(?:oh|ooh+|wow|hmm+|aww+|yay)\b[\s,.!]*)?(?:(?:that(?:'s| is| was)|what)\s+)?(?:an?\s+)?(?:(?:very|really|such an?)\s+)?(?:good|great|nice|lovely|wonderful|excellent|interesting|fun|clever|super|brilliant|amazing|fantastic)\s+question\b[^.!?,:]{0,30}[.!?,:]+\s*/i;
 
-/** Takes a "Good question!" off the front, in case the model says it anyway. */
+const PRAISE = /^(?:(?:oh|ooh+|wow|hmm+|aww+|yay)\b[\s,.!]*)?(?:(?:that(?:'s| is| was)|what)\s+)?(?:an?\s+)?(?:(?:very|really|such an?)\s+)?(?:good|great|nice|lovely|wonderful|excellent|interesting|clever|super|brilliant|amazing|fantastic)\s+(?:idea|thinking|thought|point|job|one|choice|pick|thing to ask)\s*[.!?,:\u2014-]+\s*/i;
+const THINKING = /^(?:hmm+[\s,.!\u2026]*)?let me (?:think|see)(?: about (?:that|it|this))?(?: for a (?:moment|second|minute))?\s*[.!,:\u2026-]+\s*/i;
+
+/** Takes "Good question!" and other stock openers off the front, in case the model says one anyway. Empty when there was nothing else. */
 export function dropOpener(text) {
-  const rest = text.replace(OPENER, '');
-  return rest && rest !== text ? rest[0].toUpperCase() + rest.slice(1) : text;
+  let rest = text;
+  for (let was = ''; was !== rest;) {
+    was = rest;
+    for (const r of [OPENER, PRAISE, THINKING]) rest = rest.replace(r, '');
+  }
+  return rest && rest !== text ? rest[0].toUpperCase() + rest.slice(1) : rest;
 }
 
 /** A story cut off by the token limit ends at its last whole sentence. */
@@ -288,8 +296,42 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
         return reply(200, { days });
       }
     }
+    const shown = (f) => ({ id: f.id, created: f.created, updated: f.updated, text: f.text });
+    if (url === '/v1/parent/facts') {
+      if (m === 'GET') return reply(200, { facts: store.facts().map(shown), max: MAX_FACTS });
+      if (m === 'DELETE') return reply(200, { ok: true, forgotten: store.forgetAllFacts() });
+    }
+    const one = /^\/v1\/parent\/facts\/([0-9a-f-]{36})$/.exec(url);
+    if (one && m === 'DELETE') return store.forgetFact(one[1]) ? reply(200, { ok: true }) : reply(404, { error: 'not_found' });
+    if (one && m === 'PUT') {
+      let text;
+      try { text = JSON.parse(await readBody(req))?.text; } catch (e) { if (e.code === 413) return reply(413, { error: 'too_large' }); }
+      if (typeof text !== 'string' || !text.trim()) return reply(400, { error: 'bad_request' });
+      const fact = cleanFact(text);
+      if (!fact) return reply(400, { error: 'private_fact' });
+      const f = store.editFact(one[1], fact);
+      return f ? reply(200, { fact: shown(f) }) : reply(404, { error: 'not_found' });
+    }
     return reply(404, { error: 'not_found' });
   }
+
+  // One child's watch. The first token in the file keeps its facts when it is replaced by a new one on the same line.
+  const owners = tokens.map((t, i) => (i === 0 ? 'child' : sha(t).toString('hex').slice(0, 16)));
+
+  function known(idx) {
+    try { return store.facts(owners[idx]).map((f) => f.text); } catch { return []; }
+  }
+
+  /** Works out, after the child has the answer, whether something was said that Friend should know next time. */
+  async function learn(idx, input, r) {
+    if (r.fallback || r.moderated || r.category || classifyChild(input.text) || !mayHoldFact(input)) return;
+    const before = store.forgets();
+    let proposed;
+    try { proposed = await provider.extractFacts(input); } catch { proposed = ruleFacts(input.text); }
+    if (store.forgets() !== before) return; // a parent deleted something meanwhile
+    for (const fact of acceptFacts(proposed, input)) store.keepFact(owners[idx], fact, MAX_FACTS);
+  }
+  const learning = new Set();
 
   function rateOk(idx) {
     const t = now();
@@ -387,7 +429,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
     res.end(body);
   }
 
-  async function talk(input) {
+  async function talk(input, facts) {
     // returns {text, mood, fallback, inputTokens, outputTokens, moderated, category}
     const base = { inputTokens: 0, outputTokens: 0, moderated: false };
     const kind = classifyChild(input.text);
@@ -404,7 +446,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
         return { ...base, text, mood: 'idle', fallback: false, moderated: true, inputFlagged: true, category: CATEGORY[k] };
       }
       const story = wantsStory(input);
-      const out = await provider.generate(story ? { ...input, story } : input);
+      const out = await provider.generate({ ...input, ...(story && { story }), ...(facts.length && { facts }) });
       const said = dropOpener(clean(out.text));
       const reply = story ? safeStory(wholeSentences(clampReply(said, LIMITS.maxStoryChars))) : clampReply(said);
       if (!reply) throw new Error('empty');
@@ -472,7 +514,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
             }
             if (parsed === null) reply(400, { error: 'bad_request' });
             else if (parsed) {
-              let r = await talk(parsed);
+              let r = await talk(parsed, known(idx));
               try {
                 store.add({ friend: parsed.friend, child: parsed.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
               } catch {
@@ -483,6 +525,8 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
               const out = { text: r.text, mood: r.mood };
               if (r.fallback) out.fallback = true;
               reply(200, out);
+              const job = learn(idx, parsed, r).catch(() => {}).finally(() => learning.delete(job));
+              learning.add(job);
             }
           }
         }
@@ -498,5 +542,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
   });
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;
+  /** Settles once everything said so far has been learned from. */
+  server.learned = () => Promise.all(learning);
   return server;
 }

@@ -42,7 +42,7 @@ const TAGS = { '[slow]': 'slow', '[fail]': 'fail', '[flag]': 'flagged', '[error]
 const replies = [
   ['Hello! I am so happy to talk with you.', 'happy'],
   ['Wow, that is a big idea! Tell me more.', 'surprised'],
-  ['Hmm, let me think about that one.', 'thinking'],
+  ['I wonder what the moon has for breakfast.', 'thinking'],
   ['That sounds like a lovely day.', 'happy'],
   ['I am here, and I am listening.', 'idle'],
 ];

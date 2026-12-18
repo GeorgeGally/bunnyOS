@@ -346,4 +346,31 @@ class VoiceSessionTest {
         s.inject("thank you")
         assertTrue("the gateway refuses longer turns", sent.last().third.all { it.second.length <= VoiceSession.MAX_TEXT })
     }
+
+    @Test fun theNextQuestionKnowsTheLastAnswerEvenWhenTheScreenDimmedInBetween() {
+        var now = 1_000L
+        val chat = Conversation(clock = { now })
+        // the page, and so the session, is built again each time the screen comes back
+        fun page() = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { t, f, c -> sent += Triple(t, f, c); reply() },
+            moodMs = 40, conversation = chat)
+        reply = { GatewayReply("Snails! I will remember that.", "happy", false) }
+        page().apply { inject("i love snails"); cancel() }
+        now += 60_000
+        page().apply { inject("what do i love"); cancel() }
+        assertEquals(listOf("user" to "i love snails", "assistant" to "Snails! I will remember that."), sent.last().third)
+        now += Conversation.KEEP_MS
+        page().inject("hello again friend")
+        assertTrue("an old chat is over", sent.last().third.isEmpty())
+    }
+
+    @Test fun aFailedAnswerIsNotPartOfTheChatAndOnlyTheLastLinesAreKept() {
+        val s = session()
+        reply = { GatewayReply("lost", "idle", true) }
+        s.inject("one")
+        reply = { GatewayReply("Yes!", "idle", false) }
+        for (i in 1..5) s.inject("line $i")
+        assertEquals(VoiceSession.MAX_TURNS, sent.last().third.size)
+        assertTrue(sent.none { (_, _, c) -> c.any { it.second == "one" } })
+        assertEquals("line 2", sent.last().third.first().second)
+    }
 }

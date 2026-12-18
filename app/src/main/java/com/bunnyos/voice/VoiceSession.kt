@@ -18,7 +18,7 @@ internal enum class VoiceState { IDLE, LISTENING, THINKING, SPEAKING }
  * the main thread through [scope]. Words go to [route] first and only a [RouteResult.Cloud] goes
  * to [talk]. Every failure, cancel and timeout lands back in Idle with the face at rest.
  *
- * Only cloud turns are remembered (the last [MAX_TURNS] lines), because those are the only words
+ * Only cloud turns are remembered (the last [MAX_TURNS] lines, in [conversation]), because those are the only words
  * the gateway ever sees; whatever the watch answers itself never leaves it.
  */
 internal class VoiceSession(
@@ -51,6 +51,8 @@ internal class VoiceSession(
     private val prepareNetwork: () -> Unit = {},
     /** Debug builds only: log how long each stage took. Always false in release. */
     private val logTimings: Boolean = false,
+    /** The last few lines said; the page passes one that outlives it. */
+    private val conversation: Conversation = Conversation(),
 ) {
     var state = VoiceState.IDLE
         private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onState(value) }
@@ -98,7 +100,6 @@ internal class VoiceSession(
 
     private var releasedAt = 0L
 
-    private val turns = ArrayDeque<Pair<String, String>>()
     private var run = 0
     private var job: Job? = null
     private var latest = ""
@@ -313,9 +314,9 @@ internal class VoiceSession(
                         say(mine, instead ?: routed.reply, "idle", if (instead == null) effect else null, kind = "local")
                     }
                     RouteResult.Cloud -> {
-                        val reply = talk(text, friend(), turns.toList())
+                        val reply = talk(text, friend(), conversation.recent())
                         if (mine != run) return@launch
-                        if (reply.fallback) VoiceWorld.troubled(reply.text) else remember(text, reply.text)
+                        if (reply.fallback) VoiceWorld.troubled(reply.text) else conversation.add(text, reply.text)
                         timing("release_to_answer_ms=${clock() - releasedAt} end_of_speech_to_answer_ms=${clock() - heardAt}")
                         say(mine, reply.text, reply.mood, kind = "cloud")
                     }
@@ -362,12 +363,6 @@ internal class VoiceSession(
             delay(moodMs)
             if (mine == run) rest()
         }
-    }
-
-    private fun remember(user: String, assistant: String) {
-        turns.addLast("user" to user)
-        turns.addLast("assistant" to assistant.take(MAX_TEXT))
-        while (turns.size > MAX_TURNS) turns.removeFirst()
     }
 
     /** Back to rest, ready for the next hold. With [trouble] she says what went wrong, aloud and on screen, instead of the "Hold and talk" shake. */
@@ -436,6 +431,9 @@ internal class VoiceSession(
 internal object VoiceWorld {
     /** The live session while the Friend page exists; null otherwise. */
     @Volatile var session: VoiceSession? = null
+
+    /** The chat going on, kept while the page comes and goes with the screen. */
+    val conversation = Conversation(clock = { android.os.SystemClock.elapsedRealtime() })
 
     /** Debug receiver only: the sentence a hold "hears" on a device with no recognizer. Always null in release. */
     @Volatile var heardInstead: String? = null

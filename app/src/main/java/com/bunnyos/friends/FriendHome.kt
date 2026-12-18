@@ -505,6 +505,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
                 }
             },
             logTimings = BuildConfig.DEBUG,
+            conversation = VoiceWorld.conversation,
         )
     }
     val asked = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

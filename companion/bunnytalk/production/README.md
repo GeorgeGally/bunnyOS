@@ -73,6 +73,9 @@ The family PWA refetches without a manual refresh: a push received while the app
 
 Every note is decoded once and encoded once: high-pass 80 Hz, gentle compression, a measured gain to -16 LUFS (boost capped at +30 dB, silence untouched), 48 kHz mono resampling (soxr when ffmpeg has it), a limiter at about -1.5 dBFS, then AAC-LC at 80 kbps in an MP4 with `+faststart`. Browser recorders ask for echo cancellation, noise suppression, auto gain, mono and 48 kHz, and record at 64 kbps (Opus in WebM, AAC in MP4 on Apple devices).
 
+### What Friend knows
+Settings lists the small facts the Friend remembers (parents only): tap one to correct it, tap the bin twice to delete it, or **Forget everything**. `GET`/`DELETE /api/v1/friend-facts` and `PUT`/`DELETE /api/v1/friend-facts/<id>` pass through to the BunnyVoice gateway with the parent token, like Friend chats. Without the gateway the section is not shown.
+
 ### Friend voice switch
 Settings has a **Friend voice** switch (parents only). It is off until a parent turns it on. `GET /api/v1/voice` is read by the watch at sync: while the switch is on it returns `{enabled:true,gatewayUrl,gatewayToken}`, otherwise `{enabled:false}`; parents get `{enabled,configured}` and never the token. `PUT /api/v1/voice {enabled}` is parent only. Needs `BUNNYVOICE_CHILD_TOKEN_FILE` and `BUNNYVOICE_PUBLIC_URL` in `production.env`; without them the switch is disabled. The watch keeps the answer in its encrypted BunnyTalk store and goes off again on re-pairing, revoke or a server "off".
 

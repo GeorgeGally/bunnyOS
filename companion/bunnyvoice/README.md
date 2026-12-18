@@ -5,8 +5,8 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 ## Status and safety
 
 - Built at the owner's request for a simple cloud brain without waiting for OpenAI Zero Data Retention (ZDR) approval. `docs/specs/2026-12-17-bunnyvoice.md` requires ZDR approval before child traffic. **That gate is not met by this service.** Treat it as adult and family-pilot only until ZDR is verified or the owner accepts the risk in writing.
-- Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no names, device ids, tokens, IPs or timestamps sent upstream, moderation on input and reply, fixed child-safe system prompt, logs carry no content.
-- **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. Nothing else is written to disk.
+- Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no device ids, tokens, IPs or timestamps sent upstream, and no names beyond what the child says, moderation on input and reply, fixed child-safe system prompt, logs carry no content.
+- **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. The same database holds the few facts under "What Friend knows". Nothing else is written to disk.
 - OpenAI may still retain abuse-monitoring data under default terms. `store:false` does not equal ZDR.
 - Caring path: when a child's words point to self-harm, being hurt, feeling very sad or unsafe, a stranger asking to meet, or a secret from grown-ups, the gateway skips the model and the "something fun" deflection and answers with a fixed warm reply that says they matter and to tell mum, dad or a teacher right now (never methods or advice about harm). It works even when the provider is down. Moderation self-harm categories take the same path. Violence, weapons and other unsuitable topics keep the deflection.
 - Parent flag labels (`category` on a turn, shown on BunnyTalk's Friend chats page): `safety: wellbeing` and `safety: secrets` (strong), `safety: feelings` (anger at a sibling, calm reply, mild), `safety: adult topic` (sexual, undressed-picture, cigarette/alcohol questions: answered safely and flagged), `safety: unsuitable` (moderation or reply replaced by the deflection).
@@ -59,6 +59,25 @@ A turn is `{id,created,friend,child,reply,mood,flagged,replaced,fallback,categor
 
 Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/talk` and `/healthz`.
 
+## What Friend knows
+
+Asked for by the owner on 2026-12-18 (the plan's BV5 "optional preference memory"). After a child has the answer, a turn that tells something ("my grandma's favourite food is turnips") goes to one small extraction call, and what passes the checks in `memory.mjs` is kept and added to the system prompt of later conversations.
+
+- Kept: favourites, likes, dislikes, pets and toys, simple family facts, the day or month of a birthday. One short sentence each, at most 40 per child; the one not told for longest goes first. A new answer replaces the old one.
+- Never kept, whatever the model proposes: addresses and places lived, schools and teachers, phone numbers, emails, passwords, codes, secrets, surnames and full names, the child's own name, ages and birth years, work, money, health, routines. Every word of a fact must have been said by the child. Nothing is learned from a flagged, replaced or failed turn.
+- Sealed with the data key like a turn, in the `facts` table; only id, times and the owner are plaintext. Never logged. Kept until a parent deletes them; chat retention does not touch them, and deleting a chat does not delete a fact learned from it.
+- Facts belong to a child token: the first line of the token file is one child and stays so when that line is replaced; every further line is another.
+- Questions and commands cost no extraction call. If the call fails, plain rules catch the common sentences.
+
+| Route (parent token) | Result |
+|---|---|
+| `GET /v1/parent/facts` | `{facts:[{id,created,updated,text}],max}` newest first |
+| `PUT /v1/parent/facts/<id>` `{"text":"..."}` | `{fact}`, 404, or 400 `private_fact` when the words are not allowed |
+| `DELETE /v1/parent/facts/<id>` | `{ok:true}` or 404 |
+| `DELETE /v1/parent/facts` | Forget everything: `{ok:true,forgotten}` |
+
+Parents use it as **What Friend knows** in BunnyTalk's Settings.
+
 ## Environment
 
 | Variable | Default | Meaning |
@@ -84,7 +103,7 @@ Provider calls: 8 s timeout (20 s for a story), one retry on timeout, network er
 ## Tests
 
 ```sh
-cd companion/bunnyvoice && node --test gateway.test.mjs
+cd companion/bunnyvoice && npm test
 ```
 
 No network, no key, no install. A fake OpenAI HTTP server covers auth, rate limit, daily cap, input and reply caps, redaction in logs and errors, moderation block (input and reply), encryption at rest, parent auth (child token rejected), delete, retention purge, store failure, retry, timeout, fallback, and the exact request shape sent upstream.
@@ -100,7 +119,7 @@ curl -s -X POST 127.0.0.1:8789/v1/talk -H 'authorization: Bearer smoke-token' -d
 ## Deploy runbook (owner or Firstmate)
 
 1. `useradd --system --no-create-home --shell /usr/sbin/nologin bunnyvoice`
-2. Copy `main.mjs gateway.mjs providers.mjs store.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
+2. Copy `main.mjs gateway.mjs providers.mjs memory.mjs speech.mjs store.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
 3. `install -d -m 0750 -o root -g bunnyvoice /etc/bunnyvoice`
 4. The key currently lives at `/root/secrets/bunnyvoice-openai-key`. Copy it root-only:
    `install -m 0640 -o root -g bunnyvoice /root/secrets/bunnyvoice-openai-key /etc/bunnyvoice/openai-key`

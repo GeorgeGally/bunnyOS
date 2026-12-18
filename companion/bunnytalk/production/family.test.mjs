@@ -209,12 +209,43 @@ test('friend chats: parent-only server-to-server proxy to the BunnyVoice gateway
  await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true});
 });
 
+test('friend facts: parents list, edit, delete and forget all through the gateway; the watch cannot',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'facts-')),origin='https://127.0.0.1:18797',url='http://127.0.0.1:18797',ID='11111111-1111-1111-1111-111111111111',GONE='22222222-2222-2222-2222-222222222222';
+ const calls=[];let mode='ok';
+ const friendChats=async(method,path,body)=>{calls.push([method,path,...(body?[JSON.stringify(body)]:[])].join(' '));if(mode==='down')throw Error('secret-host');
+  if(path.endsWith(GONE))return {status:404,body:null};if(method==='PUT')return {status:/street/i.test(body.text)?400:200,body:null};
+  return {status:200,body:{max:40,facts:[{id:ID,created:5,updated:6,text:'Loves snails',key:'dropped'}]}};};
+ const app=createFamily({dbPath:join(dir,'f.sqlite'),key:randomBytes(32),origin,normalize,deliver:async()=>{},autoWorker:false,friendChats});
+ await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18797,'127.0.0.1',r);});
+ const call=(path,auth={},opts={})=>fetch(url+'/api/v1/'+path,{...opts,headers:{Connection:'close',...auth,...opts.headers}});
+ const json=(method,data)=>({method,headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(data)});
+ try{
+  const r0=await call('enroll',{},json('POST',{code:app.invite('parent-a'),kind:'pwa'})),auth={Cookie:r0.headers.get('set-cookie').split(';')[0],Origin:origin};
+  const c=await(await call('pair/challenge',{},{method:'POST'})).json();await call('pair/authorize',auth,json('POST',{code:c.code}));
+  const watch={Authorization:'Bearer '+(await(await call('pair/poll',{},json('POST',{id:c.id,secret:c.secret}))).json()).token};
+  assert.equal((await call('friend-facts')).status,401);
+  for(const o of [{},{method:'DELETE'}])assert.equal((await call('friend-facts',watch,o)).status,403);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(await(await call('friend-facts',auth)).json(),{facts:[{id:ID,created:5,text:'Loves snails'}]});
+  assert.equal((await call('friend-facts/'+ID,auth,json('PUT',{text:'Loves slugs',extra:1}))).status,200);
+  const bad=await call('friend-facts/'+ID,auth,json('PUT',{text:'4 Plum Street'}));assert.equal(bad.status,400);assert.equal((await bad.json()).error,'private_fact');
+  assert.equal((await call('friend-facts/'+ID,auth,json('PUT',{}))).status,400);
+  assert.equal((await call('friend-facts/'+ID,auth,{method:'DELETE'})).status,200);
+  assert.equal((await call('friend-facts/'+GONE,auth,{method:'DELETE'})).status,404);
+  assert.equal((await call('friend-facts',auth,{method:'DELETE'})).status,200);
+  assert.deepEqual(calls.slice(1),['PUT /v1/parent/facts/'+ID+' {"text":"Loves slugs"}','PUT /v1/parent/facts/'+ID+' {"text":"4 Plum Street"}','DELETE /v1/parent/facts/'+ID,'DELETE /v1/parent/facts/'+GONE,'DELETE /v1/parent/facts']);
+  const n=calls.length;for(const [x,o] of [['friend-facts/nope',{method:'DELETE'}],['friend-facts/',{method:'DELETE'}],['friend-facts',json('PUT',{text:'x'})],['friend-facts/'+ID,{}]])assert.equal((await call(x,auth,o)).status,404,x);
+  assert.equal(calls.length,n);
+  mode='down';const down=await call('friend-facts',auth);assert.equal(down.status,502);assert.ok(!(await down.text()).includes('secret-host'));
+ }finally{await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true});}
+});
+
 test('installed app is named Bunny, with bunny icons, maskable entries and a fresh shell cache',()=>{
  const web=new URL('./web/',import.meta.url),read=f=>readFileSync(new URL(f,web),'utf8'),m=JSON.parse(read('manifest.webmanifest'));
  assert.equal(m.name,'Bunny');assert.equal(m.short_name,'Bunny');
  for(const size of [192,512])for(const purpose of ['any','maskable'])assert.ok(m.icons.some(i=>i.sizes===size+'x'+size&&i.purpose===purpose&&i.src==='/icon-'+size+'.png'));
  const html=read('index.html');assert.match(html,/<title>Bunny<\/title>/);assert.match(html,/apple-mobile-web-app-title" content="Bunny"/);assert.match(html,/apple-touch-icon" sizes="180x180" href="\/apple-touch-icon.png"/);
- const sw=read('sw.js');assert.match(sw,/bunnytalk-family-shell-v12/);for(const p of ['/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png'])assert.ok(sw.includes("'"+p+"'"));
+ const sw=read('sw.js');assert.match(sw,/bunnytalk-family-shell-v13/);for(const p of ['/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png'])assert.ok(sw.includes("'"+p+"'"));
  for(const [path,size] of Object.entries(ICON_SIZES)){const png=icon(size);assert.equal(png.readUInt32BE(16),size);assert.equal(png.readUInt32BE(20),size);}
  assert.match(iconSvg(),/^<svg /);
 });

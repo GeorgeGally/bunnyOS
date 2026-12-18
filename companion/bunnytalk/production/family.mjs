@@ -18,7 +18,7 @@ const parent=m=>m!=='child';
 const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const web=fileURLToPath(new URL('./web/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/find.js','find.js'],['/map.js','map.js'],['/music.js','music.js'],['/manifest.webmanifest','manifest.webmanifest']]);
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/facts.js','facts.js'],['/find.js','find.js'],['/map.js','map.js'],['/music.js','music.js'],['/manifest.webmanifest','manifest.webmanifest']]);
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 export function validateSubscription(s){
   if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');
@@ -163,6 +163,15 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
       if(r.status===404&&gm==='DELETE')throw err(404,'not_found');if(r.status!==200)throw err(502,'friend_chats_unavailable');
       if(gm==='DELETE')return write(res,200,{ok:true});
       return write(res,200,{conversations:(r.body.conversations||[]).map(c=>({id:c.id,created:c.created,friend:c.friend,child:c.child,reply:c.reply,mood:c.mood,flagged:!!c.flagged,replaced:!!c.replaced,fallback:!!c.fallback,category:/^safety: [a-z ]{1,24}$/.test(c.category||'')?c.category:null})),retentionDays:r.body.retentionDays});
+    }
+    if(p==='/api/v1/friend-facts'||p.startsWith('/api/v1/friend-facts/')){
+      if(!parent(m))throw err(403,'parent_only');if(!friendChats)throw err(503,'friend_chats_unavailable');limit('facts:'+d.id,120,60000);
+      const id=p.slice('/api/v1/friend-facts'.length);if(!(id?/^\/[0-9a-f-]{36}$/.test(id)&&['PUT','DELETE'].includes(method):['GET','DELETE'].includes(method)))throw err(404,'not_found');
+      let body;if(method==='PUT'){const {text}=await json(req);if(typeof text!=='string')throw err(400,'bad_request');body={text};}
+      let r;try{r=await friendChats(method,'/v1/parent/facts'+id,body);}catch{throw err(502,'friend_chats_unavailable');}
+      if(id&&r.status===404)throw err(404,'not_found');if(method==='PUT'&&r.status===400)throw err(400,'private_fact');if(r.status!==200)throw err(502,'friend_chats_unavailable');
+      if(method!=='GET')return write(res,200,{ok:true});
+      return write(res,200,{facts:(r.body.facts||[]).map(f=>({id:f.id,created:f.created,text:f.text}))});
     }
     if(method==='GET'&&p==='/api/v1/devices'){if(!parent(m))throw err(403,'parent_only');return write(res,200,{devices:q('SELECT id,member,kind,expires,created,revoked,EXISTS(SELECT 1 FROM subscriptions WHERE device=devices.id) AS push FROM devices ORDER BY created DESC').all()});}
     if(method==='DELETE'&&p==='/api/v1/session'){revoke(d.id);return write(res,200,{ok:true},{'Set-Cookie':cookie('',0)});}

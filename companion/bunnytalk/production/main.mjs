@@ -16,7 +16,7 @@ let friendChats=null;
 if(env.BUNNYVOICE_GATEWAY_URL){
   const base=new URL(env.BUNNYVOICE_GATEWAY_URL),token=readFileSync(env.BUNNYVOICE_PARENT_TOKEN_FILE||'','utf8').trim();
   if(!token||!['http:','https:'].includes(base.protocol))throw Error('Invalid BunnyVoice gateway settings');
-  friendChats=async(method,path)=>{const r=await fetch(new URL(path,base),{method,headers:{authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(8000)});return {status:r.status,body:r.status===200?await r.json():null};};
+  friendChats=async(method,path,body)=>{const r=await fetch(new URL(path,base),{method,headers:{authorization:'Bearer '+token,...(body&&{'content-type':'application/json'})},body:body&&JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(8000)});return {status:r.status,body:r.status===200?await r.json():null};};
 }
 // Friend voice: the child gateway token handed to the watch while a parent has the switch on. Read from a file, kept out of the database.
 let voice=null;

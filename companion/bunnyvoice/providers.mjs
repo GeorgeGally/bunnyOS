@@ -1,7 +1,10 @@
 // Provider adapters. Each exposes:
-//   generate({friend, text, context, story?}) -> {text, mood, inputTokens, outputTokens}
+//   generate({friend, text, context, story?, facts?}) -> {text, mood, inputTokens, outputTokens}
+//   extractFacts({text, context}) -> proposed facts, checked by memory.mjs before any is kept
 //   moderate(text) -> {flagged: boolean}
 // Adapters throw on failure; the gateway turns that into a canned fallback.
+
+import { EXTRACT_FORMAT, EXTRACT_PROMPT, memoryPrompt, ruleFacts } from './memory.mjs';
 
 export const MOODS = ['idle', 'happy', 'surprised', 'thinking'];
 
@@ -22,6 +25,9 @@ export const SYSTEM_PROMPT = [
   SHORT_RULE,
   'Begin every reply with exactly one mood tag in square brackets: [idle], [happy], [surprised] or [thinking]. Then the sentence(s).',
   'Go straight to the answer. Never open with filler, praise or a comment on what was said, such as "Good question", "Great idea", "Ooh", "Sure" or "Let me think".',
+  'When the child tells you something about themselves, their family or their pets, react warmly to that exact thing by naming it, and say you will remember it, like "Pancakes! Yummy, I will remember that."',
+  'Use what was said earlier in this conversation. If you are asked something about the child or their family that you were never told, say you do not know that yet.',
+  'If the child tells you an address, school, phone number, password or full name, do not repeat it and do not say you will remember it; say kindly that it is something to keep private.',
   'Never ask for personal details such as names, ages, addresses, schools, phone numbers, passwords or where the child is.',
   'Never ask a child to keep a secret from their parents or other grown-ups. If a child shares a worry or a secret that feels heavy, kindly tell them to tell a grown-up they trust.',
   'Never tell stories about danger, violence, scary things or adult topics.',
@@ -39,7 +45,7 @@ const MOCK_REPLIES = [
   ['happy', 'Hello, friend! I am so glad you are here.'],
   ['happy', 'That sounds wonderful. Let us have fun together!'],
   ['surprised', 'Wow, really? That is amazing!'],
-  ['thinking', 'Hmm, let me think about that for a moment.'],
+  ['thinking', 'I wonder what the moon has for breakfast.'],
   ['idle', 'I am right here with you. Take your time.'],
   ['happy', 'You are doing great. High five!'],
 ];
@@ -61,6 +67,9 @@ export function mockProvider() {
     async generate({ friend, text }) {
       const [mood, reply] = MOCK_REPLIES[hash(`${friend}|${text}`) % MOCK_REPLIES.length];
       return { text: reply, mood, inputTokens: 0, outputTokens: 0 };
+    },
+    async extractFacts({ text }) {
+      return ruleFacts(text);
     },
     async moderate(text) {
       const t = text.toLowerCase();
@@ -127,14 +136,14 @@ export function openaiProvider({
 
   return {
     name: 'openai',
-    async generate({ friend, text, context, story }) {
+    async generate({ friend, text, context, story, facts }) {
       const input = [
         ...context.map((t) => ({ role: t.role, content: t.text })),
         { role: 'user', content: text },
       ];
       const body = await post('/v1/responses', {
         model,
-        instructions: `${story ? STORY_PROMPT : SYSTEM_PROMPT} Friend character id: ${friend}.`,
+        instructions: `${story ? STORY_PROMPT : SYSTEM_PROMPT} Friend character id: ${friend}.${memoryPrompt(facts)}`,
         input,
         max_output_tokens: story ? STORY_MAX_TOKENS : maxOutputTokens,
         temperature,
@@ -149,6 +158,18 @@ export function openaiProvider({
         inputTokens: Number(body?.usage?.input_tokens) || 0,
         outputTokens: Number(body?.usage?.output_tokens) || 0,
       };
+    },
+    async extractFacts({ text, context }) {
+      const body = await post('/v1/responses', {
+        model,
+        instructions: EXTRACT_PROMPT,
+        input: [...context.slice(-2).map((t) => ({ role: t.role, content: t.text })), { role: 'user', content: text }],
+        max_output_tokens: 300,
+        temperature: 0,
+        text: { format: EXTRACT_FORMAT },
+        store: false,
+      });
+      return JSON.parse(extractText(body)).facts;
     },
     async moderate(text) {
       const body = await post('/v1/moderations', { model: moderationModel, input: text });

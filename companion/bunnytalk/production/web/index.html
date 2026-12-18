@@ -16,7 +16,8 @@
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17.500V11a6 6 0 0 1 12 0v6.500l1.500 1.500h-15zM10 21h4"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
   <symbol id="i-checks" viewBox="0 0 24 24"><path d="M2.500 12.500l4.500 4.500 9-10M12 15.500l1.500 1.500 8-9.500"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.500 11v5M13.500 11v5"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19 4 20zM14.5 6l3.5 3.5"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.500 11v5M13.500 11v5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4.500 11.500 9 16M5 11.500h8.500a5.500 5.500 0 0 1 0 11H11"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500v5.500M12 16.500v.1"/></symbol>
@@ -149,6 +150,11 @@
     <input id="voice-name-2" class="name-input" maxlength="24" autocomplete="off" autocapitalize="words" aria-label="Third name">
   </div>
   <button id="test-push" class="row action"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-send"/></svg></span><b class="grow">Send a test</b></button>
+  <section id="facts-panel" aria-labelledby="facts-title" hidden>
+    <h3 id="facts-title">What Friend knows</h3>
+    <div id="facts"></div>
+    <button id="facts-forget" class="row action danger" hidden><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-trash"/></svg></span><b class="grow">Forget everything</b></button>
+  </section>
 
   <div class="tile invite">
     <div class="tile-title"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-add"/></svg><b>Invite a parent</b></div>
