@@ -87,7 +87,7 @@ function liveWake(){
   }
   if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
 }
-function signedOut(){forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='BunnyTalk';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
+function signedOut(){forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
 function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('tab-find').setAttribute('aria-current',view==='find'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
@@ -180,7 +180,7 @@ function readSeen(){try{const v=localStorage.getItem(seenKey());return v===null?
 function writeSeen(ids){try{localStorage.setItem(seenKey(),JSON.stringify([...ids].slice(-500)));}catch{}}
 const unreadOf=n=>n.sender!==me.member&&!n.receipts.some(r=>r.recipient===me.member&&r.listened);
 async function setBadge(count){
-  document.title=count?'('+count+') BunnyTalk':'BunnyTalk';
+  document.title=count?'('+count+') Bunny':'Bunny';
   try{if(count&&navigator.setAppBadge)await navigator.setAppBadge(count);else if(navigator.clearAppBadge)await navigator.clearAppBadge();}catch{}
 }
 function showNotes(notes,e){
@@ -304,7 +304,7 @@ function renderSetup(){
   let title,text,primary,icon='i-bell',secondary=false,warnText=setupWarn;
   if(!pushOn){
     title='Turn on notifications';text='Your phone will buzz when the watch sends a voice note.';primary='Allow notifications';
-    if(denied){warnText='Notifications are blocked for BunnyTalk. Turn them on in your phone Settings, then come back.';primary='Check again';}
+    if(denied){warnText='Notifications are blocked for Bunny. Turn them on in your phone Settings, then come back.';primary='Check again';}
   }else if(!testSent){
     title='Send a test';text='One notification, to this phone. It should arrive in a few seconds.';primary='Send test notification';secondary=true;
   }else{
@@ -324,8 +324,8 @@ $('setup-primary').onclick=async()=>{
     btn.disabled=true;
     try{await enablePush();}
     catch(e){
-      if(Notification.permission==='denied')setupWarn='Notifications are blocked for BunnyTalk. Turn them on in your phone Settings, then come back.';
-      else if(/Install to Home/.test(e.message))setupWarn='Open BunnyTalk from its Home Screen icon to turn on notifications.';
+      if(Notification.permission==='denied')setupWarn='Notifications are blocked for Bunny. Turn them on in your phone Settings, then come back.';
+      else if(/Install to Home/.test(e.message))setupWarn='Open Bunny from its Home Screen icon to turn on notifications.';
       else if(/permission/.test(e.message))setupWarn='No problem. You can allow them later. Tap the button to try again.';
       else setupWarn='Could not turn them on. Check your connection and try again.';
     }
@@ -339,7 +339,7 @@ $('setup-primary').onclick=async()=>{
   setupDone();
 };
 $('setup-secondary').onclick=()=>{watchCode='open';setupWarn='';renderSetup();$('setup-pair-code').focus();};
-const pairError=x=>!x.status?'Could not reach BunnyTalk. Check your connection and try again.':({invalid_code:'That code is not right. Try again.',pairing_locked:'Too many wrong codes. Tap Pair on the watch for a new one.',no_pairing:'No watch is waiting. Tap Pair on the watch.',rate_limit:'Too many tries. Wait a few minutes.'})[x.message]||'Could not add the watch ('+x.message+').';
+const pairError=x=>!x.status?'Could not reach Bunny. Check your connection and try again.':({invalid_code:'That code is not right. Try again.',pairing_locked:'Too many wrong codes. Tap Pair on the watch for a new one.',no_pairing:'No watch is waiting. Tap Pair on the watch.',rate_limit:'Too many tries. Wait a few minutes.'})[x.message]||'Could not add the watch ('+x.message+').';
 const addWatch=async code=>{await api('pair/authorize',json('POST',{code}));void showDevices();};
 const digits=v=>v.replace(/\D/g,'').slice(0,6);
 const slotsOf=form=>[...form.querySelectorAll('.slots i')];
@@ -452,7 +452,7 @@ for(const [id,f] of [['chats-all',false],['chats-flagged',true]])$(id).onclick=(
 document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=async()=>{try{const code=await makeInvite(b.dataset.invite);$('invite').textContent=code;status('Code ready. Tap it to copy.');}catch(e){status(e.message);}});
 $('invite').onclick=async()=>{const t=$('invite').textContent;if(!t)return;try{await navigator.clipboard.writeText(t);status('Copied');}catch{}};
 const enrollError=x=>{
-  if(!x.status)return 'Cannot reach BunnyTalk. Check your connection and try again.';
+  if(!x.status)return 'Cannot reach Bunny. Check your connection and try again.';
   if(x.message==='invalid_invite')return 'That code did not work. It may be mistyped, already used or older than 15 minutes. Ask a parent for a new one.';
   if(x.status===429)return 'Too many tries. Wait a minute and try again.';
   return 'Something went wrong ('+x.message+'). Try again.';
@@ -506,7 +506,7 @@ armed($('logout'),async()=>{if(!me||busy)return;const d=me.id;try{
   signedOut();status('Disconnected');
 }catch(e){status('Disconnect failed; retry while online.');}},'Tap again to disconnect');
 let resuming=false,resumeAgain=false;
-async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=true;try{if(me&&!me.offline){await sync();void reconcilePush();return;}await init();}catch(e){if(e.status===401)signedOut();else if(e.offline)offlineStart();else{$('enroll').hidden=!!me;status('Could not open BunnyTalk: '+e.message);}}finally{resuming=false;document.body.classList.remove('boot');if(resumeAgain){resumeAgain=false;void resumeSession();}}}
+async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=true;try{if(me&&!me.offline){await sync();void reconcilePush();return;}await init();}catch(e){if(e.status===401)signedOut();else if(e.offline)offlineStart();else{$('enroll').hidden=!!me;status('Could not open Bunny: '+e.message);}}finally{resuming=false;document.body.classList.remove('boot');if(resumeAgain){resumeAgain=false;void resumeSession();}}}
 // Safety net only while the app is open and visible: refetch on return, and every 30 s while visible.
 const POLL_MS=30000;
 function startPolling(){stopPolling();if(document.hidden)return;pollTimer=setInterval(()=>{if(!document.hidden&&me&&!recording)void sync();},POLL_MS);}

@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {createFamily,validateSubscription} from './family.mjs';
 import {normalize,gainDb} from './adapters.mjs';
 import {tone} from '../server.mjs';
+import {icon,iconSvg,ICON_SIZES} from './icons.mjs';
 test('real audio normalization, private family exchange, durable push, enrollment, revocation, deletion',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'family-')),dbPath=join(dir,'family.sqlite'),origin='https://127.0.0.1:18788',url='http://127.0.0.1:18788';
  let t=Date.now(),app,key=randomBytes(32);const pushed=[];const deliver=async(kind,sub,note)=>pushed.push({kind,sub,note});
@@ -206,4 +207,14 @@ test('friend chats: parent-only server-to-server proxy to the BunnyVoice gateway
  const r1=await call('enroll',{},json('POST',{code:app.invite('parent-b'),kind:'pwa'}));
  assert.equal((await call('friend-chats',{Cookie:r1.headers.get('set-cookie').split(';')[0],Origin:origin})).status,503);
  await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true});
+});
+
+test('installed app is named Bunny, with bunny icons, maskable entries and a fresh shell cache',()=>{
+ const web=new URL('./web/',import.meta.url),read=f=>readFileSync(new URL(f,web),'utf8'),m=JSON.parse(read('manifest.webmanifest'));
+ assert.equal(m.name,'Bunny');assert.equal(m.short_name,'Bunny');
+ for(const size of [192,512])for(const purpose of ['any','maskable'])assert.ok(m.icons.some(i=>i.sizes===size+'x'+size&&i.purpose===purpose&&i.src==='/icon-'+size+'.png'));
+ const html=read('index.html');assert.match(html,/<title>Bunny<\/title>/);assert.match(html,/apple-mobile-web-app-title" content="Bunny"/);assert.match(html,/apple-touch-icon" sizes="180x180" href="\/apple-touch-icon.png"/);
+ const sw=read('sw.js');assert.match(sw,/bunnytalk-family-shell-v7/);for(const p of ['/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png'])assert.ok(sw.includes("'"+p+"'"));
+ for(const [path,size] of Object.entries(ICON_SIZES)){const png=icon(size);assert.equal(png.readUInt32BE(16),size);assert.equal(png.readUInt32BE(20),size);}
+ assert.match(iconSvg(),/^<svg /);
 });

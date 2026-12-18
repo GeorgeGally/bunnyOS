@@ -4,7 +4,7 @@ import {randomBytes,randomInt,randomUUID,createHash,createCipheriv,createDeciphe
 import {readFileSync,mkdirSync,chmodSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {icon} from './icons.mjs';
+import {icon,iconSvg,ICON_SIZES} from './icons.mjs';
 import {createVoiceSettings} from './voice.mjs';
 import {createFind} from './find.mjs';
 const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024, PAIR_TTL=5*60000, PAIR_TRIES=5;
@@ -17,7 +17,7 @@ const parent=m=>m!=='child';
 const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const web=fileURLToPath(new URL('./web/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/find.js','find.js'],['/manifest.webmanifest','manifest.webmanifest'],['/icon.svg','icon.svg'],['/icon-192.png','icon-192.png'],['/icon-512.png','icon-512.png']]);
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/find.js','find.js'],['/manifest.webmanifest','manifest.webmanifest']]);
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 export function validateSubscription(s){
   if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');
@@ -125,7 +125,8 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(req.headers.host!==site.host)throw err(403,'wrong_host');
     const u=new URL(req.url,origin),p=u.pathname,method=req.method;if(u.origin!==origin)throw err(403,'wrong_origin');
     const mutation=!['GET','HEAD'].includes(method);if(mutation&&req.headers.origin&&req.headers.origin!==origin)throw err(403,'wrong_origin');
-    if(method==='GET'&&(p==='/icon-192.png'||p==='/icon-512.png'))return write(res,200,icon(p.includes('192')?192:512),{'Content-Type':'image/png'});
+    if(method==='GET'&&ICON_SIZES[p])return write(res,200,icon(ICON_SIZES[p]),{'Content-Type':'image/png'});
+    if(method==='GET'&&p==='/icon.svg')return write(res,200,Buffer.from(iconSvg()),{'Content-Type':'image/svg+xml'});
     if(method==='GET'&&assets.has(p)){const f=assets.get(p);return write(res,200,readFileSync(resolve(web,f)),{'Content-Type':mime[f.split('.').pop()]});}
     if(method==='GET'&&p==='/healthz')return write(res,200,{ok:true});
     if(method==='GET'&&p==='/api/v1/config')return write(res,200,{vapidPublic});
