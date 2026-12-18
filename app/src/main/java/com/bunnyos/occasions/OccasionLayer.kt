@@ -194,6 +194,14 @@ private fun Splash(moment: Moment, alpha: Float, burst: Float, onSkip: () -> Uni
         // the day's decoration frames the words
         if (alpha > .6f) occasionBackdrop(moment, EggHunt.NONE, 1f, accent)
         occasionBurst(moment.occasion, burst, accent)
+        // a clear patch in the middle, so nothing falling crosses the words
+        drawCircle(
+            androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(Color(0xfffff6e8).copy(alpha = alpha), Color(0xfffff6e8).copy(alpha = alpha), Color(0x00fff6e8)),
+                center = Offset(center.x, center.y + if (moment.age != null) radius * .1f else 0f), radius = radius * .62f,
+            ),
+            radius = radius * .62f, center = Offset(center.x, center.y + if (moment.age != null) radius * .1f else 0f),
+        )
         // one or two lines, never wider than the round dial lets them be
         val words = headline.split(' ')
         val lines = if (words.size <= 2) listOf(headline) else listOf(words.dropLast(words.size / 2).joinToString(" "), words.takeLast(words.size / 2).joinToString(" "))

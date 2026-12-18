@@ -118,7 +118,7 @@ internal class TalkStore(context: Context) {
     fun setOccasions(value:String,device:String) = synchronized(lock) {
         if(identity()?.id==device)write(File(dir,"occasions"),value.toByteArray())
     }
-    private val phrasePattern =Regex("^[0-9a-f]{16,64}$")
+    private val phrasePattern = Regex("^[0-9a-f]{16,64}$")
     /** A spoken line kept for instant replay, or null when missing or older than [maxAgeMs]. Encrypted, and wiped with [clear]. */
     fun phrase(key:String,maxAgeMs:Long):ByteArray? = runCatching {
         require(phrasePattern.matches(key));val f=File(dir,"phrase-$key")
