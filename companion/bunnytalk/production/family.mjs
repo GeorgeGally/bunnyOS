@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {icon,iconSvg,ICON_SIZES} from './icons.mjs';
 import {createVoiceSettings} from './voice.mjs';
 import {createFind} from './find.mjs';
+import {createMusic} from './music.mjs';
 const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024, PAIR_TTL=5*60000, PAIR_TRIES=5;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
@@ -31,7 +32,7 @@ export function validateSubscription(s){
   for(const [k,n] of [['p256dh',65],['auth',16]])if(typeof s.keys?.[k]!=='string'||! /^[A-Za-z0-9_-]+={0,2}$/.test(s.keys[k])||Buffer.from(s.keys[k],'base64url').length!==n)throw err(400,'invalid_subscription');
   return {endpoint:u.href,keys:{p256dh:s.keys.p256dh,auth:s.keys.auth}};
 }
-export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vapidPublic='',now=Date.now,autoWorker=true,friendChats=null,voice=null}={}){
+export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vapidPublic='',now=Date.now,autoWorker=true,friendChats=null,voice=null,song=null}={}){
   if(!Buffer.isBuffer(key)||key.length!==32)throw Error('32-byte encryption key required');
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin||site.username||site.password)throw Error('HTTPS origin required');
   if(typeof normalize!=='function'||typeof deliver!=='function')throw Error('explicit audio and push adapters required');
@@ -44,12 +45,13 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   const voiceSettings=createVoiceSettings({q,voice});
   let limit;
   const find=createFind({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,label});
+  const music=createMusic({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,song});
   const aad=n=>JSON.stringify([n.id,n.sender,n.client_id,n.recipients,n.digest,n.duration]);
   const keycheck=q("SELECT v FROM meta WHERE k='keycheck'").get();
   if(keycheck){if(open(keycheck.v,'keycheck').toString()!=='bunnytalk-family-v1')throw Error('wrong database key');}else q("INSERT INTO meta VALUES('keycheck',?)").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck'));
   function backupTo(path){q('VACUUM INTO ?').run(path);chmodSync(path,0o600);}
-  function reset(){tx(()=>{find.reset();for(const table of ['jobs','receipts','notes','subscriptions','pairings','devices','invites'])db.exec('DELETE FROM '+table);});db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
-  function rotateKey(next){if(!Buffer.isBuffer(next)||next.length!==32)throw Error('32-byte replacement key required');tx(()=>{for(const n of q('SELECT * FROM notes WHERE audio IS NOT NULL').all())q('UPDATE notes SET audio=? WHERE id=?').run(seal(open(n.audio,aad(n)),aad(n),next),n.id);for(const s of q('SELECT * FROM subscriptions').all())q('UPDATE subscriptions SET encrypted=? WHERE device=?').run(seal(open(s.encrypted,s.device),s.device,next),s.device);for(const p of q('SELECT id,token FROM pairings WHERE token IS NOT NULL').all())q('UPDATE pairings SET token=? WHERE id=?').run(seal(open(p.token,'pair:'+p.id),'pair:'+p.id,next),p.id);find.rekey(next);q("UPDATE meta SET v=? WHERE k='keycheck'").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck',next));});key=next;db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
+  function reset(){tx(()=>{find.reset();music.reset();for(const table of ['jobs','receipts','notes','subscriptions','pairings','devices','invites'])db.exec('DELETE FROM '+table);});db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
+  function rotateKey(next){if(!Buffer.isBuffer(next)||next.length!==32)throw Error('32-byte replacement key required');tx(()=>{for(const n of q('SELECT * FROM notes WHERE audio IS NOT NULL').all())q('UPDATE notes SET audio=? WHERE id=?').run(seal(open(n.audio,aad(n)),aad(n),next),n.id);for(const s of q('SELECT * FROM subscriptions').all())q('UPDATE subscriptions SET encrypted=? WHERE device=?').run(seal(open(s.encrypted,s.device),s.device,next),s.device);for(const p of q('SELECT id,token FROM pairings WHERE token IS NOT NULL').all())q('UPDATE pairings SET token=? WHERE id=?').run(seal(open(p.token,'pair:'+p.id),'pair:'+p.id,next),p.id);find.rekey(next);music.rekey(next);q("UPDATE meta SET v=? WHERE k='keycheck'").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck',next));});key=next;db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
   function invite(member){if(!['parent-a','parent-b'].includes(member))throw err(400,'invalid_member');const code=randomBytes(16).toString('hex');tx(()=>{q('DELETE FROM invites WHERE member=?').run(member);q('INSERT INTO invites VALUES(?,?,?)').run(hash(code),member,now()+15*60000);});return code;}
   function redeem(code,kind){
     if(typeof code!=='string'||!/^[a-f0-9]{32}$/.test(code)||kind!=='pwa')throw err(401,'invalid_invite');
@@ -140,6 +142,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(d.kind==='watch')find.seen(d.id,req);
     if(p==='/api/v1/find')return find.parentRoute(method,d,m,()=>json(req),write,res);
     if(p.startsWith('/api/v1/find/'))return find.watchRoute(method,p,d,()=>json(req),write,res);
+    if(p==='/api/v1/music'||p.startsWith('/api/v1/music/'))return music.route(method,p,d,req,()=>json(req),write,res);
     if(method==='GET'&&p==='/api/v1/me')return write(res,200,{id:d.id,member:m,label:label(m),recipients:allowed(m),expires:d.expires,push:!!q('SELECT 1 FROM subscriptions WHERE device=?').get(d.id)});
     if(method==='POST'&&p==='/api/v1/pair/authorize'){
       if(!parent(m)||d.kind!=='pwa')throw err(403,'parent_only');limit('pair-auth:'+d.id,10,15*60000);limit('pair-auth',30,15*60000);
@@ -214,7 +217,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   cleanup();
   const timer=autoWorker?setInterval(()=>{try{cleanup();for(const [k,a] of attempts)if(a.until<=now())attempts.delete(k);void drain().catch(()=>{});}catch{}},15000):null;
   timer?.unref();
-  const server=createServer({requestTimeout:45000,headersTimeout:10000,maxHeaderSize:8192},(req,res)=>Promise.resolve().then(()=>route(req,res)).catch(e=>{if(!res.headersSent)write(res,e.status||500,{error:e.status?e.code:'internal_error'});else res.destroy();}));
+  const server=createServer({requestTimeout:300000,headersTimeout:10000,maxHeaderSize:8192},(req,res)=>Promise.resolve().then(()=>route(req,res)).catch(e=>{if(!res.headersSent)write(res,e.status||500,{error:e.status?e.code:'internal_error'});else res.destroy();}));
   server.on('close',()=>{closed=true;clearInterval(timer);db.close();});
   return {server,invite,drain,cleanup,backupTo,reset,rotateKey};
 }

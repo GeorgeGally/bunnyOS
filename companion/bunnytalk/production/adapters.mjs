@@ -48,16 +48,48 @@ export async function normalize(bytes,type){
   }catch{throw Object.assign(Error('invalid_audio'),{status:422,code:'invalid_audio'});}
   finally{running--;if(dir)await rm(dir,{recursive:true,force:true}).catch(()=>{});}
 }
+// Songs a parent adds for the watch. Decoded in the same sandbox as voice notes: anything that does not decode as audio is
+// refused. Re-encoded once to AAC-LC 44.1 kHz stereo at 128 kbps in an MP4 (the format watches can decode in hardware), cover
+// art and every other tag dropped; title and artist are read from the original's tags and written back as the only tags.
+const songFormats={'audio/mpeg':'mp3','audio/mp4':'mov','audio/aac':'aac','audio/wav':'wav','audio/ogg':'ogg'};
+export const SONG_SECONDS=20*60, SONG_OUT_MAX=40*1024*1024;
+let songsRunning=0;
+const tag=(tags,...keys)=>{for(const k of keys){const v=Object.entries(tags||{}).find(([x])=>x.toLowerCase()===k)?.[1];if(typeof v==='string'&&v.trim())return v.replace(/[\p{Cc}\p{Cf}]/gu,' ').trim().slice(0,80);}return '';};
+export async function song(bytes,type){
+  if(!songFormats[type])throw Object.assign(Error('unsupported_audio'),{status:415,code:'unsupported_audio'});
+  if(songsRunning>=1)throw Object.assign(Error('decoder_busy'),{status:503,code:'decoder_busy'});
+  songsRunning++;let dir;
+  try{
+    dir=await mkdtemp(join(tmpdir(),'bunny-song-'));
+    const input=join(dir,'input'),out=join(dir,'song.m4a');
+    await writeFile(input,bytes,{mode:0o600});
+    const probe=['-v','error','-protocol_whitelist','file','-f',songFormats[type],'-show_entries','format=duration:format_tags:stream_tags','-select_streams','a:0','-of','json',input];
+    const info=JSON.parse((await decoder(dir,'ffprobe',probe,{timeout:15000,maxBuffer:1<<20})).stdout);
+    const tags={...info.streams?.[0]?.tags,...info.format?.tags};
+    const title=tag(tags,'title'),artist=tag(tags,'artist','album_artist','albumartist');
+    // Force demuxer, no network protocols, bounded time, threads, memory and output; the whole file is decoded, so a file that is not audio fails here.
+    await decoder(dir,'ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-xerror','-protocol_whitelist','file','-f',songFormats[type],'-threads','1','-max_alloc','67108864','-i',input,
+      '-map','0:a:0','-vn','-sn','-dn','-map_metadata','-1','-map_chapters','-1','-t',String(SONG_SECONDS),'-ac','2','-ar','44100','-c:a','aac','-profile:a','aac_low','-b:a','128k','-threads','1',
+      ...(title?['-metadata','title='+title]:[]),...(artist?['-metadata','artist='+artist]:[]),'-movflags','+faststart','-fs',String(SONG_OUT_MAX),'-y',out],{timeout:240000,maxBuffer:1<<20});
+    if((await stat(out)).size>=SONG_OUT_MAX)throw Error('size');
+    const check=await decoder(dir,'ffprobe',['-v','error','-protocol_whitelist','file','-f','mov','-show_entries','format=duration','-of','json',out],{timeout:8000,maxBuffer:16384});
+    const durationMs=Math.round(Number(JSON.parse(check.stdout).format.duration)*1000);
+    if(!Number.isFinite(durationMs)||durationMs<1000)throw Error('duration');
+    return {bytes:await readFile(out),durationMs,title,artist};
+  }catch{throw Object.assign(Error('invalid_audio'),{status:422,code:'invalid_audio'});}
+  finally{songsRunning--;if(dir)await rm(dir,{recursive:true,force:true}).catch(()=>{});}
+}
 export async function pushAdapter(env){
   const [{default:webpush},{initializeApp,applicationDefault},{getMessaging}]=await Promise.all([import('web-push'),import('firebase-admin/app'),import('firebase-admin/messaging')]);
   if(!env.VAPID_PUBLIC||!env.VAPID_PRIVATE||!env.VAPID_SUBJECT||!env.GOOGLE_APPLICATION_CREDENTIALS)throw Error('Configure Web Push VAPID and Firebase service-account credentials');
   webpush.setVapidDetails(env.VAPID_SUBJECT,env.VAPID_PUBLIC,env.VAPID_PRIVATE);
   const fcm=getMessaging(initializeApp({credential:applicationDefault()}));
   return async(kind,sub,note)=>{
-    if(kind==='web'){if(note.find)return;try{await webpush.sendNotification(sub,JSON.stringify({id:note.id}),{TTL:86400,urgency:'normal',timeout:10000,topic:note.id.replaceAll('-','').slice(0,32)});}catch(e){if([404,410].includes(e.statusCode))e.permanent=true;throw e;}}
+    if(kind==='web'){if(note.find||note.music!=null)return;try{await webpush.sendNotification(sub,JSON.stringify({id:note.id}),{TTL:86400,urgency:'normal',timeout:10000,topic:note.id.replaceAll('-','').slice(0,32)});}catch(e){if([404,410].includes(e.statusCode))e.permanent=true;throw e;}}
     else if(kind==='fcm'){
       // A find carries only its id (and a stop flag); the watch fetches the ring itself. It is useless after ten minutes.
-      const msg=note.find?{data:note.stop?{findId:note.find,findStop:'1'}:{findId:note.find},android:{priority:'high',ttl:600000}}:{data:{messageId:note.id},android:{priority:'high',ttl:86400000}};
+      // A library change carries only its version; "now" asks the watch to fetch even when it is not charging.
+      const msg=note.music!=null?{data:note.now?{musicVersion:String(note.music),musicNow:'1'}:{musicVersion:String(note.music)},android:{priority:note.now?'high':'normal',ttl:86400000}}:note.find?{data:note.stop?{findId:note.find,findStop:'1'}:{findId:note.find},android:{priority:'high',ttl:600000}}:{data:{messageId:note.id},android:{priority:'high',ttl:86400000}};
       try{await fcm.send({token:sub.token,...msg});}catch(e){if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code))e.permanent=true;throw e;}}
     else throw Object.assign(Error('invalid_push_kind'),{permanent:true});
   };
