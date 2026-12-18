@@ -32,6 +32,14 @@ object ClockPalette {
     val ORANGE_LIT: Int get() = com.bunnyos.Accent.lit
     val ORANGE_SHADE: Int get() = com.bunnyos.Accent.shade
     const val AMBIENT = 0xFF8E877E.toInt()
+
+    private var onDial = 0 to 0
+    /** The accent for a thin mark on the cream dial, darkened where it would not be seen; the same as on the watch. */
+    val ON_DIAL: Int get() {
+        val base = com.bunnyos.Accent.base
+        if (onDial.first != base) onDial = base to com.bunnyos.faces.FaceContrast.onDial(base)
+        return onDial.second
+    }
 }
 
 /** Hand angles (degrees clockwise from 12) on springs, so every tick lands with a little bounce. */
@@ -218,9 +226,9 @@ class ClockDial {
             canvas.restore()
         }
         if ((parts and PART_SECOND) != 0) {
-            stroke.color = ClockPalette.ORANGE; stroke.alpha = a; stroke.strokeWidth = r * 0.02f
+            stroke.color = ClockPalette.ON_DIAL; stroke.alpha = a; stroke.strokeWidth = r * 0.02f
             canvas.drawLine(polarX(c, -r * 0.16f, deg), polarY(c, -r * 0.16f, deg), polarX(c, r * 0.74f, deg), polarY(c, r * 0.74f, deg), stroke)
-            fill.color = ClockPalette.ORANGE; fill.alpha = a
+            fill.color = ClockPalette.ON_DIAL; fill.alpha = a
             canvas.drawCircle(polarX(c, -r * 0.15f, deg), polarY(c, -r * 0.15f, deg), r * 0.034f, fill)
         }
         if ((parts and PART_RIVET) != 0) {
@@ -232,7 +240,7 @@ class ClockDial {
             fill.shader = null
             stroke.color = ClockPalette.INK; stroke.alpha = (a * 0.18f).toInt(); stroke.strokeWidth = r * 0.008f
             canvas.drawCircle(c, c, r * 0.1f, stroke)
-            fill.color = if ((parts and PART_SECOND) != 0 || parts == PART_RIVET) ClockPalette.ORANGE else ClockPalette.INK; fill.alpha = a
+            fill.color = if ((parts and PART_SECOND) != 0 || parts == PART_RIVET) ClockPalette.ON_DIAL else ClockPalette.INK; fill.alpha = a
             canvas.drawCircle(c, c, r * 0.024f, fill)
         }
         stroke.alpha = 255; fill.alpha = 255

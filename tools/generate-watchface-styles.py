@@ -19,6 +19,9 @@ import sys
 import tempfile
 import zlib
 
+sys.dont_write_bytecode = True
+from face_contrast import BLACK, WHITE, contrast, darkened, is_dark, lightened, mix, on_dial, sign_panel, tint
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 RES = os.path.join(ROOT, "watchface/src/main/res")
 DRAW = os.path.join(RES, "drawable-nodpi")
@@ -48,11 +51,16 @@ def argb(i, k=1.0):
     return "#ff" + dim(COLOURS[i], k)[1:]
 
 
-def lit(i):
-    """The lit facet of system colour i, as Accent.tints has it."""
-    if i == 0:
+def solid(colour):
+    """A colour as the face writes an opaque one."""
+    return "#ff" + colour[1:]
+
+
+def lit(colour):
+    """The lit facet of a colour, as Accent.tints has it."""
+    if colour == COLOURS[0]:
         return "#ffff8a52"
-    h, l, s = colorsys.rgb_to_hls(*(int(COLOURS[i][k:k + 2], 16) / 255 for k in (1, 3, 5)))
+    h, l, s = colorsys.rgb_to_hls(*(int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5)))
     return "#ff%02x%02x%02x" % tuple(round(v * 255) for v in colorsys.hls_to_rgb((h + 3 / 360) % 1, min(l + .1, 1), s))
 
 
@@ -154,7 +162,8 @@ def second_svg():
     return svg450(body)
 
 
-def dial_svg():
+def dial_svg(back=True):
+    """The Hands face's dial; without its back, only the marks."""
     marks = []
     for h in range(12):
         a = h * math.pi / 6
@@ -164,7 +173,13 @@ def dial_svg():
             C + r0 * math.sin(a), C - r0 * math.cos(a), C + r1 * math.sin(a), C - r1 * math.cos(a), CREAM, 7 if big else 5))
     defs = ('<radialGradient id="bg" cx=".5" cy=".4" r=".75"><stop offset="0" stop-color="#312b3c"/>'
             '<stop offset="1" stop-color="#121016"/></radialGradient>')
-    return svg450('<rect width="450" height="450" fill="url(#bg)"/>' + "".join(marks), defs)
+    return svg450(('<rect width="450" height="450" fill="url(#bg)"/>' if back else "") + "".join(marks), defs)
+
+
+def dial_light_svg():
+    """The light on the dial of a dark system colour: white, for the face to tint."""
+    return svg450('<rect width="450" height="450" fill="url(#bg)"/>',
+                  '<radialGradient id="bg" cx=".5" cy=".4" r=".75"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#8c8c8c"/></radialGradient>')
 
 
 def ambient_back_svg():
@@ -204,8 +219,9 @@ def time_row(y, h, size, colour):
             '<Font family="SYNC_TO_DEVICE" size="%d" weight="BOLD" color="%s" /></TimeText></DigitalClock>' % (y, h, h, size, colour))
 
 
-def img(res, x=0, y=0, w=450, h=450):
-    return '<PartImage x="%d" y="%d" width="%d" height="%d"><Image resource="%s" /></PartImage>' % (x, y, w, h, res)
+def img(res, x=0, y=0, w=450, h=450, tint=None):
+    return ('<PartImage x="%d" y="%d" width="%d" height="%d"%s><Image resource="%s" /></PartImage>'
+            % (x, y, w, h, ' tintColor="%s"' % tint if tint else "", res))
 
 
 def analog(hand, res, tint=None):
@@ -227,21 +243,34 @@ def by_colour(fn, indent=0):
     return "\n".join(out)
 
 
+NOTHING = '<Group name="none" x="0" y="0" width="1" height="1" />'
+
+
+def turned(scene):
+    """What a dark system colour draws over a scene of dark ink: the same scene in white on the colour. scene(white) is
+    the marks without their backdrop; writing them out for every colour instead would make the file many times longer."""
+    return by_colour(lambda i: bg(solid(darkened(COLOURS[i], WHITE))) + scene(True).replace("\n", "") if is_dark(COLOURS[i]) else NOTHING)
+
+
 def hands_awake():
     def option(i):
+        if is_dark(COLOURS[i]):
+            dial = solid(darkened(COLOURS[i], CREAM))
+            back, arm, eye = img("hands_light", tint=dial) + img("hands_marks"), solid(tint(COLOURS[i])), dial
+        else:
+            back, arm, eye = img("hands_dial"), solid(lightened(COLOURS[i], "#312b3c")), solid(CREAM)
         return (
             '%s'
             '<PartDraw x="%d" y="%d" width="30" height="30">'
             '<Ellipse x="0" y="0" width="30" height="30"><Fill color="%s" /><Stroke color="%s" thickness="3" cap="ROUND" /></Ellipse>'
-            '<Ellipse x="10" y="10" width="10" height="10"><Fill color="#fff4efe6" /></Ellipse></PartDraw>'
-            % (analog("Hour", "hands_hour_arm", argb(i)) + analog("Hour", "hands_hour")
-               + analog("Minute", "hands_min_arm", argb(i)) + analog("Minute", "hands_min"),
-               C - 15, C - 15, argb(i), "#ff241c2c"))
+            '<Ellipse x="10" y="10" width="10" height="10"><Fill color="%s" /></Ellipse></PartDraw>'
+            % (back + analog("Hour", "hands_hour_arm", arm) + analog("Hour", "hands_hour")
+               + analog("Minute", "hands_min_arm", arm) + analog("Minute", "hands_min"),
+               C - 15, C - 15, arm, "#ff241c2c", eye))
     seconds = ('<AnalogClock x="0" y="0" width="450" height="450">'
                '<SecondHand resource="hands_second" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
                '</AnalogClock>')
     return "\n".join([
-        img("hands_dial"),
         by_colour(option, 20),
         seconds,
         LAUNCH,
@@ -260,16 +289,20 @@ def hands_ambient():
 
 
 def big_awake():
-    return "\n".join([
-        '<PartText x="100" y="112" width="250" height="40"><Text align="CENTER">'
-        '<Font family="SYNC_TO_DEVICE" size="30" weight="BOLD" color="#ffb9b1a8">'
-        '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>',
-        by_colour(lambda i: time_row(160, 130, 102, argb(i))),
-        '<PartText x="100" y="300" width="250" height="36"><Text align="CENTER">'
-        '<Font family="SYNC_TO_DEVICE" size="26" weight="BOLD" color="#ffb9b1a8">'
-        '<Template>%d steps<Parameter expression="[STEP_COUNT]" /></Template></Font></Text></PartText>',
-        LAUNCH,
-    ])
+    def option(i):
+        c = COLOURS[i]
+        dark = is_dark(c)
+        back, ink, label = (darkened(c, WHITE), WHITE, WHITE) if dark else (BLACK, lightened(c, BLACK), "#b9b1a8")
+        return "".join([
+            bg(solid(back)) if dark else "",
+            '<PartText x="100" y="112" width="250" height="40"><Text align="CENTER">'
+            '<Font family="SYNC_TO_DEVICE" size="30" weight="BOLD" color="%s">' % solid(label),
+            '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>',
+            time_row(160, 130, 102, solid(ink)),
+            '<PartText x="100" y="300" width="250" height="36"><Text align="CENTER">'
+            '<Font family="SYNC_TO_DEVICE" size="26" weight="BOLD" color="%s">' % solid(label),
+            '<Template>%d steps<Parameter expression="[STEP_COUNT]" /></Template></Font></Text></PartText>'])
+    return "\n".join([by_colour(option), LAUNCH])
 
 
 def big_ambient():
@@ -288,12 +321,17 @@ def big_ambient():
 NIGHT_K = 0.72
 
 
+def night_ink(c):
+    """The colour turned down for the bedside, a pale tint of a dark one. The face stays black whatever the colour: it is the one that must not light the room."""
+    return solid(lightened(dim(mix(c, WHITE, 60) if is_dark(c) else c, NIGHT_K), BLACK))
+
+
 def night_awake():
     return "\n".join([
         img("night_moon"),
-        by_colour(lambda i: time_row(150, 120, 88, argb(i, NIGHT_K))),
+        by_colour(lambda i: time_row(150, 120, 88, night_ink(COLOURS[i]))),
         '<PartText x="100" y="274" width="250" height="40"><Text align="CENTER">'
-        '<Font family="SYNC_TO_DEVICE" size="28" color="#ff6f685f">'
+        '<Font family="SYNC_TO_DEVICE" size="28" color="%s">' % solid(lightened("#6f685f", BLACK)) +
         '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>',
         LAUNCH,
     ])
@@ -340,7 +378,7 @@ def glyph_cols(name):
     return len(GLYPHS[name][0]) + 1  # one column of space after the glyph
 
 
-def glyph_svg(name, hollow):
+def glyph_svg(name, hollow, fill="#17120b"):
     rows = GLYPHS[name]
     w, h = glyph_cols(name) * U, 8 * U
     out = []
@@ -353,7 +391,7 @@ def glyph_svg(name, hollow):
                     out.append('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="%.2f" fill="none" stroke="#8a8a8a" stroke-width="2.6"/>'
                                % (x + 1.3, y + 1.3, sz - 2.6, sz - 2.6, .14 * U))
                 else:
-                    out.append('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="%.2f" fill="#17120b"/>' % (x, y, sz, sz, .16 * U))
+                    out.append('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="%.2f" fill="%s"/>' % (x, y, sz, sz, .16 * U, fill))
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d">%s</svg>' % (w, h, w, h, "".join(out))
 
 
@@ -365,28 +403,27 @@ def save_svg_raw(svg, name):
         run("magick", png, "-define", "webp:lossless=true", "-define", "webp:method=6", os.path.join(DRAW, name + ".webp"))
 
 
-def word_svg(word, hollow):
+def word_svg(word, hollow, fill="#17120b"):
     """Two or more glyphs side by side as one picture."""
     out, x = [], 0
     for ch in word:
-        g = glyph_svg("ch_" + ch, hollow)
+        g = glyph_svg("ch_" + ch, hollow, fill)
         out.append('<g transform="translate(%d 0)">%s</g>' % (x, re.sub(r"</?svg[^>]*>", "", g)))
         x += glyph_cols("ch_" + ch) * U
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d">%s</svg>' % (x, 8 * U, x, 8 * U, "".join(out))
 
 
 def block_fonts():
-    for fam, hollow in (("blk", False), ("blkl", True)):
-        save_svg_raw(word_svg("pm", hollow), fam + "_pm")
-        save_svg_raw(word_svg("am", hollow), fam + "_am")
-    for name in GLYPHS:
-        save_svg_raw(glyph_svg(name, False), "blk_" + name)
-        save_svg_raw(glyph_svg(name, True), "blkl_" + name)
+    for fam, hollow, fill in (("blk", False, "#17120b"), ("blkw", False, WHITE), ("blkl", True, None)):
+        save_svg_raw(word_svg("pm", hollow, fill), fam + "_pm")
+        save_svg_raw(word_svg("am", hollow, fill), fam + "_am")
+        for name in GLYPHS:
+            save_svg_raw(glyph_svg(name, hollow, fill), fam + "_" + name)
 
 
 def font_xml():
     out = []
-    for fam in ("blk", "blkl"):
+    for fam in ("blk", "blkw", "blkl"):
         out.append('<BitmapFont name="%s">' % fam)
         for ch, g in FONT_CHARS.items():
             out.append('    <Character name="%s" resource="%s_%s" width="%d" height="%d" />' % (ch, fam, g, glyph_cols(g) * BASE_U, 8 * BASE_U))
@@ -419,6 +456,16 @@ def clock(fmt, x, y, w, h, size, fam, align="CENTER", hour="12"):
 BLOCK_INK = "#ff17120b"
 
 
+def block_ink(white):
+    """Ink, faint ink and the digits of the faces that lie on the system colour."""
+    return (solid(WHITE), "#55ffffff", "blkw") if white else (BLOCK_INK, "#5517120b", "blk")
+
+
+def on_colour(scene):
+    """A face of marks on the system colour: in ink, and in white where the colour is dark."""
+    return "\n".join([by_colour(lambda i: bg(argb(i))), scene(False), turned(scene), LAUNCH])
+
+
 def date(x, y, w, h, size, colour, align):
     """Day/month in the system font: TimeText takes no date tokens."""
     return ('<PartText x="%d" y="%d" width="%d" height="%d"><Text align="%s"><Font family="SYNC_TO_DEVICE" size="%d" weight="BOLD" color="%s">'
@@ -438,18 +485,19 @@ def bg(colour):
 
 
 def amber_awake():
-    parts = [by_colour(lambda i: bg(argb(i))),
-             date(104, 92, 200, 34, 28, BLOCK_INK, "START"),
-             clock("h:mm:ss", 0, 150, 450, 76, 76, "blk"),
-             ampm(310, 98, "blk")]
-    for r in range(6):
-        for c in range(10):
-            k = r * 10 + c
-            x, y = 104 + c * 24, 266 + r * 20
-            parts.append(rect(x + 5.5, y + 5.5, 3, 3, BLOCK_INK))
-            parts.append(fade(x, y, 14, 14, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 14, 14, BLOCK_INK, 2)))
-    parts.append(LAUNCH)
-    return "\n".join(parts)
+    def scene(white):
+        ink, _, font = block_ink(white)
+        parts = [date(104, 92, 200, 34, 28, ink, "START"),
+                 clock("h:mm:ss", 0, 150, 450, 76, 76, font),
+                 ampm(310, 98, font)]
+        for r in range(6):
+            for c in range(10):
+                k = r * 10 + c
+                x, y = 104 + c * 24, 266 + r * 20
+                parts.append(rect(x + 5.5, y + 5.5, 3, 3, ink))
+                parts.append(fade(x, y, 14, 14, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 14, 14, ink, 2)))
+        return "\n".join(parts)
+    return on_colour(scene)
 
 
 def amber_ambient():
@@ -457,17 +505,18 @@ def amber_ambient():
 
 
 def blocks_awake():
-    parts = [by_colour(lambda i: bg(argb(i))),
-             date(0, 52, 450, 34, 26, BLOCK_INK, "CENTER"),
-             clock("hh", 0, 92, 450, 120, 120, "blk", hour="24"),
-             # the watch has no "mm:ss" format, so the row is three pieces edge to edge
-             clock("mm", 108, 228, 108, 72, 72, "blk"), img("blk_colon", 216, 228, 18, 72), clock("ss", 234, 228, 108, 72, 72, "blk")]
-    for k in range(10):
-        x = 78 + k * 30
-        parts.append(rect(x + 9, 348, 6, 6, BLOCK_INK))
-        parts.append(fade(x, 340, 24, 22, "clamp(([BATTERY_PERCENT] - %d) * 255, 0, 255)" % (k * 10), rect(0, 0, 24, 22, BLOCK_INK, 3)))
-    parts.append(LAUNCH)
-    return "\n".join(parts)
+    def scene(white):
+        ink, _, font = block_ink(white)
+        parts = [date(0, 52, 450, 34, 26, ink, "CENTER"),
+                 clock("hh", 0, 92, 450, 120, 120, font, hour="24"),
+                 # the watch has no "mm:ss" format, so the row is three pieces edge to edge
+                 clock("mm", 108, 228, 108, 72, 72, font), img(font + "_colon", 216, 228, 18, 72), clock("ss", 234, 228, 108, 72, 72, font)]
+        for k in range(10):
+            x = 78 + k * 30
+            parts.append(rect(x + 9, 348, 6, 6, ink))
+            parts.append(fade(x, 340, 24, 22, "clamp(([BATTERY_PERCENT] - %d) * 255, 0, 255)" % (k * 10), rect(0, 0, 24, 22, ink, 3)))
+        return "\n".join(parts)
+    return on_colour(scene)
 
 
 def blocks_ambient():
@@ -475,22 +524,24 @@ def blocks_ambient():
 
 
 def rows_awake():
-    parts = [by_colour(lambda i: bg(argb(i)))]
-    for r in range(6):
-        y = 76 + r * 44
-        for c in range(2):
-            k = r * 2 + c
-            x = 76 + c * 46
-            parts.append(rect(x + 1.5, y + 1.5, 31, 31, None, 9, "#5517120b", 3))
-            parts.append(fade(x, y, 34, 34, "clamp(([HOUR_1_12] - %d) * 255, 0, 255)" % k, rect(0, 0, 34, 34, BLOCK_INK, 10)))
-        for c in range(10):
-            k = r * 10 + c
-            x = 206 + c * 15
-            parts.append(rect(x, y + 14, 4, 6, "#5517120b"))
-            parts.append(fade(x, y + 2, 4, 30, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 4, 30, BLOCK_INK, 2)))
-    parts.append(clock("h:mm:ss", 0, 352, 450, 28, 28, "blk"))
-    parts.append(LAUNCH)
-    return "\n".join(parts)
+    def scene(white):
+        ink, faint, font = block_ink(white)
+        parts = []
+        for r in range(6):
+            y = 76 + r * 44
+            for c in range(2):
+                k = r * 2 + c
+                x = 76 + c * 46
+                parts.append(rect(x + 1.5, y + 1.5, 31, 31, None, 9, faint, 3))
+                parts.append(fade(x, y, 34, 34, "clamp(([HOUR_1_12] - %d) * 255, 0, 255)" % k, rect(0, 0, 34, 34, ink, 10)))
+            for c in range(10):
+                k = r * 10 + c
+                x = 206 + c * 15
+                parts.append(rect(x, y + 14, 4, 6, faint))
+                parts.append(fade(x, y + 2, 4, 30, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 4, 30, ink, 2)))
+        parts.append(clock("h:mm:ss", 0, 352, 450, 28, 28, font))
+        return "\n".join(parts)
+    return on_colour(scene)
 
 
 def rows_ambient():
@@ -498,8 +549,17 @@ def rows_ambient():
 
 
 def mond_awake():
+    def block(box, c):
+        # a colour that is nearly the paper's own white gets an edge
+        return rect(*box, solid(c)) if contrast(c, WHITE) > 1.2 else rect(*box, solid(c), 0, "#55000000", 2)
+
+    def strip(i):
+        c = COLOURS[i]
+        back, ink = (darkened(c, WHITE), WHITE) if is_dark(c) else (BLACK, lightened(c, BLACK))
+        return rect(72, 342, 306, 42, solid(back)) + time_row(342, 42, 34, solid(ink)).replace(
+            'x="0" y="342" width="450"', 'x="84" y="342" width="180"').replace('align="CENTER" x="0" y="0" width="450"', 'align="START" x="0" y="0" width="180"')
     parts = [bg("#ffffffff"),
-             by_colour(lambda i: "".join(rect(*box, argb(i)) for box in (
+             by_colour(lambda i: "".join(block(box, COLOURS[i]) for box in (
                  (72, 60, 306, 118), (72, 188, 136, 30), (216, 188, 162, 30), (72, 226, 136, 40))))]
     for i in range(12):
         x = 218 + i * 12
@@ -511,10 +571,7 @@ def mond_awake():
             x, y = 220 + c * 13, 282 + r * 11
             parts.append(rect(x + 2, y + 2, 2.5, 2.5, "#55000000"))
             parts.append(fade(x, y, 7, 7, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 7, 7, "#ff000000", 1)))
-    # black, so that every system colour reads on it
-    parts.append(rect(72, 342, 306, 42, "#ff000000"))
-    parts.append(by_colour(lambda i: time_row(342, 42, 34, argb(i)).replace('x="0" y="342" width="450"', 'x="84" y="342" width="180"').replace(
-        'align="CENTER" x="0" y="0" width="450"', 'align="START" x="0" y="0" width="180"')))
+    parts.append(by_colour(strip))
     parts.append(date(286, 342, 80, 42, 24, "#ffffffff", "START"))
     parts.append(LAUNCH)
     return "\n".join(parts).replace('"#ff17120b"', '"#ff000000"')
@@ -612,6 +669,15 @@ def bowl_pixel(x, y):
     return (grey * alpha * (1 - shine) + shine) / (alpha + (1 - alpha) * shine), alpha + (1 - alpha) * shine
 
 
+def deep_pixel(x, y):
+    """The same bowl for a dark system colour, which shows in full: only the light and the shade on it."""
+    v, t, away = bowl_light(x, y)
+    shade = 1.0 - (.4 + .6 * v ** 1.1)
+    shine = .16 * math.exp(-((t - .655) / .032) ** 2) * away ** 3 + .14 * smooth(.95, 1.0, t) * away ** 2
+    total = shade + (1 - shade) * shine
+    return (shine / total if total else 0.0), total
+
+
 def edge_alpha(x, y, length):
     """The soft shadow either side of an edge of the wedge pointing at 12, gone before the edge ends."""
     dx, up = x - C, C - y
@@ -648,6 +714,7 @@ def amb_svg(body):
 
 def grad_assets():
     save_pixels(bowl_pixel, "grad_bowl", 450)
+    save_pixels(deep_pixel, "grad_bowl_deep", 450)
     save_pixels(lambda x, y: (0.0, edge_alpha(x, y, FLOOR_R)), "grad_edge", 450)
     save_pixels(lambda x, y: shade_pixel(x, y, 1), "grad_shade_on", PX)
     save_pixels(lambda x, y: shade_pixel(x, y, -1), "grad_shade_back", PX)
@@ -672,12 +739,17 @@ def sector_arc(r, thick, colour):
 
 def gradient_awake():
     def wedge(i):
-        dark, deep = argb(i, WEDGE_K), argb(i, SHADE_K)
+        pale = solid(tint(COLOURS[i]))
+        dark, deep, hub = (pale, pale, pale) if is_dark(COLOURS[i]) else (argb(i, WEDGE_K), argb(i, SHADE_K), argb(i, .06))
         return ('<Condition><Expressions><Expression name="before"><![CDATA[%s > 180]]></Expression></Expressions>'
                 '<Compare expression="before">%s</Compare><Default>%s</Default></Condition>'
                 % (AHEAD, turning("grad_shade_on", MINUTE_A, deep), turning("grad_shade_back", MINUTE_A, deep))
-                + sector_arc(FLOOR_R / 2, FLOOR_R, dark) + disc(8, argb(i, .06)))
-    return "\n".join([by_colour(lambda i: bg(argb(i))), img("grad_bowl"), turning("grad_edge", HOUR_A), by_colour(wedge), LAUNCH])
+                + sector_arc(FLOOR_R / 2, FLOOR_R, dark) + disc(8, hub))
+
+    def bowl(i):
+        c = COLOURS[i]
+        return bg(solid(darkened(c, tint(c)))) + img("grad_bowl_deep") if is_dark(c) else bg(argb(i)) + img("grad_bowl")
+    return "\n".join([by_colour(bowl), turning("grad_edge", HOUR_A), by_colour(wedge), LAUNCH])
 
 
 def gradient_ambient():
@@ -705,12 +777,16 @@ def disc(r, colour):
 def orbit_awake():
     def option(i):
         c = COLOURS[i]
-        bright, mid, dark = "#ff" + c[1:], "#ff" + dim(c, .42)[1:], "#ff" + dim(c, .22)[1:]
+        if is_dark(c):
+            dial = darkened(c, WHITE)
+            bright, mid, dark, hole, hub = (solid(v) for v in (WHITE, darkened(mix(dial, WHITE, 12), WHITE), dim(dial, .7), dim(dial, .3), WHITE))
+        else:
+            bright, mid, dark, hole, hub = (solid(v) for v in (c, darkened(dim(c, .42), c), dim(c, .22), BLACK, dim(c, .22)))
         return "".join([
-            disc(225, dark), disc(204, dark), disc(146, mid), disc(90, "#ff000000"),
+            disc(225, dark), disc(204, dark), disc(146, mid), disc(90, hole),
             arc(MIN_R, TRACK_W - 16, bright, "clamp([MINUTE] * 6, 2, 360)"),
             arc(HOUR_R, TRACK_W - 16, bright, "clamp((([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5, 2, 360)"),
-            disc(8, dark)])
+            disc(8, hub)])
     return "\n".join([bg("#ff000000"), by_colour(option, 0), LAUNCH])
 
 
@@ -774,20 +850,25 @@ def sign_box():
 def sign_svg(i):
     """A chunky moulded board in system colour i with a dark panel, on which every system colour reads, lit from above."""
     c = COLOURS[i]
+    if is_dark(c):      # the panel is the colour too, so a pale line parts it from the frame
+        top = bottom = sign_panel(c)
+        edge, line = dim(top, .8), mix(c, WHITE, 45)
+    else:
+        edge, top, bottom, line = "#1f1626", "#2f2338", sign_panel(c), dim(c, .7)
     gx, gy, gw, gh, ox, oy = sign_box()
     w, h, deep = SIGN_W, SIGN_H - 7, 7
     defs = ('<linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#%s"/><stop offset=".55" stop-color="%s"/>'
             '<stop offset="1" stop-color="%s"/></linearGradient>'
-            '<linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1626"/><stop offset=".2" stop-color="#2f2338"/>'
-            '<stop offset="1" stop-color="#3a2b42"/></linearGradient>'
+            '<linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="%s"/><stop offset=".2" stop-color="%s"/>'
+            '<stop offset="1" stop-color="%s"/></linearGradient>'
             '<filter id="soft" x="-20%%" y="-30%%" width="140%%" height="170%%"><feGaussianBlur stdDeviation="5"/></filter>'
-            % (lit(i)[3:], c, dim(c, .9)))
+            % (lit(c)[3:], c, dim(c, .9), edge, top, bottom))
     body = ('<g transform="translate(%d %d)">' % (ox, oy)
             + '<rect x="8" y="12" width="%d" height="%d" rx="30" fill="#4a2038" opacity=".3" filter="url(#soft)"/>' % (w - 16, h)
             + '<rect x="0" y="%d" width="%d" height="%d" rx="30" fill="%s"/>' % (deep, w, h, dim(c, .68))
             + '<rect x="0" y="0" width="%d" height="%d" rx="30" fill="url(#face)"/>' % (w, h)
             + '<path d="M 30 5.5 H %d" stroke="#fff" stroke-opacity=".5" stroke-width="3" stroke-linecap="round" fill="none"/>' % (w - 30)
-            + '<rect x="12" y="12" width="%d" height="%d" rx="20" fill="%s"/>' % (w - 24, h - 23, dim(c, .7))
+            + '<rect x="12" y="12" width="%d" height="%d" rx="20" fill="%s"/>' % (w - 24, h - 23, line)
             + '<rect x="13.5" y="13.5" width="%d" height="%d" rx="18.5" fill="url(#panel)"/>' % (w - 27, h - 26)
             + "</g>")
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><defs>%s</defs>%s</svg>' % (gw, gh, defs, body)
@@ -797,7 +878,7 @@ def friend_assets():
     gx, gy, gw, gh, ox, oy = sign_box()
     for i in COLOURS:
         save_svg(sign_svg(i), "friend_sign_%d" % i, size=(gw, gh))
-        run("magick", os.path.join(DRAW, "font_colon_%d.webp" % i), "-gravity", "center", "-crop", "%dx+0+0" % COLON_W, "+repage",
+        run("magick", os.path.join(DRAW, "sign_c_%d.webp" % i), "-gravity", "center", "-crop", "%dx+0+0" % COLON_W, "+repage",
             "-define", "webp:lossless=true", "-define", "webp:method=6", os.path.join(DRAW, "sign_colon_%d.webp" % i))
     save_svg(svg450('<ellipse cx="%d" cy="412" rx="96" ry="9" fill="#5a2a3a" opacity=".26" filter="url(#b)"/>' % C,
                     '<filter id="b" x="-30%" y="-100%" width="160%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>'), "friend_shadow")
@@ -883,10 +964,10 @@ def seconds_ring():
                 '<Stroke color="%s" thickness="%d" cap="ROUND" /></Arc></PartDraw>' % (x, y, C, C, 2 * r, 2 * r, start, end, colour, thick))
 
     def option(i):
-        out = []
+        out, c = [], on_dial(COLOURS[i])
         for start, end in ((RUN_OFF, "360"), ("0", NOW_S + " * 6")):
             out += [stroke(2, 4, RING_R, RING_W + 4, "#18000000", start, end), stroke(2, 4, RING_R, RING_W, "#38000000", start, end),
-                    stroke(0, 0, RING_R, RING_W, argb(i), start, end), stroke(0, 0, RING_R - 2, 4, "#cc" + lit(i)[3:], start, end)]
+                    stroke(0, 0, RING_R, RING_W, solid(c), start, end), stroke(0, 0, RING_R - 2, 4, "#cc" + lit(c)[3:], start, end)]
         return "".join(out)
     track = ('<PartDraw x="0" y="0" width="450" height="450"><Ellipse x="%d" y="%d" width="%d" height="%d"><Stroke color="#0f1e1b19" thickness="%d" /></Ellipse></PartDraw>'
              % (C - RING_R, C - RING_R, 2 * RING_R, 2 * RING_R, RING_W))
@@ -900,13 +981,13 @@ def numbers_awake():
 def dial_second():
     """The second hand, and the dot it turns on."""
     def option(i):
-        return (analog("Second", "second", argb(i)).replace(" /></AnalogClock>", '><Tick duration="0.18" strength="1.0" /></SecondHand></AnalogClock>')
-                + img("rivet") + disc(6, argb(i)))
+        return (analog("Second", "second", solid(on_dial(COLOURS[i]))).replace(" /></AnalogClock>", '><Tick duration="0.18" strength="1.0" /></SecondHand></AnalogClock>')
+                + img("rivet") + disc(6, solid(on_dial(COLOURS[i]))))
     return by_colour(option)
 
 
 def puffy_fonts(xml):
-    """The app's moulded digits once per colour, and again for the Friend's sign with a narrow colon."""
+    """The app's moulded digits once per colour, and again in the colours of the Friend's sign, with a narrow colon."""
     cells = re.search(r'<BitmapFont name="puffy_0">(.*?)</BitmapFont>', xml, re.S).group(1)
     digits = re.findall(r'<Character name="[^"]*" resource="\w+" width="\d+" height="\d+" />', cells)
     out = []
@@ -916,7 +997,7 @@ def puffy_fonts(xml):
         out += ["    " + d for d in own]
         out.append("</BitmapFont>")
         out.append('<BitmapFont name="sign_%d">' % i)
-        out += ["    " + re.sub(r'resource="font_colon_(\d+)" width="\d+"', r'resource="sign_colon_\1" width="%d"' % COLON_W, d) for d in own]
+        out += ["    " + re.sub(r'resource="font_colon_(\d+)" width="\d+"', r'resource="sign_colon_\1" width="%d"' % COLON_W, d).replace('"font_', '"sign_') for d in own]
         out.append("</BitmapFont>")
     return "\n".join(out)
 
@@ -943,6 +1024,8 @@ def main():
     os.makedirs(DRAW, exist_ok=True)
     # Hands: dial, an hour and a minute hand each over a sleeve to tint, a sweep second hand, ambient outlines
     save_svg(dial_svg(), "hands_dial")
+    save_svg(dial_svg(back=False), "hands_marks")
+    save_svg(dial_light_svg(), "hands_light")
     save_svg(second_svg(), "hands_second")
     for name, tip, scale, arm, cuff in (("hour", 150, 1.2, 17, 36), ("min", 192, 1.0, 13, 30)):
         save_svg(sleeve_svg(tip, scale, arm), "hands_%s_arm" % name)

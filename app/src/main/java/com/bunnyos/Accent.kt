@@ -174,7 +174,8 @@ object Accent {
             shade = fromHsl(h, s * 0.9f, l - 0.13f),
             pressed = fromHsl(h, s * 0.9f, l - 0.19f),
             soft = fromHsl(h, max(s, 0.5f), 0.88f),
-            glint = fromHsl(h, max(s, 0.5f), 0.80f),
+            // a grey has no hue to wash with, and a glint is never darker than a near-white base
+            glint = fromHsl(h, if (s == 0f) 0f else max(s, 0.5f), if (l > 0.9f) l else 0.80f),
         )
     }
 

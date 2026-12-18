@@ -7,6 +7,7 @@ import android.util.Log
 import com.bunnyos.Accent
 import com.bunnyos.faces.FaceChoice
 import com.bunnyos.faces.FaceColours
+import com.bunnyos.faces.FaceContrast
 import com.bunnyos.faces.WornFace
 import java.io.File
 import java.io.FileOutputStream
@@ -73,17 +74,18 @@ object WatchFaceAssets {
         val pad = r * 0.13f
         val cellH = ceil(r * ClockDial.DIGIT_H + 2f * pad).toInt()
         val metrics = StringBuilder()
-        // every digit has the same width, so the time does not move as the seconds count; one set for each system colour
-        for ((colour, argb) in FaceColours.all) {
-            Accent.paint(argb)
+        // every digit has the same width, so the time does not move as the seconds count; one set for each system colour,
+        // as it reads on the cream dial, and one as it reads on the Friend's sign
+        for ((colour, argb) in FaceColours.all) for (set in listOf("font", "sign")) {
+            Accent.paint(if (set == "font") FaceContrast.onDial(argb) else FaceContrast.signInk(argb))
             for (ch in "0123456789:") {
                 val w = if (ch == ':') Glyphs.COLON_W + (2f * Glyphs.COLON_GAP - 1f) * gap else Glyphs.TAB_W + gap
                 val cellW = (w * k).roundToInt()
                 val bmp = Bitmap.createBitmap(cellW, cellH, Bitmap.Config.ARGB_8888)
                 dial.drawPuffyText(Canvas(bmp), s / NUMBERS_S, ch.toString(), cellW / 2f, cellH / 2f, NUMBERS_S, 1f, orange = true, vertical = true)
-                val name = "font_${if (ch == ':') "colon" else ch}_$colour"
+                val name = "${set}_${if (ch != ':') ch else if (set == "font") "colon" else "c"}_$colour"
                 FileOutputStream(File(dir, "$name.webp")).use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, it) }
-                metrics.append("$ch $name $cellW $cellH\n")
+                if (set == "font") metrics.append("$ch $name $cellW $cellH\n")
                 bmp.recycle()
             }
         }

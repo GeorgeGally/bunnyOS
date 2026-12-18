@@ -57,20 +57,22 @@ class WornFaceTest {
         val faces = FaceChoice.entries - listOf(FaceChoice.FRIEND, FaceChoice.HANDS, FaceChoice.GRADIENT, FaceChoice.ORBIT, FaceChoice.DIAL)
         // one TimeText is one line, one size and one colour
         for (face in faces) {
-            val times = FaceFile.read(xml.byteInputStream(), face.mode, 8).scene.all().filter { it.tag == "TimeText" }.toList()
+            // on a dark colour the Amber, Blocks and Rows scenes are drawn over in white: the last time is the one seen
+            val drawn = FaceFile.read(xml.byteInputStream(), face.mode, 8).scene.all().filter { it.tag == "DigitalClock" }.toList()
+            val rows = drawn.takeLast(if (face == FaceChoice.BLOCKS) 3 else 1)
+            val times = rows.map { it.child("TimeText")!! }
             assertEquals(face.mode, if (face == FaceChoice.BLOCKS) listOf("hh", "mm", "ss") else listOf("h:mm:ss"), times.map { it["format"] })
             val ink = times.last().children.single()
             if (face == FaceChoice.BLOCKS) {
-                val rows = FaceFile.read(xml.byteInputStream(), face.mode, 8).scene.all().filter { it.tag == "DigitalClock" }.toList()
                 assertEquals("seconds beside the minutes", rows[1]["y"] to rows[1]["height"], rows[2]["y"] to rows[2]["height"])
                 assertEquals(times[1].children.single()["size"], ink["size"])
             }
             when (face) {
-                FaceChoice.BIG, FaceChoice.MONDRIAN -> assertEquals(face.mode, "#ff8e5be8", ink["color"])
+                FaceChoice.BIG, FaceChoice.MONDRIAN -> assertEquals("white on Violet", "#ffffffff", ink["color"])
                 FaceChoice.NUMBERS -> assertEquals(face.mode, "puffy_8", ink["family"])
-                FaceChoice.NIGHT -> assertEquals("the system colour, dimmed", "#ff6642a7", ink["color"])
-                // the whole face is the system colour, so its digits are dark
-                else -> assertEquals(face.mode, setOf("blk"), times.map { it.children.single()["family"] }.toSet())
+                FaceChoice.NIGHT -> assertTrue("a pale tint of the system colour", FaceContrast.contrast(ink.color(), 0xFF000000.toInt()) >= FaceContrast.MIN)
+                // the whole face is the system colour, a dark one, so its digits are white
+                else -> assertEquals(face.mode, setOf("blkw"), times.map { it.children.single()["family"] }.toSet())
             }
         }
         val ambient = xml.substringAfter("<Group name=\"ambient\"").substringBefore("<ComplicationSlot")
@@ -113,6 +115,8 @@ class WornFaceTest {
         assertEquals(1.0, of("([HOUR_0_23] * 60 + [MINUTE]) >= 1290 || [MINUTE] < 3"), 0.0)
         assertEquals(0.0, of("10 - 4 - 6"), 0.0)
     }
+
+    private fun FaceNode.color() = this["color"].removePrefix("#").toLong(16).toInt()
 
     private companion object {
         val DRAWN = setOf(
