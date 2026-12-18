@@ -83,7 +83,6 @@ class ActionRouterTest {
     @Test fun opensWeather() = assertEquals(LocalEffect.OpenPage("weather"), effect("open the weather"))
     @Test fun weatherQuestion() = assertEquals(LocalEffect.OpenPage("weather"), effect("what is the weather like"))
     @Test fun showsCompass() = assertEquals(LocalEffect.OpenPage("compass"), effect("show me the compass"))
-    @Test fun playsMusic() = assertEquals(LocalEffect.OpenPage("music"), effect("play some music please"))
     @Test fun wantsAGame() = assertEquals(LocalEffect.OpenPage("games"), effect("i want to play a game"))
     @Test fun opensOneGame() = assertEquals(LocalEffect.OpenGame(GamesWorld.SKI), effect("let's play ski"))
     @Test fun opensMazeByPage() = assertEquals(LocalEffect.OpenGame(GamesWorld.MAZE), effect("go to the maze game"))
@@ -102,7 +101,7 @@ class ActionRouterTest {
     @Test fun stepsPhrases() = opens("steps", "how many steps", "how many steps have I taken", "how many steps today", "show my steps")
     @Test fun heartPhrases() = opens("heart", "show my heart rate", "what is my heart rate", "check my pulse", "open the heart")
     @Test fun colourPhrases() = opens("colour", "change my colour", "change my color", "pick a colour", "can you change the colour")
-    @Test fun musicPhrases() = opens("music", "play music", "play some music", "put on some music", "open the music", "I want to hear a song")
+    @Test fun musicPhrases() = opens("music", "open the music", "show me the music", "go to music", "music player")
     @Test fun gamesPhrases() = opens("games", "play a game", "open the games", "I want to play a game", "let's play a game", "something to play")
     @Test fun goHomePhrases() = opens("friend", "go home", "go back", "take me home", "back home", "go to the home screen", "home")
     @Test fun clockFacePhrases() {

@@ -112,6 +112,11 @@ internal object SpeechText {
     /** The words a phrase table is matched against: noise, softeners and the friend's name removed. */
     fun clean(raw: String): List<String> = clean(words(raw))
 
+    /** Like [clean], but a friend's name at the end stays: it may be the end of a song title. */
+    fun withNames(raw: String): List<String> =
+        removePhrases(words(raw).filterNot { it in DROP }).let { w -> if (w.firstOrNull() in WAKE) w.drop(1) else w }
+            .let { w -> if (w.size > 1 && w.first() in ADDRESS) w.drop(1) else w }
+
     fun clean(words: List<String>): List<String> {
         var kept = removePhrases(words.filterNot { it in DROP })
         val stripped = ArrayList(kept)

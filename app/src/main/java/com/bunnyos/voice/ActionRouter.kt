@@ -13,12 +13,15 @@ import kotlin.random.Random
  * different requests are left to the cloud rather than guessed.
  *
  * [friend] is the current Friend's animal enum name (BUNNY, CAT, ...) for its own flavour.
+ * [songs] are the titles on the watch, [musicOn] whether music is playing: then a plain "stop" means the music.
  * [now] and [random] are injectable for tests.
  */
 class ActionRouter(
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
     private val friend: () -> String = { "BUNNY" },
     private val random: Random = Random.Default,
+    private val songs: () -> List<String> = { emptyList() },
+    private val musicOn: () -> Boolean = { false },
 ) {
     private val last = HashMap<Any, Int>()
 
@@ -27,11 +30,14 @@ class ActionRouter(
         if (tokens.isEmpty()) return local(pick(RouterContent.DID_NOT_HEAR))
         if (SpeechText.tooLong(tokens)) return RouteResult.Cloud
         PhraseTable.intent(tokens)?.let { return answer(it) }
+        val titles = songs()
+        SongRequests.understand(text, tokens, titles)?.let { return it }
         PhraseTable.target(tokens)?.let { return local(open(it.label), it.effect) }
         cancelTimer(tokens)?.let { return it }
         timer(tokens)?.let { return it }
         alarm(tokens)?.let { return it }
         wardrobe(tokens)?.let { return it }
+        SongRequests.named(text, tokens, titles)?.let { return it }
         return RouteResult.Cloud
     }
 
@@ -49,7 +55,7 @@ class ActionRouter(
         Intent.HELLO -> local(flavour().hello)
         Intent.GOODBYE -> local(flavour().bye)
         Intent.GOOD_NIGHT -> local(pick(RouterContent.GOOD_NIGHT))
-        Intent.STOP -> local("", LocalEffect.StopSpeaking)
+        Intent.STOP -> if (musicOn()) local("Okay, music off!", LocalEffect.Music(MusicCommand.PAUSE)) else local("", LocalEffect.StopSpeaking)
         Intent.NAME -> local(nameReply())
         Intent.HOW_ARE_YOU -> local(pick(RouterContent.HOW_ARE_YOU))
         Intent.THANKS -> local(pick(RouterContent.THANKS))

@@ -39,6 +39,13 @@ class EffectMapTest {
         assertEquals(Destination("clock", clockFace = ClockScene.TIMER), to(LocalEffect.CancelTimer))
     }
 
+    @Test fun playingShowsTheMusicPageAndPausingStays() {
+        assertEquals(Destination("music"), to(LocalEffect.PlaySong(null)))
+        assertEquals(Destination("music"), to(LocalEffect.Music(MusicCommand.NEXT)))
+        assertEquals(Destination("music"), to(LocalEffect.Music(MusicCommand.RESUME)))
+        for (c in listOf(MusicCommand.PAUSE, MusicCommand.LOUDER, MusicCommand.QUIETER)) assertNull(to(LocalEffect.Music(c)))
+    }
+
     @Test fun dressingAndStoppingStayWhereTheyAre() {
         assertNull(to(LocalEffect.Dress(DressSlot.HAT, "CROWN")))
         assertNull(to(LocalEffect.StopSpeaking))

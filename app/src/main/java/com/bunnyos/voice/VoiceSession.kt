@@ -53,9 +53,11 @@ internal class VoiceSession(
     private val logTimings: Boolean = false,
     /** The last few lines said; the page passes one that outlives it. */
     private val conversation: Conversation = Conversation(),
+    /** True while she listens, thinks or speaks, false at rest: music keeps quiet in between. */
+    private val onBusy: (Boolean) -> Unit = {},
 ) {
     var state = VoiceState.IDLE
-        private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onState(value) }
+        private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onBusy(value != VoiceState.IDLE); onState(value) }
 
     /** Called with every state change, for the page to show. */
     var onState: (VoiceState) -> Unit = {}

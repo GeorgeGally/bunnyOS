@@ -24,6 +24,11 @@ internal object EffectMap {
         is LocalEffect.SetTimer -> Destination("clock", clockFace = ClockScene.TIMER)
         is LocalEffect.SetAlarm -> Destination("clock", clockFace = ClockScene.ALARMS)
         LocalEffect.CancelTimer -> Destination("clock", clockFace = ClockScene.TIMER)
+        is LocalEffect.PlaySong -> Destination("music")
+        is LocalEffect.Music -> when (effect.command) {
+            MusicCommand.RESUME, MusicCommand.NEXT, MusicCommand.PREVIOUS -> Destination("music")
+            MusicCommand.PAUSE, MusicCommand.LOUDER, MusicCommand.QUIETER -> null
+        }
         is LocalEffect.Dress, LocalEffect.StopSpeaking -> null
     }
 

@@ -9,12 +9,15 @@ import com.bunnyos.face.Chrono
 import com.bunnyos.face.ClockWorld
 import com.bunnyos.game.GamesWorld
 import com.bunnyos.location.CompassWorld
+import com.bunnyos.music.MusicWorld
 import com.bunnyos.pages.PageNav
 import com.bunnyos.voice.Destination
 import com.bunnyos.voice.DressSlot
 import com.bunnyos.voice.EffectMap
 import com.bunnyos.voice.LocalEffect
+import com.bunnyos.voice.MusicCommand
 import com.bunnyos.voice.toAlarm
+import com.bunnyos.volume.Volume
 import java.util.UUID
 
 /**
@@ -28,7 +31,24 @@ internal class FriendEffects(private val app: Context) {
         is LocalEffect.SetAlarm -> addAlarm(effect)
         is LocalEffect.Dress -> { dress(effect); null }
         LocalEffect.CancelTimer -> { Chrono.resetTimer(app); Chrono.dismiss(); null }
+        is LocalEffect.PlaySong -> MusicWorld.play(effect.title)
+        is LocalEffect.Music -> music(effect.command)
         is LocalEffect.OpenPage, is LocalEffect.OpenGame, LocalEffect.StopSpeaking -> null
+    }
+
+    private fun music(command: MusicCommand): String? = when (command) {
+        MusicCommand.PAUSE -> MusicWorld.pause()
+        MusicCommand.RESUME -> MusicWorld.resume()
+        MusicCommand.NEXT -> MusicWorld.skip(1)
+        MusicCommand.PREVIOUS -> MusicWorld.skip(-1)
+        MusicCommand.LOUDER -> volume(1, "That is as loud as I go!")
+        MusicCommand.QUIETER -> volume(-1, "That is as quiet as I go!")
+    }
+
+    private fun volume(dir: Int, atEnd: String): String? {
+        val before = Volume.level
+        Volume.step(dir)
+        return if (Volume.level == before) atEnd else null
     }
 
     fun arrive(effect: LocalEffect) {

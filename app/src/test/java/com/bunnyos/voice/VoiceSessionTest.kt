@@ -183,6 +183,16 @@ class VoiceSessionTest {
         assertEquals(VoiceState.SPEAKING, s.state)
     }
 
+    @Test fun musicIsHushedFromListeningUntilSheIsDone() {
+        val busy = mutableListOf<Boolean>()
+        route = { RouteResult.Local("Here is a song!", LocalEffect.PlaySong(null)) }
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { _, _, _ -> reply() }, onBusy = { busy += it })
+        s.listen(); assertEquals(true, busy.last())
+        mic.final("play a song"); assertEquals(VoiceState.SPEAKING, s.state); assertTrue(busy.all { it })
+        speaker.done(); assertEquals(false, busy.last())
+        s.listen(); s.cancel(); assertEquals(false, busy.last())
+    }
+
     @Test fun localRepliesNeverReachTheGatewayOrItsContext() {
         route = { RouteResult.Local("Timer set.", LocalEffect.SetTimer(60)) }
         val s = session()

@@ -45,13 +45,46 @@ class LocalSource : MusicSource {
     private var pendingSeek = 0L
     private var session: MediaSession? = null
     private var focus: AudioFocusRequest? = null
-    private var scanned = false
+    @Volatile private var scanned = false
     private var art: Pair<String, Bitmap>? = null
     private var scanToken = 0
     private var wake: PlaybackWakeLock? = null
     @Volatile private var path = AudioPath.SOFTWARE
 
     @Volatile override var state: MusicState = MusicState(); private set
+
+    /** The Friend is listening or speaking: the song waits, still the one that is on. */
+    private var hushed = false
+    /** Asked to play before the folder was read: this song, or any when blank. */
+    private var asked: String? = null
+    override val going get() = wantPlay || asked != null
+    /** The folder as it was when [entries] were read. */
+    @Volatile private var seenFolder = ""
+
+    /** The titles on the watch, for asking by name; [look] reads them. */
+    val titles: List<String> get() = entries.map { it.track.title }
+
+    override fun hush(on: Boolean) {
+        if (hushed == on) return
+        hushed = on
+        if (!wantPlay || !prepared) return
+        runCatching { if (on) player?.pause() else player?.start() }
+        publish()
+    }
+
+    /** Read the songs ahead of a request, only when the folder changed since the last time. */
+    fun look(context: Context) {
+        val app = context.applicationContext
+        this.context = app
+        rescan(app, onlyIfChanged = true)
+    }
+
+    /** Play the song called [title], or carry on with the last one when null. */
+    fun playTitle(title: String?) {
+        if (!scanned) { asked = title.orEmpty(); return }
+        val i = if (title.isNullOrEmpty()) -1 else entries.indexOfFirst { it.track.title == title }
+        if (i >= 0) playQueueItem(i) else resume()
+    }
 
     override fun start(context: Context) {
         val app = context.applicationContext
@@ -74,14 +107,16 @@ class LocalSource : MusicSource {
     override fun stop() = Unit
 
     /** Songs a parent sent arrived or went: look at the folder again. */
-    fun refresh() { context?.let { if (session != null) rescan(it) } }
+    fun refresh() { context?.let { rescan(it) } }
 
     /** Re-read the folder (the page calls this each time it opens, so freshly pushed files show up). */
-    private fun rescan(app: Context) {
+    private fun rescan(app: Context, onlyIfChanged: Boolean = false) {
         val token = ++scanToken
         Thread({
+            val now = folder(app).listFiles().orEmpty().sortedBy { it.name }.joinToString { "${it.name}:${it.length()}:${it.lastModified()}" }
+            if (onlyIfChanged && scanned && now == seenFolder) return@Thread
             val list = scan(app)
-            main.post { if (token == scanToken) adopt(list) }
+            main.post { if (token == scanToken) { seenFolder = now; adopt(list) } }
         }, "bunnyOS-my-music-scan").apply { isDaemon = true; start() }
     }
 
@@ -102,6 +137,7 @@ class LocalSource : MusicSource {
             } else 0L
             if (index < 0) { releasePlayer(); wantPlay = false }
         } else index = keep
+        asked?.let { asked = null; playTitle(it) }
         // a song waiting to resume shows its cover before it is played
         if (pendingSeek > 0 && !prepared) list.getOrNull(index)?.let { loadArt(it) }
         publish()
@@ -121,7 +157,7 @@ class LocalSource : MusicSource {
 
     // ------------------------------------------------------------------ transport
 
-    override fun pauseIfPlaying() { if (wantPlay) pause() }
+    override fun pauseIfPlaying() { asked = null; if (wantPlay) pause() }
 
     override fun playPause() {
         if (entries.isEmpty()) return
@@ -132,10 +168,11 @@ class LocalSource : MusicSource {
         if (!requestFocus()) return
         wantPlay = true
         val p = player
-        if (p != null && prepared) { p.start(); publish() } else load(index, pendingSeek)
+        if (p != null && prepared) { if (!hushed) p.start(); publish() } else load(index, pendingSeek)
     }
 
-    private fun pause() {
+    override fun pause() {
+        asked = null
         wantPlay = false
         if (prepared) runCatching { player?.pause() }
         saveResume()
@@ -180,7 +217,7 @@ class LocalSource : MusicSource {
                 if (player !== mp) return@setOnPreparedListener
                 prepared = true
                 if (seekTo > 0) mp.seekTo(seekTo.toInt())
-                if (wantPlay) mp.start()
+                if (wantPlay && !hushed) mp.start()
                 loadArt(e)
                 publish()
             }
@@ -278,7 +315,7 @@ class LocalSource : MusicSource {
                 status = SourceStatus.READY,
                 // before the first press the page shows its "Play" idle screen; once a song is chosen it shows the song
                 track = if (wantPlay || prepared || pendingSeek > 0 || started) track else null,
-                playing = wantPlay && prepared,
+                playing = wantPlay && prepared && !hushed,
                 positionMs = pos,
                 positionAt = now,
                 queue = queue,
@@ -301,7 +338,7 @@ class LocalSource : MusicSource {
             PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
                     PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO)
-                .setState(if (wantPlay && prepared) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, pos, if (wantPlay) 1f else 0f, now)
+                .setState(if (wantPlay && prepared && !hushed) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, pos, if (wantPlay && !hushed) 1f else 0f, now)
                 .build()
         )
     }

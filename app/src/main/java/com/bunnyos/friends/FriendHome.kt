@@ -61,6 +61,7 @@ import com.bunnyos.face.TiltEyes
 import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.location.rememberResumed
 import com.bunnyos.pages.PageContext
+import com.bunnyos.music.MusicWorld
 import com.bunnyos.voice.ActionRouter
 import com.bunnyos.voice.AndroidRecognizer
 import com.bunnyos.voice.GatewayClient
@@ -487,7 +488,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             face = FriendWorld.face,
             recognizer = com.bunnyos.voice.StandInRecognizer(AndroidRecognizer(app)),
             speaker = speaker,
-            route = ActionRouter(friend = { FriendStore.get(app).look.animal.name })::route,
+            route = ActionRouter(friend = { FriendStore.get(app).look.animal.name }, songs = MusicWorld::titles, musicOn = { MusicWorld.going })::route,
             onEffect = effects::apply,
             onArrive = effects::arrive,
             releaseGraceMs = VoiceSession.RELEASE_GRACE_MS,
@@ -508,6 +509,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             },
             logTimings = BuildConfig.DEBUG,
             conversation = VoiceWorld.conversation,
+            onBusy = MusicWorld::hush,
         )
     }
     val asked = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -524,6 +526,8 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         onDispose { session.cancel(); VoiceWorld.session = null }
     }
     LaunchedEffect(live) { if (!live) { session.cancel(); session.cool() } }
+    // the song titles are read ahead, so a song can be asked for by name
+    LaunchedEffect(live) { if (live) MusicWorld.mine.look(app) }
     // keep the recogniser ready whenever the Friend is on screen and quiet, so a hold starts listening at once
     LaunchedEffect(live, voiceState.value) { if (live && voiceState.value == com.bunnyos.voice.VoiceState.IDLE && VoiceSettings.enabled(app)) session.warm() }
     LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal), com.bunnyos.talk.TalkStore(app)) }

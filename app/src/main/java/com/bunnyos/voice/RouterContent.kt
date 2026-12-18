@@ -128,7 +128,7 @@ internal object RouterContent {
     )
     val ACK: List<String> = listOf("Yay!", "Hooray!", "Woohoo!", "Great!")
     const val CAPABILITIES =
-        "I can tell the time, set timers and alarms, tell jokes, and open games, weather, compass and music!"
+        "I can tell the time, set timers and alarms, play songs, tell jokes, and open games, weather and the compass!"
 
     class Flavour(val name: String, val hello: String, val bye: String)
 

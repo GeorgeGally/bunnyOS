@@ -99,4 +99,12 @@ interface MusicSource {
     fun openMusic(context: Context)
     /** Pause our own playback when the person switches to another source; a no-op for a remote. */
     fun pauseIfPlaying() = Unit
+    /** Music is on as far as the child is concerned, even while [hush] holds it. */
+    val going: Boolean get() = state.playing
+    /** Keep quiet while the Friend listens and speaks, then carry on by itself. */
+    fun hush(on: Boolean) = Unit
+    /** Pause because the child asked, whatever is playing. */
+    fun pause() = pauseIfPlaying()
+    /** Play or carry on, without opening anything. */
+    fun resume() { if (!going) playPause() }
 }

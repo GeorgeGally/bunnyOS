@@ -159,6 +159,21 @@ class YouTubeMusicSource(
         if (state.playing) c.transportControls.pause() else c.transportControls.play()
     }
 
+    /** The Friend is talking and this was playing: it is told to carry on afterwards. */
+    private var held = false
+    private var quiet = false
+    override val going get() = held || state.playing
+
+    override fun hush(on: Boolean) {
+        val c = controller
+        quiet = on
+        if (on && state.playing) { held = true; c?.transportControls?.pause() }
+        else if (!on && held) { held = false; c?.transportControls?.play() }
+    }
+
+    override fun pause() { held = false; controller?.transportControls?.pause() }
+    override fun resume() { if (going) return; if (quiet) held = true else controller?.transportControls?.play() }
+
     override fun next() { controller?.transportControls?.skipToNext() }
     override fun previous() { controller?.transportControls?.skipToPrevious() }
 

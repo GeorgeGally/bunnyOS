@@ -86,6 +86,99 @@ object MusicWorld {
         scene.nextLabel = mode.next().label
     }
 
+    // ---- asked by voice ---------------------------------------------------------------------
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var hushed = false
+    private val unhush = Runnable {
+        hushed = false
+        mine.hush(false); demo.hush(false); youtube?.hush(false)
+        if (mode != MusicMode.YOUTUBE) youtube?.stop()
+    }
+
+    /** What can be asked for by name: the songs on the watch, or the demo tunes when there are none. */
+    fun titles(): List<String> = mine.titles.ifEmpty { DemoSource.TITLES }
+
+    /** Something plays, or waits for the Friend to finish talking. */
+    val going get() = source.going || mine.going || demo.going || youtube?.going == true
+
+    /** Music keeps quiet while the Friend listens and speaks. The short wait after keeps it quiet between two of her lines. */
+    fun hush(on: Boolean) {
+        main.removeCallbacks(unhush)
+        if (!on) { main.postDelayed(unhush, HUSH_TAIL_MS); return }
+        if (hushed) return
+        hushed = true
+        mine.hush(true); demo.hush(true)
+        val app = context ?: return
+        if (app.getSystemService(AudioManager::class.java).isMusicActive) liveYouTube(app)?.hush(true)
+    }
+
+    /** YouTube Music when it has a song ready: only a signed-in account with Music Premium ever does. Never opens the app. */
+    private fun liveYouTube(app: Context): YouTubeMusicSource? {
+        if (!YouTubeMusicSource.installed(app)) return null
+        val y = youtube ?: yt()
+        y.start(app)
+        return y.takeIf { it.state.status == SourceStatus.READY && it.state.track != null }
+    }
+
+    /**
+     * Plays [title], or any song: the ones on the watch first, then YouTube Music when it is ready, then the demo tunes.
+     * Null when it worked, else the line to say instead.
+     */
+    fun play(title: String? = null): String? {
+        val app = context ?: return CANNOT
+        if (title != null && title in DemoSource.TITLES && title !in mine.titles) {
+            ensure(MusicMode.DEMO)
+            demo.resume()
+            demo.playQueueItem(DemoSource.TITLES.indexOf(title))
+        } else if (LocalSource.hasSongs(app)) {
+            ensure(MusicMode.MINE)
+            mine.playTitle(title)
+        } else {
+            ensure(if (liveYouTube(app) != null) MusicMode.YOUTUBE else MusicMode.DEMO)
+            source.resume()
+            // a remote only hears back later; it had a song ready, so take its word
+            if (mode == MusicMode.YOUTUBE) return null
+        }
+        return if (source.going) null else CANNOT
+    }
+
+    /** Makes [m] the page's player, the only one that is on. */
+    private fun ensure(m: MusicMode) {
+        if (mode != m) switchTo(m) else context?.let { source.start(it) }
+        listOfNotNull(mine, demo, youtube).filter { it !== source && it.going }.forEach { it.pause() }
+        if (hushed) source.hush(true)
+    }
+
+    /** The player a "pause" or "next" is meant for: the one that is on, else the page's. */
+    private fun current(): MusicSource = listOfNotNull(mine, demo, youtube).firstOrNull { it.going } ?: source
+
+    fun pause(): String? {
+        if (!going) return "No music is playing."
+        listOfNotNull(mine, demo, youtube).filter { it.going }.forEach { it.pause() }
+        return null
+    }
+
+    fun resume(): String? {
+        val s = source
+        if (s.going) return null
+        ensure(mode)
+        if (s.state.track == null) return play()
+        s.resume()
+        return if (s.going || mode == MusicMode.YOUTUBE) null else CANNOT
+    }
+
+    /** One song on ([dir] 1) or back (-1), playing even when it was paused. */
+    fun skip(dir: Int): String? {
+        val s = current()
+        ensure(when (s) { mine -> MusicMode.MINE; demo -> MusicMode.DEMO; else -> MusicMode.YOUTUBE })
+        val st = s.state
+        if (st.track == null) return play()
+        if (s === youtube) { if (dir > 0) s.next() else s.previous(); s.resume(); return null }
+        s.playQueueItem(if (dir > 0) TrackList.nextIndex(st.queueIndex, st.queue.size) else TrackList.previousIndex(st.queueIndex, st.queue.size))
+        return if (s.going) null else CANNOT
+    }
+
     private fun yt(pkg: String = YouTubeMusicSource.YT_MUSIC) =
         YouTubeMusicSource(pkg).also { youtube = it }
 
@@ -133,6 +226,8 @@ object MusicWorld {
 
     private const val TAG = "bunnyOS.music"
     private const val PREFS = "bunnyos_music"
+    private const val CANNOT = "I can not play music right now. Let us try again soon!"
+    private const val HUSH_TAIL_MS = 350L
     private const val KEY_MODE = "mode"
 }
 

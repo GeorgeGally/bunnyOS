@@ -42,6 +42,19 @@ class DemoSource : MusicSource {
     private var session: MediaSession? = null
     private var context: Context? = null
 
+    /** The Friend is listening or speaking. */
+    @Volatile private var hushed = false
+    override val going get() = playing
+
+    override fun hush(on: Boolean) {
+        if (hushed == on) return
+        hushed = on
+        if (playing) audio?.let { if (on) it.pause() else it.play() }
+        publish()
+    }
+
+    override fun resume() { silent = false; super.resume() }
+
     override val state: MusicState
         get() {
             val t = tunes.getOrNull(index) ?: return MusicState()
@@ -50,7 +63,7 @@ class DemoSource : MusicSource {
             return MusicState(
                 status = SourceStatus.READY,
                 track = if (started) t.track else null,
-                playing = playing,
+                playing = playing && !hushed,
                 positionMs = pos.coerceIn(0L, t.track.durationMs),
                 positionAt = now,
                 queue = tunes.map { it.track },
@@ -125,7 +138,7 @@ class DemoSource : MusicSource {
         if (!started) { started = true; switchTo(index, true); return }
         val a = ensureAudio() ?: return
         playing = !playing
-        if (playing) a.play() else a.pause()
+        if (playing && !hushed) a.play() else a.pause()
         publish()
     }
 
@@ -153,7 +166,7 @@ class DemoSource : MusicSource {
             rendered = 0
             tuneStartHead = 0L
             playing = play
-            if (play) a.play()
+            if (play && !hushed) a.play()
         }
         publish()
     }
@@ -177,7 +190,7 @@ class DemoSource : MusicSource {
         val chunk = ShortArray(RATE / 20)
         try {
             while (!Thread.currentThread().isInterrupted) {
-                if (!playing) { Thread.sleep(30); continue }
+                if (!playing || hushed) { Thread.sleep(30); continue }
                 val n: Int
                 synchronized(this) {
                     val data = pcm(index)
@@ -226,21 +239,15 @@ class DemoSource : MusicSource {
             PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
                     PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)
-                .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                    positionFrames() * 1000L / RATE, if (playing) 1f else 0f, SystemClock.elapsedRealtime())
+                .setState(if (playing && !hushed) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                    positionFrames() * 1000L / RATE, if (playing && !hushed) 1f else 0f, SystemClock.elapsedRealtime())
                 .setActiveQueueItemId(index.toLong())
                 .build()
         )
     }
 
     private fun buildTunes(context: Context): List<Tune> {
-        val specs = listOf(
-            Triple("Pebble Parade", "The Dumplings", 0),
-            Triple("Moon Bakery", "Sleepy Orchestra", 1),
-            Triple("Puddle Jump", "bunnyOS band", 2),
-            Triple("Snail Mail", "The Dumplings", 3),
-            Triple("Cloud Cushion", "Sleepy Orchestra", 4),
-        )
+        val specs = NAMES.mapIndexed { i, (title, artist) -> Triple(title, artist, i) }
         val scale = intArrayOf(0, 2, 4, 7, 9, 12, 14, 16, 19, 21)
         val bpms = floatArrayOf(112f, 76f, 132f, 96f, 84f)
         val roots = intArrayOf(72, 67, 74, 69, 65)
@@ -302,5 +309,8 @@ class DemoSource : MusicSource {
     companion object {
         private const val TAG = "bunnyOS.music"
         const val RATE = 22050
+        private val NAMES = listOf("Pebble Parade" to "The Dumplings", "Moon Bakery" to "Sleepy Orchestra", "Puddle Jump" to "bunnyOS band",
+            "Snail Mail" to "The Dumplings", "Cloud Cushion" to "Sleepy Orchestra")
+        val TITLES = NAMES.map { it.first }
     }
 }

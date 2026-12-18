@@ -24,6 +24,12 @@ On the watch (`SongSync`, `SongLibrary`): a push makes the watch read the list o
 
 Test on the emulator: `tools/voice/e2e-music.sh --serial emulator-5554` runs the real server locally and checks that a song added on the page arrives on the charger, arrives after Send now off the charger, matches its checksum, plays, and goes when the parent deletes it.
 
+## Asking the Friend
+
+Hold the Friend and say "play a song", "play Dinosaur Stomp", "next song", "previous song", "pause", "stop the music", "keep playing", "turn it up" or "turn it down". The watch understands these itself (`SongRequests`); the gateway has no actions and is not asked. She plays the songs on the watch first, then YouTube Music when it already has a song ready (so it is signed in with Premium), then the demo tunes. A title only has to be roughly right. Her replies never name the song, because her natural voice is made by the gateway. Music is paused while she listens and speaks, then carries on.
+
+Test on the emulator: `tools/voice/e2e-songs.sh --serial emulator-5554`.
+
 ## Pair YouTube Music
 
 bunnyOS cannot log into YouTube. The YouTube Music app for Wear OS signs in with the watch's Google account; bunnyOS only controls that app's media session, the same way the system media controls do. Nothing is played by bunnyOS itself, and it cannot search or browse, only play, pause, skip and show what is playing.

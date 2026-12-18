@@ -26,11 +26,19 @@ sealed class LocalEffect {
         override fun toString() = "CancelTimer"
     }
 
+    /** Play the song on the watch called [title], or any song when null. */
+    data class PlaySong(val title: String?) : LocalEffect()
+
+    /** Steer the music that is on. */
+    data class Music(val command: MusicCommand) : LocalEffect()
+
     /** Stop speaking at once. */
     object StopSpeaking : LocalEffect() {
         override fun toString() = "StopSpeaking"
     }
 }
+
+enum class MusicCommand { PAUSE, RESUME, NEXT, PREVIOUS, LOUDER, QUIETER }
 
 enum class DressSlot { HAT, GLASSES, ACCESSORY }
 

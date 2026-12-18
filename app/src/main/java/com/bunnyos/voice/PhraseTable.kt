@@ -128,13 +128,12 @@ internal object PhraseTable {
             "where are we now", "tell me where i am", "can you find me",
         ),
         page(
-            "music", "the music", "music", "song", "songs", "tunes", "music player", "some tunes", "some music",
-            "a song", "a tune", "tune", "sing a song", "i want music", "i want to hear music", "i want to hear a song",
-            "put on some music", "put on music", "play me a song", "play me some music", "radio",
+            // asking to hear music is SongRequests' job; this is only for opening the page
+            "music", "the music", "music", "songs", "tunes", "music player", "radio",
         ),
         page(
             "games", "the games", "game", "games", "arcade", "play", "something to play", "a game", "some games",
-            "a fun game", "something fun", "play a game", "play some games", "play something", "i want to play a game",
+            "a fun game", "something fun", "play a game", "play some games", "i want to play a game",
             "lets play a game", "play a game with me", "fun", "games page", "fun and games",
         ),
         game(
