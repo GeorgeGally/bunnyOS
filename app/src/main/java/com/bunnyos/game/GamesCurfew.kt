@@ -58,6 +58,9 @@ internal object GamesCurfew {
         if (begins) closeGames()
     }
 
+    /** The school days and holidays, for "how many sleeps until school"; null when a parent has the limits off. */
+    fun school(): GamesSchedule? = schedule?.takeIf { it.limited }
+
     /** What the Friend says when asked for a game, or null when games are open. */
     fun refusal(): String? = schedule?.block(clock())?.lines()?.let { (first, second) -> "$first $second." }
 

@@ -7,6 +7,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
 
 /**
  * What the Friend says back, and the face it says it with: idle, happy, surprised or thinking. [play] is set when the child
@@ -16,7 +20,7 @@ data class GatewayReply(val text: String, val mood: String, val fallback: Boolea
 
 /**
  * The only place a child's words leave the watch: `POST {baseUrl}/v1/talk` to the owner's gateway,
- * with a bearer token and what the parent lets the Friend call the child. Every failure becomes a spoken [GatewayReply.fallback] so the Friend never
+ * with a bearer token, today's date and what the parent lets the Friend call the child. Every failure becomes a spoken [GatewayReply.fallback] so the Friend never
  * goes silent; nothing here throws except cancellation.
  */
 class GatewayClient(
@@ -28,6 +32,8 @@ class GatewayClient(
     private val online: () -> Boolean = { true },
     /** What the parent lets the Friend call the child, main name first; read off the main thread. */
     private val names: () -> List<String> = { emptyList() },
+    /** The watch's own date; sent with every question, as the model does not know what day it is. */
+    private val today: () -> LocalDate = { LocalDate.now() },
 ) {
 
     suspend fun talk(text: String, friend: String, context: List<Pair<String, String>>): GatewayReply =
@@ -38,7 +44,7 @@ class GatewayClient(
                 return@withContext fallback(Failure.NOT_SET_UP)
             }
             // the same id each time, so the gateway answers the question once however often it has to be asked
-            val body = requestBody(text, friend, context, java.util.UUID.randomUUID().toString(), names())
+            val body = requestBody(text, friend, context, java.util.UUID.randomUUID().toString(), names(), today())
             val waitMs = if (mayBeStory(text, context)) STORY_TIMEOUT_MS else TIMEOUT_MS
             val startedAt = nowMs()
             // the watch drops its Wi-Fi and is back a second or two later, often mid-question: wait for it quietly and ask again
@@ -164,11 +170,12 @@ class GatewayClient(
 
         internal fun fallback(why: Failure) = GatewayReply(why.line, "idle", true)
 
-        internal fun requestBody(text: String, friend: String, context: List<Pair<String, String>>, id: String? = null, names: List<String> = emptyList()): ByteArray {
+        internal fun requestBody(text: String, friend: String, context: List<Pair<String, String>>, id: String? = null, names: List<String> = emptyList(), today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): ByteArray {
             val turns = JSONArray()
             for ((role, said) in context) turns.put(JSONObject().put("role", role).put("text", said))
             return JSONObject().put("text", text).put("friend", friend).put("context", turns).putOpt("id", id)
                 .putOpt("names", names.takeIf { it.isNotEmpty() }?.let { JSONArray(it) })
+                .put("today", JSONObject().put("date", today.toString()).put("weekday", today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)).put("timezone", zone.id))
                 .toString().toByteArray(Charsets.UTF_8)
         }
 

@@ -16,13 +16,21 @@ class GatewayClientTest {
         assertEquals(2, turns.length())
         assertEquals("assistant", turns.getJSONObject(1).getString("role"))
         assertEquals("Hello!", turns.getJSONObject(1).getString("text"))
-        assertEquals(setOf("text", "friend", "context"), body.keys().asSequence().toSet())
+        assertEquals(setOf("text", "friend", "context", "today"), body.keys().asSequence().toSet())
     }
 
     @Test fun theNamesTheParentSetGoWithTheQuestion() = flaky(drop = 0) { url, asked ->
         GatewayClient(url, { "t" }, names = { listOf("Nicky", "Nick-Nick") }).talk("what's my name", "sprout", emptyList())
         val sent = asked.single().getJSONArray("names")
         assertEquals(listOf("Nicky", "Nick-Nick"), (0 until sent.length()).map(sent::getString))
+    }
+
+    @Test fun theDateGoesWithEveryQuestion() = flaky(drop = 0) { url, asked ->
+        GatewayClient(url, { "t" }, today = { java.time.LocalDate.of(2028, 2, 29) }).talk("hi", "sprout", emptyList())
+        val sent = asked.single().getJSONObject("today")
+        assertEquals("2028-02-29", sent.getString("date"))
+        assertEquals("Tuesday", sent.getString("weekday"))
+        assertEquals(java.time.ZoneId.systemDefault().id, sent.getString("timezone"))
     }
 
     @Test fun parsesAReply() {

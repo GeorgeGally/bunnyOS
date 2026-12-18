@@ -1,10 +1,11 @@
 package com.bunnyos.voice
 
 import com.bunnyos.alarms.AlarmRepeat
+import com.bunnyos.game.GamesSchedule
 import com.bunnyos.music.Track
+import com.bunnyos.occasions.Birthday
 import java.time.DayOfWeek
 import java.time.LocalDateTime
-import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.random.Random
 
@@ -17,15 +18,19 @@ import kotlin.random.Random
  *
  * [friend] is the current Friend's animal enum name (BUNNY, CAT, ...) for its own flavour.
  * [songs] are the ones on the watch, [musicOn] whether music is playing: then a plain "stop" means the music.
+ * [birthday] and [school] are what a parent set, for "how many sleeps until ...", see [DateQuestions].
  * [now] and [random] are injectable for tests.
  */
-class ActionRouter(
+class ActionRouter internal constructor(
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
     private val friend: () -> String = { "BUNNY" },
     private val random: Random = Random.Default,
     private val songs: () -> List<Track> = { emptyList() },
     private val musicOn: () -> Boolean = { false },
+    birthday: () -> Birthday? = { null },
+    school: () -> GamesSchedule? = { null },
 ) {
+    private val dates = DateQuestions(now, birthday, school)
     private val last = HashMap<Any, Int>()
     /** She has just asked "shall I play something else?". */
     private var offered = false
@@ -49,6 +54,7 @@ class ActionRouter(
         if (tokens.isEmpty()) return local(pick(RouterContent.DID_NOT_HEAR))
         if (SpeechText.tooLong(tokens)) return RouteResult.Cloud
         PhraseTable.intent(tokens)?.let { return answer(it) }
+        dates.answer(tokens)?.let { return RouteResult.Local(it, null, whole = true) }
         val songs = songs()
         SongRequests.understand(text, tokens, songs)?.let { return it }
         PhraseTable.target(tokens)?.let { return local(open(it.label), it.effect) }
@@ -118,20 +124,7 @@ class ActionRouter(
         return "It is ${com.bunnyos.face.TimeWords.time(t.hour, t.minute)} ${partOfDay(t.hour)}."
     }
 
-    private fun dateReply(): String {
-        val d = now().toLocalDate()
-        val day = d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-        val month = d.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-        return "It is $day, $month ${ordinal(d.dayOfMonth)}."
-    }
-
-    private fun ordinal(n: Int): String = when {
-        n in 11..13 -> "${n}th"
-        n % 10 == 1 -> "${n}st"
-        n % 10 == 2 -> "${n}nd"
-        n % 10 == 3 -> "${n}rd"
-        else -> "${n}th"
-    }
+    private fun dateReply() = "It is ${DateQuestions.spoken(now().toLocalDate())}."
 
     private fun partOfDay(hour: Int) = when (hour) {
         in 5..11 -> "in the morning"

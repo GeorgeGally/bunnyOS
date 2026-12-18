@@ -24,6 +24,8 @@ internal object PhraseTable {
         Intent.DATE to listOf(
             "what day is it", "what is the day", "what day is today", "what is the date",
             "what is todays date", "what is the date today", "which day is it", "tell me the day",
+            "what date is it", "which date is it", "tell me the date", "do you know the date", "do you know what day it is",
+            "tell me what day it is", "what day of the week is it", "what day is this",
         ),
         Intent.JOKE to listOf(
             "tell me a joke", "joke", "a joke", "jokes", "tell a joke", "tell me jokes", "tell me another joke",

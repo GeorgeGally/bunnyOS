@@ -505,14 +505,25 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         )
     }
     val effects = remember(app) { FriendEffects(app) }
-    val router = remember(app) { ActionRouter(friend = { FriendStore.get(app).look.animal.name }, songs = MusicWorld::songs, musicOn = { MusicWorld.going }) }
+    val router = remember(app) {
+        ActionRouter(
+            now = { com.bunnyos.occasions.OccasionWorld.today().atTime(java.time.LocalTime.now()) },
+            friend = { FriendStore.get(app).look.animal.name }, songs = MusicWorld::songs, musicOn = { MusicWorld.going },
+            birthday = { com.bunnyos.occasions.OccasionSettings.config(app).birthday }, school = com.bunnyos.game.GamesCurfew::school,
+        )
+    }
     val session = remember(app) {
         VoiceSession(
             scope = scope,
             face = FriendWorld.face,
             recognizer = com.bunnyos.voice.StandInRecognizer(AndroidRecognizer(app)),
             speaker = speaker,
-            route = { if (com.bunnyos.voice.SongRequests.mayName(it)) MusicWorld.songsRead(); router.route(it) },
+            route = {
+                if (com.bunnyos.voice.SongRequests.mayName(it)) MusicWorld.songsRead()
+                // the first read of the birthday decrypts
+                if ("birthday" in it.lowercase()) withContext(Dispatchers.IO) { com.bunnyos.occasions.OccasionSettings.config(app) }
+                router.route(it)
+            },
             song = { MusicWorld.songsRead(); router.song(it) },
             halfSaid = router::halfSaid,
             onEffect = effects::apply,
@@ -526,7 +537,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
                 val voice by lazy { VoiceSettings.config(app) }
                 GatewayClient(VoiceSettings.gatewayUrl(app), { voice.gatewayToken }, mark, online = {
                     app.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
-                }, names = { voice.names }).talk(text, who, history)
+                }, names = { voice.names }, today = com.bunnyos.occasions.OccasionWorld::today).talk(text, who, history)
             },
             // the settings are decrypted on every read, a few hundred ms on the watch: never on the main thread during a press
             prepareNetwork = {

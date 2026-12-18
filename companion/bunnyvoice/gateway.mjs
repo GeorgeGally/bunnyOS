@@ -255,7 +255,24 @@ function childNames(raw) {
   return [...new Set(names.filter((n) => NAME_RE.test(n)))];
 }
 
-function validate(body) {
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * Today where the child is, as "YYYY-MM-DD": the watch's own date, or the server's clock in the watch's time zone when that
+ * date makes no sense. Undefined when neither is usable; a bad date never costs the child an answer.
+ */
+function childToday(raw, now) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { date, weekday, timezone } = raw;
+  if (typeof date === 'string' && /^20\d\d-\d\d-\d\d$/.test(date)) {
+    const d = new Date(`${date}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime()) && d.toISOString().startsWith(date) && WEEKDAYS[d.getUTCDay()] === weekday) return date;
+  }
+  if (typeof timezone !== 'string' || !timezone || timezone.length > 64) return undefined;
+  try { return new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now); } catch { return undefined; }
+}
+
+function validate(body, now) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   if (typeof body.text !== 'string' || typeof body.friend !== 'string') return null;
   const text = clean(body.text);
@@ -277,7 +294,8 @@ function validate(body) {
   // Names one question, so the watch can ask again after a lost connection and get the same answer.
   if (body.id !== undefined && !(typeof body.id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.id))) return null;
   const names = childNames(body.names);
-  return { text, friend: body.friend, context, id: body.id, ...(names.length && { names }) };
+  const today = childToday(body.today, now);
+  return { text, friend: body.friend, context, id: body.id, ...(names.length && { names }), ...(today && { today }) };
 }
 
 /**
@@ -656,7 +674,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
           else {
             let parsed = null;
             try {
-              parsed = validate(JSON.parse(await readBody(req)));
+              parsed = validate(JSON.parse(await readBody(req)), now());
             } catch (e) {
               if (e.code === 413) {
                 reply(413, { error: 'too_large' });
