@@ -147,7 +147,11 @@ internal object PhraseTable {
         ),
         game(GamesWorld.SKI, "Ski", "ski", "skiing", "skis", "ski game", "snow game", "ski run", "go skiing"),
         game(GamesWorld.RACE, "Race", "race", "racing", "race car", "racecar", "car race", "racing game", "race game", "car game", "cars", "driving"),
-        game(GamesWorld.HURDLES, "Hurdles", "hurdles", "hurdle", "jumping", "running game", "hurdle game", "jumping game", "running", "jump game"),
+        game(
+            GamesWorld.PUDDLE_HOP, "Puddle Hop", "puddle hop", "puddle", "puddles", "puddle game", "puddle hopping", "puddle jump",
+            "hopping", "hopping game", "hop game", "jumping", "jumping game", "jump game", "running game", "running",
+            "hurdles", "hurdle", "hurdle game",
+        ),
         game(GamesWorld.MAZE, "Maze", "maze", "the maze", "maze game", "labyrinth", "maze page"),
         game(GamesWorld.OOTD, "Dress Up", "dress up", "dressing up", "dress up game", "outfits", "outfit of the day", "ootd", "fashion game", "dress up friend"),
         game(GamesWorld.ORBIT, "Orbit", "orbit", "planets", "orbit game", "planet game", "space game", "solar system"),

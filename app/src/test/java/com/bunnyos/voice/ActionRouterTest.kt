@@ -115,7 +115,7 @@ class ActionRouterTest {
         plays(GamesWorld.SKI, "play the ski game", "play ski", "let's play the skiing game")
         plays(GamesWorld.POCKET_MEMORY, "play pocket memory", "play peekaboo", "play the memory game")
         plays(GamesWorld.RACE, "play race", "play the racing game", "let's play the car game")
-        plays(GamesWorld.HURDLES, "play hurdles", "play the hurdle game", "play the jumping game")
+        plays(GamesWorld.PUDDLE_HOP, "play puddle hop", "play the puddle game", "play the hopping game", "play the jumping game", "play hurdles", "play the hurdle game")
         plays(GamesWorld.MAZE, "play the maze", "open the maze game")
         plays(GamesWorld.OOTD, "play dress up", "play the dress up game")
         plays(GamesWorld.ORBIT, "play orbit", "play the orbit game", "play the planet game")

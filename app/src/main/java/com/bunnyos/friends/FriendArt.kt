@@ -37,10 +37,17 @@ internal enum class Figure {
     HEAD,
     /** Cheering with both arms up in a headband and a gold medal: a happy face, then the same with happy closed eyes. */
     CHAMPION,
+    /** Puddle Hop's player, turned to run across the screen: [HOP_RUN_FRAMES] of a run, a leap with both arms flung out, then a giggle with happy closed eyes. */
+    HOP,
 }
+
+/** How many frames of [Figure.HOP] are the run; the leap and the giggle follow. */
+internal const val HOP_RUN_FRAMES = 12
 
 private const val WALK_FRAMES = 24
 private const val CHEER_ARM = 1.9f
+private const val HOP_TURN = .62f
+private const val HOP_ARM = 1.15f
 private const val FRAME_TOP = TOY_TOP - .3f
 private const val FRAME_BOTTOM = TOY_BOTTOM + .06f
 private const val HEAD_TOP = TOY_TOP - .12f
@@ -84,6 +91,26 @@ private object Frames {
             return Bitmap.createBitmap(rgb, side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
         if (champion) return listOf(shot(), run { toy.face?.pose(Viseme.SMILE.shape.copyOf(), 1f); shot() })
+        if (key.figure == Figure.HOP) {
+            val run = List(HOP_RUN_FRAMES) { frame ->
+                rig.reset()
+                rig[Part.ROOT, Ch.RY] = HOP_TURN
+                Gait.apply(rig, frame.toFloat() / HOP_RUN_FRAMES, 1f, sway = .3f)
+                shot()
+            }
+            toy.face?.pose(Viseme.SMILE.shape.copyOf(), 0f)
+            rig.reset()
+            rig[Part.ROOT, Ch.RY] = HOP_TURN
+            rig[Part.ARM_L, Ch.RZ] = HOP_ARM; rig[Part.ARM_R, Ch.RZ] = -HOP_ARM
+            rig[Part.FOOT_L, Ch.RX] = .5f; rig[Part.FOOT_R, Ch.RX] = -.5f
+            rig[Part.EAR_L, Ch.RZ] = -.16f; rig[Part.EAR_R, Ch.RZ] = .16f
+            val leap = shot()
+            toy.face?.pose(Viseme.SMILE.shape.copyOf(), 1f)
+            rig.reset()
+            rig[Part.ARM_L, Ch.RZ] = HOP_ARM; rig[Part.ARM_R, Ch.RZ] = -HOP_ARM
+            rig[Part.HEAD, Ch.RZ] = .08f
+            return run + leap + shot()
+        }
         if (key.figure != Figure.WALK) return listOf(shot())
         return List(WALK_FRAMES) { frame ->
             Gait.stepsPose(rig, frame * 2f * PI.toFloat() / WALK_FRAMES)

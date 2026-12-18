@@ -46,7 +46,7 @@ internal enum class Splash(val title: String) {
     MATHS_CHAMPION(MATHS_CHAMPION_TITLE),
     DOWNHILL("Downhill"),
     RACE("Race"),
-    HURDLES("Hurdles"),
+    PUDDLE_HOP(PUDDLE_HOP_TITLE),
     MAZE("A-Maze-zing"),
     OOTD("OOTD"),
     ORBIT("Orbit"),
@@ -59,6 +59,11 @@ internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
     // Maths Champion draws its own scene: the Friend in a headband, cheering, with a low camera
     if (splash == Splash.MATHS_CHAMPION) {
         MathsChampionSplash(ctx, onTap)
+        return
+    }
+    // Puddle Hop shows the Friend hopping in its own meadow
+    if (splash == Splash.PUDDLE_HOP) {
+        PuddleHopSplash(ctx, onTap)
         return
     }
     val context = LocalContext.current
@@ -105,7 +110,6 @@ private object SplashArt {
     private lateinit var pine: Bitmap
     private lateinit var skier: Bitmap
     private lateinit var car: Bitmap
-    private lateinit var hurdler: Bitmap
 
     fun load(context: Context) {
         if (loaded) return
@@ -123,7 +127,6 @@ private object SplashArt {
         pine = art(R.drawable.downhill_pine)
         skier = art(R.drawable.downhill_skier)
         car = art(R.drawable.circuit_race)
-        hurdler = art(R.drawable.hurdler_red)
     }
 
     fun draw(c: Canvas, s: Float, splash: Splash, t: Float) {
@@ -131,12 +134,11 @@ private object SplashArt {
             Splash.PEEKABOO -> c.drawColor(PLATE)
             Splash.DOWNHILL -> c.drawColor(SNOW)
             Splash.RACE -> flat(c, s, 0xffcf3d30.toInt(), 0xffac2728.toInt())
-            Splash.HURDLES -> flat(c, s, 0xfff09a58.toInt(), 0xffc66839.toInt())
             Splash.MAZE -> flat(c, s, 0xfff48aab.toInt(), 0xffe0587f.toInt())
             Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
             Splash.ORBIT -> orbitBackdrop(c, s)
             Splash.EIGHT_BALL -> flat(c, s, 0xFF8C7BD6.toInt(), 0xFF4B3C97.toInt())
-            Splash.MATHS_CHAMPION -> Unit
+            Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
         }
         val bob = sin(t * 1.7f) * s * 0.008f
         c.save()
@@ -145,24 +147,22 @@ private object SplashArt {
             Splash.PEEKABOO -> peekaboo(c, s)
             Splash.DOWNHILL -> downhill(c, s)
             Splash.RACE -> race(c, s)
-            Splash.HURDLES -> hurdles(c, s)
             Splash.MAZE -> maze(c, s, t)
             Splash.OOTD -> ootd(c, s)
             Splash.ORBIT -> orbit(c, s, t)
             Splash.EIGHT_BALL -> eightBall(c, s, t)
-            Splash.MATHS_CHAMPION -> Unit
+            Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
         }
         c.restore()
         when (splash) {
             Splash.RACE -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
             Splash.PEEKABOO -> name(c, s, splash.title, COCOA, COCOA, false)
             Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
-            Splash.HURDLES -> name(c, s, splash.title, 0xff203139.toInt(), 0xff203139.toInt(), false)
             Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.55f, 0.135f, 0.38f, 0.12f)
             Splash.OOTD -> name(c, s, splash.title, 0xFFB0305F.toInt(), 0xFF8E2349.toInt(), false, baseline = 0.87f, size = 0.13f, width = 0.5f)
             Splash.ORBIT -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true, baseline = 0.545f, size = 0.15f, width = 0.5f)
             Splash.EIGHT_BALL -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
-            Splash.MATHS_CHAMPION -> Unit
+            Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
         }
     }
 
@@ -249,11 +249,6 @@ private object SplashArt {
             c.restore()
             body.alpha = 255
         }
-    }
-
-    private fun roundRect(p: Path, cx: Float, cy: Float, w: Float, h: Float, r: Float) {
-        p.reset()
-        p.addRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, r, r, Path.Direction.CW)
     }
 
     /** A bitmap centred at ([cx], [cy]), [width] wide, turned by [turn] degrees. */
@@ -347,20 +342,6 @@ private object SplashArt {
         }
         line.strokeCap = Paint.Cap.ROUND
         picture(c, car, s * 0.5f, s * 0.38f, s * 0.31f, -12f)
-    }
-
-    private fun hurdles(c: Canvas, s: Float) {
-        // lane lines, a hurdle seen from above, and the runner flying over it
-        line.color = 0xffffefce.toInt()
-        line.alpha = 70
-        line.strokeWidth = s * 0.008f
-        for (x in floatArrayOf(0.2f, 0.8f)) c.drawLine(s * x, 0f, s * x, s, line)
-        line.alpha = 255
-        roundRect(path, s * 0.5f, s * 0.555f, s * 0.46f, s * 0.04f, s * 0.02f)
-        clay(c, path, 0xffffefce.toInt(), 0xffe8c9a0.toInt(), s, 0f, false)
-        val cell = hurdler.width / 5
-        src.set(cell * 2, cell * 2, cell * 3, cell * 3)
-        picture(c, hurdler, src, s * 0.5f, s * 0.36f, s * 0.64f, 0f, 255)
     }
 
     private fun ootd(c: Canvas, s: Float) {

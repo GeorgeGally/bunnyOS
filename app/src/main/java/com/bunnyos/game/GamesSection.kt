@@ -44,7 +44,7 @@ object GamesWorld {
     const val MATHS_CHAMPION = 1
     const val SKI = 2
     const val RACE = 3
-    const val HURDLES = 4
+    const val PUDDLE_HOP = 4
     const val MAZE = 5
     const val OOTD = 6
     const val ORBIT = 7
@@ -63,7 +63,7 @@ object GamesWorld {
     fun playing(): Boolean = when (page) {
         SKI -> SkiWorld.game.phase == SkiPhase.PLAYING
         RACE -> RaceWorld.game.phase == CircuitPhase.PLAYING
-        HURDLES -> HurdleWorld.game.phase == HurdlePhase.PLAYING
+        PUDDLE_HOP -> HopWorld.game.phase == HopPhase.PLAYING
         MAZE -> false
         OOTD -> OotdWorld.playing
         else -> false
@@ -120,8 +120,8 @@ fun GamesSection(ctx: PageContext) {
         layer(GamesWorld.RACE) {
             GameLayer(it, Splash.RACE, init = RaceWorld::init, idle = { RaceWorld.game.phase == CircuitPhase.HOME }, start = RaceWorld.scene::tap) { RacePage(it) }
         }
-        layer(GamesWorld.HURDLES) {
-            GameLayer(it, Splash.HURDLES, init = HurdleWorld::init, idle = { HurdleWorld.game.phase == HurdlePhase.HOME }, start = HurdleWorld.scene::tap) { HurdlePage(it) }
+        layer(GamesWorld.PUDDLE_HOP) {
+            GameLayer(it, Splash.PUDDLE_HOP, init = HopWorld::init, idle = { HopWorld.game.phase == HopPhase.HOME }, start = HopWorld.scene::tap) { HopPage(it) }
         }
         layer(GamesWorld.MAZE) {
             GameLayer(it, Splash.MAZE, init = {}, idle = { MazeWorld.game.phase == MazePhase.HOME }, start = MazeWorld::start) { MazePage(it) }
