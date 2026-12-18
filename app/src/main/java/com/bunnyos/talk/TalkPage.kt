@@ -206,7 +206,7 @@ internal fun TalkPage(ctx:PageContext){
             try{
                 val raw=withContext(Dispatchers.IO){
                     val value=String(TalkApi.request("messages",who.token),Charsets.UTF_8)
-                    store.snapshot(value,who.id);com.bunnyos.voice.VoiceSettings.sync(context);value
+                    store.snapshot(value,who.id);TalkUnread.ensureLoaded(store);TalkUnread.snapshot(store,value);com.bunnyos.voice.VoiceSettings.sync(context);value
                 }
                 if(g==generation&&activeNow&&store.identity()?.id==who.id){
                     notes=notesFrom(raw);notes.filter{it.sender!="child"&&!it.received}.forEach{TalkJobs.receipt(context,it.id,"received",who.id)};prefetch(who,notes)
@@ -298,7 +298,7 @@ internal fun TalkPage(ctx:PageContext){
     fun markHeard(note:TalkNote){
         val who=identity?:return
         if(note.sender=="child"||!heard.add(note.id))return
-        TalkJobs.receipt(context,note.id,"listened",who.id);notes=notes.map{if(it.id==note.id)it.copy(listened=true)else it}
+        TalkJobs.receipt(context,note.id,"listened",who.id);TalkUnread.listened(store,note.id);TalkAlert.cancel(context,note.id);notes=notes.map{if(it.id==note.id)it.copy(listened=true)else it}
     }
     /** Plays [list] from [from] back to back; audio is read from the cache first so it starts at once, and a failed fetch is retried quietly. */
     fun playQueue(list:List<TalkNote>,from:Int=0){
@@ -330,6 +330,15 @@ internal fun TalkPage(ctx:PageContext){
                 i=next
             }
         }
+    }
+    // the home Friend's sign was tapped: play what is unheard as soon as the page is up and the notes are known
+    val signTapped by TalkUnread.playFirst.collectAsState()
+    var autoPlay by remember{mutableStateOf(false)}
+    LaunchedEffect(signTapped,available){if(signTapped&&available){TalkUnread.playFirst.value=false;autoPlay=identity!=null;if(autoPlay)refresh()}}
+    LaunchedEffect(autoPlay,notes,available){
+        if(!autoPlay||!available)return@LaunchedEffect
+        val unheard=TalkQueue.unread(notes)
+        if(unheard.isNotEmpty()){autoPlay=false;playQueue(unheard)}else{delay(8000);autoPlay=false}
     }
     fun skipBy(delta:Int){
         val list=queue;if(list.isEmpty()||playingId==null)return

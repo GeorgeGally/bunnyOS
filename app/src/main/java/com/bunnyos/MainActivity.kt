@@ -294,6 +294,8 @@ class MainActivity : ComponentActivity() {
         pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.pages.indexOfFirst { it.id == "clock" })
     }
 
+    internal fun openWalkie() = showBunnyTalk()
+
     private fun showBunnyTalk() {
         com.bunnyos.talk.TalkSignals.changed()
         val index = PageRegistry.pages.indexOfFirst { it.id == "bunnytalk" }
@@ -312,6 +314,11 @@ class MainActivity : ComponentActivity() {
         if (!BuildConfig.DEBUG) return
         val brain = FaceWorld.brain
         applyVoiceExtras(intent)
+        intent.getStringExtra("walkie")?.let { id ->
+            // staging: "walkie" = fake unread message id; "alert" = hour of day for the arrival alert
+            com.bunnyos.talk.TalkUnread.tracker.arrived(id)
+            if (intent.hasExtra("alert")) com.bunnyos.talk.TalkAlert.post(this, id, intent.getIntExtra("alert", 12))
+        }
         intent.getStringExtra("pose")?.let { name ->
             Expression.byName(name)?.let { e ->
                 brain.autonomous = false

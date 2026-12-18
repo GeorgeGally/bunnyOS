@@ -1,5 +1,6 @@
 package com.bunnyos.friends
 
+import com.bunnyos.face.WalkieSign
 import android.content.Context
 import android.graphics.Bitmap
 import android.hardware.Sensor
@@ -428,6 +429,7 @@ private fun FriendStage(running: Boolean) {
                 voiceCue(cueState, pulse, level)
             }
         }
+        if (notice == null && note == null) WalkieSign()
         if (notice != null) com.bunnyos.voice.VoiceNoticeView(notice, noteSeq, onDone = { note = null })
         else if (note != null) Box(
             Modifier.align(Alignment.BottomCenter).padding(start = 26.dp, end = 26.dp, bottom = 26.dp)

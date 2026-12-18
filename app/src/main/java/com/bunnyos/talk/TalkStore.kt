@@ -131,6 +131,9 @@ internal class TalkStore(context: Context) {
     fun snapshot(value:String,device:String) = synchronized(lock) {
         if(identity()?.id==device)write(File(dir,"inbox"),value.toByteArray())
     }
+    /** Ids of parent notes already listened to on this watch, so the home sign stays gone even before a snapshot says so. */
+    fun heard():Set<String> = runCatching { read(File(dir,"heard"))?.let{String(it,Charsets.UTF_8).split(",").filter(idPattern::matches).toSet()} }.getOrNull()?:emptySet()
+    fun saveHeard(ids:Set<String>) = synchronized(lock) { if(identity()!=null)write(File(dir,"heard"),ids.filter(idPattern::matches).takeLast(200).joinToString(",").toByteArray()) }
 }
 
 internal class TalkHttp(val status:Int):Exception("HTTP $status")

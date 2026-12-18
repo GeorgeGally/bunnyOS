@@ -44,6 +44,12 @@ internal object TalkJobs {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
         WorkManager.getInstance(context).enqueueUniqueWork("bunnytalk-register-push",ExistingWorkPolicy.KEEP,request)
     }
+    /** Fetches the inbox in the background so the home sign knows about a new message even when the Talk page was never opened. */
+    fun inbox(context:Context){
+        val request=OneTimeWorkRequestBuilder<TalkInboxWorker>().setConstraints(network)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,15,TimeUnit.SECONDS).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("bunnytalk-inbox",ExistingWorkPolicy.REPLACE,request)
+    }
     fun receipt(context:Context,id:String,state:String,device:String) {
         val request=OneTimeWorkRequestBuilder<TalkReceiptWorker>().setInputData(workDataOf("id" to id,"state" to state,"device" to device))
             .setConstraints(network).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
@@ -65,6 +71,17 @@ class TalkSendWorker(context:Context,params:WorkerParameters):Worker(context,par
             if(e.status in listOf(400,403,409,410,413,415,422)){store.markFailed(id);return Result.failure()}
             return Result.retry()
         }catch(_:Exception){if(runAttemptCount>=12){store.markFailed(id);return Result.failure()};return Result.retry()}
+    }
+}
+class TalkInboxWorker(context:Context,params:WorkerParameters):Worker(context,params){
+    override fun doWork():Result{
+        val store=TalkStore(applicationContext);val identity=store.identity()?:return Result.failure()
+        if(runAttemptCount>=6)return Result.failure()
+        return try{
+            val value=String(TalkApi.request("messages",identity.token),Charsets.UTF_8)
+            store.snapshot(value,identity.id);TalkUnread.ensureLoaded(store);TalkUnread.snapshot(store,value);TalkSignals.changed();Result.success()
+        }catch(e:TalkHttp){if(e.status in listOf(400,401,403))Result.failure()else Result.retry()}
+        catch(_:Exception){Result.retry()}
     }
 }
 class TalkReceiptWorker(context:Context,params:WorkerParameters):Worker(context,params){
@@ -110,7 +127,7 @@ class TalkApplication:Application(){
         TalkApi.battery={com.bunnyos.find.FindBattery.header(this)}
         // Raw recording/playing scratch files never survive a process restart.
         cacheDir.listFiles()?.filter{it.name.startsWith("bunnytalk-raw-")||it.name.startsWith("bunnytalk-play-")}?.forEach{it.delete()}
-        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkJobs.resume(this);TalkJobs.push(this);com.bunnyos.music.SongSync.schedule(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
+        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkUnread.ensureLoaded(TalkStore(this));TalkJobs.inbox(this);TalkJobs.resume(this);TalkJobs.push(this);com.bunnyos.music.SongSync.schedule(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
     }
 }
 class TalkPushService:FirebaseMessagingService(){
@@ -122,18 +139,9 @@ class TalkPushService:FirebaseMessagingService(){
         if(message.data["musicVersion"]?.let{Regex("^[0-9]{1,12}$").matches(it)}==true){com.bunnyos.music.SongSync.onPush(applicationContext,message.data["musicNow"]=="1");return}
         val id=message.data["messageId"]?:return
         if(!Regex("^[a-f0-9-]{36}$").matches(id))return
-        TalkSignals.changed()
+        TalkUnread.ensureLoaded(TalkStore(this));TalkUnread.tracker.arrived(id)
+        TalkSignals.changed();TalkJobs.inbox(applicationContext)
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
-        val manager=getSystemService(NotificationManager::class.java)
-        val channel=NotificationChannel("bunnytalk-family","Family messages",NotificationManager.IMPORTANCE_DEFAULT).apply{
-            setSound(null,null);enableVibration(true);vibrationPattern=longArrayOf(0,120);lockscreenVisibility=Notification.VISIBILITY_PRIVATE
-        }
-        manager.createNotificationChannel(channel)
-        val intent=Intent(this,MainActivity::class.java).setAction(MainActivity.OPEN_BUNNYTALK)
-        val action=PendingIntent.getActivity(this,id.hashCode(),intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n=Notification.Builder(this,channel.id).setSmallIcon(android.R.drawable.ic_dialog_email)
-            .setContentTitle("BunnyTalk").setContentText("New family voice note").setContentIntent(action)
-            .setAutoCancel(true).setLocalOnly(true).setVisibility(Notification.VISIBILITY_PRIVATE).build()
-        manager.notify("bunnytalk",id.hashCode(),n)
+        TalkAlert.post(this,id,java.time.LocalTime.now().hour)
     }
 }
