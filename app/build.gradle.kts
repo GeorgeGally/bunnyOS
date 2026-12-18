@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -17,6 +19,18 @@ val wornFaces = tasks.register<Sync>("wornFaces") {
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(wornFaces) }
 
+// The voice server is private, so it is never in the repository: local.properties, then -P, then the environment. See README.
+val serverUrl: String = run {
+    val name = "bunnyos.server.url"
+    val local = Properties().apply {
+        providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull?.let { load(it.reader()) }
+    }
+    val url = sequenceOf(local.getProperty(name), providers.gradleProperty(name).orNull, providers.environmentVariable("BUNNYOS_SERVER_URL").orNull)
+        .mapNotNull { it?.trim()?.trimEnd('/') }.firstOrNull { it.isNotEmpty() }.orEmpty()
+    require(url.isEmpty() || url.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?"))) { "$name must be a plain https origin" }
+    url
+}
+
 android {
     namespace = "com.bunnyos"
     compileSdk = 35
@@ -34,6 +48,8 @@ android {
             buildConfigField("String", name, "\"$value\"")
         }
     }
+
+    defaultConfig.buildConfigField("String", "BUNNYOS_SERVER_URL", "\"$serverUrl\"")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

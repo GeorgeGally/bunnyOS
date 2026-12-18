@@ -26,7 +26,16 @@ class VoiceConfigTest {
             assertNull(u, c.gatewayUrl)
         }
         assertEquals("https://voice.example.test:8443", VoiceConfig.cleanUrl("https://voice.example.test:8443/"))
-        assertEquals("https://bunnyvoice.example.invalid", VoiceConfig.DEFAULT_URL)
+    }
+
+    /** The server address comes from the build, not the source: either none, or a clean https origin. */
+    @Test fun defaultUrlIsEmptyOrAnHttpsOrigin() {
+        val url = VoiceConfig.DEFAULT_URL
+        assertTrue(url.isEmpty() || VoiceConfig.cleanUrl(url) == url)
+    }
+
+    @Test fun noServerAddressSaysNotSetUp() = kotlinx.coroutines.runBlocking {
+        assertEquals(GatewayClient.fallback(GatewayClient.Failure.NOT_SET_UP), GatewayClient("", { token }).talk("hi", "sprout", emptyList()))
     }
 
     @Test fun storedFormRoundTripsAndCorruptionMeansOff() {

@@ -2,3 +2,14 @@
 build/
 local.properties
 **/build/
+
+# secrets and private settings
+.env
+*.env
+*.pem
+*.p12
+*.jks
+*.keystore
+google-services.json
+*service-account*.json
+*-token

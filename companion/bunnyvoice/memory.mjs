@@ -40,7 +40,7 @@ const PRIVATE = [
   /\b(?:every|each|on) (?:day|morning|afternoon|evening|night|week|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b|\bo'?clock\b|\b(?:at|after|before|until) (?:\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|bedtime)\b)/i,
   /\b(?:meet|meets|meeting|meet-?up|pick(?:s|ed)? (?:me |him |her |them )?up)\b/i,
 ];
-// "Lives in Bali": a country, island, region or city by name is broad enough to keep. A building or anything nearer is not.
+// "Lives in Lisbon": a country, island, region or city by name is broad enough to keep. A building or anything nearer is not.
 const LIVES = /^(.*?)\b(?:lives?|lived|living|stays?|staying|(?:is|are|comes?|came) from|from) ?(?:in )?(.+)$/i;
 const LIVING = /\b(?:lives?|lived|living|stays?|staying) in\b|\b(?:is|are|comes?|came) from\b|^from\b/i;
 const BROAD = /^(?:the )?\p{Lu}[\p{L}'-]*(?:,? (?:and |of |the )?\p{Lu}[\p{L}'-]*){0,3}$/u;
@@ -283,7 +283,7 @@ const EXTRACT_RULES = [
   'One message can hold several facts; return each on its own. A fact can sit inside a question, a request or a longer story about their day: "can my dog Button have a biscuit" tells that the child has a dog called Button. When the child answers yes or no to a question, the answer is a fact about what was asked.',
   'Return no facts for plain questions and requests, pretend play, made-up stories, jokes, passing moods, guesses, or anything about the character itself. Only use what the child said or agreed to; never add or guess.',
   "Never return the child's own name, anyone's surname or full name, an age, a birth year, a street, village, neighbourhood, building or exact place, the name of a school, nursery, class or teacher, a phone number, email, password, code or secret, work, money, health, daily routines, where someone is or will be, or plans to meet anyone.",
-  "text is one short plain sentence of at most 12 words, close to the child's own words, without quotes, colons or brackets, like: Grandad's favourite colour is green. / Loves snails. / Has a cat called Button. / Lives in Bali. / Is scared of thunder. Leave the person out when it is about the child, and always name the person when it is about someone else.",
+  "text is one short plain sentence of at most 12 words, close to the child's own words, without quotes, colons or brackets, like: Grandad's favourite colour is green. / Loves snails. / Has a cat called Button. / Lives in Lisbon. / Is scared of thunder. Leave the person out when it is about the child, and always name the person when it is about someone else.",
   'about is who it concerns: me for the child, otherwise the family word or first name the child used, like mama, papa or grandma. For a pet, about is me for having it, or its name for what it likes.',
   'kind is what the fact says: favourite, likes, dislikes, pet (has a pet), family (who somebody is), birthday, place, feeling, or other. Hobbies and school subjects somebody enjoys are likes. topic is the sort of thing, like food or colour or cat. value is the thing itself, in the words the child used.',
   'category is where a parent would look for it: family for people, pets, food for anything to eat or drink, places, hobbies for sports, games, songs, books and shows, toys, birthdays, school, feelings, or other.',

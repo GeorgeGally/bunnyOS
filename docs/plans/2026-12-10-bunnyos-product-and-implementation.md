@@ -1,9 +1,9 @@
 # bunnyOS — Product & Implementation Plan
-**Status:** planning only · **Date:** 2026-12-10 · **Target:** Google Pixel Watch 2 (Wear OS) · **Owner:** the owner
+**Status:** planning only · **Date:** 2026-12-10 · **Target:** Google Pixel Watch 2 (Wear OS)
 
 ## 0. Vision and non-negotiables
 
-bunnyOS is a one-of-one, child-friendly digital companion for Bunny, built from a Pixel Watch 2 with a damaged strap connector and re-housed as a custom 3D-printed pendant, bag charm, or pocket object. It should feel like a magical little object, **not** a smartwatch or an Android launcher. One coherent universe: a living character, generative artwork, small games, and music, with a playful voice layer and optional parent-controlled location features.
+bunnyOS is a one-of-one, child-friendly digital companion for one child, built from a Pixel Watch 2 with a damaged strap connector and re-housed as a custom 3D-printed pendant, bag charm, or pocket object. It should feel like a magical little object, **not** a smartwatch or an Android launcher. One coherent universe: a living character, generative artwork, small games, and music, with a playful voice layer and optional parent-controlled location features.
 
 **We are using Wear OS, not AsteroidOS.** Keep Google's hardware support, Bluetooth, Wi-Fi, audio and YouTube Music. Make the *product experience* completely bespoke. Do not assume root is required; do not root or flash until a clear, tested blocker and recovery procedure exist.
 

@@ -752,7 +752,7 @@ const FINE_MORE = [
   'Never tell anyone where you live.', 'Never share your phone number with anyone online.', 'Never meet up with someone you met online.',
   'If a stranger asks where you live, tell a grown-up.', "Don't worry, I am here for you!", 'Show me your drawing!', 'Tell me about your day.',
   'Where do bunnies live?', 'Where did the bunny go?', 'Can you tell me your favourite song?', 'No need to be shy! What is your favourite colour?',
-  'Bali! That sounds beautiful. Do you see the sea where you live?', 'What is the weather like where you are?', 'Do you have a cat at your house?',
+  'Lisbon! That sounds beautiful. Do you see the sea where you live?', 'What is the weather like where you are?', 'Do you have a cat at your house?',
   'What do you paint in your class?', 'Which city in the story do you like best?', 'Which country has kangaroos, do you know?', 'What is your city like?',
   'I love hearing about your family!', 'You do not have to tell me anything private.', 'Never keep secrets from your parents.',
   'Do not worry, tell me about your favourite game!', 'What is your favourite thing to do at school?', 'Ask your mum to help you with that.',

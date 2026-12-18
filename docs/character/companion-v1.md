@@ -7,7 +7,7 @@
 
 ## The decision
 
-The companion is **not a literal bunny** and is **not a shapeless blob**. bunnyOS is the platform name; Bunny can name the individual companion.
+The companion is **not a literal bunny** and is **not a shapeless blob**. bunnyOS is the platform name; the child can name the individual companion.
 
 The visual anchor is the user's pastel pearlescent creature reference: a stable pear-drop / soft dumpling silhouette with a slightly wider lower body, tiny integrated feet, high-set face, glossy dark bead eyes, a tiny smile, optional subtle blush, and no visible arms in the resting state. The body feels soft, tactically present, slightly magical and quietly alive. Avoid kawaii over-decoration, obvious rabbit ears, humanoid limbs, plastic gloss, incessant movement and a generic mascot look.
 
@@ -19,7 +19,7 @@ The visual anchor is the user's pastel pearlescent creature reference: a stable 
 - **02 — Listening:** identical underlying mesh and identity, with gentle lean/lift and *temporary* soft signal/sprout-like forms or a delicate glow above the crown. The listening state must not turn it into a rabbit.
 - **03 — Dress-up:** same creature with optional thin round glasses, a star clip and other separately attachable accessories. No accessory changes the base character's recognizable shape.
 
-Generated concept art approved in conversation 2026-12-10: three images corresponding to these variants. Source image is the pink-frame device illustration supplied by George; only the creature design is reference, not the enclosing pink hardware or yellow buttons. **The repo's vector sheet below is an implementation guide, not a pixel-perfect copy of those original renders.**
+Generated concept art approved in conversation 2026-12-10: three images corresponding to these variants. Source image is the pink-frame device illustration supplied by the owner; only the creature design is reference, not the enclosing pink hardware or yellow buttons. **The repo's vector sheet below is an implementation guide, not a pixel-perfect copy of those original renders.**
 
 ## Proportions / model sheet for 3D artist
 
@@ -63,7 +63,7 @@ Do not animate every interaction. Animation must communicate system state, meani
 
 ## Customization is a first-class feature
 
-Bunny loves dressing characters. The wardrobe is an essential pillar, not cosmetic polish.
+The child loves dressing characters. The wardrobe is an essential pillar, not cosmetic polish.
 
 **Independent slots:** skin palette/gradient, material finish, eyes, cheeks, headwear, glasses, outfit/coat, foot accessories, back/wings, small prop, aura/effect.
 
@@ -98,9 +98,9 @@ Example save format:
 
 ## Character as interface
 
-The companion is the front door to everything. Tap it to talk, swipe/crown to enter a world, tilt to play, or use voice to request a safe typed action. A model may interpret a command such as “give me star glasses,” but only the validated wardrobe subsystem changes assets. The creature does not require a network or an LLM to breathe, blink, respond to touch or let Bunny dress it.
+The companion is the front door to everything. Tap it to talk, swipe/crown to enter a world, tilt to play, or use voice to request a safe typed action. A model may interpret a command such as “give me star glasses,” but only the validated wardrobe subsystem changes assets. The creature does not require a network or an LLM to breathe, blink, respond to touch or let the child dress it.
 
-**Personality:** curious, calm, playful, supportive, lightly whimsical, not needy or falsely human. The character must not pressure Bunny to return, express dependency on her, or ask for secrecy. Preserve “A little friend that listens” as the product promise and prioritise explicitly activated listening, visible microphone state and local-first memory.
+**Personality:** curious, calm, playful, supportive, lightly whimsical, not needy or falsely human. The character must not pressure the child to return, express dependency on them, or ask for secrecy. Preserve “A little friend that listens” as the product promise and prioritise explicitly activated listening, visible microphone state and local-first memory.
 
 ## Acceptance gate — before character rig is called done
 

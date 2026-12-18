@@ -1,6 +1,6 @@
 # bunnyOS 🐰
 
-A one-of-one little digital universe for Bunny, built on a **Google Pixel Watch 2 / Wear OS** and eventually housed in a custom 3D-printed pendant, bag charm or pocket enclosure.
+A one-of-one little digital universe for one child, built on a **Google Pixel Watch 2 / Wear OS** and eventually housed in a custom 3D-printed pendant, bag charm or pocket enclosure.
 
 Not a conventional watch launcher: an original character, living graphical world, small games, music, and optional local voice intelligence.
 
@@ -17,7 +17,7 @@ Not a conventional watch launcher: an original character, living graphical world
 
 ## Principles
 
-- **Wear OS underneath; bunnyOS everywhere Bunny interacts.** AsteroidOS is not part of the plan.
+- **Wear OS underneath; bunnyOS everywhere the child interacts.** AsteroidOS is not part of the plan.
 - **Offline-first fun**, parent-controlled connectivity and no public messaging/browser/social app surface.
 - **No flash or root in early stages.** Use non-destructive ADB tests first; no system-package removals without dependency assessment and rollback.
 - **YouTube Music is an integration, not an unrestricted streaming API.** Native local playback is the fallback for a unified music UI. Adding songs and pairing: [docs/music.md](docs/music.md).
@@ -41,6 +41,16 @@ M1 now has a pinned Kotlin/Compose Wear OS app, a debug APK build, and an ADB HO
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The release variant omits the diagnostics overlay.
+
+### Server address
+
+The Friend's voice server is not in the repository. Set it in `local.properties` (ignored by git):
+
+```properties
+bunnyos.server.url=https://bunnyvoice.example.invalid
+```
+
+It must be a plain https origin. `-Pbunnyos.server.url=...` or the environment variable `BUNNYOS_SERVER_URL` work too, in that order after `local.properties`. Without it the app builds and runs, and the Friend says a grown-up has to finish setting up, unless BunnyTalk gives the watch an address.
 
 ## References
 

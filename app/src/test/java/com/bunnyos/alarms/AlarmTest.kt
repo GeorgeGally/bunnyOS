@@ -32,7 +32,7 @@ class AlarmTest {
         assertNull(next(Alarm("a", 7, 0, enabled = false, snoozedUntil = 1000), "2026-12-11T07:00:00Z"))
     }
     @Test fun localTimeUsesTheCurrentTimezone() {
-        assertEquals("2026-12-10T23:00:00Z", next(Alarm("a", 7, 0), "2026-12-10T22:00:00Z", ZoneId.of("Asia/Jakarta")))
+        assertEquals("2026-12-10T23:00:00Z", next(Alarm("a", 7, 0), "2026-12-10T22:00:00Z", ZoneId.of("Asia/Singapore")))
     }
     @Test fun springGapMovesToTheNextValidLocalTime() {
         assertEquals("2027-03-14T07:30:00Z", next(Alarm("a", 2, 30), "2027-03-14T05:00:00Z", ZoneId.of("America/New_York")))

@@ -5,7 +5,7 @@
 
 ## Mood
 
-A pocket compass Bunny would want to hold. It should look moulded, not rendered: a warm cream plastic dial sitting in a dark rubber housing, one chunky orange needle, a few big confident letters. Precise enough to trust, soft enough to love. The screen is quiet until she turns, then it moves like something with weight.
+A pocket compass a child would want to hold. It should look moulded, not rendered: a warm cream plastic dial sitting in a dark rubber housing, one chunky orange needle, a few big confident letters. Precise enough to trust, soft enough to love. The screen is quiet until the child turns, then it moves like something with weight.
 
 Reference cues we keep:
 

@@ -8,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DailyStepsTest {
-    private val zone = ZoneId.of("Asia/Jakarta")
+    private val zone = ZoneId.of("Asia/Singapore")
     private fun sample(instant: String, count: Long) = DailySteps(Instant.parse(instant).toEpochMilli(), count)
 
     @Test fun delayedBatchesCrossingLocalMidnightKeepOneTotalPerDay() {

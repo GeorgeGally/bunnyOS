@@ -123,18 +123,18 @@ BUNNYVOICE_TOKEN_FILE=/tmp/bv-token BUNNYVOICE_PARENT_TOKEN_FILE=/tmp/bv-parent 
 curl -s -X POST 127.0.0.1:8789/v1/talk -H 'authorization: Bearer smoke-token' -d '{"text":"hello","friend":"sprout"}'
 ```
 
-## Deploy runbook (owner or Firstmate)
+## Deploy runbook (owner)
 
 1. `useradd --system --no-create-home --shell /usr/sbin/nologin bunnyvoice`
 2. Copy `main.mjs gateway.mjs providers.mjs memory.mjs speech.mjs store.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
 3. `install -d -m 0750 -o root -g bunnyvoice /etc/bunnyvoice`
-4. The key currently lives at `/root/secrets/bunnyvoice-openai-key`. Copy it root-only:
-   `install -m 0640 -o root -g bunnyvoice /root/secrets/bunnyvoice-openai-key /etc/bunnyvoice/openai-key`
+4. Copy the OpenAI key root-only:
+   `install -m 0640 -o root -g bunnyvoice /path/to/openai-key /etc/bunnyvoice/openai-key`
 5. Make the child token, parent token and data key: `head -c 32 /dev/urandom | base64 | tr -d '\n' | install -m 0640 -o root -g bunnyvoice /dev/stdin /etc/bunnyvoice/token`
    Parent token and key: same pattern into `/etc/bunnyvoice/parent-token` and `/etc/bunnyvoice/data-key` (`head -c 32 /dev/urandom | xxd -p -c 64`). Copy the parent token root-only to `/etc/bunnytalk/bunnyvoice-parent-token` (`root:bunnytalk 0640`) and set the two BunnyTalk env lines from its `production.env.example`.
 6. `install -m 0640 -o root -g bunnyvoice deploy/production.env.example /etc/bunnyvoice/production.env`, then change the model names only if the project needs others.
 7. `install -m 0644 deploy/bunnyvoice.service /etc/systemd/system/`, `systemctl daemon-reload`, `systemctl enable --now bunnyvoice`.
-8. Caddy: add `deploy/Caddyfile.example` (host `bunnyvoice.example.invalid`, same pattern as BunnyTalk), reload Caddy. Keep body logging off.
+8. Caddy: add `deploy/Caddyfile.example` (put your own hostname in it, same pattern as BunnyTalk), reload Caddy. Keep body logging off.
 9. Adult smoke test with curl before any watch build points at it.
 
 Rollback: `systemctl disable --now bunnyvoice`. The watch falls back to local speech.

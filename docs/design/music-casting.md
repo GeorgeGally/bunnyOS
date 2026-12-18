@@ -30,7 +30,7 @@ Nothing was installed on the real watch and no watch setting was changed.
 
 - Do **not** build a Cast feature. Revisit only if a first-party watch Cast route appears.
 - Test the Bluetooth route on the real watch with the real Nest speaker, with a grown-up present: pair, play YouTube Music, play the demo, and check reconnection after the speaker sleeps.
-- If it works, the Music page needs no change: audio follows the system route. A "Play on" button that opens the system switcher is easy to add, but it would put Google UI in front of Bunny. Keep pairing a grown-up task unless the captain wants the button.
+- If it works, the Music page needs no change: audio follows the system route. A "Play on" button that opens the system switcher is easy to add, but it would put Google UI in front of the child. Keep pairing a grown-up task unless the captain wants the button.
 
 ## Grown-up setup for the YouTube Music remote
 

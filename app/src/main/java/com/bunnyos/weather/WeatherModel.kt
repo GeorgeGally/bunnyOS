@@ -46,7 +46,7 @@ fun skyFor(code: Int, isDay: Boolean): Sky = when (code) {
     else -> Sky.CLOUD
 }
 
-/** One short word for Bunny. */
+/** One short word for the child. */
 fun wordFor(sky: Sky, temperature: Int?): String = when (sky) {
     Sky.SUN -> if (temperature != null && temperature >= 33) "Hot!" else "Sunny"
     Sky.MOON -> "Starry"

@@ -16,9 +16,9 @@ test('Friend chats refresh: new chat while open, back in the foreground, local d
  const dir=mkdtempSync(join(tmpdir(),'bunny-chats-')),origin='https://localhost:18815';
  const cert=join(dir,'cert.pem'),key=join(dir,'key.pem');
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],{stdio:'ignore'});
- // Viewer is in Bali (UTC+8) at 2026-12-18 10:40 local. 17:00 UTC on the 17th is 01:00 on the 18th there: Today, not Yesterday.
+ // Viewer is in Singapore (UTC+8) at 2026-12-18 10:40 local. 17:00 UTC on the 17th is 01:00 on the 18th there: Today, not Yesterday.
  const row=(id,iso,child)=>({id,created:Date.parse(iso),friend:'sprout',child,reply:'Reply '+child,mood:'happy',flagged:false,replaced:false,fallback:false});
- let rows=[row(N1,'2026-12-17T17:00:00Z','after midnight in Bali'),row(N2,'2026-12-16T04:00:00Z','two days ago')];
+ let rows=[row(N1,'2026-12-17T17:00:00Z','after midnight in Singapore'),row(N2,'2026-12-16T04:00:00Z','two days ago')];
  let down=false,gets=0;
  const friendChats=async(method,path)=>{if(down)throw Error('connect ECONNREFUSED');if(method==='GET')gets++;return {status:200,body:{retentionDays:90,conversations:rows}};};
  const app=createFamily({dbPath:join(dir,'db.sqlite'),key:randomBytes(32),origin,normalize:async bytes=>({bytes,durationMs:2000}),deliver:async()=>{},autoWorker:false,vapidPublic:'test',friendChats});
@@ -32,7 +32,7 @@ test('Friend chats refresh: new chat while open, back in the foreground, local d
    await listen(app.server,18816);await listen(proxy,18815);
    const code=app.invite('parent-a');
    browser=await chromium.launch({channel:'chrome',headless:true,args:['--ignore-certificate-errors']});
-   const context=await browser.newContext({ignoreHTTPSErrors:true,timezoneId:'Asia/Jakarta',locale:'en-GB'});
+   const context=await browser.newContext({ignoreHTTPSErrors:true,timezoneId:'Asia/Singapore',locale:'en-GB'});
    const page=await context.newPage();
    await page.clock.install({time:new Date('2026-12-18T02:40:00Z')});
    await page.goto(origin+'/app/');

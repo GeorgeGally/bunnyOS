@@ -17,7 +17,8 @@ internal data class VoiceConfig(
     val names: List<String> = emptyList(),
 ) {
     companion object {
-        const val DEFAULT_URL = "https://bunnyvoice.example.invalid"
+        /** Set at build time, see README "Server address". Empty means not set up: [GatewayClient] then says so without a request. */
+        const val DEFAULT_URL = com.bunnyos.BuildConfig.BUNNYOS_SERVER_URL
         val OFF = VoiceConfig(false, null, null)
         private val tokenShape = Regex("^[A-Za-z0-9._~+/=-]{16,512}$")
 
