@@ -69,6 +69,30 @@ internal object ChargingPolicy {
     /** Breathing as a scale: about four seconds a breath, three percent either side. */
     fun breath(seconds: Double): Float = 1f + .03f * sin(seconds * 2 * PI / 4.2).toFloat()
 
+    /** Where a star sits and how big it is, as fractions of the dial's width. */
+    class Star(val x: Float, val y: Float, val size: Float)
+
+    /**
+     * One star for every ten percent, lit from the horizon up towards the moon. Each stays inside the
+     * round dial with the drift added, and clear of the moon and the words.
+     */
+    val STARS = listOf(
+        Star(.12f, .50f, .020f), Star(.88f, .50f, .017f), Star(.17f, .36f, .016f), Star(.84f, .34f, .022f),
+        Star(.30f, .31f, .019f), Star(.70f, .30f, .015f), Star(.25f, .19f, .023f), Star(.73f, .18f, .019f),
+        Star(.37f, .12f, .015f), Star(.64f, .115f, .018f),
+    )
+
+    fun starsLit(percent: Int): Int = percent.coerceIn(0, 100) * STARS.size / 100
+
+    /** Lit share of the moon's disc. An empty watch still shows a sliver, so the moon never vanishes. */
+    fun moonLit(percent: Int): Float = percent.coerceIn(4, 100) / 100f
+
+    /** A star's brightness, 0.44..1, each on its own slow rhythm. */
+    fun twinkle(star: Int, seconds: Double): Float = .72f + .28f * sin(seconds * 2 * PI / (5 + star % 4) + star * 1.7).toFloat()
+
+    /** The snore: no letter, then z, zZ, zZZ, one step a second. */
+    fun snores(seconds: Long): Int = (seconds % 4).toInt()
+
     fun hourText(hour: Int, is24: Boolean): String = when {
         is24 -> "%02d".format(Locale.ROOT, hour)
         else -> (if (hour % 12 == 0) 12 else hour % 12).toString()

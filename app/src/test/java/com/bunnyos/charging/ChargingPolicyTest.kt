@@ -60,6 +60,32 @@ class ChargingPolicyTest {
         assertTrue(points.maxOf { it.first } > .5f && points.minOf { it.first } < -.5f)
     }
 
+    @Test fun moonAndStarsFillWithTheCharge() {
+        assertEquals(0, ChargingPolicy.starsLit(9))
+        assertEquals(1, ChargingPolicy.starsLit(10))
+        assertEquals(7, ChargingPolicy.starsLit(79))
+        assertEquals(ChargingPolicy.STARS.size, ChargingPolicy.starsLit(100))
+        assertEquals(.5f, ChargingPolicy.moonLit(50), 0f)
+        assertEquals(1f, ChargingPolicy.moonLit(100), 0f)
+        assertTrue(ChargingPolicy.moonLit(0) > 0f)
+        assertTrue((0..100).zipWithNext().all { (a, b) -> ChargingPolicy.moonLit(a) <= ChargingPolicy.moonLit(b) })
+    }
+
+    @Test fun starsStayOnTheRoundDialClearOfTheMoon() {
+        // Largest drift is .045 of the width either way, on both axes at once.
+        val reach = .045 * kotlin.math.sqrt(2.0)
+        for (star in ChargingPolicy.STARS) {
+            val fromCentre = kotlin.math.hypot(star.x - .5, star.y - .5)
+            assertTrue(fromCentre + star.size + reach < .5)
+            assertTrue(kotlin.math.hypot(star.x - .5, star.y - .215) > .125 + star.size + .02)
+        }
+    }
+
+    @Test fun twinkleAndSnoreStayGentle() {
+        for (star in ChargingPolicy.STARS.indices) for (s in 0..600) assertTrue(ChargingPolicy.twinkle(star, s.toDouble()) in .43f..1.001f)
+        assertEquals(listOf(0, 1, 2, 3, 0), (40L..44L).map(ChargingPolicy::snores))
+    }
+
     @Test fun alarmShownOnlyWithinADay() {
         val zone = ZoneOffset.UTC
         val now = Instant.parse("2026-12-18T22:00:00Z")

@@ -23,6 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -39,7 +45,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,10 +60,9 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Night clock shown on the charger, hosted by [ChargingOverlay]. A tap lights it up; it never shows anything else. */
+/** Night sky shown on the charger, hosted by [ChargingOverlay]. A tap lights it up; it never shows anything else. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChargingScreen(awake: Boolean, glow: ChargingPolicy.Glow, onTap: () -> Unit, onExit: () -> Unit) {
@@ -89,7 +93,7 @@ internal fun ChargingScreen(awake: Boolean, glow: ChargingPolicy.Glow, onTap: ()
             )
             .semantics { contentDescription = "Tap to light up. Long press to leave" },
     ) {
-        NightClock(awake, glow, now, is24, accent, battery, alarmAt)
+        NightScene(awake, glow, now, is24, accent, battery, alarmAt)
     }
 }
 
@@ -107,9 +111,12 @@ private fun readBattery(context: Context): Battery {
 private fun systemAccent(context: Context): Int =
     if (android.os.Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_200) else 0xffffd79a.toInt()
 
+/**
+ * A night sky over the sleeping Friend. The moon is the battery: it waxes from a sliver to full as the
+ * watch charges, and one star comes out for every ten percent. Everything moves only when [now] does.
+ */
 @Composable
-private fun NightClock(awake: Boolean, glow: ChargingPolicy.Glow, now: Long, is24: Boolean, accent: Int, battery: Battery, alarmAt: Long) {
-    val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
+private fun NightScene(awake: Boolean, glow: ChargingPolicy.Glow, now: Long, is24: Boolean, accent: Int, battery: Battery, alarmAt: Long) {
     val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault())
     val bright = Color(ChargingPolicy.dim(accent, glow.time))
     val soft = Color(ChargingPolicy.dim(accent, glow.detail))
@@ -119,40 +126,102 @@ private fun NightClock(awake: Boolean, glow: ChargingPolicy.Glow, now: Long, is2
         val (dx, dy) = ChargingPolicy.drift(now / 1000.0)
         val range = w * .045f
         Box(Modifier.fillMaxSize().offset(range * dx, range * dy)) {
-            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .075f)) { SleepingFriend(w * .31f, awake, glow) }
-            Box(Modifier.align(Alignment.Center).offset(y = w * .02f)) {
+            Sky(glow, accent, battery.percent, if (awake) now / 1000.0 else null)
+            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .362f)) {
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Bottom) {
+                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                        Bolt(w * .058f, bright, battery.charging)
+                        BasicText("${battery.percent}%", Modifier.offset(x = 3.dp),
+                            style = TextStyle(color = bright, fontSize = (w.value * .082f).sp, fontWeight = FontWeight.Medium))
+                    }
+                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                         BasicText(
-                            "${ChargingPolicy.hourText(time.hour, is24)}:${ChargingPolicy.minuteText(time.minute)}",
-                            style = TextStyle(color = bright, fontSize = (w.value * .245f).sp, fontWeight = FontWeight.Light,
-                                letterSpacing = 0.sp, textAlign = TextAlign.Center),
+                            "${ChargingPolicy.hourText(time.hour, is24)}:${ChargingPolicy.minuteText(time.minute)}" +
+                                (ChargingPolicy.meridiem(time.hour, is24)?.let { " $it" } ?: ""),
+                            style = TextStyle(color = soft, fontSize = (w.value * .062f).sp, fontWeight = FontWeight.Medium),
                         )
-                        ChargingPolicy.meridiem(time.hour, is24)?.let {
-                            BasicText(it, Modifier.offset(x = 4.dp, y = (-8).dp),
-                                style = TextStyle(color = soft, fontSize = (w.value * .075f).sp, fontWeight = FontWeight.Medium))
+                        if (alarm != null) {
+                            Box(Modifier.size(w * .045f))
+                            Bell(w * .046f, soft)
+                            BasicText(alarm, Modifier.offset(x = 3.dp),
+                                style = TextStyle(color = soft, fontSize = (w.value * .062f).sp, fontWeight = FontWeight.Medium))
                         }
                     }
-                    BasicText(
-                        ChargingPolicy.dateText(local.toLocalDate(), Locale.getDefault()),
-                        style = TextStyle(color = soft, fontSize = (w.value * .068f).sp, fontWeight = FontWeight.Normal),
-                    )
                 }
             }
-            androidx.compose.foundation.layout.Row(
-                Modifier.align(Alignment.BottomCenter).offset(y = -(w * .105f)),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Bolt(w * .05f, soft, battery.charging)
-                BasicText("${battery.percent}%", Modifier.offset(x = 3.dp),
-                    style = TextStyle(color = soft, fontSize = (w.value * .068f).sp, fontWeight = FontWeight.Medium))
-                if (alarm != null) {
-                    Box(Modifier.size(w * .05f))
-                    Bell(w * .05f, soft)
-                    BasicText(alarm, Modifier.offset(x = 3.dp),
-                        style = TextStyle(color = soft, fontSize = (w.value * .068f).sp, fontWeight = FontWeight.Medium))
-                }
+            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .548f)) { SleepingFriend(w * .32f, awake, glow) }
+            Bed(glow, accent, if (awake) ChargingPolicy.snores(now / 1000) else 0)
+        }
+    }
+}
+
+/** Moon, stars and the pillow, all behind the Friend. [seconds] is null while nothing should twinkle. */
+@Composable
+private fun Sky(glow: ChargingPolicy.Glow, accent: Int, percent: Int, seconds: Double?) {
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val lit = ChargingPolicy.starsLit(percent)
+        ChargingPolicy.STARS.forEachIndexed { i, star ->
+            val at = Offset(w * star.x, w * star.y)
+            if (i >= lit) return@forEachIndexed drawCircle(Color(ChargingPolicy.dim(accent, glow.detail * .55f)), w * .006f, at)
+            val shine = if (seconds == null) .85f else ChargingPolicy.twinkle(i, seconds)
+            val r = w * star.size
+            val p = Path().apply {
+                moveTo(at.x, at.y - r)
+                quadraticBezierTo(at.x, at.y, at.x + r, at.y)
+                quadraticBezierTo(at.x, at.y, at.x, at.y + r)
+                quadraticBezierTo(at.x, at.y, at.x - r, at.y)
+                quadraticBezierTo(at.x, at.y, at.x, at.y - r)
+                close()
             }
+            drawPath(p, Color(ChargingPolicy.dim(accent, glow.time * shine)))
+            drawCircle(Color(ChargingPolicy.dim(accent, glow.time * shine)), r * .3f, at)
+        }
+
+        val c = Offset(w * .5f, w * .215f)
+        val r = w * .125f
+        drawCircle(Brush.radialGradient(listOf(Color(accent).copy(alpha = .16f * glow.time), Color.Transparent), c, r * 1.75f), r * 1.75f, c)
+        drawCircle(Color(ChargingPolicy.dim(accent, glow.detail * .34f)), r, c)
+        rotate(-24f, c) {
+            // Right half of the disc, closed by the terminator: an ellipse that crosses the middle at half charge.
+            val k = 1f - 2f * ChargingPolicy.moonLit(percent)
+            val moon = Path().apply {
+                moveTo(c.x, c.y - r)
+                arcTo(Rect(c.x - r, c.y - r, c.x + r, c.y + r), -90f, 180f, false)
+                val half = kotlin.math.abs(k) * r
+                if (half < 1f) lineTo(c.x, c.y - r)
+                else arcTo(Rect(c.x - half, c.y - r, c.x + half, c.y + r), 90f, if (k > 0) -180f else 180f, false)
+                close()
+            }
+            drawPath(moon, Color(ChargingPolicy.dim(accent, glow.time)))
+            clipPath(moon) {
+                val crater = Color(ChargingPolicy.dim(accent, glow.time * .8f))
+                drawCircle(crater, r * .2f, Offset(c.x + r * .38f, c.y - r * .34f))
+                drawCircle(crater, r * .13f, Offset(c.x + r * .58f, c.y + r * .3f))
+                drawCircle(crater, r * .16f, Offset(c.x - r * .3f, c.y + r * .36f))
+                drawCircle(crater, r * .1f, Offset(c.x - r * .42f, c.y - r * .4f))
+            }
+        }
+
+        drawOval(Color(ChargingPolicy.dim(accent, glow.detail * .8f)), Offset(w * .27f, w * .7f), Size(w * .46f, w * .2f))
+    }
+}
+
+/** The blanket pulled up to the Friend's chin, and the snore drifting off it. */
+@Composable
+private fun Bed(glow: ChargingPolicy.Glow, accent: Int, snores: Int) {
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        // Wider than the dial so the slow drift never shows an edge.
+        drawOval(Color(ChargingPolicy.dim(accent, glow.detail * .95f)), Offset(-w * .14f, w * .825f), Size(w * 1.28f, w * .7f))
+        drawOval(Color(ChargingPolicy.dim(accent, glow.detail * .5f)), Offset(-w * .16f, w * .865f), Size(w * 1.32f, w * .7f))
+        val ink = Color(ChargingPolicy.dim(accent, glow.detail))
+        for (i in 0 until snores) {
+            val s = w * (.03f + .011f * i)
+            val x = w * (.7f + .045f * i)
+            val y = w * (.69f - .05f * i)
+            val z = Path().apply { moveTo(x, y); lineTo(x + s, y); lineTo(x, y + s); lineTo(x + s, y + s) }
+            drawPath(z, ink, style = Stroke(s * .2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
