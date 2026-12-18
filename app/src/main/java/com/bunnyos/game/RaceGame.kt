@@ -21,11 +21,13 @@ internal data class TrafficCar(
 internal object RaceTrack {
     const val METRES_PER_SCREEN = 25f
     const val METRES_PER_POINT = 10f
-    const val PLAYER_Y = 0.70f
+    const val PLAYER_Y = 0.58f
     const val LEFT = 0.19f
     const val RIGHT = 0.81f
     const val CAR_WIDTH = 0.134f
     const val CAR_LENGTH = 0.208f
+    /** How far behind the player a passed car is clear of the bottom edge. */
+    const val OUT_OF_SIGHT = 1f - PLAYER_Y + CAR_LENGTH / 2f
 }
 
 /** One run of the race. Positions and distances are measured in screen widths. */
@@ -90,7 +92,7 @@ internal class RaceGame {
         distance += travel
         val car = checkNotNull(rival)
         car.advance(travel)
-        if (car.distance < distance - 0.4f) {
+        if (car.distance < distance - RaceTrack.OUT_OF_SIGHT) {
             // Leave some open road after the pass before the next driver comes into view.
             rival = spawnRival(distance + 1.65f + random.nextFloat() * 0.30f)
             return

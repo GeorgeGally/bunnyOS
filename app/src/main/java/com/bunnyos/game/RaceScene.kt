@@ -138,9 +138,9 @@ internal class RaceScene(private val game: RaceGame) {
                 val y = RaceTrack.PLAYER_Y * TRACK_WIDTH + spin * 22f
                 drawCar(canvas, hero, game.x * TRACK_WIDTH + bend(y, distance), y, w, h, game.lean * 7f + spin * 25f)
                 if (crash) {
-                    if (best > 0) label(canvas, "BEST  $best", 372f, 36f, caption)
-                    label(canvas, "RACE OVER", 462f, 92f, headline)
-                    label(canvas, "TAP TO RESTART", 520f, 36f, caption)
+                    if (best > 0) label(canvas, "BEST  $best", 282f, 36f, caption)
+                    label(canvas, "RACE OVER", 372f, 92f, headline)
+                    label(canvas, "TAP TO RESTART", 430f, 36f, caption)
                 }
                 drawInstruments(canvas)
             }
