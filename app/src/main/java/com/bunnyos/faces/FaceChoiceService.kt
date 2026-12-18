@@ -15,9 +15,9 @@ import com.bunnyos.Accent
 import com.bunnyos.MainActivity
 
 /**
- * Tells the bunnyOS watch face which look was chosen in the app, and the system colour to draw it in. A Watch Face Format face has no code and cannot read
+ * Tells the bunnyOS watch face which look was chosen in the app, and the system colour and the Friend to draw it with. A Watch Face Format face has no code and cannot read
  * app data, but it can draw by the number in a complication, so the choice travels as a ranged value to a hidden,
- * full-size slot (tools/generate-face-choice.py) and the colour as the end of its range. It is sent only when one of
+ * full-size slot (tools/generate-face-choice.py), the colour as the end of its range and the Friend as its start. It is sent only when one of
  * them changes; there is no polling.
  */
 class FaceChoiceService : ComplicationDataSourceService() {
@@ -42,7 +42,7 @@ class FaceChoiceService : ComplicationDataSourceService() {
     private fun data(choice: FaceChoice): ComplicationData {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val name = PlainComplicationText.Builder("bunnyOS").build()
-        return RangedValueComplicationData.Builder(choice.value.toFloat(), 0f, (FaceColours.BASE + FaceColours.current).toFloat(), name)
+        return RangedValueComplicationData.Builder(choice.value.toFloat(), FaceFriend.number(this).toFloat(), (FaceColours.BASE + FaceColours.current).toFloat(), name)
             .setText(name)
             .setTapAction(open)
             .build()

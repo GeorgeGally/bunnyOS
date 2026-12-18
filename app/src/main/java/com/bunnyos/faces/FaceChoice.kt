@@ -3,6 +3,7 @@ package com.bunnyos.faces
 import android.content.Context
 import android.content.SharedPreferences
 import com.bunnyos.Accent
+import com.bunnyos.friends.FriendStore
 
 /**
  * The looks of the bunnyOS watch face, in the order the app shows them.
@@ -50,6 +51,14 @@ internal object FaceColours {
 
     /** The number of the system colour in use. */
     val current: Int get() = all.indexOf(Accent.base).coerceAtLeast(0)
+}
+
+/** The Friend chosen in the app as the watch face knows it: the "friend" options of watchface.xml are the animals in their own order. */
+internal object FaceFriend {
+    fun current(context: Context): String = FriendStore.get(context).current.name.lowercase()
+
+    /** What the face reads to pick the Friend's pictures: minus the animal's place, so the bunny stays the answer of an app that sends none. */
+    fun number(context: Context): Int = -FriendStore.get(context).current.ordinal
 }
 
 /** The face chosen in the app, and whether the bunnyOS face is the one the watch is showing. */

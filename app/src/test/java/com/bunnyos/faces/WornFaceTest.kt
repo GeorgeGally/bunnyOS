@@ -53,7 +53,8 @@ class WornFaceTest {
 
     @Test fun `every look with numbers has the seconds on the line of the time, in its size and colour, and none always-on`() {
         val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
-        val faces = FaceChoice.entries - listOf(FaceChoice.HANDS, FaceChoice.GRADIENT, FaceChoice.ORBIT, FaceChoice.DIAL)
+        // the Friend's sign has room for big hours and minutes only
+        val faces = FaceChoice.entries - listOf(FaceChoice.FRIEND, FaceChoice.HANDS, FaceChoice.GRADIENT, FaceChoice.ORBIT, FaceChoice.DIAL)
         // one TimeText is one line, one size and one colour
         for (face in faces) {
             val times = FaceFile.read(xml.byteInputStream(), face.mode, 8).scene.all().filter { it.tag == "TimeText" }.toList()
@@ -66,7 +67,7 @@ class WornFaceTest {
             }
             when (face) {
                 FaceChoice.BIG, FaceChoice.MONDRIAN -> assertEquals(face.mode, "#ff8e5be8", ink["color"])
-                FaceChoice.NUMBERS, FaceChoice.FRIEND -> assertEquals(face.mode, "puffy_8", ink["family"])
+                FaceChoice.NUMBERS -> assertEquals(face.mode, "puffy_8", ink["family"])
                 FaceChoice.NIGHT -> assertEquals("the system colour, dimmed", "#ff6642a7", ink["color"])
                 // the whole face is the system colour, so its digits are dark
                 else -> assertEquals(face.mode, setOf("blk"), times.map { it.children.single()["family"] }.toSet())
@@ -74,6 +75,35 @@ class WornFaceTest {
         }
         val ambient = xml.substringAfter("<Group name=\"ambient\"").substringBefore("<ComplicationSlot")
         assertFalse("format=\"ss\"" in ambient || ":ss\"" in ambient)
+    }
+
+    @Test fun `the Friend holds a sign with the time in the system colour, hops, and waves as the minute starts`() {
+        val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
+        for (animal in listOf("bunny", "fox")) {
+            val scene = FaceFile.read(xml.byteInputStream(), "friend", 8, animal).scene
+            val sign = scene.all().single { it["name"] == "friend_sign" }
+            val time = sign.all().single { it.tag == "TimeText" }
+            assertEquals("h:mm", time["format"])
+            assertEquals("sign_8", time.children.single()["family"])
+            assertTrue((sign.all() + scene.all()).filter { it.tag == "Image" }.map { it["resource"] }.toSet()
+                .containsAll(listOf("friend_sign_8", "f_${animal}_8_a", "f_${animal}_8_b", "f_${animal}_8_w", "f_${animal}_8_l", "f_${animal}_8_r")))
+            fun at(second: Double) = mapOf("SECOND" to second.toInt().toDouble(), "SECOND_MILLISECOND" to second % 1 * 1000)
+            fun moved(name: String, target: String, second: Double) = scene.all().single { it["name"] == name }.children
+                .single { it.tag == "Transform" && it["target"] == target }.let { FaceFormula.parse(it["value"])(at(second)) }
+            // a hop every six seconds, and still in between
+            assertTrue(moved("friend_hop", "y", 6.225) < -8)
+            assertEquals(0.0, moved("friend_hop", "y", 9.0), 1e-3)
+            // the right arm is down behind the sign, holding it, except for the first seconds of a minute
+            assertEquals(118.0, moved("wave", "angle", 30.0), 0.0)
+            assertEquals(255.0, moved("grip", "alpha", 30.0), 0.0)
+            assertTrue(moved("wave", "angle", 1.5) in -12.0..12.0)
+            assertEquals(0.0, moved("grip", "alpha", 1.5), 0.0)
+            assertTrue((0..50).map { moved("wave", "angle", 0.5 + it * .05) }.let { it.max() - it.min() } > 20)
+        }
+        // always-on: the outlines and the time, and nothing that moves
+        val ambient = xml.substringAfter("<Group name=\"ambient\"").substringAfter("<ListOption id=\"friend\">").substringBefore("<ListOption id=\"hands\">")
+        assertTrue("format=\"h:mm\"" in ambient && "family=\"line\"" in ambient)
+        assertFalse("Transform" in ambient || "PartText" in ambient)
     }
 
     @Test fun `formulas follow the usual order`() {

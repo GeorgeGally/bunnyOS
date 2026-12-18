@@ -129,7 +129,7 @@ object WatchFaceAssets {
         Log.i("bunnyOS.wff", "watch face assets exported")
     }
 
-    /** Every look in every system colour at 10:08, as the chooser shows them. */
+    /** Every look in every system colour at 10:08, as the chooser shows them; the Friend is the face's own first one. */
     fun previews(context: Context) {
         val dir = File(context.filesDir, "previews").apply { deleteRecursively(); mkdirs() }
         val side = 320
@@ -138,7 +138,7 @@ object WatchFaceAssets {
         for (colour in FaceColours.all.indices) {
             for (face in FaceChoice.entries) {
                 val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-                WornFace.load(context, face, colour).draw(Canvas(bmp), side.toFloat(), 1f, 10, 8, 36, 0.5f)
+                WornFace.load(context, face, colour, "bunny").draw(Canvas(bmp), side.toFloat(), 1f, 10, 8, 36, 0.5f)
                 save(bmp, face, colour)
                 bmp.recycle()
             }

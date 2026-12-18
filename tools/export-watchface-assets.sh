@@ -24,7 +24,7 @@ trap 'rm -rf "$TMP"' EXIT
 "${ADB[@]}" shell run-as "$PKG" rm -rf files/wff
 "${ADB[@]}" shell am force-stop "$PKG"
 "${ADB[@]}" shell am start -n "$PKG/com.bunnyos.MainActivity" --ez wffassets true >/dev/null
-for _ in $(seq 1 60); do
+for _ in $(seq 1 900); do
   "${ADB[@]}" shell run-as "$PKG" ls files/wff/DONE >/dev/null 2>&1 && break
   sleep 1
 done

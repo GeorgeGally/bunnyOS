@@ -27,8 +27,7 @@ import kotlin.math.sin
  *
  * The looks exist once, as the scenes of the system face (watchface.xml and its images, packed into the app's assets by
  * the build). This draws the small part of the Watch Face Format those scenes use, so the clock in the app and the face
- * on the watch cannot drift apart. The colour is the app's system colour; Friend is the face's default, as the picker's
- * own settings are not readable by an app.
+ * on the watch cannot drift apart. The colour is the app's system colour and the Friend is the one chosen in the app.
  */
 internal class WornFace private constructor(
     private val scene: FaceNode,
@@ -113,6 +112,8 @@ internal class WornFace private constructor(
     private inline fun placed(canvas: Canvas, node: FaceNode, block: () -> Unit) {
         canvas.save()
         canvas.translate(node.num("x"), node.moving("y", node.num("y")))
+        val angle = node.moving("angle", node.num("angle"))
+        if (angle != 0f) canvas.rotate(angle, node.num("width") * node.pivot("pivotX"), node.num("height") * node.pivot("pivotY"))
         block()
         canvas.restore()
     }
@@ -214,9 +215,9 @@ internal class WornFace private constructor(
         private const val DIR = "watchface"
 
         /** Reads the look and its images; slow, so never on the main thread. */
-        fun load(context: Context, face: FaceChoice, colour: Int): WornFace {
+        fun load(context: Context, face: FaceChoice, colour: Int, friend: String = FaceFriend.current(context)): WornFace {
             val assets = context.assets
-            val file = assets.open("$DIR/watchface.xml").use { FaceFile.read(it, face.mode, colour) }
+            val file = assets.open("$DIR/watchface.xml").use { FaceFile.read(it, face.mode, colour, friend) }
             val paths = assets.list(DIR).orEmpty().associateBy { it.substringBeforeLast('.') }
             val images = file.images().associateWith { name ->
                 assets.open("$DIR/${paths.getValue(name)}").use { checkNotNull(BitmapFactory.decodeStream(it)) { name } }
@@ -235,6 +236,8 @@ internal class FaceNode(val tag: String, private val attributes: Map<String, Str
 
     operator fun get(name: String) = attributes[name].orEmpty()
     fun num(name: String) = numbers.getOrPut(name) { attributes[name]?.toFloat() ?: 0f }
+    /** Where the node turns, as a part of its size: the middle unless it says. */
+    fun pivot(name: String) = numbers.getOrPut(name) { attributes[name]?.toFloat() ?: .5f }
     val color by lazy { Color.parseColor(this["color"]) }
     /** The watch multiplies a tint with the picture, so tinted pictures are white. */
     val tint by lazy { attributes["tintColor"]?.let { PorterDuffColorFilter(Color.parseColor(it), PorterDuff.Mode.MULTIPLY) } }
@@ -253,7 +256,7 @@ internal class FaceFile private constructor(val scene: FaceNode, val fonts: Map<
     }.filter { it.isNotEmpty() }.toSet()
 
     companion object {
-        fun read(xml: InputStream, mode: String, colour: Int): FaceFile {
+        fun read(xml: InputStream, mode: String, colour: Int, friend: String? = null): FaceFile {
             val chosen = HashMap<String, String>()
             val fonts = HashMap<String, Map<String, FaceNode>>()
             var scene: FaceNode? = null
@@ -267,6 +270,7 @@ internal class FaceFile private constructor(val scene: FaceNode, val fonts: Map<
                     if (name == "ListConfiguration" && node["defaultValue"].isNotEmpty()) chosen[node["id"]] = when (node["id"]) {
                         "mode" -> mode
                         "colour" -> "c$colour"
+                        "friend" -> friend ?: node["defaultValue"]
                         else -> node["defaultValue"]
                     }
                     // only what is in use is kept: the file holds every Friend in every colour, the always-on scenes

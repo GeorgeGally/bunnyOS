@@ -76,7 +76,7 @@ fun ClockPage(ctx: PageContext) {
     val scene = ClockWorld.scene
     val view = LocalView.current
     val appContext = LocalContext.current.applicationContext
-    LaunchedEffect(com.bunnyos.Accent.base) { FacesWorld.wear(appContext, scene) }
+    LaunchedEffect(com.bunnyos.Accent.base, com.bunnyos.faces.FaceFriend.current(appContext)) { FacesWorld.wear(appContext, scene) }
     // the speaking clock warms up while the clock is on screen and falls quiet when it leaves
     DisposableEffect(ctx.active) {
         if (ctx.active) ClockWorld.context?.let { SpeakingClock.warm(it) }

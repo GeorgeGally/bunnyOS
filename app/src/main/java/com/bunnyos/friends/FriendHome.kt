@@ -104,10 +104,13 @@ internal object FriendStore {
 
     fun set(context: Context, next: Wardrobe) {
         if (next == loaded) return
+        val another = next.current != loaded?.current
         loaded = next
         val edit = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
         next.save { key, value -> edit.putString(key, value) }
         edit.apply()
+        // the watch face shows the chosen Friend
+        if (another) com.bunnyos.faces.FaceChoiceService.send(context)
     }
 }
 
