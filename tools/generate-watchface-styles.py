@@ -28,13 +28,20 @@ INK = "#241c2c"   # cartoon outline
 CREAM = "#f4efe6"
 GREY = "#8c8c8c"  # ambient lines
 
-# The six baked colours of the face's colour picker, in picker order (same as WatchFaceAssets.FRIEND_COLOURS).
-COLOURS = ["#ff5a1f", "#86e8cd", "#ff9ebf", "#85ceff", "#c3a3fa", "#ffd36c"]
+# Every system colour of the app (Accent.choices), in the face's own picker order (same as FaceColours in the app).
+COLOURS = ["#ff5a1f", "#86e8cd", "#ff9ebf", "#85ceff", "#c3a3fa", "#ffd36c", "#2fae5b", "#2e7de6", "#8e5be8", "#ffb388",
+           "#be896e", "#ff5946", "#ffdbad", "#749bbb"]
+ANIMALS = ["bunny", "hopper", "cat", "bear", "wolf", "cub", "calico", "pear", "sprout", "fox"]
 
 
 def dim(hexcolour, k):
     r, g, b = (int(hexcolour[i:i + 2], 16) for i in (1, 3, 5))
     return "#%02x%02x%02x" % (round(r * k), round(g * k), round(b * k))
+
+
+def argb(i, k=1.0):
+    """System colour i as an opaque face colour, darkened to k."""
+    return "#ff" + dim(COLOURS[i], k)[1:]
 
 
 def run(*cmd):
@@ -79,24 +86,31 @@ GLOVE_CREASES = [
 ]
 
 
-def hand_svg(tip, glove_scale, arm_w, cuff_w, colour, ambient=False):
-    """One hand pointing at 12, pivot at the face centre. tip is the fingertip distance from the pivot."""
+def sleeve_svg(tip, glove_scale, arm_w):
+    """The plain arm beneath a hand, white so the face can tint it; a little wide, to reach under the outline."""
+    return svg450('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#fff" stroke-width="%.1f" stroke-linecap="round"/>'
+                  % (C, C - 28, C, C - (tip - GLOVE_TIP * glove_scale), arm_w + 2))
+
+
+def hand_svg(tip, glove_scale, arm_w, cuff_w, ambient=False):
+    """One hand pointing at 12, pivot at the face centre. tip is the fingertip distance from the pivot.
+    The awake arm is left open: sleeve_svg shows through it in the system colour."""
     s = glove_scale
     d = tip - GLOVE_TIP * s                       # palm centre distance from the pivot
     edge = 3.0                                    # outline thickness, face units
     line = INK if not ambient else GREY
     fill = "url(#glove)" if not ambient else "#000"
-    arm = colour if not ambient else "#000"
     esw = 2 * edge / s
     outline = "".join(GLOVE_SHAPES).replace("/>", ' stroke-linejoin="round"/>')
     body = []
-    # arm: dark tube first, then the coloured sleeve with a soft highlight
+    # arm: dark tube first, then the sleeve (a hole when awake) with a soft highlight
     y0, y1 = C - 28, C - d
-    body.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-width="%.1f" stroke-linecap="round"/>'
-                % (C, y0, C, y1, line, arm_w + 2 * edge))
-    body.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-width="%.1f" stroke-linecap="round"/>'
-                % (C, y0, C, y1, arm, arm_w))
-    if not ambient:
+    body.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-width="%.1f" stroke-linecap="round"%s/>'
+                % (C, y0, C, y1, line, arm_w + 2 * edge, "" if ambient else ' mask="url(#sleeve)"'))
+    inner = '<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#000" stroke-width="%.1f" stroke-linecap="round"/>' % (C, y0, C, y1, arm_w)
+    if ambient:
+        body.append(inner)
+    else:
         body.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#fff" stroke-opacity=".28" '
                     'stroke-width="%.1f" stroke-linecap="round"/>' % (C - arm_w * .2, y0 - 6, C - arm_w * .2, y1 + 6, arm_w * .22))
     # cuff at the centre: a white rolled band
@@ -115,7 +129,9 @@ def hand_svg(tip, glove_scale, arm_w, cuff_w, colour, ambient=False):
     # the gradient is in glove-local units: userSpaceOnUse resolves inside the transformed group that uses it
     defs = ('<linearGradient id="glove" gradientUnits="userSpaceOnUse" x1="-34" y1="-56" x2="36" y2="28">'
             '<stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#fbfaf8"/>'
-            '<stop offset="1" stop-color="#d9d3e7"/></linearGradient>')
+            '<stop offset="1" stop-color="#d9d3e7"/></linearGradient>'
+            '<mask id="sleeve" maskUnits="userSpaceOnUse" x="0" y="0" width="450" height="450">'
+            '<rect width="450" height="450" fill="#fff"/>%s</mask>' % inner)
     return svg450("".join(body), defs)
 
 
@@ -218,8 +234,16 @@ def img(res, x=0, y=0, w=450, h=450):
     return '<PartImage x="%d" y="%d" width="%d" height="%d"><Image resource="%s" /></PartImage>' % (x, y, w, h, res)
 
 
-def by_colour(fn, indent):
-    """A colour ListConfiguration with one option per baked colour; fn(i) returns that option's content."""
+def analog(hand, res, tint=None, over=0):
+    """One turning layer: hand is Hour, Minute or Second; over is how far its picture reaches past the face."""
+    return ('<AnalogClock x="0" y="0" width="450" height="450"><%sHand resource="%s"%s x="%d" y="%d" width="%d" height="%d" '
+            'pivotX="0.5" pivotY="0.5" /></AnalogClock>'
+            % (hand, res, ' tintColor="%s"' % tint if tint else "", -over, -over, 450 + 2 * over, 450 + 2 * over))
+
+
+def by_colour(fn, indent=0):
+    """A colour ListConfiguration with one option per system colour; fn(i) returns that option's content.
+    tools/generate-face-choice.py turns it into the app's colour inside the app-choice slot."""
     pad = " " * indent
     out = [pad + '<ListConfiguration id="colour">']
     for i in range(len(COLOURS)):
@@ -239,15 +263,14 @@ def hands_awake():
             '<Transform target="y" value="%d + 2 * sin((([SECOND] %% 4) * 1000 + [SECOND_MILLISECOND]) * 0.0015708)" />'
             '<Condition><Expressions><Expression name="blink"><![CDATA[%s]]></Expression></Expressions>'
             '<Compare expression="blink">%s</Compare><Default>%s</Default></Condition></Group>'
-            '<AnalogClock x="0" y="0" width="450" height="450">'
-            '<HourHand resource="hands_hour_%d" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
-            '<MinuteHand resource="hands_min_%d" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
-            '</AnalogClock>'
+            '%s'
             '<PartDraw x="%d" y="%d" width="30" height="30">'
             '<Ellipse x="0" y="0" width="30" height="30"><Fill color="%s" /><Stroke color="%s" thickness="3" cap="ROUND" /></Ellipse>'
             '<Ellipse x="10" y="10" width="10" height="10"><Fill color="#fff4efe6" /></Ellipse></PartDraw>'
             % (hx, hy, w, h, hy, BLINK, img("hhead_%d_s" % i, 0, 0, w, h), img("hhead_%d_a" % i, 0, 0, w, h),
-               i, i, C - 15, C - 15, "#ff" + COLOURS[i][1:], "#ff241c2c"))
+               analog("Hour", "hands_hour_arm", argb(i)) + analog("Hour", "hands_hour")
+               + analog("Minute", "hands_min_arm", argb(i)) + analog("Minute", "hands_min"),
+               C - 15, C - 15, argb(i), "#ff241c2c"))
     seconds = ('<AnalogClock x="0" y="0" width="450" height="450">'
                '<SecondHand resource="hands_second" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
                '</AnalogClock>')
@@ -442,7 +465,7 @@ def clock(fmt, x, y, w, h, size, fam, align="CENTER", hour="12"):
             '<BitmapFont family="%s" size="%s" /></TimeText></DigitalClock>' % (x, y, w, h, fmt, hf, align, w, h, fam, size))
 
 
-INK = "#ff17120b"
+BLOCK_INK = "#ff17120b"
 
 
 def date(x, y, w, h, size, colour, align):
@@ -465,15 +488,15 @@ def bg(colour):
 
 def amber_awake():
     parts = [bg("#ffffa700"),
-             date(96, 62, 200, 34, 28, INK, "START"),
+             date(96, 62, 200, 34, 28, BLOCK_INK, "START"),
              clock("h", 96, 98, 240, 150, 150, "blk", "LEFT"),
              ampm(340, 196, "blk")]
     for r in range(6):
         for c in range(10):
             k = r * 10 + c
             x, y = 104 + c * 24, 266 + r * 20
-            parts.append(rect(x + 5.5, y + 5.5, 3, 3, INK))
-            parts.append(fade(x, y, 14, 14, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 14, 14, INK, 2)))
+            parts.append(rect(x + 5.5, y + 5.5, 3, 3, BLOCK_INK))
+            parts.append(fade(x, y, 14, 14, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 14, 14, BLOCK_INK, 2)))
     parts.append(LAUNCH)
     return "\n".join(parts)
 
@@ -483,14 +506,14 @@ def amber_ambient():
 
 
 def blocks_awake():
-    parts = [bg("#ffff5a00"),
-             date(0, 52, 450, 34, 26, INK, "CENTER"),
+    parts = [by_colour(lambda i: bg(argb(i))),
+             date(0, 52, 450, 34, 26, BLOCK_INK, "CENTER"),
              clock("hh", 0, 92, 450, 120, 120, "blk", hour="24"),
              clock("mm", 0, 232, 450, 64, 64, "blk")]
     for k in range(10):
         x = 78 + k * 30
-        parts.append(rect(x + 9, 348, 6, 6, INK))
-        parts.append(fade(x, 340, 24, 22, "clamp(([BATTERY_PERCENT] - %d) * 255, 0, 255)" % (k * 10), rect(0, 0, 24, 22, INK, 3)))
+        parts.append(rect(x + 9, 348, 6, 6, BLOCK_INK))
+        parts.append(fade(x, 340, 24, 22, "clamp(([BATTERY_PERCENT] - %d) * 255, 0, 255)" % (k * 10), rect(0, 0, 24, 22, BLOCK_INK, 3)))
     parts.append(LAUNCH)
     return "\n".join(parts)
 
@@ -500,19 +523,19 @@ def blocks_ambient():
 
 
 def rows_awake():
-    parts = [bg("#ffff5a00")]
+    parts = [by_colour(lambda i: bg(argb(i)))]
     for r in range(6):
         y = 76 + r * 44
         for c in range(2):
             k = r * 2 + c
             x = 76 + c * 46
             parts.append(rect(x + 1.5, y + 1.5, 31, 31, None, 9, "#5517120b", 3))
-            parts.append(fade(x, y, 34, 34, "clamp(([HOUR_1_12] - %d) * 255, 0, 255)" % k, rect(0, 0, 34, 34, INK, 10)))
+            parts.append(fade(x, y, 34, 34, "clamp(([HOUR_1_12] - %d) * 255, 0, 255)" % k, rect(0, 0, 34, 34, BLOCK_INK, 10)))
         for c in range(10):
             k = r * 10 + c
             x = 206 + c * 15
             parts.append(rect(x, y + 14, 4, 6, "#5517120b"))
-            parts.append(fade(x, y + 2, 4, 30, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 4, 30, INK, 2)))
+            parts.append(fade(x, y + 2, 4, 30, "clamp(([MINUTE] - %d) * 255, 0, 255)" % k, rect(0, 0, 4, 30, BLOCK_INK, 2)))
     parts.append(clock("h:mm", 0, 352, 450, 28, 28, "blk"))
     parts.append(LAUNCH)
     return "\n".join(parts)
@@ -524,9 +547,8 @@ def rows_ambient():
 
 def mond_awake():
     parts = [bg("#ffffffff"),
-             rect(72, 60, 306, 118, "#ffff0000"),
-             rect(72, 188, 136, 30, "#ffff0000"), rect(216, 188, 162, 30, "#ffff0000"),
-             rect(72, 226, 136, 40, "#ffff0000")]
+             by_colour(lambda i: "".join(rect(*box, argb(i)) for box in (
+                 (72, 60, 306, 118), (72, 188, 136, 30), (216, 188, 162, 30), (72, 226, 136, 40))))]
     for i in range(12):
         x = 218 + i * 12
         parts.append(rect(x, 226, 3, 40, "#33000000"))
@@ -550,16 +572,12 @@ def mond_ambient():
 # ---------------------------------------------------------------------------------------------------------------
 # Gradient: tonal discs that drift with the hours and a dark wedge that turns like a hand.
 # ---------------------------------------------------------------------------------------------------------------
-TONES = [  # background, big disc, small disc, wedge
-    ("#c4c6ca", "#eeeff1", "#a9adb4", "#2b2c30"),
-    ("#d6cabf", "#f4ebe3", "#b8a698", "#3a2c26"),
-    ("#b9c8d6", "#e6eef6", "#8fa6bc", "#1d2e40"),
-]
-
-
-def disc_svg(cx, cy, r, c1, c2):
-    defs = ('<radialGradient id="g" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="%s"/><stop offset="1" stop-color="%s"/></radialGradient>' % (c1, c2))
-    return svg450('<circle cx="%s" cy="%s" r="%s" fill="url(#g)"/>' % (cx, cy, r), defs)
+def glow_svg(cx, cy, r):
+    """The big disc: light on whatever colour lies beneath. It reaches past the face, so its layer is 600 units wide."""
+    defs = ('<radialGradient id="g" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".62"/>'
+            '<stop offset="1" stop-color="#fff" stop-opacity=".08"/></radialGradient>')
+    return svg450('<circle cx="%s" cy="%s" r="%s" fill="url(#g)"/>' % (cx, cy, r), defs).replace(
+        'viewBox="0 0 450 450"', 'viewBox="-75 -75 600 600"')
 
 
 def wedge_svg(colour, ambient=False):
@@ -574,35 +592,20 @@ def wedge_svg(colour, ambient=False):
 
 
 def grad_assets():
-    for i, (bgc, big, small, wedge) in enumerate(TONES):
-        save_svg(disc_svg(C, C - 90, 180, big, bgc), "grad_a_%d" % i)
-        save_svg(disc_svg(C, C + 78, 128, small, dim(small, .92)), "grad_b_%d" % i)
-        save_svg(wedge_svg(wedge), "grad_w_%d" % i)
+    save_svg(glow_svg(C, C - 90, 180), "grad_big")
+    # white, tinted by the face
+    save_svg(svg450('<circle cx="%d" cy="%d" r="128" fill="#fff"/>' % (C, C + 78)), "grad_small")
+    save_svg(wedge_svg("#fff"), "grad_wedge")
     save_svg(wedge_svg(None, True), "amb_grad_wedge")
     save_svg(svg450('<circle cx="%d" cy="%d" r="204" fill="none" stroke="%s" stroke-width="2"/>' % (C, C, "#444")), "amb_grad_ring")
     save_svg(svg450('<circle cx="%d" cy="%d" r="16" fill="#000" stroke="%s" stroke-width="2.2"/>' % (C, C - 150, GREY)), "amb_grad_hour")
 
 
 def gradient_awake():
-    def tone(i):
-        bgc, *_ = TONES[i]
-        return ("%s"
-                '<AnalogClock x="0" y="0" width="450" height="450">'
-                '<HourHand resource="grad_a_%d" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
-                '</AnalogClock>'
-                '<AnalogClock x="0" y="0" width="450" height="450">'
-                '<HourHand resource="grad_b_%d" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
-                '</AnalogClock>'
-                '<AnalogClock x="0" y="0" width="450" height="450">'
-                '<MinuteHand resource="grad_w_%d" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
-                '</AnalogClock>' % (bg("#ff" + bgc[1:]), i, i, i))
-    names = ["grey", "warm", "cool"]
-    out = ['<ListConfiguration id="tone">']
-    for i, n in enumerate(names):
-        out += ['    <ListOption id="%s">' % n, "        " + tone(i), "    </ListOption>"]
-    out.append("</ListConfiguration>")
-    out.append(LAUNCH)
-    return "\n".join(out)
+    def tones(i):
+        return (bg(argb(i)) + analog("Hour", "grad_big", over=75) + analog("Hour", "grad_small", argb(i, .74))
+                + analog("Minute", "grad_wedge", argb(i, .22)))
+    return "\n".join([by_colour(tones), LAUNCH])
 
 
 def gradient_ambient():
@@ -649,8 +652,46 @@ def orbit_ambient():
         rect(C - 6, C - 6, 12, 12, None, 6, g, 2).replace("RoundRectangle", "Ellipse").replace(' cornerRadiusX="6" cornerRadiusY="6"', "")])
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# The parts of the Friend, Dial and Numbers scenes that carry the colour; the rest of those scenes is written by hand.
+# ---------------------------------------------------------------------------------------------------------------
+def friend_awake():
+    def still(animal, i):
+        return ('<Condition><Expressions><Expression name="blink"><![CDATA[%s]]></Expression></Expressions>'
+                '<Compare expression="blink">%s</Compare><Default>%s</Default></Condition>'
+                % (BLINK, img("f_%s_%d_s" % (animal, i), 0, 0, 300, 300), img("f_%s_%d_a" % (animal, i), 0, 0, 300, 300)))
+    out = ['<ListConfiguration id="friend">']
+    for animal in ANIMALS:
+        out += ['    <ListOption id="%s">' % animal, by_colour(lambda i: still(animal, i), 8), "    </ListOption>"]
+    return "\n".join(out + ["</ListConfiguration>"])
+
+
+def puffy_clock(y, size):
+    return by_colour(lambda i: clock("h:mm", 0, y, 450, size, size, "puffy_%d" % i))
+
+
+def dial_second():
+    """The second hand, and the dot it turns on."""
+    def option(i):
+        return (analog("Second", "second", argb(i)).replace(" /></AnalogClock>", '><Tick duration="0.18" strength="1.0" /></SecondHand></AnalogClock>')
+                + img("rivet") + disc(6, argb(i)))
+    return by_colour(option)
+
+
+def puffy_fonts(xml):
+    """The app's moulded digits once per colour: only the colon's picture differs."""
+    cells = re.search(r'<BitmapFont name="puffy_0">(.*?)</BitmapFont>', xml, re.S).group(1)
+    digits = re.findall(r'<Character name="[^"]*" resource="\w+" width="\d+" height="\d+" />', cells)
+    out = []
+    for i in range(len(COLOURS)):
+        out.append('<BitmapFont name="puffy_%d">' % i)
+        out += ["    " + d.replace("font_colon_0", "font_colon_%d" % i) for d in digits]
+        out.append("</BitmapFont>")
+    return "\n".join(out)
+
+
 def patch_fonts():
-    patch_xml({"fonts": font_xml()})
+    patch_xml({"fonts": font_xml(), "puffy fonts": puffy_fonts(open(XML).read())})
 
 
 def patch_xml(blocks):
@@ -669,14 +710,13 @@ def patch_xml(blocks):
 
 def main():
     os.makedirs(DRAW, exist_ok=True)
-    # Hands: dial, a hour and a minute hand per colour, a sweep second hand, ambient outlines
+    # Hands: dial, an hour and a minute hand each over a sleeve to tint, a sweep second hand, ambient outlines
     save_svg(dial_svg(), "hands_dial")
     save_svg(second_svg(), "hands_second")
-    for i, c in enumerate(COLOURS):
-        save_svg(hand_svg(tip=150, glove_scale=1.2, arm_w=17, cuff_w=36, colour=c), "hands_hour_%d" % i)
-        save_svg(hand_svg(tip=192, glove_scale=1.0, arm_w=13, cuff_w=30, colour=c), "hands_min_%d" % i)
-    save_svg(hand_svg(tip=150, glove_scale=1.2, arm_w=17, cuff_w=36, colour="#000", ambient=True), "amb_hands_hour")
-    save_svg(hand_svg(tip=192, glove_scale=1.0, arm_w=13, cuff_w=30, colour="#000", ambient=True), "amb_hands_min")
+    for name, tip, scale, arm, cuff in (("hour", 150, 1.2, 17, 36), ("min", 192, 1.0, 13, 30)):
+        save_svg(sleeve_svg(tip, scale, arm), "hands_%s_arm" % name)
+        save_svg(hand_svg(tip, scale, arm, cuff), "hands_%s" % name)
+        save_svg(hand_svg(tip, scale, arm, cuff, ambient=True), "amb_hands_%s" % name)
     save_svg(ambient_back_svg(), "amb_hands_back")
     save_svg(ambient_pivot_svg(), "amb_hands_pivot")
     head_crops()
@@ -687,6 +727,8 @@ def main():
     grad_assets()
     patch_fonts()
     patch_xml({
+        "friend awake": friend_awake(), "friend clock": puffy_clock(40, 84),
+        "dial second": dial_second(), "digital clock": puffy_clock(158, 133),
         "hands awake": hands_awake(), "hands ambient": hands_ambient(),
         "big awake": big_awake(), "big ambient": big_ambient(),
         "night awake": night_awake(), "night ambient": night_ambient(),

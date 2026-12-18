@@ -4,7 +4,8 @@
 A Watch Face Format face can read a complication's number only inside that complication's slot. So the face carries a
 full-size slot, hidden from the system editor, bound to com.bunnyos.faces.FaceChoiceService. Its ranged value is the
 face chosen in the app: 1..N draws that scene over everything else, 0 (Auto) draws nothing and leaves the system
-picker's choice showing.
+picker's choice showing. The end of its range carries the app's system colour as 100 + the colour's number, so inside the
+slot every "colour" setting is replaced by that number: a face chosen in the app always wears the app's colour.
 
 The scenes are written once, in the "awake" and "ambient" groups of watchface.xml. This script rebuilds the slot
 between "<!-- choice:slot begin -->" and "<!-- choice:slot end -->" from them. Run it after changing any scene
@@ -24,7 +25,23 @@ FULL = 'x="0" y="0" width="450" height="450"'
 # The slot is clipped to a soft-edged circle, so it reaches past the screen: at 450 the face beneath showed as a thin ring.
 OVER = 8
 WIDE = 'x="0" y="0" width="%d" height="%d"' % (450 + 2 * OVER, 450 + 2 * OVER)
+COLOUR_BASE = 100
 PROVIDER = "com.bunnyos/com.bunnyos.faces.FaceChoiceService"
+
+
+def app_colour(scene):
+    """The scene with every "colour" setting read from the app's number instead; colour 0 is also the fallback."""
+    def swap(m):
+        options = re.findall(r'<ListOption id="c(\d+)">\n(.*?)\n[ ]*</ListOption>', m.group(2), re.S)
+        pad = m.group(1)
+        out = ["<Condition>", "    <Expressions>"]
+        out += ['        <Expression name="colour_%s"><![CDATA[[COMPLICATION.RANGED_VALUE_MAX] == %d]]></Expression>' % (i, COLOUR_BASE + int(i))
+                for i, _ in options[1:]]
+        out.append("    </Expressions>")
+        out += ['    <Compare expression="colour_%s">%s</Compare>' % (i, body.strip()) for i, body in options[1:]]
+        out += ["    <Default>%s</Default>" % options[0][1].strip(), "</Condition>"]
+        return "\n".join(pad + l for l in out)
+    return re.sub(r'([ ]*)<ListConfiguration id="colour">\n(.*?)\n[ ]*</ListConfiguration>', swap, scene, flags=re.S)
 
 
 def scenes(xml, group):
@@ -36,7 +53,8 @@ def scenes(xml, group):
     for mode, scene in found:
         # the slot's own tap action opens bunnyOS
         scene = re.sub(r'\n[ ]*<Group name="open_app"[^>]*>\s*<Launch [^>]*/>\s*</Group>', "", scene)
-        lines = re.sub(r"\n?[ ]*<!--.*?-->", "", scene, flags=re.S).strip("\n").split("\n")
+        scene = app_colour(re.sub(r"\n?[ ]*<!--.*?-->", "", scene, flags=re.S))
+        lines = scene.strip("\n").split("\n")
         margin = min(len(l) - len(l.lstrip()) for l in lines if l.strip())
         out[mode] = [l[margin:] for l in lines]
     return out

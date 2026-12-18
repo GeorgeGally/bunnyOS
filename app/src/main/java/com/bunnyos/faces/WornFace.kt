@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.BatteryManager
@@ -25,8 +27,8 @@ import kotlin.math.sin
  *
  * The looks exist once, as the scenes of the system face (watchface.xml and its images, packed into the app's assets by
  * the build). This draws the small part of the Watch Face Format those scenes use, so the clock in the app and the face
- * on the watch cannot drift apart. Friend, colour and tone are the face's defaults: the picker's own settings are not
- * readable by an app.
+ * on the watch cannot drift apart. The colour is the app's system colour; Friend is the face's default, as the picker's
+ * own settings are not readable by an app.
  */
 internal class WornFace private constructor(
     private val scene: FaceNode,
@@ -122,7 +124,9 @@ internal class WornFace private constructor(
         val x = node.num("x"); val y = node.num("y"); val w = node.num("width"); val h = node.num("height")
         canvas.save()
         canvas.rotate(angle.toFloat(), x + w * node.num("pivotX"), y + h * node.num("pivotY"))
+        paint.colorFilter = node.tint
         image(canvas, node["resource"], x, y, w, h, alpha)
+        paint.colorFilter = null
         canvas.restore()
     }
 
@@ -199,9 +203,9 @@ internal class WornFace private constructor(
         private const val DIR = "watchface"
 
         /** Reads the look and its images; slow, so never on the main thread. */
-        fun load(context: Context, face: FaceChoice): WornFace {
+        fun load(context: Context, face: FaceChoice, colour: Int): WornFace {
             val assets = context.assets
-            val file = assets.open("$DIR/watchface.xml").use { FaceFile.read(it, face.mode) }
+            val file = assets.open("$DIR/watchface.xml").use { FaceFile.read(it, face.mode, colour) }
             val paths = assets.list(DIR).orEmpty().associateBy { it.substringBeforeLast('.') }
             val images = file.images().associateWith { name ->
                 assets.open("$DIR/${paths.getValue(name)}").use { checkNotNull(BitmapFactory.decodeStream(it)) { name } }
@@ -221,13 +225,14 @@ internal class FaceNode(val tag: String, private val attributes: Map<String, Str
     operator fun get(name: String) = attributes[name].orEmpty()
     fun num(name: String) = numbers.getOrPut(name) { attributes[name]?.toFloat() ?: 0f }
     val color by lazy { Color.parseColor(this["color"]) }
+    val tint by lazy { attributes["tintColor"]?.let { PorterDuffColorFilter(Color.parseColor(it), PorterDuff.Mode.SRC_ATOP) } }
     fun child(tag: String) = children.firstOrNull { it.tag == tag }
     /** The node's one formula, [source]. */
     fun formula(source: String): Formula = formula ?: FaceFormula.parse(source).also { formula = it }
     fun all(): Sequence<FaceNode> = sequenceOf(this) + children.asSequence().flatMap { it.all() }
 }
 
-/** The awake scene of one mode of watchface.xml, and the bitmap fonts by family and character. */
+/** The awake scene of one mode of watchface.xml in one colour, and the bitmap fonts by family and character. */
 internal class FaceFile private constructor(val scene: FaceNode, val fonts: Map<String, Map<String, FaceNode>>) {
     /** Every image the scene can show. */
     fun images(): Set<String> = scene.all().flatMap { node ->
@@ -236,7 +241,7 @@ internal class FaceFile private constructor(val scene: FaceNode, val fonts: Map<
     }.filter { it.isNotEmpty() }.toSet()
 
     companion object {
-        fun read(xml: InputStream, mode: String): FaceFile {
+        fun read(xml: InputStream, mode: String, colour: Int): FaceFile {
             val chosen = HashMap<String, String>()
             val fonts = HashMap<String, Map<String, FaceNode>>()
             var scene: FaceNode? = null
@@ -247,7 +252,11 @@ internal class FaceFile private constructor(val scene: FaceNode, val fonts: Map<
                     if (skipping > 0) { skipping++; return }
                     val node = FaceNode(name, (0 until a.length).associate { a.getQName(it) to a.getValue(it) })
                     val parent = open.lastOrNull()
-                    if (name == "ListConfiguration" && node["defaultValue"].isNotEmpty()) chosen[node["id"]] = if (node["id"] == "mode") mode else node["defaultValue"]
+                    if (name == "ListConfiguration" && node["defaultValue"].isNotEmpty()) chosen[node["id"]] = when (node["id"]) {
+                        "mode" -> mode
+                        "colour" -> "c$colour"
+                        else -> node["defaultValue"]
+                    }
                     // only what is in use is kept: the file holds every Friend in every colour, the always-on scenes
                     // and the copies for the app's choice
                     val unused = (name == "ListOption" && node["id"] != chosen[parent?.get("id")]) ||

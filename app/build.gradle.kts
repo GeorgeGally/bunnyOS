@@ -11,6 +11,8 @@ val wornFaces = tasks.register<Sync>("wornFaces") {
         from(res.resolve("raw/watchface.xml"), res.resolve("drawable-nodpi"))
         // always-on art, the picker's icons, and a font only the always-on scenes use
         exclude("amb_*", "icon_*", "preview.png", "line_*")
+        // the app draws the face's default Friend
+        exclude { it.name.startsWith("f_") && !it.name.startsWith("f_bunny_") }
     }
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(wornFaces) }

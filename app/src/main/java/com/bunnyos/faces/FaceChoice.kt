@@ -2,7 +2,7 @@ package com.bunnyos.faces
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.bunnyos.R
+import com.bunnyos.Accent
 
 /**
  * The looks of the bunnyOS watch face, in the order the app shows them.
@@ -10,20 +10,41 @@ import com.bunnyos.R
  * [value] is what the face reads from the app's complication: it must be the position (from 1) of [mode] in the face's
  * own "mode" options (watchface.xml); [AUTO] draws nothing, so the choice made in the system picker shows.
  */
-internal enum class FaceChoice(val value: Int, val mode: String, val label: String, val preview: Int) {
-    FRIEND(1, "friend", "Friend", R.drawable.face_friend),
-    HANDS(2, "hands", "Hands", R.drawable.face_hands),
-    BIG(3, "big", "Big digits", R.drawable.face_big),
-    NIGHT(4, "night", "Night", R.drawable.face_night),
-    AMBER(5, "amber", "Amber", R.drawable.face_amber),
-    BLOCKS(6, "blocks", "Blocks", R.drawable.face_blocks),
-    ROWS(7, "rows", "Rows", R.drawable.face_rows),
-    MONDRIAN(8, "mond", "Mondrian", R.drawable.face_mond),
-    GRADIENT(9, "gradient", "Gradient", R.drawable.face_gradient),
-    ORBIT(10, "orbit", "Orbit", R.drawable.face_orbit),
-    DIAL(11, "analog", "Dial", R.drawable.face_analog),
-    NUMBERS(12, "digital", "Numbers", R.drawable.face_digital),
-    AUTO(0, "", "Auto", R.drawable.face_auto),
+internal enum class FaceChoice(val value: Int, val mode: String, val label: String) {
+    FRIEND(1, "friend", "Friend"),
+    HANDS(2, "hands", "Hands"),
+    BIG(3, "big", "Big digits"),
+    NIGHT(4, "night", "Night"),
+    AMBER(5, "amber", "Amber"),
+    BLOCKS(6, "blocks", "Blocks"),
+    ROWS(7, "rows", "Rows"),
+    MONDRIAN(8, "mond", "Mondrian"),
+    GRADIENT(9, "gradient", "Gradient"),
+    ORBIT(10, "orbit", "Orbit"),
+    DIAL(11, "analog", "Dial"),
+    NUMBERS(12, "digital", "Numbers"),
+    AUTO(0, "", "Auto");
+
+    /** The asset with this look's picture in system colour [colour]. Amber is always amber: that is the look. */
+    fun preview(colour: Int) = "faces/${name.lowercase()}_${if (this == AMBER) 0 else colour}.webp"
+}
+
+/**
+ * The system colours as the watch face numbers them: the "colour" options of watchface.xml, COLOURS in
+ * tools/generate-watchface-styles.py. New colours go at the end, so a colour set in the system picker stays what it was.
+ */
+internal object FaceColours {
+    val all = intArrayOf(
+        Accent.DEFAULT, Accent.SORBET, Accent.ROSE, 0xFF85CEFF.toInt(), 0xFFC3A3FA.toInt(), 0xFFFFD36C.toInt(),
+        0xFF2FAE5B.toInt(), 0xFF2E7DE6.toInt(), 0xFF8E5BE8.toInt(), 0xFFFFB388.toInt(), 0xFFBE896E.toInt(),
+        0xFFFF5946.toInt(), 0xFFFFDBAD.toInt(), 0xFF749BBB.toInt(),
+    )
+
+    /** What the face adds its colour number to, to tell it from the plain end of the range older versions sent. */
+    const val BASE = 100
+
+    /** The number of the system colour in use. */
+    val current: Int get() = all.indexOf(Accent.base).coerceAtLeast(0)
 }
 
 /** The face chosen in the app, and whether the bunnyOS face is the one the watch is showing. */

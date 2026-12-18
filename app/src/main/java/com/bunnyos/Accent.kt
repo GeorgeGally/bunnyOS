@@ -149,11 +149,12 @@ object Accent {
         return hex?.let { snap(it) }
     }
 
-    /** Applies and saves a new accent; the app repaints with it at once. */
+    /** Applies and saves a new accent; the app repaints with it at once, and the watch face follows. */
     fun choose(context: Context, color: Int) {
         val c = snap(color)
         state.intValue = c
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY, c).apply()
+        com.bunnyos.faces.FaceChoiceService.send(context)
     }
 
     /** Tints derived from the hue: lit and shaded facets, a pressed state and pale washes. */

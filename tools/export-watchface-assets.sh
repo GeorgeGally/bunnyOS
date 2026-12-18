@@ -8,25 +8,28 @@
 # widths in watchface.xml to match the exported digit cells.
 #
 # Usage: tools/export-watchface-assets.sh [adb-serial]   (default emulator-5554)
+# On a shared emulator, build under another id: GRADLE_ARGS="-I suffix.gradle" PKG=com.bunnyos.lab
 set -euo pipefail
 SERIAL="${1:-emulator-5554}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RES="$ROOT/watchface/src/main/res"
+APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+PKG="${PKG:-com.bunnyos}"
 ADB=(adb -s "$SERIAL")
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-(cd "$ROOT" && ./gradlew --no-daemon -q :app:assembleDebug)
-"${ADB[@]}" install -r "$ROOT/app/build/outputs/apk/debug/app-debug.apk" >/dev/null
-"${ADB[@]}" shell run-as com.bunnyos rm -rf files/wff
-"${ADB[@]}" shell am force-stop com.bunnyos
-"${ADB[@]}" shell am start -n com.bunnyos/.MainActivity --ez wffassets true >/dev/null
+(cd "$ROOT" && ./gradlew --no-daemon ${GRADLE_ARGS:-} -q :app:assembleDebug)
+"${ADB[@]}" install -r "$APK" >/dev/null
+"${ADB[@]}" shell run-as "$PKG" rm -rf files/wff
+"${ADB[@]}" shell am force-stop "$PKG"
+"${ADB[@]}" shell am start -n "$PKG/com.bunnyos.MainActivity" --ez wffassets true >/dev/null
 for _ in $(seq 1 60); do
-  "${ADB[@]}" shell run-as com.bunnyos ls files/wff/DONE >/dev/null 2>&1 && break
+  "${ADB[@]}" shell run-as "$PKG" ls files/wff/DONE >/dev/null 2>&1 && break
   sleep 1
 done
-"${ADB[@]}" shell run-as com.bunnyos ls files/wff/DONE >/dev/null
-(cd "$TMP" && "${ADB[@]}" exec-out run-as com.bunnyos tar c files/wff | tar x)
+"${ADB[@]}" shell run-as "$PKG" ls files/wff/DONE >/dev/null
+(cd "$TMP" && "${ADB[@]}" exec-out run-as "$PKG" tar c files/wff | tar x)
 
 mkdir -p "$RES/drawable-nodpi"
 cp "$TMP"/files/wff/*.png "$TMP"/files/wff/*.webp "$RES/drawable-nodpi/"
@@ -38,12 +41,35 @@ metrics = [l.split() for l in open(sys.argv[1]) if l.strip()]
 xml = open(sys.argv[2]).read()
 # the outline font shares the puffy cells, so their widths follow the same metrics
 for ch, res, w, h in metrics:
+    if "colon_" in res and not res.endswith("_0"):
+        continue  # generate-watchface-styles.py copies the first colour's cells to the others
     for prefix in ("font_", "line_"):
         r = res.replace("font_", prefix)
+        if prefix == "line_":
+            r = re.sub(r"colon_\d+", "colon", r)
         xml, n = re.subn(r'<Character name="%s" resource="%s" width="\d+" height="\d+"' % (re.escape(ch), r),
                          '<Character name="%s" resource="%s" width="%s" height="%s"' % (ch, r, w, h), xml)
-        if n != 1:
+        if n < 1:
             sys.exit("watchface.xml has no Character entry for %s" % r)
 open(sys.argv[2], "w").write(xml)
 PY
 echo "watch face assets updated in $RES"
+
+# the other styles and the app-choice slot build on these layers
+python3 "$ROOT/tools/generate-watchface-styles.py"
+
+# the chooser's pictures are drawn by the app from the finished face
+(cd "$ROOT" && ./gradlew --no-daemon ${GRADLE_ARGS:-} -q :app:assembleDebug)
+"${ADB[@]}" install -r "$APK" >/dev/null
+"${ADB[@]}" shell am force-stop "$PKG"
+"${ADB[@]}" shell run-as "$PKG" rm -rf files/previews
+"${ADB[@]}" shell am start -n "$PKG/com.bunnyos.MainActivity" --ez facepreviews true >/dev/null
+for _ in $(seq 1 300); do
+  "${ADB[@]}" shell run-as "$PKG" ls files/previews/DONE >/dev/null 2>&1 && break
+  sleep 1
+done
+"${ADB[@]}" shell run-as "$PKG" ls files/previews/DONE >/dev/null
+(cd "$TMP" && "${ADB[@]}" exec-out run-as "$PKG" tar c files/previews | tar x)
+mkdir -p "$ROOT/app/src/main/assets/faces"
+cp "$TMP"/files/previews/*.webp "$ROOT/app/src/main/assets/faces/"
+echo "chooser pictures updated"

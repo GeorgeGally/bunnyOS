@@ -4,6 +4,7 @@ import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -46,13 +47,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,7 +74,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 private val cream = Color(0xFFF2ECE1)
-private val orange = Color(0xFFFF5A1F)
+private val accent get() = Color(com.bunnyos.Accent.base)
 
 /** The face worn by the clock, and the chooser a long press on it opens. */
 internal object FacesWorld {
@@ -98,12 +99,13 @@ internal object FacesWorld {
     fun scroll(dir: Int) { if (!asking) goal += dir }
     fun vertical() = if (asking) null else Vertical(FaceChoice.entries.size, goal.mod(FaceChoice.entries.size))
 
-    /** Puts the saved look on the clock in the app. Dial is the clock's own, and Auto has no look to show. */
+    /** Puts the saved look, in the system colour, on the clock in the app. Dial is the clock's own, and Auto has no look to show. */
     suspend fun wear(context: Context, scene: ClockScene) {
         val face = FaceChoiceStore(context).choice
+        val colour = FaceColours.current
         val look = if (face == FaceChoice.AUTO || face == FaceChoice.DIAL) null else withContext(Dispatchers.IO) {
             try {
-                WornFace.load(context, face)
+                WornFace.load(context, face, colour)
             } catch (e: Exception) {
                 Log.e("bunnyOS.faces", "cannot draw ${face.name}", e)
                 null
@@ -190,6 +192,9 @@ private fun Preview(face: FaceChoice, chosen: Boolean, modifier: Modifier, onCli
     val down by touch.collectIsPressedAsState()
     val press by animateFloatAsState(if (down) 0.94f else 1f, label = "press")
     val mark by animateFloatAsState(if (chosen) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 400f), label = "chosen")
+    val context = LocalContext.current
+    val colour = FaceColours.current
+    val picture = remember(face, colour) { context.assets.open(face.preview(colour)).use { BitmapFactory.decodeStream(it).asImageBitmap() } }
     Box(
         modifier
             .graphicsLayer { scaleX = press; scaleY = press }
@@ -200,13 +205,13 @@ private fun Preview(face: FaceChoice, chosen: Boolean, modifier: Modifier, onCli
             .clickable(touch, indication = null, role = Role.Button, onClickLabel = "Wear this face", onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Image(painterResource(face.preview), null, Modifier.fillMaxSize().padding(6.dp).clip(CircleShape))
+        Image(picture, null, Modifier.fillMaxSize().padding(6.dp).clip(CircleShape))
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2f
             // a quiet edge, so the black faces still read as round
             drawCircle(cream.copy(alpha = 0.22f), r - 6.dp.toPx(), style = Stroke(1.dp.toPx()))
             if (mark > 0f) {
-                drawCircle(orange.copy(alpha = mark.coerceIn(0f, 1f)), r - 1.5.dp.toPx(), style = Stroke(3.dp.toPx()))
+                drawCircle(accent.copy(alpha = mark.coerceIn(0f, 1f)), r - 1.5.dp.toPx(), style = Stroke(3.dp.toPx()))
                 tick(center + Offset(r * 0.7f, r * 0.7f), r * 0.2f * mark)
             }
         }
@@ -215,11 +220,12 @@ private fun Preview(face: FaceChoice, chosen: Boolean, modifier: Modifier, onCli
 
 private fun DrawScope.tick(at: Offset, r: Float) {
     drawCircle(Color.Black, r * 1.18f, at)
-    drawCircle(orange, r, at)
+    drawCircle(accent, r, at)
     val w = r * 0.26f
     val knee = at + Offset(-r * 0.1f, r * 0.34f)
-    drawLine(Color.White, at + Offset(-r * 0.44f, 0f), knee, w, StrokeCap.Round)
-    drawLine(Color.White, knee, at + Offset(r * 0.46f, -r * 0.32f), w, StrokeCap.Round)
+    val ink = Color(com.bunnyos.Accent.onBase)
+    drawLine(ink, at + Offset(-r * 0.44f, 0f), knee, w, StrokeCap.Round)
+    drawLine(ink, knee, at + Offset(r * 0.46f, -r * 0.32f), w, StrokeCap.Round)
 }
 
 /** The watch is wearing another maker's face. Apps may not switch it, so the system's list opens for one tap. */
@@ -241,10 +247,10 @@ private fun AskForFace(onOpen: () -> Unit) {
             )
             Spacer(Modifier.height(22.dp))
             Box(
-                Modifier.clip(CircleShape).background(orange).clickable(role = Role.Button, onClick = onOpen)
+                Modifier.clip(CircleShape).background(accent).clickable(role = Role.Button, onClick = onOpen)
                     .padding(horizontal = 30.dp, vertical = 13.dp),
             ) {
-                BasicText("OK", style = TextStyle(color = Color.Black, fontSize = 17.sp, fontWeight = FontWeight.Bold))
+                BasicText("OK", style = TextStyle(color = Color(com.bunnyos.Accent.onBase), fontSize = 17.sp, fontWeight = FontWeight.Bold))
             }
         }
     }

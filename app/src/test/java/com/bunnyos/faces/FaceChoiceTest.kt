@@ -1,6 +1,7 @@
 package com.bunnyos.faces
 
 import android.content.SharedPreferences
+import com.bunnyos.Accent
 import java.io.File
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
@@ -52,6 +53,28 @@ class FaceChoiceTest {
             .map { it.groupValues[1] to it.groupValues[2].toInt() }.toList()
         val sent = faces.map { it.mode to it.value }
         assertEquals("awake then always-on", sent + sent, read)
+    }
+
+    @Test fun `every system colour has its own number, the same in the app, the face and its app-choice slot`() {
+        assertEquals(Accent.choices.toSet(), FaceColours.all.toSet())
+        assertEquals(Accent.choices.size, FaceColours.all.size)
+        val generator = File("../tools/generate-watchface-styles.py").readText().substringAfter("\nCOLOURS = [").substringBefore("]")
+        assertEquals(FaceColours.all.map { "#%06x".format(it and 0xFFFFFF) }, Regex("#\\w{6}").findAll(generator).map { it.value }.toList())
+
+        val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
+        val options = xml.substringAfter("<ListConfiguration id=\"colour\" displayName").substringBefore("</ListConfiguration>")
+        assertEquals(FaceColours.all.indices.map { "c$it" }, Regex("<ListOption id=\"(\\w+)\"").findAll(options).map { it.groupValues[1] }.toList())
+
+        val slot = xml.substringAfter("<!-- choice:slot begin -->").substringBefore("<!-- choice:slot end -->")
+        assertFalse("the app's colour, not the picker's", "ListConfiguration id=\"colour\"" in slot)
+        val sent = Regex("name=\"colour_(\\d+)\"><!\\[CDATA\\[\\[COMPLICATION.RANGED_VALUE_MAX] == (\\d+)]]>").findAll(slot)
+            .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }.toSet()
+        assertEquals((1 until FaceColours.all.size).map { it to FaceColours.BASE + it }.toSet(), sent)
+    }
+
+    @Test fun `every look has a picture in every colour`() {
+        for (face in FaceChoice.entries) for (colour in FaceColours.all.indices)
+            assertTrue(face.preview(colour), File("src/main/assets/${face.preview(colour)}").exists())
     }
 
     /** SharedPreferences over [saved]; only the calls the store makes. */

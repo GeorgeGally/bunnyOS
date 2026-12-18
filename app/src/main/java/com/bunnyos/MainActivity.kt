@@ -354,6 +354,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("poses", false)) Thread { ReelRecorder.renderPoses(applicationContext) }.start()
         if (intent.getBooleanExtra("loops", false)) Thread { ReelRecorder.renderLoops(applicationContext) }.start()
         com.bunnyos.music.MusicWorld.applyDemoExtras(intent)
+        if (intent.getBooleanExtra("facepreviews", false)) Thread { com.bunnyos.face.WatchFaceAssets.previews(applicationContext) }.start()
         if (intent.getBooleanExtra("wffassets", false)) Thread { com.bunnyos.face.WatchFaceAssets.export(applicationContext) }.start()
     }
 

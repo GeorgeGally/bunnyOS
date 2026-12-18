@@ -10,10 +10,6 @@
     <string name="mode_mond">Mondrian</string>
     <string name="mode_gradient">Gradient</string>
     <string name="mode_orbit">Orbit</string>
-    <string name="tone_label">Tone</string>
-    <string name="tone_grey">Grey</string>
-    <string name="tone_warm">Warm</string>
-    <string name="tone_cool">Cool</string>
     <string name="mode_analog">Dial</string>
     <string name="mode_digital">Numbers</string>
     <string name="mode_friend">Friend</string>
@@ -35,4 +31,12 @@
     <string name="colour_3">Sky</string>
     <string name="colour_4">Lilac</string>
     <string name="colour_5">Honey</string>
+    <string name="colour_6">Green</string>
+    <string name="colour_7">Blue</string>
+    <string name="colour_8">Violet</string>
+    <string name="colour_9">Peach</string>
+    <string name="colour_10">Cocoa</string>
+    <string name="colour_11">Coral</string>
+    <string name="colour_12">Vanilla</string>
+    <string name="colour_13">Slate</string>
 </resources>
