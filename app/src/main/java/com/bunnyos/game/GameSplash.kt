@@ -45,7 +45,7 @@ internal enum class Splash(val title: String) {
     PEEKABOO("Peekaboo"),
     MATHS_CHAMPION(MATHS_CHAMPION_TITLE),
     DOWNHILL("Downhill"),
-    RACE("Race"),
+    RACE(RACE_TITLE),
     PUDDLE_HOP(PUDDLE_HOP_TITLE),
     MAZE("A-Maze-zing"),
     OOTD("OOTD"),
@@ -65,6 +65,11 @@ internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
     // Puddle Hop shows the Friend hopping in its own meadow
     if (splash == Splash.PUDDLE_HOP) {
         PuddleHopSplash(ctx, onTap)
+        return
+    }
+    // Race has its own road, with a little car driving up to the finish line
+    if (splash == Splash.RACE) {
+        RaceSplash(ctx, onTap)
         return
     }
     val context = LocalContext.current
@@ -110,7 +115,6 @@ private object SplashArt {
     private lateinit var moon: Bitmap
     private lateinit var pine: Bitmap
     private lateinit var skier: Bitmap
-    private lateinit var car: Bitmap
     private lateinit var lion: Bitmap
     private lateinit var elephant: Bitmap
 
@@ -129,7 +133,6 @@ private object SplashArt {
         moon = art(R.drawable.peek_moon)
         pine = art(R.drawable.downhill_pine)
         skier = art(R.drawable.downhill_skier)
-        car = art(R.drawable.circuit_race)
         fun animal(name: String) = context.assets.open("zoo/$name/idle/0.webp").use { BitmapFactory.decodeStream(it) }
         lion = animal("lion")
         elephant = animal("elephant")
@@ -139,13 +142,12 @@ private object SplashArt {
         when (splash) {
             Splash.PEEKABOO -> c.drawColor(PLATE)
             Splash.DOWNHILL -> c.drawColor(SNOW)
-            Splash.RACE -> flat(c, s, 0xffcf3d30.toInt(), 0xffac2728.toInt())
             Splash.MAZE -> flat(c, s, 0xfff48aab.toInt(), 0xffe0587f.toInt())
             Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
             Splash.ORBIT -> orbitBackdrop(c, s)
             Splash.EIGHT_BALL -> flat(c, s, 0xFF8C7BD6.toInt(), 0xFF4B3C97.toInt())
             Splash.ZOO -> flat(c, s, 0xFFE6EFC8.toInt(), 0xFFA9C47C.toInt())
-            Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
+            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP -> Unit
         }
         val bob = sin(t * 1.7f) * s * 0.008f
         c.save()
@@ -153,17 +155,15 @@ private object SplashArt {
         when (splash) {
             Splash.PEEKABOO -> peekaboo(c, s)
             Splash.DOWNHILL -> downhill(c, s)
-            Splash.RACE -> race(c, s)
             Splash.MAZE -> maze(c, s, t)
             Splash.OOTD -> ootd(c, s)
             Splash.ORBIT -> orbit(c, s, t)
             Splash.EIGHT_BALL -> eightBall(c, s, t)
             Splash.ZOO -> zoo(c, s)
-            Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
+            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP -> Unit
         }
         c.restore()
         when (splash) {
-            Splash.RACE -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
             Splash.PEEKABOO -> name(c, s, splash.title, COCOA, COCOA, false)
             Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
             Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.55f, 0.135f, 0.38f, 0.12f)
@@ -171,7 +171,7 @@ private object SplashArt {
             Splash.ORBIT -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true, baseline = 0.545f, size = 0.15f, width = 0.5f)
             Splash.EIGHT_BALL -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
             Splash.ZOO -> name(c, s, splash.title, 0xFF4B5F2A.toInt(), 0xFF3B4D20.toInt(), false, baseline = 0.79f, size = 0.17f)
-            Splash.MATHS_CHAMPION, Splash.PUDDLE_HOP -> Unit
+            Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP -> Unit
         }
     }
 
@@ -338,19 +338,6 @@ private object SplashArt {
         val cell = skier.width / 7
         src.set(cell * 3, 0, cell * 4, cell)
         picture(c, skier, src, s * 0.5f, s * 0.42f, s * 0.36f, 0f, 255)
-    }
-
-    private fun race(c: Canvas, s: Float) {
-        // kerbs either side, then the car on a lean
-        line.strokeCap = Paint.Cap.BUTT
-        line.color = 0xffe5c6a7.toInt()
-        line.strokeWidth = s * 0.02f
-        for (x in floatArrayOf(0.12f, 0.88f)) for (i in 0 until 6) {
-            val y = s * (0.06f + i * 0.12f)
-            c.drawLine(s * x, y, s * x, y + s * 0.07f, line)
-        }
-        line.strokeCap = Paint.Cap.ROUND
-        picture(c, car, s * 0.5f, s * 0.38f, s * 0.31f, -12f)
     }
 
     private fun ootd(c: Canvas, s: Float) {
