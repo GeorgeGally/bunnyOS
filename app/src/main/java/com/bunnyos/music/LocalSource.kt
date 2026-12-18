@@ -19,7 +19,6 @@ import android.media.session.PlaybackState
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import java.io.File
@@ -49,6 +48,8 @@ class LocalSource : MusicSource {
     private var scanned = false
     private var art: Pair<String, Bitmap>? = null
     private var scanToken = 0
+    private var wake: PlaybackWakeLock? = null
+    @Volatile private var path = AudioPath.SOFTWARE
 
     @Volatile override var state: MusicState = MusicState(); private set
 
@@ -167,7 +168,9 @@ class LocalSource : MusicSource {
         player = p
         runCatching {
             p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            p.setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK)
+            if (wake == null) wake = PlaybackWakeLock(app)
+            wake?.hold(e.track.durationMs)
+            probeOffload(app, e)
             p.setDataSource(e.file.path)
             p.setOnPreparedListener { mp ->
                 if (player !== mp) return@setOnPreparedListener
@@ -199,10 +202,25 @@ class LocalSource : MusicSource {
     private var failures = 0
     private var resumeOnGain = false
 
+    /** Ask the watch, off the main thread, which route this song takes, and log it. The system player chooses the route itself; this records what it can use. */
+    private fun probeOffload(app: Context, e: Entry) {
+        Thread({
+            val p = OffloadProbe.pathFor(app, e.file)
+            path = p
+            Log.i(TAG, "audio path for ${e.file.name}: $p")
+        }, "bunnyOS-my-music-offload").apply { isDaemon = true; start() }
+    }
+
+    /** Hold the CPU only while a song is actually meant to be playing; let go the moment it is not. */
+    private fun syncWake() {
+        if (!(wantPlay && player != null)) wake?.release()
+    }
+
     private fun releasePlayer() {
         prepared = false
         player?.let { p -> p.setOnPreparedListener(null); p.setOnCompletionListener(null); p.setOnErrorListener(null); runCatching { p.release() } }
         player = null
+        wake?.release()
     }
 
     /** Release audio and the session (switching to another source). */
@@ -242,6 +260,7 @@ class LocalSource : MusicSource {
     // ------------------------------------------------------------------ state
 
     private fun publish() {
+        syncWake()
         val now = SystemClock.elapsedRealtime()
         val e = entries.getOrNull(index)
         val track = e?.track?.let { t -> if (art?.first == t.id) t.copy(art = art?.second) else t }
