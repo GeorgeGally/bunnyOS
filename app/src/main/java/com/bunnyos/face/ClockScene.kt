@@ -225,8 +225,7 @@ class ClockScene {
 
     /**
      * The speaking clock's cue, low on the dial: a bead that nudges each second while the
-     * announcement counts down, or the announced time in orange when it is shown instead of
-     * spoken. On the signal it bursts into a ring that fades out.
+     * announcement counts down, never the time as digits. On the signal it bursts into a ring that fades out.
      */
     private fun drawSignal(canvas: Canvas, size: Float, alpha: Float) {
         val r = size / 2f
@@ -237,8 +236,7 @@ class ClockScene {
         val sc = 1f + signal.x
         canvas.save()
         canvas.scale(sc, sc, cx, cy)
-        if (SpeakingClock.silent) dial.drawPuffyText(canvas, size, SpeakingClock.shown, cx, cy, SIGNAL_TEXT_S, 1f, orange = true)
-        else if (SpeakingClock.phase == SpeakingClock.Phase.COUNTING) dial.drawBead(canvas, size, cx, cy, r * SIGNAL_BEAD_R)
+        if (SpeakingClock.phase == SpeakingClock.Phase.COUNTING) dial.drawBead(canvas, size, cx, cy, r * SIGNAL_BEAD_R)
         canvas.restore()
         if (SpeakingClock.phase == SpeakingClock.Phase.SIGNAL) {
             val t = ((System.nanoTime() - SpeakingClock.targetNanos) / 1e9f / 0.6f).coerceIn(0f, 1f)
@@ -355,7 +353,6 @@ class ClockScene {
 
         private const val SIGNAL_Y = 0.42f
         private const val SIGNAL_BEAD_R = 0.05f
-        private const val SIGNAL_TEXT_S = 0.3f
         private const val SIGNAL_TICK = 0.25f
         private const val SIGNAL_BURST = 0.6f
 

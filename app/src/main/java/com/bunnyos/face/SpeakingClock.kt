@@ -39,7 +39,7 @@ import kotlin.math.sin
  * heard on the second, and the beep is written to start on exactly that frame. Every beep logs
  * target vs presented time under `bunnyOS.speak`.
  *
- * Silent ringer, do not disturb or muted media: nothing is spoken or played; the time is shown.
+ * Silent ringer, do not disturb or muted media: nothing is spoken or played; the cue still counts down silently.
  */
 object SpeakingClock {
     private const val TAG = "bunnyOS.speak"
@@ -371,7 +371,7 @@ object SpeakingClock {
         return Triple(z.hour, z.minute, z.second)
     }
 
-    /** Silent ringer, do not disturb, or media muted: show, do not sound. */
+    /** Silent ringer, do not disturb, or media muted: no sound. */
     private fun quiet(context: Context): Boolean {
         val audio = context.getSystemService(AudioManager::class.java)
         val nm = context.getSystemService(NotificationManager::class.java)
