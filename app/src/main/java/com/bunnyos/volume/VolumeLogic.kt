@@ -6,7 +6,9 @@ import kotlin.math.roundToInt
 object VolumeLogic {
     const val STEPS = 5
     const val MIN_LEVEL = 1
-    const val DEFAULT_LEVEL = 3
+    const val DEFAULT_LEVEL = 4
+    /** Below this share of the cap the Friend is too quiet to follow. */
+    const val VOICE_FLOOR = 0.6f
     /** The loudest a child can set, as a share of the device's own maximum. */
     const val CAP = 0.8f
 
@@ -26,6 +28,13 @@ object VolumeLogic {
         val cap = capIndex(max)
         return clamp((index.coerceIn(0, cap).toFloat() / cap * STEPS).roundToInt())
     }
+
+    /** The step for a watch that never had one chosen: the default, or the current volume when that is louder. */
+    fun firstLevel(index: Int, max: Int) = maxOf(DEFAULT_LEVEL, levelFor(index, max))
+
+    /** The index to raise a quiet stream to before the Friend speaks at [level], or null to leave it alone. Never lowers. */
+    fun raiseTo(index: Int, level: Int, max: Int): Int? =
+        indexFor(level, max).takeIf { index < capIndex(max) * VOICE_FLOOR && it > index }
 
     /** True when the stream is louder than a child may have it. */
     fun overCap(index: Int, max: Int) = index > capIndex(max)

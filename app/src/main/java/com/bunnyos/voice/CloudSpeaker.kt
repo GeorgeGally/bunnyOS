@@ -16,7 +16,12 @@ import com.bunnyos.friends.Animal
 import com.bunnyos.friends.face.FaceState
 import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.friends.face.PlaybackClock
+import com.bunnyos.sound.LevelMeter
+import com.bunnyos.sound.Loudness
+import com.bunnyos.sound.SpeechNormaliser
+import com.bunnyos.volume.Volume
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -82,6 +87,10 @@ internal class CloudSpeaker(
         var done = false
         var fromCache = false
         var envelope: StreamingEnvelope? = null
+        val slug = VoiceWorld.slug(friend().name)
+        var loud: SpeechNormaliser? = null
+        var before: LevelMeter? = null
+        var after: LevelMeter? = null
         val timeout = Runnable {
             if (current === this && race.timeout() != null) { cancelled = true; useOffline(this) }
         }
@@ -106,7 +115,7 @@ internal class CloudSpeaker(
         val turn = Turn(clean, face, onDone)
         current = turn
         if (clean.isEmpty()) return finish(turn)
-        val slug = VoiceWorld.slug(friend().name)
+        val slug = turn.slug
         val key = cache.key(slug, clean)
         val cached = cache.get(key)
         if (cached != null && enabled()) {
@@ -166,7 +175,7 @@ internal class CloudSpeaker(
             else if (turn.race.failed() != null) useOffline(turn)
             return
         }
-        synchronized(turn) { turn.envelope?.finish() }
+        synchronized(turn) { end(turn) }
     }
 
     private fun begin(turn: Turn) {
@@ -184,19 +193,25 @@ internal class CloudSpeaker(
             return useOffline(turn)
         }
         if (!takeFocus()) { player.release(); turn.cancelled = true; return finish(turn) }
+        Volume.raiseForVoice()
         val env = StreamingEnvelope(rate)
         synchronized(turn) {
             turn.track = player
             turn.envelope = env
+            turn.before = LevelMeter(rate)
+            turn.after = LevelMeter(rate)
             val first = turn.waiting.toByteArray()
             turn.waiting.reset()
+            // a clip that is all here is measured first; one still arriving starts from how loud this Friend was last time
+            turn.loud = if (turn.done) SpeechNormaliser.fixed(rate, Loudness.gainFor(Loudness.measure(samples(first), rate).rmsDb))
+                else SpeechNormaliser.streaming(rate, heardAt[turn.slug] ?: SpeechNormaliser.EXPECTED_DB)
             push(turn, first)
+            if (turn.done) end(turn)
             // the buffer holds a whole sentence, and by default Android plays nothing until it is full: on a real watch
             // every sentence stayed silent until the stall check ended it
-            if (android.os.Build.VERSION.SDK_INT >= 31) player.setStartThresholdInFrames((first.size / 2).coerceIn(1, PREBUFFER_BYTES / 2))
+            if (android.os.Build.VERSION.SDK_INT >= 31) player.setStartThresholdInFrames(turn.written.toInt().coerceIn(1, PREBUFFER_BYTES / 2))
             turn.started = true
         }
-        if (turn.done) env.finish()
         turn.face.setState(FaceState.SPEAKING)
         val head = PlaybackClock { (player.playbackHeadPosition.toLong() and 0xffffffffL) * 1000 / rate }
         turn.face.speak(env, rate, head)
@@ -211,8 +226,28 @@ internal class CloudSpeaker(
         var data = bytes
         if (turn.carry >= 0) { data = byteArrayOf(turn.carry.toByte()) + data; turn.carry = -1 }
         if (data.size % 2 == 1) { turn.carry = data.last().toInt() and 0xff; data = data.copyOf(data.size - 1) }
-        val shorts = ShortArray(data.size / 2) { ((data[it * 2].toInt() and 0xff) or (data[it * 2 + 1].toInt() shl 8)).toShort() }
+        val raw = samples(data)
+        turn.before?.add(raw)
+        play(turn, t, turn.loud?.process(raw) ?: raw)
+    }
+
+    /** All the audio is in: plays what the normaliser held back. Caller holds the turn's lock. */
+    private fun end(turn: Turn) {
+        val t = turn.track ?: return
+        play(turn, t, turn.loud?.flush() ?: return)
+        turn.loud = null
+        turn.envelope?.finish()
+        val before = turn.before?.level() ?: return
+        if (before.rmsDb > Loudness.SILENT_DB) heardAt[turn.slug] = before.rmsDb
+        Log.d(TAG, "loudness before $before after ${turn.after?.level()}")
+    }
+
+    private fun samples(data: ByteArray) =
+        ShortArray(data.size / 2) { ((data[it * 2].toInt() and 0xff) or (data[it * 2 + 1].toInt() shl 8)).toShort() }
+
+    private fun play(turn: Turn, t: AudioTrack, shorts: ShortArray) {
         if (shorts.isEmpty()) return
+        turn.after?.add(shorts)
         turn.envelope?.append(shorts)
         // the buffer holds MAX_SECONDS, so a sentence always fits; a longer clip is cut at that point
         val n = t.write(shorts, 0, shorts.size, AudioTrack.WRITE_NON_BLOCKING)
@@ -334,6 +369,8 @@ internal class CloudSpeaker(
         /** Shared by every speaker the page makes, so scrolling away and back never fetches a line again. */
         val kept = AudioCache()
         val gate = PrefetchGate()
+        /** How loud each Friend's natural voice arrived last time. */
+        val heardAt = ConcurrentHashMap<String, Double>()
         const val MAX_SECONDS = 20
         /** 0.1 s of 24 kHz mono 16-bit audio: enough to start without a stutter, small enough to feel instant. */
         const val PREBUFFER_BYTES = 4_800

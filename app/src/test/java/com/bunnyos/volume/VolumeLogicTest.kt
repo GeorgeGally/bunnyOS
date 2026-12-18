@@ -59,4 +59,18 @@ class VolumeLogicTest {
         mem.v = -2
         assertEquals(1, VolumeStore(mem).saved())
     }
+
+    @Test fun aFreshWatchStartsOnTheFourthStep() {
+        assertEquals(4, VolumeLogic.DEFAULT_LEVEL)
+        assertEquals(4, VolumeLogic.firstLevel(7, 15)); assertEquals(4, VolumeLogic.firstLevel(0, 15))
+        assertEquals(5, VolumeLogic.firstLevel(15, 15))
+    }
+
+    @Test fun theVoiceRaisesAQuietStreamToTheChosenStepAndNeverLowers() {
+        assertEquals(10, VolumeLogic.raiseTo(7, 4, 15))
+        assertEquals(12, VolumeLogic.raiseTo(0, 5, 15))
+        assertNull(VolumeLogic.raiseTo(8, 5, 15)) // 60 % of the cap is loud enough
+        assertNull(VolumeLogic.raiseTo(5, 2, 15)) // a quiet step chosen by the child stays
+        assertNull(VolumeLogic.raiseTo(6, 1, 15))
+    }
 }

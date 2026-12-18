@@ -113,7 +113,7 @@ private class TalkAudio(private val context:Context){
         cancel()
         if(!acquireFocus{stopPlayer();failed()}){failed();return}
         try{
-            val file=File.createTempFile("bunnytalk-play-",".m4a",context.cacheDir);playedFile=file;file.writeBytes(bytes)
+            val file=File.createTempFile("bunnytalk-play-",null,context.cacheDir);playedFile=file;file.writeBytes(bytes)
             ready=false;val p=MediaPlayer();player=p;p.setAudioAttributes(attrs);p.setVolume(1f,1f);p.setDataSource(file.absolutePath)
             boost=if(gainDb>0f)runCatching{android.media.audiofx.LoudnessEnhancer(p.audioSessionId).apply{setTargetGain((gainDb.coerceAtMost(TalkEnvelope.MAX_GAIN_DB)*100).toInt());enabled=true}}.getOrNull() else null
             p.setOnCompletionListener{if(player===p){stopPlayer();ended()}}
@@ -319,8 +319,10 @@ internal fun TalkPage(ctx:PageContext){
                 if(bytes==null||!activeNow||g!=generation){stopQueue();return@launch}
                 val done=kotlinx.coroutines.CompletableDeferred<Boolean>()
                 playingId=note.id
-                val gain=withContext(Dispatchers.IO){store.gainDb(note.id)}
-                audio.play(bytes,gain,{done.complete(true)},{done.complete(false)})
+                val loud=withContext(Dispatchers.IO){runCatching{TalkEnvelope.louder(context,bytes)}.getOrNull()}
+                val gain=if(loud!=null)0f else withContext(Dispatchers.IO){store.gainDb(note.id)}
+                if(!activeNow||g!=generation){stopQueue();return@launch}
+                audio.play(loud?:bytes,gain,{done.complete(true)},{done.complete(false)})
                 if(!done.await()){stopQueue();status="Playback unavailable";return@launch}
                 markHeard(note)
                 val next=TalkQueue.step(list.size,i,1)

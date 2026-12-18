@@ -6,6 +6,17 @@ import java.nio.ByteOrder
 /** Mono 16-bit PCM read from a RIFF/WAVE file, as TextToSpeech.synthesizeToFile writes it. */
 internal class WavPcm(val rate: Int, val samples: ShortArray) {
     companion object {
+        /** A mono 16-bit WAVE file of [samples]. */
+        fun encode(samples: ShortArray, rate: Int): ByteArray {
+            val bytes = samples.size * 2
+            val buf = ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN)
+            buf.put("RIFF".toByteArray()).putInt(36 + bytes).put("WAVEfmt ".toByteArray()).putInt(16)
+                .putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+                .put("data".toByteArray()).putInt(bytes)
+            buf.asShortBuffer().put(samples)
+            return buf.array()
+        }
+
         /** Null when [bytes] is not 16-bit PCM WAVE. Stereo is mixed down to its first channel. */
         fun parse(bytes: ByteArray): WavPcm? {
             if (bytes.size < 44 || String(bytes, 0, 4) != "RIFF" || String(bytes, 8, 4) != "WAVE") return null

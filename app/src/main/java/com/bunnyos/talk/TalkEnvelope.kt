@@ -4,6 +4,9 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.util.Log
+import com.bunnyos.sound.Loudness
+import com.bunnyos.voice.WavPcm
 import java.io.File
 import java.nio.ByteOrder
 import kotlin.math.pow
@@ -54,6 +57,8 @@ internal object TalkEnvelope {
     fun decodeGain(raw: ByteArray): Float = if (raw.size == BARS + 1) (raw[BARS].toInt() and 0xFF) / 10f else 0f
 
     const val MAX_GAIN_DB = 6f
+    /** The server already evened the note out; more than this would only bring up the room. */
+    private const val NOTE_GAIN_DB = 12.0
     private const val TARGET_PEAK = .6f
 
     /** How much louder to play a note whose loudest sample is [peak] (of 32768) so it peaks near 60 % (-4.4 dBFS, so nothing after the gain can clip); never cuts, never over [MAX_GAIN_DB]. */
@@ -65,6 +70,21 @@ internal object TalkEnvelope {
 
     /** Decodes the voice note and measures it. Slow-ish (tens of ms), so call it off the main thread. */
     fun compute(context: Context, bytes: ByteArray): Pair<List<Float>, Float>? {
+        val (pcm, _) = decodeAudio(context, bytes) ?: return null
+        val env = fromPcm(pcm, pcm.size) ?: return null
+        return env to gainFor(pcm.maxOf { kotlin.math.abs(it.toInt()) })
+    }
+
+    /** The voice note as a WAVE file at the level of the Friend's voice, or null when it cannot be decoded. Off the main thread. */
+    fun louder(context: Context, bytes: ByteArray): ByteArray? {
+        val (pcm, rate) = decodeAudio(context, bytes) ?: return null
+        val loud = Loudness.normalise(pcm, rate, NOTE_GAIN_DB)
+        Log.d("TalkAudio", "loudness before ${Loudness.measure(pcm, rate)} after ${Loudness.measure(loud, rate)}")
+        return WavPcm.encode(loud, rate)
+    }
+
+    /** Mono samples and their rate. */
+    private fun decodeAudio(context: Context, bytes: ByteArray): Pair<ShortArray, Int>? {
         val file = File.createTempFile("bunnytalk-env-", ".m4a", context.cacheDir)
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -101,9 +121,10 @@ internal object TalkEnvelope {
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
                 }
             }
-            val env = fromPcm(pcm, n)
-            var peak = 0; for (k in 0 until n) { val v = kotlin.math.abs(pcm[k].toInt()); if (v > peak) peak = v }
-            if (env == null) null else env to gainFor(peak)
+            val rate = c.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            val channels = c.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            if (!outDone || n < channels || rate !in 8000..48000) null
+            else ShortArray(n / channels) { i -> var sum = 0; for (k in 0 until channels) sum += pcm[i * channels + k]; (sum / channels).toShort() } to rate
         } catch (_: Throwable) { null }
         finally { runCatching { codec?.stop() }; runCatching { codec?.release() }; runCatching { extractor.release() }; file.delete() }
     }

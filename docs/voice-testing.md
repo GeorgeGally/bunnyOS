@@ -178,6 +178,10 @@ Each Friend has its own voice and speaking style in `companion/bunnyvoice/speech
 
 Offline fallback: the watch ranks its installed offline English voices (quality, neural or enhanced names first, legacy and compact last) and shares out only the best ones. Look at the choice with `adb logcat -s TtsSpeaker` (line `offline voices`).
 
+### Loudness
+
+Every voice (natural, offline, walkie notes) is brought to about -14 dBFS RMS with no peak over -1 dBFS (`sound/Loudness.kt`). `adb logcat -s CloudSpeaker TtsSpeaker TalkAudio | grep loudness` prints the level before and after. Live offline speech is played by the engine itself, so there the log shows the boost given and the engine's own level.
+
 ## 3. Short notices
 
 When the Friend cannot talk she shows one short, big, centred line with a tiny icon: "No wifi!", "Ask a grown-up", "Pair me!" or "I can't hear you". It bounces in and fades after a few seconds or on a tap. `tools/voice/e2e-notices.sh` saves a screenshot of each at font scale 1.0 and 1.3 (airplane mode is on only for the no-wifi one).

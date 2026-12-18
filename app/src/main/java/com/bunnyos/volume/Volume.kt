@@ -39,7 +39,7 @@ object Volume {
 
     private fun audio() = app?.getSystemService(AudioManager::class.java)
 
-    /** Start-up: apply the remembered level, or adopt the current one (held under the cap) on first run. */
+    /** Start-up: apply the remembered level, or on first run the default one (the current volume when that is louder, held under the cap). */
     fun init(context: Context) {
         val ctx = context.applicationContext
         app = ctx
@@ -50,8 +50,9 @@ object Volume {
         })
         val am = audio() ?: return
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        level = store?.saved() ?: VolumeLogic.levelFor(am.getStreamVolume(AudioManager.STREAM_MUSIC), max)
-        enforce()
+        val saved = store?.saved()
+        level = saved ?: VolumeLogic.firstLevel(am.getStreamVolume(AudioManager.STREAM_MUSIC), max)
+        if (saved == null) { store?.save(level); write(am, max) } else enforce()
     }
 
     /** Puts the media stream back on the remembered level when something else moved it past the cap. */
@@ -59,6 +60,13 @@ object Volume {
         val am = audio() ?: return
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         if (VolumeLogic.overCap(am.getStreamVolume(AudioManager.STREAM_MUSIC), max)) write(am, max)
+    }
+
+    /** The Friend is about to speak: a media stream turned down elsewhere comes back up to the chosen step. */
+    fun raiseForVoice() {
+        val am = audio() ?: return
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (VolumeLogic.raiseTo(am.getStreamVolume(AudioManager.STREAM_MUSIC), level, max) != null) write(am, max)
     }
 
     private fun write(am: AudioManager, max: Int) {

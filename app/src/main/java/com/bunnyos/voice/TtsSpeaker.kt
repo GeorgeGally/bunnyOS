@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +20,9 @@ import com.bunnyos.friends.face.FaceState
 import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.friends.face.PlaybackClock
 import com.bunnyos.friends.face.VisemeTimeline
+import com.bunnyos.sound.LevelMeter
+import com.bunnyos.sound.Loudness
+import com.bunnyos.volume.Volume
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -34,6 +38,9 @@ import java.util.UUID
  *  - Envelope: an engine that never reports ranges is remembered, and from then on each sentence is
  *    synthesised to a file, its loudness measured, and played through an AudioTrack whose real
  *    playback position is the clock.
+ *
+ * Recorded sentences go through the same normaliser as the natural voice. The engine plays live ones itself,
+ * so those get a [LoudnessEnhancer] set from how loud that voice measured last time.
  *
  * Main thread only. Audio uses the assistant usage on the speaker and holds transient focus that
  * lets other sound duck; another app taking focus cuts the sentence and calls [onDone].
@@ -62,6 +69,8 @@ internal class TtsSpeaker(
     private var offline: List<Voice> = emptyList()
     private var poolSize = 0
     private var focus: AudioFocusRequest? = null
+    /** How loud each installed voice speaks by itself, by voice name. */
+    private val heardAt = HashMap<String, Double>()
 
     /** The engine never reported a word range, so sentences are measured instead. */
     var usesEnvelope = false
@@ -77,6 +86,9 @@ internal class TtsSpeaker(
         var track: AudioTrack? = null
         var started = false
         var finished = false
+        var voiceName = ""
+        var boost: LoudnessEnhancer? = null
+        @Volatile var meter: LevelMeter? = null
     }
 
     init {
@@ -124,14 +136,28 @@ internal class TtsSpeaker(
         engine.voice = voice
         engine.setPitch(next.voice.pitch)
         engine.setSpeechRate(next.voice.rate)
+        next.voiceName = voice.name
         job = next
         if (!takeFocus()) { job = null; return finish(next) }
         val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC) }
+        Volume.raiseForVoice()
         next.face.setState(FaceState.SPEAKING)
         if (usesEnvelope) synthesise(engine, next, params) else {
+            boost(next, params)
             val result = engine.speak(next.text, TextToSpeech.QUEUE_FLUSH, params, next.id)
             if (result != TextToSpeech.SUCCESS) finish(next)
         }
+    }
+
+    /** Plays the live sentence through its own audio session, made louder there. Without the effect it is said as it is. */
+    private fun boost(next: Job, params: Bundle) {
+        val gain = Loudness.gainFor(heardAt[next.voiceName] ?: ENGINE_DB, MAX_BOOST_DB).coerceAtLeast(0.0)
+        val session = audio.generateAudioSessionId()
+        if (session <= 0) return
+        next.boost = runCatching { LoudnessEnhancer(session).apply { setTargetGain((gain * 100).toInt()); enabled = true } }
+            .onFailure { Log.w(TAG, "no loudness effect: ${it.javaClass.simpleName}") }.getOrNull() ?: return
+        params.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, session)
+        Log.d(TAG, "loudness boost %.1f dB".format(Locale.US, gain))
     }
 
     private fun synthesise(engine: TextToSpeech, next: Job, params: Bundle) {
@@ -152,6 +178,8 @@ internal class TtsSpeaker(
         tts?.stop()
         current.track?.let { runCatching { it.stop() }; it.release() }
         current.track = null
+        current.boost?.let { runCatching { it.release() } }
+        current.boost = null
         current.file?.delete()
         current.clock.end()
         current.face.stopSpeaking()
@@ -176,6 +204,18 @@ internal class TtsSpeaker(
     }
 
     private val listener = object : UtteranceProgressListener() {
+        override fun onBeginSynthesis(utteranceId: String, sampleRateInHz: Int, audioFormat: Int, channelCount: Int) {
+            val current = job?.takeIf { it.id == utteranceId } ?: return
+            if (audioFormat == AudioFormat.ENCODING_PCM_16BIT && channelCount == 1 && sampleRateInHz >= 8000) current.meter = LevelMeter(sampleRateInHz)
+        }
+
+        override fun onAudioAvailable(utteranceId: String, audio: ByteArray) {
+            val meter = job?.takeIf { it.id == utteranceId }?.meter ?: return
+            val pcm = ShortArray(audio.size / 2)
+            java.nio.ByteBuffer.wrap(audio).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+            meter.add(pcm)
+        }
+
         override fun onStart(utteranceId: String) {
             main.post {
                 val current = job?.takeIf { it.id == utteranceId && !it.envelope } ?: return@post
@@ -199,6 +239,10 @@ internal class TtsSpeaker(
             main.post {
                 val current = job?.takeIf { it.id == utteranceId } ?: return@post
                 if (current.envelope) return@post playRecorded(current)
+                current.meter?.level()?.takeIf { it.rmsDb > Loudness.SILENT_DB }?.let {
+                    heardAt[current.voiceName] = it.rmsDb
+                    Log.d(TAG, "loudness of the engine $it")
+                }
                 Log.d(TAG, "done after ${current.clock.positionMs()} ms, ${current.timing.rangesHeard} of ${current.timing.wordCount} words ranged")
                 // an engine that spoke a whole sentence and never named a word cannot drive the mouth
                 if (current.timing.wordCount >= 2 && current.timing.rangesHeard == 0) usesEnvelope = true
@@ -225,7 +269,8 @@ internal class TtsSpeaker(
         val wav = current.file?.let { runCatching { it.readBytes() }.getOrNull() }?.let(WavPcm::parse)
         if (wav == null || wav.samples.isEmpty()) return finish(current)
         val rate = wav.rate
-        val pcm = wav.samples
+        val pcm = Loudness.normalise(wav.samples, rate)
+        Log.d(TAG, "loudness before ${Loudness.measure(wav.samples, rate)} after ${Loudness.measure(pcm, rate)}")
         val player = AudioTrack.Builder()
             .setAudioAttributes(attrs)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -277,5 +322,10 @@ internal class TtsSpeaker(
         }
     }
 
-    private companion object { const val TAG = "TtsSpeaker" }
+    private companion object {
+        const val TAG = "TtsSpeaker"
+        const val MAX_BOOST_DB = 12.0
+        /** How loud Google's offline voices measure on the Pixel Watch 2, for a voice not heard yet. */
+        const val ENGINE_DB = -17.0
+    }
 }
