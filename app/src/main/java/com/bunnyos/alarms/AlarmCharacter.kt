@@ -5,10 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.*
 import kotlin.math.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -115,53 +111,10 @@ internal fun Color.shade(k: Float) = Color((red*k).coerceIn(0f,1f), (green*k).co
 
 @Composable
 internal fun AlarmCharacter(
-    sound: AlarmSound, playing: Boolean, modifier: Modifier = Modifier,
-    interactive: Boolean = false, onPreview: () -> Unit = {}
+    sound: AlarmSound, playing: Boolean, modifier: Modifier = Modifier
 ) {
     val cubes = remember(sound) { model(sound) }
     val all = remember(cubes) { (0 until 16).flatMap { turn -> cubes.flatMap { it.corners(turn*22.5f) } } }
-    var angle by remember(sound) { mutableFloatStateOf(0f) }
-    var velocity by remember(sound) { mutableFloatStateOf(0f) }
-    var dragging by remember(sound) { mutableStateOf(false) }
-    val active = LocalAlarmActive.current
-    val preview by rememberUpdatedState(onPreview)
-    LaunchedEffect(sound, dragging, active) {
-        if (!active) { velocity = 0f; return@LaunchedEffect }
-        if (!dragging && interactive) {
-            var previous = withFrameNanos { it }
-            while (abs(velocity) > 1f) {
-                val now = withFrameNanos { it }
-                val dt = ((now-previous)/1_000_000_000f).coerceAtMost(.04f)
-                previous = now
-                angle = (angle + velocity*dt) % 360f
-                velocity *= exp(-dt*4.5f)
-            }
-        }
-    }
-    val interaction = if (!interactive) Modifier else Modifier
-        .pointerInput(sound) {
-            var lastTime = 0L
-            detectDragGestures(onDragStart = { dragging=true; velocity=0f; lastTime=0L },
-                onDragEnd = { dragging=false }, onDragCancel = { dragging=false; velocity=0f }) { change, delta ->
-                change.consume()
-                val step = delta.x/size.width*300f
-                angle = (angle+step)%360f
-                if (lastTime != 0L) {
-                    val dt = ((change.uptimeMillis-lastTime)/1000f).coerceIn(.008f,.08f)
-                    velocity = (velocity*.65f + step/dt*.35f).coerceIn(-720f,720f)
-                }
-                lastTime = change.uptimeMillis
-            }
-        }
-        .pointerInput(sound) { detectTapGestures { preview() } }
-        .semantics {
-            contentDescription = "${sound.title}. Drag to spin; tap to hear."
-            role = Role.Button
-            onClick("Preview alarm") { preview(); true }
-            customActions = listOf(
-                CustomAccessibilityAction("Turn left") { angle-=45f; true },
-                CustomAccessibilityAction("Turn right") { angle+=45f; true })
-        }
     val minX = all.minOf { it.x }; val maxX = all.maxOf { it.x }
     val minY = all.minOf { it.y }; val maxY = all.maxOf { it.y }
     val bounce = remember { Animatable(0f) }
@@ -169,12 +122,12 @@ internal fun AlarmCharacter(
         if (playing) while (true) { bounce.animateTo(1f,tween(180)); bounce.animateTo(0f,tween(320)) }
         else bounce.snapTo(0f)
     }
-    Canvas(modifier.then(interaction)) {
+    Canvas(modifier) {
         val factor = minOf(size.width*.94f/(maxX-minX), size.height*.90f/(maxY-minY))
         val ox = size.width/2-(minX+maxX)/2*factor
         val oy = size.height*.49f-(minY+maxY)/2*factor-bounce.value*size.height*.020f
         drawOval(Color(0xFF352A24).copy(alpha=.10f), Offset(size.width*.23f,size.height*.94f),Size(size.width*.54f,size.height*.04f))
-        drawVoxels(cubes, angle, ox, oy, factor)
+        drawVoxels(cubes, 0f, ox, oy, factor)
     }
 }
 

@@ -26,8 +26,6 @@ import android.graphics.*
 import com.bunnyos.face.Glyphs
 import com.bunnyos.music.MusicType
 
-internal val LocalAlarmDiameter = staticCompositionLocalOf { 450f }
-
 internal val alarmInk = Color(0xFF714D47)
 internal val alarmPink get() = Color(com.bunnyos.Accent.base)
 /** The accent, deepened so the colon stays visible on the pale plate in every system colour. */
@@ -241,8 +239,8 @@ internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false, 
 }
 
 @Composable
-internal fun AlarmWelcome() {
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
+internal fun AlarmWelcome(modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
         AlarmPlate(Modifier.fillMaxSize(), rings = true)
         val heroSize=maxWidth*.42f
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
@@ -264,17 +262,6 @@ internal fun MouldedPress(
     Box(modifier.clickable(interactionSource = interactions, indication = null, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = androidx.compose.ui.Alignment.Center) {
         Box(Modifier.fillMaxSize().scale(amount), contentAlignment = androidx.compose.ui.Alignment.Center, content = content)
-    }
-}
-
-@Composable
-internal fun AlarmSetting(label: String, value: String, compact: Boolean, onClick: () -> Unit) {
-    MouldedPress("$label: $value", onClick, Modifier.size(if(compact) 80.dp else 86.dp,if(compact) 46.dp else 54.dp)) {
-        MouldedSurface(false,Modifier.fillMaxSize())
-        Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            AlarmText(label,11,muted)
-            AlarmText(value,15,alarmInk)
-        }
     }
 }
 

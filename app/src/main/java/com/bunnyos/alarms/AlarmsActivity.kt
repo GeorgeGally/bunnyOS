@@ -17,6 +17,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
@@ -26,7 +28,7 @@ import kotlinx.coroutines.delay
 /**
  * Where the alarms layer of the clock section tells the crown and swipes whether it wants them.
  * The list scrolls itself while it has somewhere to go; at its ends, or once nothing scrolls,
- * the step moves on to the next face. Inside an alarm's editor every step belongs to the editor.
+ * the step moves on to the next face. Halfway through making an alarm every step belongs to that alarm.
  */
 internal object AlarmNav {
     var onList = true
@@ -35,7 +37,7 @@ internal object AlarmNav {
     /** Bumped when something outside the screen (the Friend's voice) saved an alarm, so the list reads the store again. */
     var external by androidx.compose.runtime.mutableIntStateOf(0)
 
-    /** Set when the Friend just set an alarm: the page greets, then shows the list instead of opening a blank new alarm. Cleared on leaving. */
+    /** Set when the Friend just set an alarm: the page greets, then shows the list instead of New alarm. Cleared on leaving. */
     var holdList by androidx.compose.runtime.mutableStateOf(false)
 
     /** True when the alarms took this step (+1 down, -1 up) and the clock stack should stay put. */
@@ -82,14 +84,14 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
         if (ringing != null) AlarmRingingScreen(ringing,
             { answerAlarm(activity, ringing, true) }, { answerAlarm(activity, ringing, false) })
         else {
-        // the intro greets every arrival, then opens a new alarm by itself; leaving the page brings it back
+        // the intro greets every arrival, then makes way for New alarm by itself (a tap hurries it); leaving the page brings it back
         var started by remember { mutableStateOf(false) }
         LaunchedEffect(active) {
             if (!active) { started = false; AlarmNav.holdList = false }
             else if (!started) { delay(1600); started = true }
         }
         Box {
-        AlarmScreen(canNotify, accessRevision, startNew = started && !AlarmNav.holdList,
+        AlarmScreen(canNotify, accessRevision, showList = AlarmNav.holdList,
             onRequestNotifications = {
                 if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     if (prefs.getBoolean("asked", false) && !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -102,7 +104,7 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
             },
             onRequestExact = { openAccess(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) },
             onClose = onClose)
-        if (!started) AlarmWelcome()
+        if (!started) AlarmWelcome(Modifier.clickable(remember { MutableInteractionSource() }, null) { started = true })
         }
         }
     }

@@ -29,10 +29,8 @@ data class Alarm(
 
     val timeText: String get() = String.format(Locale.ROOT, "%02d:%02d", hour, minute)
     val repeatText: String get() = when {
-        days.isEmpty() -> "Once"
-        days.size == 7 -> "Every day"
-        days == DayOfWeek.entries.take(5).toSet() -> "Weekdays"
-        days.size > 3 -> "${days.size} days / week"
+        AlarmRepeat.of(days) != null -> AlarmRepeat.of(days)!!.label
+        days.size > 3 -> "${days.size} days a week"
         else -> days.sortedBy { it.value }.joinToString(" ") { it.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }
     }
 

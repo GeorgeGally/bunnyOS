@@ -9,30 +9,42 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.DayOfWeek
-import java.util.UUID
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal val LocalAlarmActive = staticCompositionLocalOf { true }
@@ -64,31 +76,6 @@ internal object AlarmPreview {
 }
 
 @Composable
-private fun IconButton(label: String, icon: String, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp, 44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(16.dp)) {
-            val s = size.width
-            if (icon == "delete") {
-                drawPath(Path().apply {
-                    moveTo(s * .3f, s * .35f); lineTo(s * .35f, s * .85f)
-                    lineTo(s * .7f, s * .85f); lineTo(s * .75f, s * .35f)
-                    moveTo(s * .2f, s * .25f); lineTo(s * .85f, s * .25f)
-                    moveTo(s * .43f, s * .1f); lineTo(s * .62f, s * .1f)
-                }, muted, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
-            } else {
-                val right = icon == "next"
-                drawPath(Path().apply {
-                    moveTo(s * if (right) .4f else .65f, s * .2f)
-                    lineTo(s * if (right) .7f else .35f, s * .5f)
-                    lineTo(s * if (right) .4f else .65f, s * .8f)
-                }, alarmInk, style = Stroke(1.7.dp.toPx(), cap = StrokeCap.Round))
-            }
-        }
-    }
-}
-
-@Composable
 private fun PrimaryAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     MouldedPress(label, onClick, modifier.height(48.dp).widthIn(min = 72.dp)) {
         MouldedSurface(true, Modifier.fillMaxSize())
@@ -96,47 +83,96 @@ private fun PrimaryAction(label: String, onClick: () -> Unit, modifier: Modifier
     }
 }
 
+/** The ringing screen's frame: a heading, the clock, and the two answers. */
 @Composable
-private fun RoundScreen(
-    title: String, onBack: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, hero: Boolean = false,
-    center: (@Composable () -> Unit)? = null,
-    footer: @Composable () -> Unit, content: @Composable BoxScope.() -> Unit
-) {
+private fun RoundScreen(title: String, footer: @Composable () -> Unit, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         AlarmPlate(Modifier.fillMaxSize())
-        val bottomSpace = maxHeight * if (hero) .06f else .08f
         val contentWidth = (maxWidth - 40.dp).coerceAtMost(184.dp)
-        val diameter = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
-        CompositionLocalProvider(LocalAlarmDiameter provides diameter) {
-        Column(Modifier.fillMaxSize().padding(top = 8.dp, bottom = bottomSpace), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.width(140.dp).height(if (hero) 32.dp else 40.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center) {
-                if (onBack == null) Spacer(Modifier.width(44.dp)) else IconButton("Back", "back", onBack)
-                if (center != null) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
-                else AlarmText(title, 13, alarmInk, Modifier.weight(1f))
-                if (onDelete == null) Spacer(Modifier.width(44.dp)) else IconButton("Delete alarm", "delete", onDelete)
-            }
+        Column(Modifier.fillMaxSize().padding(top = 8.dp, bottom = maxHeight * .06f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(52.dp).height(32.dp), contentAlignment = Alignment.Center) { AlarmText(title, 13, alarmInk, Modifier.fillMaxWidth()) }
             Box(Modifier.width(contentWidth).weight(1f), contentAlignment = Alignment.Center, content = content)
             Box(Modifier.height(48.dp).width(144.dp), contentAlignment = Alignment.Center) { footer() }
         }
+    }
+}
+
+/** Sideways swipes inside the alarms: rightwards goes back a step. With [hold], leftwards is kept too, so a half-made alarm is not swiped away. */
+private fun Modifier.swipeBack(hold: Boolean, onBack: () -> Unit): Modifier = composed {
+    val back by rememberUpdatedState(onBack)
+    pointerInput(hold) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var dx = 0f
+            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                if (hold || over > 0) { change.consume(); dx = over }
+            } ?: return@awaitEachGesture
+            val finished = horizontalDrag(drag.id) { dx += it.positionChange().x; it.consume() }
+            if (finished && dx > 32.dp.toPx()) back()
+        }
+    }
+}
+
+/** One question: a title, its answer, one big button, and how far along we are. All of it stays inside the round edge. */
+@Composable
+private fun StepScreen(
+    title: String?, dot: Int?, modifier: Modifier = Modifier,
+    action: String? = null, onAction: () -> Unit = {}, gap: Dp = 8.dp, content: @Composable BoxScope.() -> Unit
+) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        AlarmPlate(Modifier.fillMaxSize())
+        val side = maxWidth * .09f
+        Column(Modifier.fillMaxSize().padding(top = maxHeight * .08f, bottom = maxHeight * .04f), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (title != null) AlarmText(title, 20, alarmInk, Modifier.height(with(LocalDensity.current) { 25.sp.toDp() }).semantics { heading() })
+            Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = side), contentAlignment = Alignment.Center, content = content)
+            if (action != null) {
+                Spacer(Modifier.height(gap))
+                BigButton(action, onAction, Modifier.width(118.dp))
+            }
+            StepDots(dot)
         }
     }
 }
 
 @Composable
-private fun SettingsRow(label: String, value: String? = null, selected: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AlarmText(label, 13, alarmInk, Modifier.weight(1f), align = TextAlign.Start)
-        if (value != null) AlarmText(value, 11, muted)
-        else if (selected) Canvas(Modifier.size(6.dp)) { drawCircle(orange) }
+private fun StepDots(dot: Int?) {
+    Canvas(Modifier.size(40.dp, 8.dp).semantics { if (dot != null) contentDescription = "Step ${dot + 1} of ${AlarmWizard.DOTS}" }) {
+        if (dot != null) for (i in 0 until AlarmWizard.DOTS) {
+            val x = center.x + (i - (AlarmWizard.DOTS - 1) / 2f) * 9.dp.toPx()
+            drawCircle(if (i == dot) alarmPink else muted.copy(alpha = .3f), (if (i == dot) 2.8f else 2.2f).dp.toPx(), Offset(x, center.y))
+        }
     }
 }
 
+/** One answer in a list, and every big button. */
+private val rowHeight = 46.dp
+
 @Composable
-private fun ScrollBody(content: @Composable ColumnScope.() -> Unit) {
-    val scroll = rememberScrollState()
+private fun BigButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, size: Int = 20) {
+    MouldedPress(label, onClick, modifier.height(rowHeight)) {
+        MouldedSurface(primary, Modifier.fillMaxSize())
+        AlarmText(label, size, if (primary) Color(com.bunnyos.Accent.onBase) else alarmInk, Modifier.padding(horizontal = 12.dp))
+    }
+}
+
+/** A full-width answer; the chosen one is filled with the accent. */
+@Composable
+private fun Chip(label: String, chosen: Boolean, onClick: () -> Unit) {
+    BigButton(label, onClick, Modifier.fillMaxWidth().semantics { selected = chosen }, primary = chosen, size = 18)
+}
+
+/** A list melts away at the ends it can still scroll past, instead of being cut straight across. */
+private fun Modifier.fadeEnds(scroll: ScrollState) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val fade = 16.dp.toPx()
+    if (scroll.value > 0) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, fade), blendMode = BlendMode.DstIn)
+    if (scroll.value < scroll.maxValue) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - fade, size.height), blendMode = BlendMode.DstIn)
+}
+
+/** A list that opens with [start] scrolled off the top, so the current answer is in sight. */
+@Composable
+private fun ScrollBody(start: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState(with(LocalDensity.current) { start.roundToPx() })
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     val active = LocalAlarmActive.current
@@ -147,7 +183,7 @@ private fun ScrollBody(content: @Composable ColumnScope.() -> Unit) {
         onDispose { AlarmNav.scrollStep = null }
     }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).onRotaryScrollEvent {
+        Column(Modifier.fillMaxSize().fadeEnds(scroll).verticalScroll(scroll).onRotaryScrollEvent {
             val target = (scroll.value + it.verticalScrollPixels).toInt()
             scope.launch { scroll.scrollTo(target) }
             true
@@ -164,245 +200,258 @@ private fun ScrollBody(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+private val wizardSaver = listSaver<AlarmWizard, Any>({ it.pack() }, AlarmWizard::unpack)
+
 @Composable
 internal fun AlarmScreen(
-    canNotify: Boolean, accessRevision: Int, startNew: Boolean, onRequestNotifications: () -> Unit,
+    canNotify: Boolean, accessRevision: Int, showList: Boolean, onRequestNotifications: () -> Unit,
     onRequestExact: () -> Unit, onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    val active = LocalAlarmActive.current
     val store = remember { AlarmStore(context) }
     var revision by remember { mutableIntStateOf(0) }
     val outside = AlarmNav.external
-    val alarms = remember(revision, outside) { store.all().sortedWith(compareBy({ it.hour }, { it.minute })) }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var hour by rememberSaveable { mutableIntStateOf(7) }
-    var minute by rememberSaveable { mutableIntStateOf(0) }
-    var soundName by rememberSaveable { mutableStateOf(AlarmSound.BUNNY.name) }
-    var auditionName by rememberSaveable { mutableStateOf(AlarmSound.BUNNY.name) }
-    var dayMask by rememberSaveable { mutableIntStateOf(0) }
-    var page by rememberSaveable { mutableStateOf("list") }
-    var field by rememberSaveable { mutableStateOf("hour") }
-    var error by remember { mutableStateOf<String?>(null) }
+    val alarms = remember(revision, outside, active) { store.all().sortedWith(compareBy({ it.hour }, { it.minute })) }
+    var wizard by rememberSaveable(stateSaver = wizardSaver) { mutableStateOf(AlarmWizard.fresh()) }
+    var error by remember { mutableStateOf<List<String>?>(null) }
     var pendingSave by remember { mutableStateOf<Alarm?>(null) }
-    val sound = AlarmSound.valueOf(soundName)
-    val days = DayOfWeek.entries.filter { dayMask and (1 shl it.ordinal) != 0 }.toSet()
-    val draft = Alarm(editingId ?: "draft", hour, minute, sound, days)
-    val repeatLabel = when (dayMask) { 0 -> "Once"; 127 -> "Daily"; 31 -> "Weekdays"; else -> "Custom" }
-    val shortSound = when (sound) { AlarmSound.BUNNY -> "Bunny"; AlarmSound.ROOSTER -> "Rooster"; AlarmSound.TRUMPET -> "Trumpet"; AlarmSound.ROBOT -> "Robot" }
+    val draft = wizard.draft
 
-    fun edit(alarm: Alarm) {
-        editingId = alarm.id; hour = alarm.hour; minute = alarm.minute; soundName = alarm.sound.name
-        dayMask = alarm.days.fold(0) { mask, day -> mask or (1 shl day.ordinal) }
-        error = null; page = "edit"
-    }
+    fun go(to: AlarmWizard) { AlarmPreview.stop(); wizard = to }
+    fun clearError() { pendingSave = null; error = null }
     fun back() {
-        AlarmPreview.stop()
-        pendingSave = null
-        error = null
-        page = when (page) { "time", "sound", "days" -> "edit"; "week" -> "days"; else -> "list" }
+        if (error != null) { clearError(); return }
+        wizard.back()?.let(::go) ?: onClose()
     }
     fun commit(alarm: Alarm) {
         runCatching { store.save(alarm) }.onSuccess {
-            pendingSave = null; error = null; revision++; page = "list"
-        }.onFailure { error = "Couldn't save. Please retry." }
+            clearError(); revision++
+            // a switch in the list saves too, and stays where it is
+            go(if (wizard.step == AlarmStep.LIST) wizard else wizard.saved())
+        }.onFailure { error = listOf("That did", "not save") }
     }
     fun persist(alarm: Alarm) {
         error = null
         pendingSave = alarm
-        if (alarm.enabled && !canNotify) { error = "Allow notifications to ring."; onRequestNotifications(); return }
-        if (alarm.enabled && !store.canSchedule()) { error = "Allow alarms in Settings."; onRequestExact(); return }
+        if (alarm.enabled && !canNotify) { error = listOf("Please allow", "notifications"); onRequestNotifications(); return }
+        if (alarm.enabled && !store.canSchedule()) { error = listOf("Please allow", "alarms"); onRequestExact(); return }
         commit(alarm)
     }
-    LaunchedEffect(startNew) { if (startNew) edit(Alarm(UUID.randomUUID().toString())) }
-    LaunchedEffect(outside) { if (outside > 0) { page = "list"; error = null; pendingSave = null } }
+    // leaving puts everything back to New alarm; an alarm the Friend just set shows the list instead
+    LaunchedEffect(active, showList) {
+        if (showList) { clearError(); go(wizard.list()) } else if (!active) { clearError(); go(AlarmWizard.fresh()) }
+    }
     LaunchedEffect(canNotify, accessRevision) {
         pendingSave?.let { if (canNotify && store.canSchedule()) commit(it) }
     }
-    BackHandler(enabled = LocalAlarmActive.current) { if (page == "list") onClose() else back() }
-    DisposableEffect(Unit) { onDispose { AlarmPreview.stop() } }
-    SideEffect { AlarmNav.onList = page == "list" && error == null }
-    DisposableEffect(Unit) { onDispose { AlarmNav.onList = true } }
+    BackHandler(enabled = active) { back() }
+    SideEffect { AlarmNav.onList = !wizard.busy && error == null }
+    DisposableEffect(Unit) { onDispose { AlarmPreview.stop(); AlarmNav.onList = true } }
 
-    if (error != null) {
-        RoundScreen("Alarms", onBack = { pendingSave = null; error = null }, footer = { PrimaryAction("Try again", { pendingSave?.let { persist(it) } ?: run { error = null } }, Modifier.width(104.dp)) }) {
-            AlarmText(error!!, 12, alarmInk, Modifier.fillMaxWidth())
+    val swipe = Modifier.swipeBack(hold = wizard.busy || error != null, onBack = ::back)
+    // New alarm is where the alarms begin: a sideways swipe there still moves between the apps
+    val screen = if (wizard.step == AlarmStep.NEW && !wizard.editing && error == null) Modifier else swipe
+
+    error?.let { lines ->
+        StepScreen(null, null, screen, action = "Try again", onAction = { pendingSave?.let(::persist) ?: clearError() }) {
+            Column(Modifier.padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) { lines.forEach { AlarmText(it, 20, modifier = Modifier.height(30.dp)) } }
         }
         return
     }
-    when (page) {
-        "list" -> RoundScreen("Alarms", onBack = onClose, hero = alarms.isEmpty(),
-            footer = { PrimaryAction("+ Add alarm", { edit(Alarm(UUID.randomUUID().toString())) }, Modifier.width(116.dp)) }) {
-            if (alarms.isEmpty()) BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
-                val bunnySize=(maxHeight-29.dp).coerceAtMost(94.dp)
-                Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                    AlarmClockHero(Modifier.size(bunnySize))
-                    Spacer(Modifier.height(3.dp))
-                    AlarmText("No alarms yet",14)
+    when (wizard.step) {
+        AlarmStep.NEW -> if (wizard.editing) StepScreen(null, null, screen) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                AlarmDigits(draft.timeText, Modifier.width(140.dp).height(60.dp))
+                Spacer(Modifier.height(4.dp))
+                BigButton("Change", { go(wizard.next()) }, Modifier.width(140.dp))
+                Spacer(Modifier.height(2.dp))
+                BigButton("Delete", { go(wizard.askDelete()) }, Modifier.width(124.dp), primary = false)
+            }
+        } else StepScreen("New alarm", wizard.dot, screen) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    PlusButton(Modifier.size(minOf(maxHeight, 104.dp))) { go(wizard.next()) }
                 }
-            } else BoxWithConstraints(Modifier.fillMaxSize()) {
-                val rowHeight=((maxHeight-4.dp)/2).coerceIn(46.dp,64.dp)
-                ScrollBody {
-                    if (!canNotify && alarms.any { it.enabled || it.snoozedUntil > 0 }) {
-                        SettingsRow("Allow notifications", onClick = onRequestNotifications)
+                if (alarms.isNotEmpty()) BigButton("My alarms", { go(wizard.list()) }, Modifier.width(134.dp), primary = false, size = 18)
+            }
+        }
+        AlarmStep.TIME -> StepScreen("Time", wizard.dot, screen, "Next", { go(wizard.next()) }) {
+            var onHour by rememberSaveable { mutableStateOf(true) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TimeWheel("Hour", draft.hour, onHour, { onHour = true }, Modifier.weight(1f)) { wizard = wizard.turnHour(it) }
+                Canvas(Modifier.size(8.dp, 40.dp)) {
+                    for (dy in listOf(-7f, 7f)) drawCircle(alarmColon, 3.dp.toPx(), Offset(center.x, center.y + dy.dp.toPx()))
+                }
+                TimeWheel("Minute", draft.minute, !onHour, { onHour = false }, Modifier.weight(1f)) { wizard = wizard.turnMinute(it) }
+            }
+        }
+        AlarmStep.SOUND -> StepScreen("Sound", wizard.dot, screen, "Next", { go(wizard.next()) }, gap = 3.dp) {
+            ScrollBody(rowHeight * draft.sound.ordinal) {
+                AlarmSound.entries.forEach { sound ->
+                    SoundRow(sound, sound == draft.sound) { wizard = wizard.choose(sound); AlarmPreview.play(context, sound) }
+                }
+            }
+        }
+        AlarmStep.REPEAT -> StepScreen("Repeat", wizard.dot, screen, "Done", { persist(draft) }, gap = 3.dp) {
+            val chosen = AlarmRepeat.of(draft.days)
+            ScrollBody(rowHeight * (chosen?.ordinal ?: AlarmRepeat.entries.size)) {
+                AlarmRepeat.entries.forEach { repeat -> Chip(repeat.label, repeat == chosen) { wizard = wizard.choose(repeat) } }
+                Chip("Pick days", chosen == null) { go(wizard.pickDays()) }
+            }
+        }
+        AlarmStep.DAYS -> StepScreen("Days", wizard.dot, screen, "Done", { persist(draft) }, gap = 3.dp) {
+            ScrollBody {
+                DayOfWeek.entries.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        row.forEach { day -> DayChip(day, day in draft.days) { wizard = wizard.toggle(day) } }
                     }
+                }
+            }
+        }
+        AlarmStep.SAVED -> {
+            LaunchedEffect(Unit) { delay(2200); go(wizard.next()) }
+            val time = "%d:%02d".format(draft.hour, draft.minute)
+            StepScreen(null, null, screen.clickable(remember { MutableInteractionSource() }, null) { go(wizard.next()) }) {
+                Column(Modifier.clearAndSetSemantics { contentDescription = "Alarm set for $time"; liveRegion = LiveRegionMode.Polite },
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    AlarmClockHero(Modifier.size(84.dp), ringing = true, hour = draft.hour, minute = draft.minute)
                     Spacer(Modifier.height(4.dp))
-                    alarms.forEach { alarm ->
-                        val active=alarm.enabled || alarm.snoozedUntil > System.currentTimeMillis()
-                        val schedule=if(alarm.snoozedUntil > System.currentTimeMillis()) "Snoozed · 5 min" else if(alarm.days.isEmpty() && alarm.enabled) alarm.ringsText(java.time.Instant.now(), java.time.ZoneId.systemDefault()).removePrefix("Rings ").replaceFirstChar(Char::uppercase) else alarm.repeatText
-                        Row(Modifier.fillMaxWidth().height(rowHeight).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                .clickable(role=Role.Button) { edit(alarm) }
-                                .semantics { contentDescription="Edit alarm ${alarm.timeText}" }
-                                .alpha(if(active) 1f else .38f)) {
-                                AlarmDigits(alarm.timeText,Modifier.fillMaxWidth().height(30.dp),alignStart=true,colonColor=alarmInk)
-                                AlarmText(schedule,10,alarmInk,Modifier.fillMaxWidth(),align=TextAlign.Start)
-                            }
-                            AlarmSwitch(active,Modifier.size(44.dp).toggleable(active,role=Role.Switch) {
-                                persist(alarm.copy(enabled=it,snoozedUntil=0))
-                            }.semantics { contentDescription="Alarm ${alarm.timeText}" })
-                        }
-                        if (alarm != alarms.last()) Box(Modifier.fillMaxWidth().padding(horizontal=8.dp).height(1.dp).background(muted.copy(alpha=.18f)))
-                    }
+                    AlarmText("Alarm set", 24)
+                    AlarmText("for $time", 24, modifier = Modifier.offset(y = (-8).dp))
                 }
             }
         }
+        AlarmStep.LIST -> StepScreen("My alarms", null, screen) {
+            ScrollBody {
+                Spacer(Modifier.height(4.dp))
+                if (!canNotify && alarms.any { it.enabled || it.snoozedUntil > 0 }) Chip("Allow alarms", true, onRequestNotifications)
+                alarms.forEach { alarm ->
+                    AlarmRow(alarm, { go(AlarmWizard.edit(alarm)) }) { persist(alarm.copy(enabled = it, snoozedUntil = 0)) }
+                }
+                Spacer(Modifier.height(10.dp))
+                BigButton("New alarm", { go(AlarmWizard.fresh().next()) }, Modifier.fillMaxWidth(), size = 18)
+                Spacer(Modifier.height(28.dp))
+            }
+        }
+        AlarmStep.DELETE -> StepScreen("Delete?", null, screen, "Delete", {
+            store.delete(draft.id); revision++
+            go(if (alarms.size > 1) wizard.list() else AlarmWizard.fresh())
+        }) {
+            AlarmDigits(draft.timeText, Modifier.fillMaxSize())
+        }
+    }
+}
 
-        "edit" -> RoundScreen("Alarm", onBack = { back() },
-            center = { AlarmClockHero(Modifier.size(40.dp).offset(y = 3.dp), hour = hour, minute = minute) },
-            onDelete = if (alarms.any { it.id == editingId }) ({ page = "delete" }) else null,
-            footer = { PrimaryAction("Save", { persist(draft) }, Modifier.width(112.dp)) }) {
-            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val compact = maxHeight < 100.dp
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement=Arrangement.spacedBy(if(compact) 3.dp else 4.dp)) {
-                    Box(Modifier.width(if(compact) 130.dp else 140.dp).height(if (compact) 34.dp else 40.dp)
-                        .clickable(role = Role.Button) { page = "time" }
-                        .semantics { contentDescription = "Change time, ${draft.timeText}" }, contentAlignment = Alignment.Center) {
-                        AlarmDigits(draft.timeText, Modifier.fillMaxSize())
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AlarmSetting("Sound", shortSound, compact) { auditionName = soundName; page = "sound" }
-                        AlarmSetting("Repeat", repeatLabel, compact) { page = "days" }
-                    }
-                    if (!compact) AlarmText(draft.ringsText(java.time.Instant.now(), java.time.ZoneId.systemDefault()), 12, alarmInk, Modifier.offset(y = (-2).dp))
-                }
-            }
+@Composable
+private fun PlusButton(modifier: Modifier, onClick: () -> Unit) {
+    MouldedPress("New alarm", onClick, modifier) {
+        MouldedSurface(true, Modifier.fillMaxSize(), round = true)
+        Canvas(Modifier.fillMaxSize()) {
+            val arm = size.minDimension * .17f
+            val stroke = size.minDimension * .085f
+            val color = Color(com.bunnyos.Accent.onBase)
+            drawLine(color, center - Offset(arm, 0f), center + Offset(arm, 0f), stroke, StrokeCap.Round)
+            drawLine(color, center - Offset(0f, arm), center + Offset(0f, arm), stroke, StrokeCap.Round)
         }
+    }
+}
 
-        "time" -> RoundScreen("Time", onBack = { back() },
-            footer = { PrimaryAction("Done", { back() }, Modifier.width(96.dp)) }) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                TimeWheel("Hour", hour, 24, field == "hour", { field = "hour" }) { hour = (hour + it + 24) % 24 }
-                Canvas(Modifier.width(8.dp).height(40.dp).offset(y=8.dp)) {
-                    for (dy in listOf(-5f,5f)) drawCircle(alarmPink,1.8.dp.toPx(),Offset(center.x,center.y+dy.dp.toPx()))
-                }
-                TimeWheel("Minute", minute, 60, field == "minute", { field = "minute" }) { minute = (minute + it + 60) % 60 }
-            }
-        }
-        "sound" -> RoundScreen("Sound", onBack = { back() }, hero = true,
-            footer = { PrimaryAction("Choose", { soundName = auditionName; back() }, Modifier.width(96.dp)) }) {
-            val audition = AlarmSound.valueOf(auditionName)
-            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val figureSize = (maxHeight - 24.dp).coerceAtMost(136.dp)
-                fun move(step: Int) {
-                    val next = AlarmSound.entries[(audition.ordinal + step + AlarmSound.entries.size) % AlarmSound.entries.size]
-                    auditionName = next.name; AlarmPreview.play(context, next)
-                }
-                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(figureSize)) {
-                            AlarmCharacter(audition, AlarmPreview.sound == audition, Modifier.fillMaxSize(), interactive = true,
-                                onPreview = { AlarmPreview.play(context, audition) })
-                        }
-                        Box(Modifier.align(Alignment.CenterStart)) { IconButton("Previous sound", "back", { move(-1) }) }
-                        Box(Modifier.align(Alignment.CenterEnd)) { IconButton("Next sound", "next", { move(1) }) }
-                    }
-                    AlarmText(audition.title, 14)
-                }
-            }
-        }
-        "days" -> RoundScreen("Repeat", onBack = { back() },
-            footer = { PrimaryAction("Done", { back() }, Modifier.width(96.dp)) }) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (row in listOf(listOf("Once" to 0, "Every day" to 127), listOf("Weekdays" to 31, "Custom" to -1))) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        row.forEach { (label, mask) ->
-                            val chosen = if (mask == -1) dayMask !in listOf(0,31,127) else dayMask == mask
-                            MouldedPress(label, { if(mask == -1) page = "week" else dayMask = mask },
-                                Modifier.size(72.dp, 38.dp).semantics { stateDescription = if(chosen) "Selected" else "Not selected" }) {
-                                MouldedSurface(chosen, Modifier.fillMaxSize())
-                                AlarmText(label, 10, if(chosen) Color(com.bunnyos.Accent.onBase) else alarmInk)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        "week" -> RoundScreen("Days", onBack = { back() },
-            footer = { PrimaryAction("Done", { page = "days" }, Modifier.width(96.dp)) }) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (row in listOf(DayOfWeek.entries.take(4),DayOfWeek.entries.drop(4))) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        row.forEach { day ->
-                            val selected = day in days
-                            val name=day.name.lowercase().replaceFirstChar(Char::uppercase)
-                            Box(Modifier.size(34.dp,34.dp)
-                                .toggleable(selected, role=Role.Checkbox) { dayMask = dayMask xor (1 shl day.ordinal) }
-                                .semantics { contentDescription=name }, contentAlignment=Alignment.Center) {
-                                MouldedSurface(selected,Modifier.fillMaxSize())
-                                AlarmText(name.take(3),10,if(selected) Color(com.bunnyos.Accent.onBase) else alarmInk)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        "delete" -> RoundScreen("Delete?", onBack = { page = "edit" },
-            footer = { PrimaryAction("Delete", { store.delete(draft.id); revision++; page = "list" }, Modifier.width(96.dp)) }) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AlarmDigits(draft.timeText, Modifier.fillMaxWidth().height(46.dp))
-                AlarmText("Remove this alarm?", 13, alarmInk)
+@Composable
+private fun SoundRow(sound: AlarmSound, chosen: Boolean, onClick: () -> Unit) {
+    val name = sound.name.lowercase().replaceFirstChar(Char::uppercase)
+    Row(Modifier.fillMaxWidth().height(rowHeight).clip(CircleShape)
+        .selectable(chosen, role = Role.RadioButton, onClick = onClick).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        AlarmCharacter(sound, AlarmPreview.sound == sound, Modifier.size(38.dp))
+        Spacer(Modifier.width(6.dp))
+        AlarmText(name, 18, alarmInk, Modifier.weight(1f), align = TextAlign.Start)
+        Canvas(Modifier.size(24.dp)) {
+            if (chosen) {
+                drawCircle(alarmPink)
+                val s = size.width
+                drawPath(Path().apply { moveTo(s * .29f, s * .52f); lineTo(s * .44f, s * .67f); lineTo(s * .72f, s * .36f) },
+                    Color(com.bunnyos.Accent.onBase), style = Stroke(s * .11f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
     }
 }
 
 @Composable
-private fun TimeWheel(label: String, value: Int, count: Int, active: Boolean, onActivate: () -> Unit, onStep: (Int) -> Unit) {
+private fun DayChip(day: DayOfWeek, chosen: Boolean, onClick: () -> Unit) {
+    val name = day.name.lowercase().replaceFirstChar(Char::uppercase)
+    Box(Modifier.size(51.dp, 48.dp).toggleable(chosen, role = Role.Checkbox) { onClick() }
+        .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+        MouldedSurface(chosen, Modifier.fillMaxSize())
+        AlarmText(name.take(3), 16, if (chosen) Color(com.bunnyos.Accent.onBase) else alarmInk)
+    }
+}
+
+@Composable
+private fun AlarmRow(alarm: Alarm, onEdit: () -> Unit, onSwitch: (Boolean) -> Unit) {
+    val now = System.currentTimeMillis()
+    val on = alarm.enabled || alarm.snoozedUntil > now
+    val schedule = when {
+        alarm.snoozedUntil > now -> "Snoozed"
+        alarm.days.isEmpty() && alarm.enabled -> alarm.ringsText(java.time.Instant.now(), java.time.ZoneId.systemDefault())
+            .removePrefix("Rings ").replaceFirstChar(Char::uppercase)
+        else -> alarm.repeatText
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onEdit)
+        .semantics { contentDescription = "Edit alarm ${alarm.timeText}" }.padding(start = 8.dp, bottom = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AlarmDigits(alarm.timeText, Modifier.weight(1f).height(44.dp).alpha(if (on) 1f else .38f), alignStart = true, colonColor = alarmInk)
+            AlarmSwitch(on, Modifier.size(48.dp).toggleable(on, role = Role.Switch, onValueChange = onSwitch)
+                .semantics { contentDescription = "Alarm ${alarm.timeText}" })
+        }
+        AlarmText(schedule, 16, alarmInk, Modifier.fillMaxWidth().alpha(if (on) 1f else .38f), align = TextAlign.Start)
+    }
+}
+
+/** Two big digits between an up and a down arrow: tap an arrow, drag, or turn the crown on the lit one. */
+@Composable
+private fun TimeWheel(label: String, value: Int, active: Boolean, onActivate: () -> Unit, modifier: Modifier, onStep: (Int) -> Unit) {
     val focus = remember { FocusRequester() }
     val step by rememberUpdatedState(onStep)
     val activate by rememberUpdatedState(onActivate)
     var rotaryRemainder by remember { mutableFloatStateOf(0f) }
     val pageActive = LocalAlarmActive.current
     LaunchedEffect(active, pageActive) { if (active && pageActive) focus.requestFocus() }
-    Column(Modifier.width(52.dp).fillMaxHeight().focusRequester(focus).onRotaryScrollEvent {
+    Box(modifier.fillMaxHeight().focusRequester(focus).onRotaryScrollEvent {
         rotaryRemainder += it.verticalScrollPixels
         if (kotlin.math.abs(rotaryRemainder) >= 24) {
             step(if (rotaryRemainder > 0) 1 else -1); rotaryRemainder = 0f
         }
         true
-    }.focusable().pointerInput(label) {
+    }.focusable().pointerInput(Unit) {
         var drag = 0f
-        detectDragGestures(onDragStart = { activate(); drag = 0f }, onDrag = { change, amount ->
-            change.consume(); drag += amount.y
+        detectVerticalDragGestures(onDragStart = { activate(); drag = 0f }) { change, dy ->
+            change.consume(); drag += dy
             if (kotlin.math.abs(drag) > 18.dp.toPx()) { step(if (drag < 0) 1 else -1); drag = 0f }
-        })
-    }.pointerInput(label) { detectTapGestures { activate() } }
+        }
+    }.pointerInput(Unit) { detectTapGestures { activate(); step(if (it.y < size.height / 2) 1 else -1) } }
         .semantics {
             contentDescription = label
             stateDescription = value.toString()
             customActions = listOf(CustomAccessibilityAction("Increase $label") { step(1); true },
                 CustomAccessibilityAction("Decrease $label") { step(-1); true })
-        }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        AlarmText(label, 10, if (active) alarmInk else muted)
-        AlarmText("%02d".format((value + count - 1) % count), 12, muted.copy(alpha = .4f))
-        AlarmDigits("%02d".format(value), Modifier.width(52.dp).height(40.dp), selected = active)
-        AlarmText("%02d".format((value + 1) % count), 12, muted.copy(alpha = .4f))
+        }) {
+        AlarmDigits("%02d".format(value), Modifier.fillMaxSize().clearAndSetSemantics {}, selected = active)
+        Canvas(Modifier.fillMaxSize()) {
+            val w = 7.dp.toPx(); val h = 5.dp.toPx(); val edge = 3.dp.toPx()
+            for (up in listOf(true, false)) {
+                val tip = if (up) edge else size.height - edge
+                val base = if (up) tip + h else tip - h
+                drawPath(Path().apply { moveTo(center.x - w, base); lineTo(center.x, tip); lineTo(center.x + w, base) },
+                    muted, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
     }
 }
 
 @Composable
 internal fun AlarmRingingScreen(alarm: Alarm, onSnooze: () -> Unit, onDismiss: () -> Unit) {
-    RoundScreen("Wake up!", hero = true, footer = {
+    RoundScreen("Wake up!", footer = {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             MouldedPress("Snooze for 5 minutes", onSnooze, Modifier.weight(1f).height(48.dp)) {
                 MouldedSurface(false, Modifier.fillMaxSize())

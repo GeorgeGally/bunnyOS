@@ -48,7 +48,12 @@ object ClockWorld {
         scene.scroll(dir, context)
     }
 
-    fun vertical(): Vertical? = if (FacesWorld.open) FacesWorld.vertical() else Vertical(ClockScene.FACES, scene.mode)
+    fun vertical(): Vertical? = when {
+        FacesWorld.open -> FacesWorld.vertical()
+        // halfway through an alarm the stack does not move, so its pills step aside
+        scene.mode == ClockScene.ALARMS && !com.bunnyos.alarms.AlarmNav.onList -> null
+        else -> Vertical(ClockScene.FACES, scene.mode)
+    }
 
     /** A long press chooses the watch face, on the analog clock only. True when it did. */
     fun longPress(): Boolean {
