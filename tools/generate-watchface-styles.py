@@ -13,9 +13,11 @@ import colorsys
 import math
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 RES = os.path.join(ROOT, "watchface/src/main/res")
@@ -521,10 +523,16 @@ def mond_ambient():
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Gradient: a soft bowl and one dark sector between the two hands. Its short edge is the hour, the edge that runs on to
-# the rim is the minute; it always spans the smaller angle between them.
+# Gradient: a shallow bowl in the system colour, lit from the upper left, and one dark wedge between the two hands.
+# The wedge lies on the bowl's floor the short way round from the hour to the minute. Its hour edge ends with the floor;
+# the minute edge runs on up the wall to the rim, as a shade that falls away round the bowl towards the hour.
+#
+# The bowl's light is worked out per pixel here, in plain Python, and dithered: gradients drawn by a renderer in eight
+# bits show bands on the watch.
 # ---------------------------------------------------------------------------------------------------------------
-SECTOR_R, RIM_R = 138, 214
+RIM_R, FLOOR_R = 225.0, 140.0       # the screen edge, and where the flat floor meets the wall
+LIGHT = (-0.56, -0.83)              # towards the light
+WEDGE_K, SHADE_K = .12, .34         # the wedge and its shade on the wall, as shades of the system colour
 HOUR_A = "((([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5)"
 MINUTE_A = "([MINUTE] * 6 + [SECOND] * 0.1)"
 AHEAD = "((%s - %s + 360) %% 360)" % (MINUTE_A, HOUR_A)      # from the hour on to the minute, clockwise
@@ -533,60 +541,147 @@ SECTOR_FROM = "%s + %s * %s" % (HOUR_A, BACK, AHEAD)
 SECTOR_TO = "%s + %s + %s * (360 - %s)" % (HOUR_A, AHEAD, BACK, AHEAD)
 
 
+def smooth(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def _hash(n):
+    n = (n ^ 61) ^ (n >> 16)
+    n = (n + (n << 3)) & 0xffffffff
+    n ^= n >> 4
+    n = (n * 0x27d4eb2d) & 0xffffffff
+    n ^= n >> 15
+    return n / 4294967296.0
+
+
+def grain(x, y, k):
+    """Triangular noise in -1..1, the same on every run: half a step of it before rounding leaves no bands."""
+    n = (x * 73856093 ^ y * 19349663 ^ k * 83492791) & 0xffffffff
+    return _hash(n) - _hash((n * 31 + 7) & 0xffffffff)
+
+
+def save_pixels(fn, name, px):
+    """Render fn(x, y) -> (grey, alpha), both 0..1 at a point of the 450-unit face, to res/drawable-nodpi/<name>.webp."""
+    step = 450.0 / px
+    raw = bytearray()
+    for j in range(px):
+        raw.append(0)
+        for i in range(px):
+            g, a = fn((i + .5) * step, (j + .5) * step)
+            g8 = min(max(int(g * 255 + .5 + grain(i, j, 1) * .5), 0), 255)
+            a8 = min(max(int(a * 255 + .5 + grain(i, j, 2) * .5), 0), 255) if 0 < a < 1 else round(a * 255)
+            raw += bytes((g8, g8, g8, a8))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    with tempfile.TemporaryDirectory() as tmp:
+        png = os.path.join(tmp, "a.png")
+        with open(png, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", px, px, 8, 6, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
+        run("magick", png, "-define", "webp:lossless=true", "-define", "webp:method=6", "-define", "webp:exact=true",
+            os.path.join(DRAW, name + ".webp"))
+
+
+def bowl_light(x, y):
+    """How lit the bowl is at a point: near 1 on the floor, falling on the wall nearest the light, which faces away
+    from it, and under the rim."""
+    dx, dy = x - C, y - C
+    r = math.hypot(dx, dy)
+    t, f = r / RIM_R, FLOOR_R / RIM_R
+    side = (dx * LIGHT[0] + dy * LIGHT[1]) / r if r > 1e-6 else 0.0
+    v = .90 - .04 * side * min(t / f, 1.0)
+    slope = smooth(f - .08, f + .08, t) * (.8 + .2 * smooth(f, 1.0, t))
+    v += -.22 * slope * side ** 1.4 if side > 0 else .09 * slope * -side
+    v -= (.10 + .16 * max(side, 0.0)) * smooth(.82, 1.0, t) ** 2
+    return min(max(v, 0.0), 1.0), t, max(-side, 0.0)
+
+
+def bowl_pixel(x, y):
+    """The bowl over the system colour: a pale tint of it, taking on more of the colour and darkening as the light
+    falls away, with a soft highlight where the wall meets the floor on the lit side and a hair of light on the rim."""
+    v, t, away = bowl_light(x, y)
+    colour = .21 + .79 * (1 - v) ** 1.25              # how much of the system colour shows
+    k = .5 + .5 * v ** 1.1                             # brightness
+    alpha = 1.0 - colour * k
+    grey = (1.0 - colour) * k / alpha
+    shine = .20 * math.exp(-((t - .655) / .032) ** 2) * away ** 3 + .10 * smooth(.975, 1.0, t) * away ** 2
+    return (grey * alpha * (1 - shine) + shine) / (alpha + (1 - alpha) * shine), alpha + (1 - alpha) * shine
+
+
+def edge_alpha(x, y, length):
+    """The soft shadow either side of an edge of the wedge pointing at 12, gone before the edge ends."""
+    dx, up = x - C, C - y
+    return .16 * math.exp(-(dx / 7.0) ** 2) * smooth(-7.0, 7.0, up) * (1.0 - smooth(length * .55, length, up))
+
+
+def shade_pixel(x, y, trail):
+    """The wedge's shade, minute edge at 12, white for the face to tint: full on the wall along the edge, which is
+    crisp, and falling away round the bowl past the hour, clockwise when trail is 1; on the floor only a breath of it.
+    The minute edge's soft shadow is in the picture as black."""
+    dx, dy = x - C, y - C
+    r = math.hypot(dx, dy)
+    a = math.degrees(math.atan2(dx, -dy)) * trail      # from the minute edge, along the trail
+    crisp = min(max(r * math.sin(math.radians(min(max(a, -90.0), 90.0))) + .5, 0.0), 1.0)
+    if a < -90:                                        # the trail runs on past the far side
+        a, crisp = a + 360, 1.0
+    u = 1.0 - smooth(0.0, 200.0, max(a, 0.0))
+    wall = smooth(FLOOR_R - 1.0, FLOOR_R, r)
+    t = max(r - FLOOR_R, 0.0) / (RIM_R - FLOOR_R)
+    alpha = crisp * u ** 1.5 * ((.88 - .30 * t) * wall + .14 * (1 - wall) * smooth(0.0, 30.0, r))
+    grey = .75 + .25 * (1.0 - u * u)                   # darkest along the edge
+    # a hair of the wedge along the edge on the floor, so a hand is left when the two meet and the wedge closes
+    hair = crisp * (1 - wall) * (1.0 - smooth(1.5, 2.5, r * math.sin(math.radians(min(max(a, 0.0), 90.0)))))
+    grey = (hair * WEDGE_K / SHADE_K + (1 - hair) * alpha * grey) / max(hair + (1 - hair) * alpha, 1e-9)
+    alpha = hair + (1 - hair) * alpha
+    under = edge_alpha(x, y, RIM_R)
+    total = alpha + (1 - alpha) * under
+    return (grey * alpha / total if total > 0 else 1.0), total
+
+
+def amb_svg(body):
+    return svg450('<g fill="none" stroke="%s" stroke-width="2.6" stroke-linecap="round">%s</g>' % (GREY, body))
+
+
+def grad_assets():
+    save_pixels(bowl_pixel, "grad_bowl", 450)
+    save_pixels(lambda x, y: (0.0, edge_alpha(x, y, FLOOR_R)), "grad_edge", 450)
+    save_pixels(lambda x, y: shade_pixel(x, y, 1), "grad_shade_on", PX)
+    save_pixels(lambda x, y: shade_pixel(x, y, -1), "grad_shade_back", PX)
+    save_svg(svg450('<circle cx="%d" cy="%d" r="212" fill="none" stroke="#3a3a3a" stroke-width="2"/>' % (C, C)), "amb_grad_ring")
+    for name, r in (("hour", FLOOR_R), ("min", 212)):
+        save_svg(amb_svg('<line x1="%d" y1="%d" x2="%d" y2="%d"/>' % (C, C, C, C - r)), "amb_grad_" + name)
+
+
+def turning(res, angle, tint=None):
+    """A layer that turns about the centre of the face."""
+    return ('<PartImage x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5"%s><Transform target="angle" value="%s" />'
+            '<Image resource="%s" /></PartImage>' % (' tintColor="%s"' % tint if tint else "", angle, res))
+
+
 def sector_arc(r, thick, colour):
-    """An arc from hand to hand; with thick = 2 * r it is the filled sector."""
+    """An arc from hand to hand; with thick = r it is the filled sector of radius 1.5 r."""
     return ('<PartDraw x="0" y="0" width="450" height="450"><Arc centerX="%d" centerY="%d" width="%d" height="%d" '
             'startAngle="0" endAngle="2" direction="CLOCKWISE"><Transform target="startAngle" value="%s" />'
             '<Transform target="endAngle" value="%s" /><Stroke color="%s" thickness="%d" cap="BUTT" /></Arc></PartDraw>'
             % (C, C, 2 * r, 2 * r, SECTOR_FROM, SECTOR_TO, colour, thick))
 
 
-def bowl_svg():
-    """Light on whatever colour lies beneath: pale in the middle, deep at the rim, with a shallow inner bowl."""
-    defs = ('<radialGradient id="g" gradientUnits="userSpaceOnUse" cx="225" cy="232" r="232">'
-            '<stop offset="0" stop-color="#fff" stop-opacity=".88"/><stop offset=".5" stop-color="#fff" stop-opacity=".74"/>'
-            '<stop offset=".8" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity=".06"/></radialGradient>'
-            '<linearGradient id="b" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".34"/>'
-            '<stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".08"/></linearGradient>')
-    return svg450('<rect width="450" height="450" fill="url(#g)"/><circle cx="%d" cy="%d" r="%d" fill="url(#b)"/>' % (C, C, SECTOR_R), defs)
-
-
-def point_svg(side):
-    """The minute edge: from the pivot straight to the rim, falling back onto the sector's arc on the given side."""
-    a = math.radians(28)
-    x, y = side * SECTOR_R * math.sin(a), SECTOR_R * math.cos(a)
-    # leaves the arc along its tangent
-    k = 12
-    d = "M %d %d L %d %d Q %.2f %.2f %.2f %.2f Z" % (
-        C, C, C, C - RIM_R, C + x - side * k * math.cos(a), C - y - k * math.sin(a), C + x, C - y)
-    return svg450('<path d="%s" fill="#fff"/>' % d)
-
-
-def grad_assets():
-    save_svg(bowl_svg(), "grad_bowl")
-    # white, tinted by the face
-    save_svg(point_svg(-1), "grad_point_after")
-    save_svg(point_svg(1), "grad_point_before")
-    save_svg(svg450('<circle cx="%d" cy="%d" r="204" fill="none" stroke="%s" stroke-width="2"/>' % (C, C, "#444")), "amb_grad_ring")
-    for name, r in (("hour", SECTOR_R), ("min", 200)):
-        save_svg(svg450('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2.6" stroke-linecap="round"/>'
-                        % (C, C, C, C - r, GREY)), "amb_grad_" + name)
-
-
 def gradient_awake():
-    def tones(i):
-        dark = argb(i, .27)
-        return (bg(argb(i)) + img("grad_bowl") + sector_arc(SECTOR_R // 2, SECTOR_R, dark)
-                + '<Condition><Expressions><Expression name="before"><![CDATA[%s > 180]]></Expression></Expressions>'
-                  '<Compare expression="before">%s</Compare><Default>%s</Default></Condition>'
-                % (AHEAD, analog("Minute", "grad_point_before", dark), analog("Minute", "grad_point_after", dark))
-                + disc(11, argb(i, .42)) + disc(8, argb(i, .2)))
-    return "\n".join([by_colour(tones), LAUNCH])
+    def wedge(i):
+        dark, deep = argb(i, WEDGE_K), argb(i, SHADE_K)
+        return ('<Condition><Expressions><Expression name="before"><![CDATA[%s > 180]]></Expression></Expressions>'
+                '<Compare expression="before">%s</Compare><Default>%s</Default></Condition>'
+                % (AHEAD, turning("grad_shade_on", MINUTE_A, deep), turning("grad_shade_back", MINUTE_A, deep))
+                + sector_arc(FLOOR_R / 2, FLOOR_R, dark) + disc(8, argb(i, .06)))
+    return "\n".join([by_colour(lambda i: bg(argb(i))), img("grad_bowl"), turning("grad_edge", HOUR_A), by_colour(wedge), LAUNCH])
 
 
 def gradient_ambient():
-    return "\n".join([img("amb_grad_ring"), sector_arc(SECTOR_R, 3, "#ff8a8a8a"),
-                      analog("Hour", "amb_grad_hour"), analog("Minute", "amb_grad_min")])
+    """The wedge as an outline: both edges and the arc between them."""
+    return "\n".join([img("amb_grad_ring"), sector_arc(FLOOR_R, 3, "#ff8c8c8c"),
+                      turning("amb_grad_hour", HOUR_A), turning("amb_grad_min", MINUTE_A)])
 
 
 # ---------------------------------------------------------------------------------------------------------------

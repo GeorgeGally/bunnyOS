@@ -30,16 +30,24 @@ class WornFaceTest {
             assertEquals(face.mode, FaceColours.all.size, FaceColours.all.indices.map { parts(face, it) }.toSet().size)
     }
 
-    @Test fun `the Gradient sector runs the short way between the hour and the minute`() {
+    @Test fun `the Gradient wedge lies the short way between the hands, and its shade falls away from the minute on the wedge's side`() {
         val file = File("../watchface/src/main/res/raw/watchface.xml").inputStream().use { FaceFile.read(it, "gradient", 0) }
         val arc = file.scene.all().single { it.tag == "Arc" }
-        fun at(target: String, h: Int, m: Int) = FaceFormula.parse(arc.children.single { it.tag == "Transform" && it["target"] == target }["value"])(
-            mapOf("HOUR_0_23" to h.toDouble(), "MINUTE" to m.toDouble(), "SECOND" to 0.0))
+        val shades = file.scene.all().single { it.tag == "Condition" }
+        fun FaceNode.at(target: String, now: Map<String, Double>) = children.single { it.tag == "Transform" && it["target"] == target }.let { it.formula(it["value"])(now) }
         for (h in 0..23) for (m in 0..59) {
-            val from = at("startAngle", h, m)
-            val to = at("endAngle", h, m)
+            val now = mapOf("HOUR_0_23" to h.toDouble(), "MINUTE" to m.toDouble(), "SECOND" to 0.0)
+            val hour = (h % 12 * 60 + m) / 2.0
+            val minute = m * 6.0
+            val from = arc.at("startAngle", now)
+            val to = arc.at("endAngle", now)
             assertTrue("$h:$m $from-$to", to - from in 0.0..180.0)
-            assertEquals("$h:$m", setOf((h % 12 * 60 + m) / 2.0, m * 6.0), setOf(from % 360, to % 360))
+            assertEquals("$h:$m", setOf(hour, minute), setOf(from % 360, to % 360))
+            val before = shades.child("Expressions")!!.children.single().let { it.formula(it.text)(now) != 0.0 }
+            val shade = shades.child(if (before) "Compare" else "Default")!!.children.single()
+            assertEquals("$h:$m", minute, shade.at("angle", now), 0.0)
+            // clockwise from the minute when the wedge is
+            assertEquals("$h:$m", if (to > from && from % 360 == minute) "grad_shade_on" else "grad_shade_back", shade.child("Image")!!["resource"])
         }
     }
 

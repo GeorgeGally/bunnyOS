@@ -88,7 +88,15 @@ internal class WornFace private constructor(
             "Group" -> placed(canvas, node) { children(canvas, node, alpha * (node.moving("alpha", 255f) / 255f)) }
             "AnalogClock" -> placed(canvas, node) { for (hand in node.children) hand(canvas, hand, alpha) }
             "DigitalClock" -> placed(canvas, node) { for (text in node.children) time(canvas, text, alpha) }
-            "PartImage" -> node.child("Image")?.let { image(canvas, it["resource"], node.num("x"), node.num("y"), node.num("width"), node.num("height"), alpha) }
+            "PartImage" -> node.child("Image")?.let {
+                val x = node.num("x"); val y = node.num("y"); val w = node.num("width"); val h = node.num("height")
+                canvas.save()
+                canvas.rotate(node.moving("angle", node.num("angle")), x + w * node.num("pivotX"), y + h * node.num("pivotY"))
+                paint.colorFilter = node.tint
+                image(canvas, it["resource"], x, y, w, h, alpha)
+                paint.colorFilter = null
+                canvas.restore()
+            }
             "PartDraw" -> placed(canvas, node) { for (shape in node.children) shape(canvas, shape, alpha) }
             "PartText" -> placed(canvas, node) {
                 val text = node.child("Text") ?: return@placed
