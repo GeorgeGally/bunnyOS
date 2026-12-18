@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -91,11 +94,27 @@ internal fun VoiceNoticeView(notice: VoiceNotice, seq: Int, onDone: () -> Unit, 
         alpha.animateTo(0f, tween(VoiceNotice.FADE_MS))
         onDone()
     }
-    BoxWithConstraints(modifier.fillMaxSize().padding(bottom = 34.dp), contentAlignment = Alignment.BottomCenter) {
-        val shape = TextStyle(fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 30.sp, textAlign = TextAlign.Center)
+    BoxWithConstraints(modifier.fillMaxSize().padding(bottom = 40.dp), contentAlignment = Alignment.BottomCenter) {
+        // the biggest size at which no word breaks and the line fits in at most two lines
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val room = with(density) { (maxWidth * .72f - 28.dp).roundToPx() }
+        val base = TextStyle(fontFamily = font, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        val size = remember(notice, room, density.fontScale) {
+            var sp = 27
+            while (sp > 14) {
+                val st = base.copy(fontSize = sp.sp, lineHeight = (sp * 1.1f).sp)
+                val whole = measurer.measure(notice.words, st, constraints = Constraints(maxWidth = room))
+                val widest = notice.words.split(' ').maxOf { measurer.measure(it, st).size.width }
+                if (widest <= room && whole.lineCount <= 2) break
+                sp--
+            }
+            sp
+        }
+        val shape = base.copy(fontSize = size.sp, lineHeight = (size * 1.1f).sp)
         Column(
             Modifier
-                .width(maxWidth * .78f)
+                .width(maxWidth * .72f)
                 .graphicsLayer { scaleX = pop.value; scaleY = pop.value; rotationZ = wobble.value; this.alpha = alpha.value }
                 .background(Color(0xf5fff6e8), RoundedCornerShape(30.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp)

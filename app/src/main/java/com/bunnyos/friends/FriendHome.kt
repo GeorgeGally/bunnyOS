@@ -198,7 +198,7 @@ private fun FriendStage(running: Boolean) {
     var noteSeq by remember { mutableIntStateOf(0) }
     fun show(line: String) { note = line; noteSeq++ }
     val notice = com.bunnyos.voice.VoiceNotice.of(note)
-    val shrink by animateFloatAsState(if (notice != null) .42f else 1f, tween(260, easing = FastOutSlowInEasing), label = "noticeShrink")
+    val shrink by animateFloatAsState(if (notice != null) .38f else 1f, tween(260, easing = FastOutSlowInEasing), label = "noticeShrink")
     LaunchedEffect(noteSeq) {
         if (note == null) return@LaunchedEffect
         // a notice fades by itself and goes away when it is done; hints and long reasons keep their own times
