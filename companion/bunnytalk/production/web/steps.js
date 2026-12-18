@@ -14,8 +14,7 @@ export function initSteps({$, api, json, status}) {
   const fill = g => { fields[0].value = g.bronze; fields[1].value = g.silver; fields[2].value = g.gold; };
   const say = text => { note.textContent = text; note.hidden = !text; fields.forEach(f => f.setAttribute('aria-invalid', String(!!text))); };
   async function show() {
-    try { fill(await (await api('steps')).json()); say(''); fields.forEach(f => { f.disabled = false; }); }
-    catch (e) { fields.forEach(f => { f.disabled = true; }); }
+    try { fill(await (await api('steps')).json()); say(''); $('steps-goals').hidden = false; } catch {}
   }
   const save = async () => {
     const r = readGoals(fields.map(f => f.value));

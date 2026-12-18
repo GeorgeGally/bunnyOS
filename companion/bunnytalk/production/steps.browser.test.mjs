@@ -44,11 +44,11 @@ test('Step goals at 390 px: defaults, a change reaches the watch, a wrong order 
     assert.deepEqual((await watchCall('steps',{token})).json,{bronze:3000,silver:6000,gold:10000});
 
     await page.locator('#settings').click();await page.locator('#settings-panel').waitFor({state:'visible'});
-    const tile=page.locator('#step-goals');await tile.scrollIntoViewIfNeeded();
+    const tile=page.locator('#step-goals');await tile.waitFor({state:'visible'});await tile.scrollIntoViewIfNeeded();
     const bronze=page.locator('#goal-bronze'),silver=page.locator('#goal-silver'),gold=page.locator('#goal-gold');
     await assert.doesNotReject(page.waitForFunction(()=>document.getElementById('goal-gold').value==='10000'));
     assert.equal(await bronze.inputValue(),'3000');assert.equal(await silver.inputValue(),'6000');
-    assert.equal(await tile.locator('#goals-title').innerText(),'Step goals');
+    assert.equal(await page.locator('#steps-title').innerText(),'Step goals');assert.equal(await tile.locator('#goals-title').innerText(),'Steps for each badge');
     assert.deepEqual(await tile.locator('.goal .grow').allInnerTexts(),['Bronze','Silver','Gold']);
 
     // the layout holds at 390 px: nothing wider than the screen, every field a comfortable target, labels not squeezed
@@ -62,7 +62,7 @@ test('Step goals at 390 px: defaults, a change reaches the watch, a wrong order 
       const r=await row.boundingBox(),label=await row.locator('.grow').boundingBox(),medal=await row.locator('.medal').boundingBox(),field=await row.locator('input').boundingBox();
       assert.ok(r.height>=56);assert.ok(medal.x+medal.width<=label.x&&label.x+label.width<=field.x,'medal, name, field in a row without overlap');
     }
-    if(process.env.SHOT_DIR)await tile.screenshot({path:join(process.env.SHOT_DIR,'web-step-goals-390.png')});
+    if(process.env.SHOT_DIR)await page.locator('#steps-goals').screenshot({path:join(process.env.SHOT_DIR,'web-step-goals-390.png')});
 
     // a parent lowers bronze: saved, echoed, and the watch reads it
     await bronze.fill('2000');await bronze.blur();
@@ -76,7 +76,7 @@ test('Step goals at 390 px: defaults, a change reaches the watch, a wrong order 
     assert.equal(await note.innerText(),'Each badge needs more steps than the one before.');
     assert.equal(await gold.getAttribute('aria-invalid'),'true');
     const nb=await note.boundingBox();assert.ok(nb.x>=box.x&&nb.x+nb.width<=box.x+box.width,'the reason fits the tile');
-    if(process.env.SHOT_DIR)await tile.screenshot({path:join(process.env.SHOT_DIR,'web-step-goals-390-error.png')});
+    if(process.env.SHOT_DIR)await page.locator('#steps-goals').screenshot({path:join(process.env.SHOT_DIR,'web-step-goals-390-error.png')});
     assert.deepEqual((await watchCall('steps',{token})).json,{bronze:2000,silver:6000,gold:10000});
     await gold.fill('abc');await gold.blur();
     await page.waitForFunction(()=>document.getElementById('goals-state').textContent==='Use whole numbers from 500 to 50,000.');

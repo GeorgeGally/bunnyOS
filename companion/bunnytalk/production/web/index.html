@@ -189,13 +189,6 @@
     <input id="voice-name-1" class="name-input" maxlength="24" autocomplete="off" autocapitalize="words" aria-label="Second name">
     <input id="voice-name-2" class="name-input" maxlength="24" autocomplete="off" autocapitalize="words" aria-label="Third name">
   </div>
-  <form id="step-goals" class="tile goals" aria-labelledby="goals-title" novalidate>
-    <div class="tile-title"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-medal"/></svg><b id="goals-title">Step goals</b></div>
-    <label class="goal"><i class="medal bronze" aria-hidden="true"></i><span class="grow">Bronze</span><input id="goal-bronze" class="goal-input" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" aria-describedby="goals-state"></label>
-    <label class="goal"><i class="medal silver" aria-hidden="true"></i><span class="grow">Silver</span><input id="goal-silver" class="goal-input" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" aria-describedby="goals-state"></label>
-    <label class="goal"><i class="medal gold" aria-hidden="true"></i><span class="grow">Gold</span><input id="goal-gold" class="goal-input" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" aria-describedby="goals-state"></label>
-    <p id="goals-state" class="pair-state err" role="status" hidden></p>
-  </form>
   <button id="test-push" class="row action"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-send"/></svg></span><b class="grow">Send a test</b></button>
 
   <section id="games-limits" aria-labelledby="games-title" hidden>
@@ -249,6 +242,17 @@
       <div class="tile-title" aria-hidden="true"><svg class="ico" width="28" height="28"><use href="#i-cake"/></svg><b>Birthday</b></div>
       <div class="times birthday"><label><span>Day</span><input id="birthday-day" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off"></label><label><span>Month</span><select id="birthday-month"></select></label><label><span>Year (optional)</span><input id="birthday-year" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></label></div>
     </fieldset>
+  </section>
+
+  <section id="steps-goals" aria-labelledby="steps-title" hidden>
+    <h3 id="steps-title">Step goals</h3>
+    <form id="step-goals" class="tile goals" aria-labelledby="goals-title" novalidate>
+      <div class="tile-title"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-medal"/></svg><b id="goals-title">Steps for each badge</b></div>
+      <label class="goal"><i class="medal bronze" aria-hidden="true"></i><span class="grow">Bronze</span><input id="goal-bronze" class="goal-input" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" aria-describedby="goals-state"></label>
+      <label class="goal"><i class="medal silver" aria-hidden="true"></i><span class="grow">Silver</span><input id="goal-silver" class="goal-input" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" aria-describedby="goals-state"></label>
+      <label class="goal"><i class="medal gold" aria-hidden="true"></i><span class="grow">Gold</span><input id="goal-gold" class="goal-input" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" aria-describedby="goals-state"></label>
+      <p id="goals-state" class="pair-state err" role="status" hidden></p>
+    </form>
   </section>
 
   <div class="tile invite">
