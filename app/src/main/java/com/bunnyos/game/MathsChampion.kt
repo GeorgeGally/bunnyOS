@@ -110,17 +110,17 @@ internal object Podium {
     /** [order] is its turn to pop up. */
     class Block(val sign: Char, val left: Float, val right: Float, val height: Float, val order: Int, val lit: Int, val dark: Int, val ink: Int)
 
-    const val BASE = .9f
+    const val BASE = .92f
     private const val STEP = .17f
     private const val POP = .46f
     /** How long the whole podium takes to build. */
     const val BUILT = STEP * 3 + POP
 
     val blocks = listOf(
-        Block('\u2212', .2f, .335f, .18f, 1, 0xFF7CCBFF.toInt(), 0xFF2F8FE6.toInt(), 0xFF1B5FA8.toInt()),
-        Block('\u00D7', .335f, .535f, .24f, 3, 0xFFB79BFF.toInt(), 0xFF7B55E0.toInt(), 0xFF5233A6.toInt()),
-        Block('+', .535f, .67f, .208f, 2, 0xFFFF9DB6.toInt(), 0xFFF0557F.toInt(), 0xFFB02C56.toInt()),
-        Block('\u00F7', .67f, .8f, .15f, 0, 0xFF8BE3A6.toInt(), 0xFF35B56C.toInt(), 0xFF1D7C46.toInt()),
+        Block('\u2212', .245f, .36f, .153f, 1, 0xFF7CCBFF.toInt(), 0xFF2F8FE6.toInt(), 0xFF1B5FA8.toInt()),
+        Block('\u00D7', .36f, .53f, .204f, 3, 0xFFB79BFF.toInt(), 0xFF7B55E0.toInt(), 0xFF5233A6.toInt()),
+        Block('+', .53f, .645f, .177f, 2, 0xFFFF9DB6.toInt(), 0xFFF0557F.toInt(), 0xFFB02C56.toInt()),
+        Block('\u00F7', .645f, .755f, .128f, 0, 0xFF8BE3A6.toInt(), 0xFF35B56C.toInt(), 0xFF1D7C46.toInt()),
     )
     val top = blocks.maxBy { it.height }
 
@@ -170,9 +170,9 @@ private object ChampionArt {
 
     // ---- layout, in dial widths
 
-    private const val FRIEND_W = .41f
+    private const val FRIEND_W = .465f
     private val FRIEND_X = Podium.lean((Podium.top.left + Podium.top.right) / 2f, Podium.BASE - Podium.top.height)
-    fun hitsFriend(x: Float, y: Float) = abs(x - FRIEND_X) < .17f && y in .3f..Podium.BASE - Podium.top.height
+    fun hitsFriend(x: Float, y: Float) = abs(x - FRIEND_X) < .19f && y in .3f..Podium.BASE - Podium.top.height
 
     /** Room round a block's picture for its soft shadow. */
     private const val PAD = .03f
@@ -199,7 +199,7 @@ private object ChampionArt {
         sky(back, s)
         clouds(back, s)
         hill(back, s, .79f, 0xFFFFE6C8.toInt(), 0xFFFAD0B4.toInt(), -.2f, 2.35f, 1.5f)
-        hill(back, s, .845f, 0xFFFFDE8E.toInt(), 0xFFF2B34C.toInt(), .5f, 2.12f, 1.19f, grass = true)
+        hill(back, s, .865f, 0xFFFFDE8E.toInt(), 0xFFF2B34C.toInt(), .5f, 2.12f, 1.19f, grass = true)
         title(back, s, "Maths\nChampion", fontScale)
         this.back = a
         blocks = Podium.blocks.map { block(s, it) }
@@ -424,8 +424,8 @@ private object ChampionArt {
     private fun sparkles(c: Canvas, s: Float, t: Float, cheer: Boolean) {
         // short rounded strokes fanning out from the Friend's head, pulsing in turn
         val centreX = s * FRIEND_X
-        val centreY = s * .48f
-        val rays = listOf(Triple(-36f, .185f, 0f), Triple(-13f, .19f, .9f), Triple(10f, .185f, 1.8f), Triple(-144f, .185f, 2.7f), Triple(-167f, .19f, 3.6f))
+        val centreY = s * .505f
+        val rays = listOf(Triple(-36f, .21f, 0f), Triple(-13f, .215f, .9f), Triple(10f, .21f, 1.8f), Triple(-144f, .21f, 2.7f), Triple(-167f, .215f, 3.6f))
         for ((angle, reach, phase) in rays) {
             val pulse = .5f + .5f * sin(t * 3.2f + phase)
             val boost = if (cheer) 1.3f else 1f
