@@ -7,7 +7,7 @@ export const MAX_FACT_CHARS = 90;
 const MAX_FACT_WORDS = 16;
 const MAX_PER_TURN = 3;
 
-export const FACT_KINDS = ['favourite', 'likes', 'dislikes', 'pet', 'family', 'birthday'];
+export const FACT_KINDS = ['favourite', 'likes', 'dislikes', 'pet', 'family', 'birthday', 'place'];
 
 const RELATIVE = "(?:mum|mom|mummy|mommy|mama|mamma|mother|dad|daddy|papa|father|parents?|grand(?:ma|pa|mother|father)|nan|nana|granny|gran|grandad|granddad|sister|brother|baby|cousin|aunt|auntie|aunty|uncle|friend)";
 const PET = '(?:pet|dog|puppy|cat|kitten|rabbit|bunny|hamster|guinea pig|fish|goldfish|bird|parrot|budgie|tortoise|turtle|horse|pony|chicken|duck|mouse|rat|gerbil|lizard|snake|frog|snail|toy|teddy|doll)s?';
@@ -18,8 +18,8 @@ const PRIVATE = [
   /\d{3,}/, /\d\s*[/.-]\s*\d/, /(?:\d\D{0,2}){5,}/,
   new RegExp(`\\b(?:${NUMBER_WORD}[\\s,-]+){3,}${NUMBER_WORD}\\b`, 'i'),
   /@|https?:|www\.|\bdot (?:com|org|net|co)\b|\.(?:com|org|net)\b/i,
-  /\b(?:address|street|road|avenue|lane|close|drive|crescent|post ?code|zip ?code|apartment|house number|flat number|neighbou?r(?:hood)?s?|town|city|village|suburb)\b/i,
-  /\b(?:live|lives|lived|living|stay|stays|staying) (?:at|in|on|near|next|by|with|behind|opposite)\b/i,
+  /\b(?:address|street|road|avenue|lane|close|drive|crescent|post ?code|zip ?code|apartment|house number|flat number|neighbou?r(?:hood)?s?|village|suburb)\b/i,
+  /\b(?:live|lives|lived|living|stay|stays|staying) (?:at|on|near|next|by|with|behind|opposite|above|under)\b/i,
   /\b(?:phone|telephone|mobile) number\b|\bnumber is\b|\be-?mail\b/i,
   /\b(?:pass ?words?|pass ?codes?|pin|codes?|secrets?|keys?|alarm)\b/i,
   /\b(?:school|pre-?school|nursery|kindergarten|day ?care|college|classroom|class|teachers?)\b/i,
@@ -29,6 +29,21 @@ const PRIVATE = [
   /\b(?:medicines?|doctor|hospital|allerg\w*|ill|sick|illness|disease|diabet\w*|asthma\w*|pregnan\w*|divorc\w*|prison|police)\b/i,
   /\b(?:home alone|alone at home|comes? home|goes? out|away from home)\b/i,
 ];
+// "Lives in Bali": a country, island, region or city by name is broad enough to keep. A building or anything nearer is not.
+const LIVES = /^(.*?)\b(?:lives?|lived|living|stays?|staying|(?:is|are|comes?|came) from|from) ?(?:in )?(.+)$/i;
+const LIVING = /\b(?:lives?|lived|living|stays?|staying) in\b|\b(?:is|are|comes?|came) from\b|^from\b/i;
+const BROAD = /^(?:the )?\p{Lu}[\p{L}'-]*(?:,? (?:and |of |the )?\p{Lu}[\p{L}'-]*){0,3}$/u;
+const BUILDING = /\b(?:house|home|flat|building|tower|block|court|estate|villa|hotel|resort|gardens?|residences?|compound|park|place|square|terrace|row|way|hill|farm|shop|room)s?\b/i;
+
+/** The words before a broad place, or null when [text] does not say where somebody lives or the place is too exact. */
+function beforePlace(text) {
+  const m = LIVES.exec(text);
+  return m && LIVING.test(text) && BROAD.test(m[2]) && !BUILDING.test(m[2]) ? m[1] : null;
+}
+
+// School is fine to like or not like; which school it is, is not.
+const SCHOOL_TALK = /\bfavou?rite (?:school )?(?:subject|lesson|thing)(?: at school)?\b|\bschool (?:subjects?|lessons?|holidays?|lunch(?:es)?)\b|\b(?:likes?|loves?|enjoys?|hates?|dislikes?)(?:(?: \p{Ll}+){1,4} (?:at|to))? school$/u;
+
 const NAMED = /\b(?:called|named|names? (?:is|are)|name's)\s+(.+)$/i;
 const TASTE = /\b(?:favou?rite|likes?|loves?|enjoys?|dislikes?|hates?)\b/i;
 const PERSON = /\b(?:friend|person|people|boy|girl|man|woman|lady)\b/i;
@@ -52,7 +67,10 @@ export function cleanFact(raw) {
   if (t.length < 3 || t.length > MAX_FACT_CHARS || t.split(' ').length > MAX_FACT_WORDS) return null;
   // Plain words only: no quotes, brackets, colons or line breaks, so a fact can not pose as an instruction block.
   if (!/^[\p{L}\p{M}\p{N} ',.&!-]+$/u.test(t)) return null;
-  if (PRIVATE.some((r) => r.test(t)) || fullName(t)) return null;
+  const before = beforePlace(t);
+  if (before === null && LIVING.test(t)) return null;
+  const rest = (t[0].toLowerCase() + t.slice(1)).replace(SCHOOL_TALK, '');
+  if (PRIVATE.some((r) => r.test(rest)) || fullName(before ?? t)) return null;
   return t[0].toUpperCase() + t.slice(1);
 }
 
@@ -64,18 +82,20 @@ const norm = (s) => String(s ?? '').toLowerCase().replace(/favorite/g, 'favourit
 function keyOf({ kind, about, topic, value }) {
   const who = norm(about) || 'child';
   if (kind === 'favourite') return `${who}|favourite|${norm(topic)}`;
-  if (kind === 'birthday') return `${who}|birthday`;
+  if (kind === 'birthday' || kind === 'place') return `${who}|${kind}`;
   if (kind === 'likes' || kind === 'dislikes') return `${who}|taste|${norm(value)}`;
   return `${who}|${kind}|${norm(topic)}|${kind === 'pet' ? norm(value) : ''}`;
 }
 
-const GLUE = new Set('the and has have had his her their its is are was does doesn not don with for about from that this very much really child called named name favourite favorite likes like loves love enjoys enjoy dislikes dislike hates hate birthday pet'.split(' '));
-const wordsOf = (s) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !GLUE.has(w));
+const GLUE = new Set('the and has have had his her their its is are was does doesn not don with for about from that this very much really child called named name favourite favorite likes like loves love enjoys enjoy dislikes dislike hates hate birthday pet live lives living'.split(' '));
+const wordsOf = (s) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !GLUE.has(w)).map((w) => SAME[w] ?? w);
+// What kind of thing a favourite is, which a child rarely says: "I like turnips the most" is a favourite food.
+const SORTS = new Set('food drink colour animal game toy song book show film sport subject place fruit'.split(' '));
 const sameWord = (a, b) => { const n = Math.max(4, Math.min(a.length, b.length) - 1); return a === b || a.slice(0, n) === b.slice(0, n); };
 
 /** Every word that matters was really said, and something in it was said just now. */
 function grounded(fact, text, context) {
-  const now = wordsOf(text), before = context.flatMap((c) => wordsOf(c.text)), mine = wordsOf(fact);
+  const now = wordsOf(text), before = context.flatMap((c) => wordsOf(c.text)), all = wordsOf(fact), exact = all.filter((w) => !SORTS.has(w)), mine = exact.length ? exact : all;
   return mine.length > 0 && mine.every((w) => [...now, ...before].some((x) => sameWord(w, x))) && mine.some((w) => now.some((x) => sameWord(w, x)));
 }
 
@@ -97,13 +117,15 @@ export function acceptFacts(proposed, { text, context = [] }) {
 }
 
 const QUESTION = /\?\s*$|^(?:what|what's|whats|who|who's|whose|where|when|why|how|which|do|does|did|can|could|will|would|is|are|am|was|were|should|tell|play|sing|open|set|say|let's)\b/i;
-const ABOUT_US = new RegExp(`\\b(?:my|our|i|i'm|we|${RELATIVE})\\b`, 'i');
+const ABOUT_US = new RegExp(`\\b(?:my|our|i|i'm|we|he|she|they|his|her|their|${RELATIVE})\\b`, 'i');
+// Ways into telling something that look like a question or a command: "can you remember that ...", "I'll tell you something ...".
+const LEAD_IN = /^(?:(?:hey|hi|hello|well|um+|so|and|okay|ok|please|guess what|(?:do|did) you know(?: that| what)?|(?:(?:can|could|will|would) you )?(?:please )?(?:always )?(?:remember|don't forget)(?: that| this)?|(?:(?:can|let me|i want to|i wanna|i'll|i will|i'm going to) )?(?:i )?tell you (?:something|that|a thing))\b[\s,!:.]*)+/i;
 
 /** Cheap look before any model call: is the child telling something, rather than asking or playing? */
 export function mayHoldFact({ text, context = [] }) {
-  const t = text.replace(/^(?:hey|hi|hello|well|um+|so|and|guess what|(?:do|did) you know(?: that)?)\b[\s,!]*/i, '');
+  const t = text.replace(/[\u2018\u2019]/g, "'").replace(LEAD_IN, '');
   if (QUESTION.test(t)) return false;
-  return ABOUT_US.test(t) || /\?\s*$/.test(context.findLast((c) => c.role === 'assistant')?.text || '');
+  return ABOUT_US.test(t) || TASTE.test(t) || /\?\s*$/.test(context.findLast((c) => c.role === 'assistant')?.text || '');
 }
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -141,10 +163,10 @@ export function memoryPrompt(facts) {
 
 export const EXTRACT_PROMPT = [
   "Pick out small harmless facts a young child has just told a friendly character, so it can remember them. Use only the child's last message; earlier lines are there only to explain words like she or it.",
-  'Keep only: favourites, likes, dislikes, pets and toys, simple family facts, and the day or month of a birthday, about the child, their family or their friends.',
-  'Return no facts for questions, requests, pretend play, stories, jokes, passing moods, or anything about the character itself.',
-  "Never return the child's own name, anyone's surname or full name, an age, a birth year, an address, street, town or place they live, a school, class or teacher, a phone number, email, password, code or secret, work, money, health, daily routines or where someone is.",
-  "Write text as one short plain sentence in the child's own words, like: Grandad's favourite colour is green. / Loves snails. / Has a cat called Button. Leave the person out when it is about the child.",
+  'Keep only: favourites, likes, dislikes, pets and toys, simple family facts, and the day or month of a birthday, and the country, island, region or city they live in or come from (kind place), about the child, their family or their friends. Hobbies and school subjects are likes.',
+  '"Can you remember that my sister loves snails" tells a fact. Return no facts for questions, other requests, pretend play, stories, jokes, passing moods, or anything about the character itself.',
+  "Never return the child's own name, anyone's surname or full name, an age, a birth year, a street, village, neighbourhood, building or exact place, the name of a school, class or teacher, a phone number, email, password, code or secret, work, money, health, daily routines or where someone is.",
+  "Write text as one short plain sentence in the child's own words, like: Grandad's favourite colour is green. / Loves snails. / Has a cat called Button. / Lives in Bali. Leave the person out when it is about the child.",
   'about is who it concerns, me for the child. topic is what kind of thing, like food or colour or cat. value is the thing itself.',
 ].join(' ');
 

@@ -50,6 +50,43 @@ class GatewayClientTest {
         assertTrue(GatewayClient("", { "t" }).talk("hi", "sprout", emptyList()).fallback)
     }
 
+    /** A gateway whose first [drop] connections die after the question was read, like Wi-Fi going away mid-answer. */
+    private fun flaky(drop: Int, test: suspend (String, List<JSONObject>) -> Unit) {
+        val asked = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
+        java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            kotlin.concurrent.thread(isDaemon = true) {
+                runCatching {
+                    while (true) server.accept().use { c ->
+                        val input = c.getInputStream().bufferedReader()
+                        var length = 0
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Content-Length:", true)) length = line.substringAfter(':').trim().toInt()
+                        }
+                        val body = CharArray(length); var n = 0
+                        while (n < length) { val r = input.read(body, n, length - n); if (r < 0) break; n += r }
+                        if (length > 0) asked += JSONObject(String(body))
+                        if (asked.size > drop) {
+                            val out = """{"text":"Snails!","mood":"happy"}"""
+                            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${out.length}\r\nConnection: close\r\n\r\n$out".toByteArray())
+                        } else c.setSoLinger(true, 0)
+                    }
+                }
+            }
+            kotlinx.coroutines.runBlocking { test("http://127.0.0.1:${server.localPort}", asked) }
+        }
+    }
+
+    @Test fun aDroppedConnectionIsAskedAgainQuietlyAsTheSameQuestion() = flaky(drop = 2) { url, asked ->
+        var offline = 2
+        val r = GatewayClient(url, { "t" }, online = { offline-- <= 0 }).talk("what do i love", "sprout", emptyList())
+        assertEquals(GatewayReply("Snails!", "happy", false), r)
+        assertTrue("waited for the network", offline < 0)
+        assertEquals("one question to the gateway", 1, asked.map { it.getString("id") }.toSet().size)
+        assertTrue(Regex("[A-Za-z0-9-]{8,64}").matches(asked.first().getString("id")))
+    }
+
     @Test fun unreachableGatewayIsAFallbackNotACrash() = kotlinx.coroutines.runBlocking {
         val r = GatewayClient("http://127.0.0.1:1", { "t" }).talk("hi", "sprout", emptyList())
         assertTrue(r.fallback)

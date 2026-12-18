@@ -203,12 +203,12 @@ class VoiceSessionTest {
         assertEquals("assistant" to "Hi!", last.last())
     }
 
-    @Test fun fallbackRepliesAreSpokenButNotRemembered() {
+    @Test fun aFallbackLineIsSpokenButOnlyTheChildsWordsAreRemembered() {
         reply = { GatewayReply("I can't reach the clouds.", "idle", true) }
         val s = session()
         s.listen(); mic.final("hi"); speaker.done()
         assertEquals(listOf("I can't reach the clouds."), speaker.said)
-        s.listen(); mic.final("again"); assertTrue(sent.last().third.isEmpty())
+        s.listen(); mic.final("again"); assertEquals(listOf("user" to "hi"), sent.last().third)
     }
 
     @Test fun tapWhileListeningThinkingOrSpeakingCancels() {
@@ -363,6 +363,18 @@ class VoiceSessionTest {
         assertTrue("an old chat is over", sent.last().third.isEmpty())
     }
 
+    @Test fun wordsCutOffBeforeTheAnswerAreStillKnownNextTime() {
+        val chat = Conversation(clock = { 1_000L })
+        fun page() = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { t, f, c -> sent += Triple(t, f, c); reply() },
+            moodMs = 40, conversation = chat)
+        reply = { kotlinx.coroutines.awaitCancellation() }
+        page().apply { inject("i love snails"); cancel() }
+        page().apply { inject("i love snails"); cancel() }
+        assertTrue("tried again, not said twice", sent.last().third.isEmpty())
+        page().apply { inject("what do i love"); cancel() }
+        assertEquals(listOf("user" to "i love snails"), sent.last().third)
+    }
+
     @Test fun aFailedAnswerIsNotPartOfTheChatAndOnlyTheLastLinesAreKept() {
         val s = session()
         reply = { GatewayReply("lost", "idle", true) }
@@ -370,7 +382,7 @@ class VoiceSessionTest {
         reply = { GatewayReply("Yes!", "idle", false) }
         for (i in 1..5) s.inject("line $i")
         assertEquals(VoiceSession.MAX_TURNS, sent.last().third.size)
-        assertTrue(sent.none { (_, _, c) -> c.any { it.second == "one" } })
+        assertTrue(sent.none { (_, _, c) -> c.any { it.second == "lost" } })
         assertEquals("line 2", sent.last().third.first().second)
     }
 }

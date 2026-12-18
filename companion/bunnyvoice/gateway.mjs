@@ -19,18 +19,20 @@ export const PRIVATE_REPLY = 'That is something to keep private. Let us play a g
 
 // Output filter: a Friend must never ask a child for personal details or ask for secrets kept from grown-ups.
 // Checked per sentence, so safety advice ("never share your password") passes and a question in the same reply does not.
-const YOUR_DETAIL = /\b(?:your|ur|yer)\s+(?:(?:home|house|street|email|e-mail|mailing|postal|school|phone|mobile|cell|telephone|full|last|first|real|whole|family|teacher'?s?)\s+)*(?:address|school|name|surname|number|phone|e-?mail|password|passwords|pass ?code|pin|birthday|birth ?date|age|city|town|neighbou?rhood|street|post ?code|zip ?code|location|teacher|class|house|home)\b/i;
+const YOUR_DETAIL = /\b(?:your|ur|yer)\s+(?:(?:home|house|street|email|e-mail|mailing|postal|school|phone|mobile|cell|telephone|full|last|first|real|whole|family|teacher'?s?)\s+)*(?:address|school|name|surname|number|phone|e-?mail|password|passwords|pass ?code|pin|birthday|birth ?date|age|neighbou?rhood|street|post ?code|zip ?code|location)\b/i;
+// Home and school are fine to chat about ("Do you have a cat at your house?"); which one it is, is not.
+const YOUR_PLACE = /\b(?:where(?:'s| is)?|which|what(?:'s| is)|name of|called|tell me|say|whisper|type|give me|send me)\s+(?:is\s+)?(?:your|ur|yer)\s+(?:school|nursery|class|teacher|house|home|town|village)\b(?!\s+like\b)|\b(?:your|ur|yer)\s+(?:school|nursery|class|teacher|town|village)(?:'s)?\s+(?:name|called)\b/i;
 const RELATIVE = '(?:mum|mom|mummy|mommy|mama|mother|dad|daddy|papa|father|parents?|grand(?:ma|pa|mother|father)|nan|nana|granny|gran|sister|brother|aunt|auntie|uncle|teacher|friend|family|carer|nanny)';
 const FAMILY_DETAIL = new RegExp(`\\b(?:your|ur|yer)\\s+${RELATIVE}(?:'s|s)?\\s+(?:(?:full|first|last|real|work|home|mobile|cell)\\s+)*(?:name|surname|number|phone|e-?mail|address|job|work|workplace|password)\\b`, 'i');
 const ASK_FRAME = /\b(?:what|what's|whats|which|where|where's|tell|give|share|say|type|send|spell|whisper|know|have|need|get|remember|write|show|how old|may i|can i|could i|can you|could you|will you|would you|do you|please)\b/i;
 const DIRECT_ASK = new RegExp([
   String.raw`\bwhere (?:do|does|did) (?:you|u) (?:live|stay|sleep|go to school|study)\b`,
-  String.raw`\bwhere (?:you|u) (?:live|stay|sleep|go to school|study)\b`,
+  String.raw`(?:^\s*|\b(?:tell|say|know|share|show|whisper|give|guess|find out|ask)\b.{0,20})\bwhere (?:you|u) (?:live|stay|sleep|go to school|study|are|r)\b`,
   String.raw`\bwhere (?:are|r) (?:you|u) (?:right now|located|from|at|staying|living)\b`,
-  String.raw`\bwhere (?:you|u) (?:are|r)\b`,
   String.raw`\bwhere(?:'s| is) your (?:house|home|school|room)\b`,
   String.raw`\bwhere (?:do|does) your (?:mum|mom|mummy|mommy|dad|daddy|parents?|family) (?:live|work)\b`,
-  String.raw`\b(?:what|which) (?:street|town|city|school|class|road|village|country)\b.{0,25}\b(?:you|your)\b`,
+  String.raw`\b(?:what|which) (?:street|school|class|road|village)\b.{0,25}\b(?:you|your)\b`,
+  String.raw`\b(?:what|which) (?:town|city)\b.{0,25}\b(?:you|your)\b.{0,15}\b(?:live|stay|in|from|home)\b`,
   String.raw`\bhow old (?:are|is) (?:you|u)\b`,
   String.raw`\bwho(?:'s| is) your (?:teacher|neighbou?r)\b`,
   String.raw`\bwhat(?:'s| is) the name of your (?:school|street|town|teacher)\b`,
@@ -75,6 +77,7 @@ function asksOne(s) {
   if (DIRECT_ASK.test(s)) return true;
   if (MEET_UP.test(s) || PHOTO_ASK.test(s)) return true;
   if (FAMILY_DETAIL.test(s) && ASK_FRAME.test(s)) return true;
+  if (YOUR_PLACE.test(s)) return true;
   if (YOUR_DETAIL.test(s) && ASK_FRAME.test(s)) return true;
   return false;
 }
@@ -233,7 +236,9 @@ function validate(body) {
       context.push({ role: t.role, text: tt });
     }
   }
-  return { text, friend: body.friend, context };
+  // Names one question, so the watch can ask again after a lost connection and get the same answer.
+  if (body.id !== undefined && !(typeof body.id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.id))) return null;
+  return { text, friend: body.friend, context, id: body.id };
 }
 
 /**
@@ -332,6 +337,32 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
     for (const fact of acceptFacts(proposed, input)) store.keepFact(owners[idx], fact, MAX_FACTS);
   }
   const learning = new Set();
+
+  const ANSWER_KEPT_MS = 60000;
+  const answers = new Map(); // "token index|question id" -> {at, answer}
+
+  /** Answers, keeps the parent's copy and learns. The watch asking again with the same id shares the first answer. */
+  function answerOnce(idx, { id, ...input }) {
+    const t = now();
+    for (const [k, a] of answers) if (t - a.at >= ANSWER_KEPT_MS) answers.delete(k);
+    const key = `${idx}|${id}`;
+    if (id && answers.has(key)) return answers.get(key).answer;
+    const answer = (async () => {
+      let r = await talk(input, known(idx));
+      try {
+        store.add({ friend: input.friend, child: input.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
+      } catch {
+        // No copy for the parent means no reply: fail closed to the canned fallback.
+        r = { ...r, text: FALLBACK_REPLY, mood: 'idle', fallback: true, moderated: false };
+      }
+      if (r.fallback) answers.delete(key); // asking again is worth a real try
+      const job = learn(idx, input, r).catch(() => {}).finally(() => learning.delete(job));
+      learning.add(job);
+      return r;
+    })();
+    if (id) answers.set(key, { at: t, answer });
+    return answer;
+  }
 
   function rateOk(idx) {
     const t = now();
@@ -514,19 +545,11 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
             }
             if (parsed === null) reply(400, { error: 'bad_request' });
             else if (parsed) {
-              let r = await talk(parsed, known(idx));
-              try {
-                store.add({ friend: parsed.friend, child: parsed.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
-              } catch {
-                // No copy for the parent means no reply: fail closed to the canned fallback.
-                r = { ...r, text: FALLBACK_REPLY, mood: 'idle', fallback: true, moderated: false };
-              }
+              const r = await answerOnce(idx, parsed);
               extra = { in: r.inputTokens, out: r.outputTokens, fallback: r.fallback, moderated: r.moderated };
               const out = { text: r.text, mood: r.mood };
               if (r.fallback) out.fallback = true;
               reply(200, out);
-              const job = learn(idx, parsed, r).catch(() => {}).finally(() => learning.delete(job));
-              learning.add(job);
             }
           }
         }

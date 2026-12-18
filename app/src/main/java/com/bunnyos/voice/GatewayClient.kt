@@ -1,6 +1,7 @@
 package com.bunnyos.voice
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +21,8 @@ class GatewayClient(
     private val tokenProvider: () -> String?,
     /** Debug timing marks ("request_sent", "first_byte") as a monotonic millisecond clock; a no-op in release. */
     private val mark: (String, Long) -> Unit = { _, _ -> },
+    /** Whether the watch has a network at this moment. */
+    private val online: () -> Boolean = { true },
 ) {
 
     suspend fun talk(text: String, friend: String, context: List<Pair<String, String>>): GatewayReply =
@@ -29,23 +32,28 @@ class GatewayClient(
             if (token == null || !base.startsWith("https://") && !base.startsWith("http://")) {
                 return@withContext fallback(Failure.NOT_SET_UP)
             }
-            val body = requestBody(text, friend, context)
+            // the same id each time, so the gateway answers the question once however often it has to be asked
+            val body = requestBody(text, friend, context, java.util.UUID.randomUUID().toString())
             val waitMs = if (mayBeStory(text, context)) STORY_TIMEOUT_MS else TIMEOUT_MS
             val startedAt = nowMs()
-            try {
+            // the watch drops its Wi-Fi and is back a second or two later, often mid-question: wait for it quietly and ask again
+            var tries = 0
+            var giveUpAt = 0L
+            while (true) {
                 try {
-                    post("$base/v1/talk", token, body, waitMs)
+                    return@withContext post("$base/v1/talk", token, body, waitMs)
                 } catch (e: java.io.IOException) {
-                    // a pooled socket gone stale or a radio waking up fails at once: ask once more, but never make the child wait twice
-                    if (nowMs() - startedAt > RETRY_WITHIN_MS) throw e
-                    post("$base/v1/talk", token, body, waitMs)
+                    android.util.Log.w("GatewayClient", "talk failed: ${e.javaClass.simpleName} try=${++tries}")
+                } catch (e: RuntimeException) {
+                    return@withContext fallback(Failure.BROKEN)
                 }
-            } catch (e: java.io.IOException) {
-                android.util.Log.w("GatewayClient", "talk failed: ${e.javaClass.simpleName}")
-                fallback(Failure.OFFLINE)
-            } catch (e: RuntimeException) {
-                fallback(Failure.BROKEN)
+                if (tries == 1) giveUpAt = nowMs() + ASK_AGAIN_MS
+                // a gateway that never answered has had its time
+                if (nowMs() - startedAt >= waitMs) break
+                do delay(ASK_AGAIN_GAP_MS * tries) while (!online() && nowMs() < giveUpAt)
+                if (nowMs() >= giveUpAt) break
             }
+            fallback(Failure.OFFLINE)
         }
 
     private fun post(url: String, token: String, body: ByteArray, waitMs: Int): GatewayReply {
@@ -55,7 +63,7 @@ class GatewayClient(
             c.requestMethod = "POST"
             c.instanceFollowRedirects = false
             c.useCaches = false
-            c.connectTimeout = TIMEOUT_MS
+            c.connectTimeout = CONNECT_TIMEOUT_MS
             c.readTimeout = waitMs
             c.doOutput = true
             c.setRequestProperty("Authorization", "Bearer $token")
@@ -106,7 +114,10 @@ class GatewayClient(
         internal fun mayBeStory(text: String, context: List<Pair<String, String>>) =
             STORY.containsMatchIn(text) || context.lastOrNull { it.first == "user" }?.let { STORY.containsMatchIn(it.second) } == true
 
-        private const val RETRY_WITHIN_MS = 2_000L
+        private const val CONNECT_TIMEOUT_MS = 5_000
+        /** No new try later than this after the first one failed: the child is waiting. Wi-Fi was back within 3 s in most drops. */
+        private const val ASK_AGAIN_MS = 6_000L
+        private const val ASK_AGAIN_GAP_MS = 400L
         private const val WARM_TIMEOUT_MS = 4_000
         /** A pooled socket is good for a few minutes; warming again sooner than this does nothing useful. */
         const val WARM_EVERY_MS = 30_000L
@@ -147,10 +158,10 @@ class GatewayClient(
 
         internal fun fallback(why: Failure) = GatewayReply(why.line, "idle", true)
 
-        internal fun requestBody(text: String, friend: String, context: List<Pair<String, String>>): ByteArray {
+        internal fun requestBody(text: String, friend: String, context: List<Pair<String, String>>, id: String? = null): ByteArray {
             val turns = JSONArray()
             for ((role, said) in context) turns.put(JSONObject().put("role", role).put("text", said))
-            return JSONObject().put("text", text).put("friend", friend).put("context", turns)
+            return JSONObject().put("text", text).put("friend", friend).put("context", turns).putOpt("id", id)
                 .toString().toByteArray(Charsets.UTF_8)
         }
 

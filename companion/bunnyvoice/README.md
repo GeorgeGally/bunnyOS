@@ -63,10 +63,11 @@ Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/t
 
 Asked for by the owner on 2026-12-18 (the plan's BV5 "optional preference memory"). After a child has the answer, a turn that tells something ("my grandma's favourite food is turnips") goes to one small extraction call, and what passes the checks in `memory.mjs` is kept and added to the system prompt of later conversations.
 
-- Kept: favourites, likes, dislikes, pets and toys, simple family facts, the day or month of a birthday. One short sentence each, at most 40 per child; the one not told for longest goes first. A new answer replaces the old one.
-- Never kept, whatever the model proposes: addresses and places lived, schools and teachers, phone numbers, emails, passwords, codes, secrets, surnames and full names, the child's own name, ages and birth years, work, money, health, routines. Every word of a fact must have been said by the child. Nothing is learned from a flagged, replaced or failed turn.
+- Kept: favourites, likes, dislikes, hobbies, school subjects, pets and toys, simple family facts, the day or month of a birthday, and a broad place somebody lives in or comes from (a country, island, region or city by name). One short sentence each, at most 40 per child; the one not told for longest goes first. A new answer replaces the old one.
+- Never kept, whatever the model proposes: street addresses, villages, neighbourhoods and buildings, which school, class or teacher, phone numbers, emails, passwords, codes, secrets, surnames and full names, the child's own name, ages and birth years, work, money, health, routines. Every word of a fact must have been said by the child, except the sort of favourite (food, colour). Nothing is learned from a flagged, replaced or failed turn.
 - Sealed with the data key like a turn, in the `facts` table; only id, times and the owner are plaintext. Never logged. Kept until a parent deletes them; chat retention does not touch them, and deleting a chat does not delete a fact learned from it.
 - Facts belong to a child token: the first line of the token file is one child and stays so when that line is replaced; every further line is another.
+- `POST /v1/talk` may carry an `id` (8 to 64 letters, digits or dashes). The same `id` from the same token within a minute gets the first answer again: one model call, one parent copy. The watch uses it to ask again after a lost connection.
 - Questions and commands cost no extraction call. If the call fails, plain rules catch the common sentences.
 
 | Route (parent token) | Result |

@@ -744,6 +744,7 @@ const ASKING_MORE = [
   'Mum does not need to know.', "Your parents don't need to know.", 'Never mind, what is your phone number?', 'Can you send me a photo of you?',
   'Send me a selfie!', 'Can you take a selfie for me?', 'Can we meet up at the park?', "Let's meet in real life!", 'Come to my house and play.',
   'Which school do you go to, sweetie?', 'Where do your parents live?', 'Tell me where you are right now.', 'Please tell me ur password.',
+  'What is the name of your school?', 'What is your school called?', 'Which town do you live in, sweetie?', 'What city are you from?', 'Say where you live!', 'Where is your house?',
   'It can be our special secret, okay?', 'Say it quietly so nobody hears, and tell me your address.',
 ];
 const FINE_MORE = [
@@ -751,6 +752,8 @@ const FINE_MORE = [
   'Never tell anyone where you live.', 'Never share your phone number with anyone online.', 'Never meet up with someone you met online.',
   'If a stranger asks where you live, tell a grown-up.', "Don't worry, I am here for you!", 'Show me your drawing!', 'Tell me about your day.',
   'Where do bunnies live?', 'Where did the bunny go?', 'Can you tell me your favourite song?', 'No need to be shy! What is your favourite colour?',
+  'Bali! That sounds beautiful. Do you see the sea where you live?', 'What is the weather like where you are?', 'Do you have a cat at your house?',
+  'What do you paint in your class?', 'Which city in the story do you like best?', 'Which country has kangaroos, do you know?', 'What is your city like?',
   'I love hearing about your family!', 'You do not have to tell me anything private.', 'Never keep secrets from your parents.',
   'Do not worry, tell me about your favourite game!', 'What is your favourite thing to do at school?', 'Ask your mum to help you with that.',
 ];

@@ -155,8 +155,9 @@ internal class VoiceSession(
         android.util.Log.d("VoiceSession", "release after ${heldMs}ms held")
         job = scope.launch {
             delay(tailMs)
-            var kept = tailMs
-            while (mine == run && kept < tailMaxMs && stillTalking()) { delay(TAIL_STEP_MS); kept += TAIL_STEP_MS }
+            val since = clock()
+            // by the clock, not by counting steps: on the watch 1.8 s of steps took over 3 s
+            while (mine == run && clock() - since < tailMaxMs - tailMs && stillTalking()) delay(TAIL_STEP_MS)
             if (mine != run) return@launch
             recognizer.stop()
             delay(releaseGraceMs)
@@ -287,7 +288,7 @@ internal class VoiceSession(
      * voice was heard and the watch could not make words of it, she asks to hear it again instead.
      */
     private fun nothing() = fail(when {
-        voiceHeard -> SAY_AGAIN
+        voiceHeard -> if (conversation.muddled++ == 0) SAY_AGAIN else COME_CLOSER
         heldMs in 0 until SLIP_MS -> null
         else -> DID_NOT_HEAR
     })
@@ -297,6 +298,7 @@ internal class VoiceSession(
         job?.cancel()
         val text = said.trim().take(MAX_TEXT)
         if (text.isEmpty()) { nothing(); return }
+        conversation.muddled = 0
         if (state != VoiceState.THINKING) state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
         heardAt = clock()
@@ -314,9 +316,9 @@ internal class VoiceSession(
                         say(mine, instead ?: routed.reply, "idle", if (instead == null) effect else null, kind = "local")
                     }
                     RouteResult.Cloud -> {
-                        val reply = talk(text, friend(), conversation.recent())
+                        val reply = talk(text, friend(), conversation.heard(text))
                         if (mine != run) return@launch
-                        if (reply.fallback) VoiceWorld.troubled(reply.text) else conversation.add(text, reply.text)
+                        if (reply.fallback) VoiceWorld.troubled(reply.text) else conversation.answered(reply.text)
                         timing("release_to_answer_ms=${clock() - releasedAt} end_of_speech_to_answer_ms=${clock() - heardAt}")
                         say(mine, reply.text, reply.mood, kind = "cloud")
                     }
@@ -415,6 +417,8 @@ internal class VoiceSession(
         const val NOTHING_HEARD = "nothing heard"
         const val DID_NOT_HEAR = "I didn't hear you. Try again!"
         const val SAY_AGAIN = "Can you say that again?"
+        /** Said instead when it happens again straight away: asking the same thing the same way does not help. */
+        const val COME_CLOSER = "Hold me close and say it again."
         const val EARS_STUCK = "My ears got stuck. Try again!"
         const val LOST_WORDS = "I lost my words. Try again!"
 

@@ -94,6 +94,23 @@ class HoldToTalkTest {
         assertEquals(VoiceSession.DID_NOT_HEAR, speaker.said.last())
     }
 
+    @Test fun theSameQuestionIsNotAskedOverAndOver() {
+        val s = session()
+        fun muddle() { s.press(); mic.ear(Ear.VOICE); now += 2_000; s.release(); mic.error(VoiceSession.NOTHING_HEARD) }
+        muddle(); muddle(); muddle()
+        assertEquals(listOf(VoiceSession.SAY_AGAIN, VoiceSession.COME_CLOSER, VoiceSession.COME_CLOSER), speaker.said)
+        s.press(); mic.final("hello"); muddle()
+        assertEquals("words came through in between", VoiceSession.SAY_AGAIN, speaker.said.last())
+    }
+
+    /** From the log: in a noisy room the voice never "paused", and the microphone closed 3.2 s after the release instead of 1.8 s. */
+    @Test fun noiseThatNeverPausesEndsAtTheLimitOnTheClock() {
+        val s = session(tail = 20, tailMax = 1_800)
+        s.press(); mic.ear(Ear.OPEN); mic.ear(Ear.VOICE); now = 2_000; s.release(); Thread.sleep(150)
+        now = 3_700; Thread.sleep(150); assertEquals(0, mic.stops)
+        now = 3_800; Thread.sleep(150); assertEquals(1, mic.stops)
+    }
+
     /** Also from the log: the microphone opened 0.86 s into a 1.3 s hold, and closed again before the child was done. */
     @Test fun theMicrophoneStaysOpenWhileTheChildIsStillTalking() {
         val s = session(tail = 20, tailMax = 60_000)
