@@ -60,7 +60,7 @@ import kotlin.math.sin
  * Where am I: a cartoon Earth to turn with a finger, with a pin where the watch is. A tap dives in
  * to the pin and shows the coordinates; another comes back out. Location comes from the watch
  * itself (GPS, or the fused provider when present), is read only while this page is on screen, and
- * is never sent, stored or shared.
+ * is never sent, stored or shared by it. (A parent can have the watch's place sent: com.bunnyos.track.)
  */
 @Composable
 fun LocationScreen(active: Boolean) {

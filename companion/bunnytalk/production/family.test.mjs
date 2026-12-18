@@ -251,7 +251,7 @@ test('installed app is named Bunny, with bunny icons, maskable entries and a fre
  assert.equal(m.name,'Bunny');assert.equal(m.short_name,'Bunny');
  for(const size of [192,512])for(const purpose of ['any','maskable'])assert.ok(m.icons.some(i=>i.sizes===size+'x'+size&&i.purpose===purpose&&i.src==='/icon-'+size+'.png'));
  const html=read('index.html');assert.match(html,/<title>Bunny<\/title>/);assert.match(html,/apple-mobile-web-app-title" content="Bunny"/);assert.match(html,/apple-touch-icon" sizes="180x180" href="\/apple-touch-icon.png"/);
- const sw=read('sw.js');assert.match(sw,/bunnytalk-family-shell-v16/);for(const p of ['/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png'])assert.ok(sw.includes("'"+p+"'"));
+ const sw=read('sw.js');assert.match(sw,/bunnytalk-family-shell-v17/);for(const p of ['/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png'])assert.ok(sw.includes("'"+p+"'"));
  for(const [path,size] of Object.entries(ICON_SIZES)){const png=icon(size);assert.equal(png.readUInt32BE(16),size);assert.equal(png.readUInt32BE(20),size);}
  assert.match(iconSvg(),/^<svg /);
 });

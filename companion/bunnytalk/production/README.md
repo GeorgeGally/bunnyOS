@@ -93,4 +93,14 @@ The **Find** tab (watch icon) shows each paired watch: when it was last online, 
 - Every watch request carries `X-Bunny-Battery` ("73", or "73+" while charging); the server keeps last seen (at most every 30 s) and the battery.
 - Stored: `finds` (who, when, outcome) for 30 days; `watch_status` per watch with the latest location sealed with the database key, cleared after 7 days; both removed when the watch is revoked or the family is reset, and rekeyed by `rotate-key`. The browser loads the map tiles from OpenStreetMap (which so learns roughly the area, not who or exactly where); distance is worked out on the phone. No geocoding. `finds` is upgraded in place at start (`kind`, `reason`).
 - Not possible: reaching a Wi-Fi watch that has no Wi-Fi and no phone nearby; ringing a force-stopped app; sound in total-silence Do Not Disturb or Theatre mode (it still vibrates and lights up).
+- The map can be dragged and zoomed; it asks OpenStreetMap only for squares of the world grid.
 - Emulator proof: `tools/find/e2e-find.sh --serial emulator-5554` (mock server, debug push receiver, synthetic token and location). Ring, Stop, and Locate with the screen off.
+
+### Location tracking
+On the same tab, below the map: **Location tracking** (off until a parent switches it on), **High accuracy while out**, and **Clear location history**. With it on, the map shows the day's trail, with a day picker for the last 14 days, and says when the watch is offline or why it is not recording. Design, limits and what is unproven: `docs/plans/location-tracking.md`.
+
+- Parent: `GET /api/v1/track`, `PUT /api/v1/track {enabled?, precise?}`, `DELETE /api/v1/track` (clears the trail and the last known place), `GET /api/v1/track/trail?from=&to=[&device=]` (ms, 25 hours at most).
+- Watch: `GET /api/v1/track`, `POST /api/v1/track/points {state, points:[{lat,lon,accuracy,at}]}`, 50 at most. Repeats are stored once. A change by a parent is pushed as `trackChanged` without content.
+- Stored: `trail`, each position sealed with the database key, 14 days; `track_status`, the last state per watch. Both go when the watch is revoked or the family is reset; `rotate-key` rekeys them. While it is off nothing is stored. Backups hold the trail until they are deleted.
+- No setting is needed to deploy it. Deploy the server before the watch app: an older server answers 404 and the watch stays off.
+- Emulator proof: `tools/track/e2e-track.sh --serial emulator-5554` (this server in memory, invented positions).

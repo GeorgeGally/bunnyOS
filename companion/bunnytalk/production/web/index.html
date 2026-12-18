@@ -35,6 +35,11 @@
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5.500h14a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1-1.500 1.500h-7L8 20v-3.500H5A1.500 1.500 0 0 1 3.500 15V7A1.500 1.500 0 0 1 5 5.500z"/></symbol>
   <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17.500c0-2-3-3.500-3-7.500a6 6 0 0 1 12 0c0 4-3 5.500-3 7.500zM10 21h4"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.500v13M5.500 12h13"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5.500 12h13"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.500 5.500L8 12l6.500 6.500"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.500 5.500L16 12l-6.500 6.500"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle class="solid" cx="12" cy="12" r="1.500"/></symbol>
   <symbol id="i-signout" viewBox="0 0 24 24"><path d="M10 4.500H6.500A1.500 1.500 0 0 0 5 6v12a1.500 1.500 0 0 0 1.500 1.500H10M14 8l4 4-4 4M18 12H9.500"/></symbol>
 </svg>
 <h1 class="sr">Bunny</h1>
@@ -147,8 +152,20 @@
 </section>
 
 <section id="find-panel" hidden aria-labelledby="find-title">
-  <h2 id="find-title" class="sr">Find the watch</h2>
+  <h2 id="find-title" class="sr">Where is she?</h2>
   <div id="find"></div>
+  <section id="track" aria-label="Location tracking" hidden>
+    <div class="row switch-row">
+      <div class="grow"><b id="track-label">Location tracking</b></div>
+      <button id="track-on" class="switch" role="switch" aria-checked="false" aria-labelledby="track-label" aria-describedby="track-about"><i></i></button>
+    </div>
+    <p id="track-about" class="sub">The watch records where it is, also with no connection, and shows that it does. This map only updates when the watch is online. Places are deleted after 14 days.</p>
+    <div id="track-precise-row" class="row switch-row" hidden>
+      <div class="grow"><b id="track-precise-label">High accuracy while out</b><p class="sub">Uses more battery</p></div>
+      <button id="track-precise" class="switch" role="switch" aria-checked="false" aria-labelledby="track-precise-label"><i></i></button>
+    </div>
+    <button id="track-clear" type="button" class="row action danger" hidden><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-trash"/></svg></span><b class="grow">Clear location history</b></button>
+  </section>
 </section>
 
 <section id="settings-panel" hidden aria-labelledby="settings-title">

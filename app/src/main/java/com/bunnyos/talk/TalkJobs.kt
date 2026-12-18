@@ -130,7 +130,7 @@ class TalkApplication:Application(){
         TalkApi.battery={com.bunnyos.find.FindBattery.header(this)}
         // Raw recording/playing scratch files never survive a process restart.
         cacheDir.listFiles()?.filter{it.name.startsWith("bunnytalk-raw-")||it.name.startsWith("bunnytalk-play-")}?.forEach{it.delete()}
-        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkUnread.ensureLoaded(TalkStore(this));TalkJobs.inbox(this);TalkJobs.resume(this);TalkJobs.push(this);com.bunnyos.music.SongSync.schedule(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
+        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkUnread.ensureLoaded(TalkStore(this));TalkJobs.inbox(this);TalkJobs.resume(this);TalkJobs.push(this);com.bunnyos.music.SongSync.schedule(this);com.bunnyos.track.TrackWorld.wake(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
     }
 }
 class TalkPushService:FirebaseMessagingService(){
@@ -141,6 +141,8 @@ class TalkPushService:FirebaseMessagingService(){
         // A parent changed the songs: carries only the library version, and "now" for Send now.
         if(message.data["musicVersion"]?.let{Regex("^[0-9]{1,12}$").matches(it)}==true){com.bunnyos.music.SongSync.onPush(applicationContext,message.data["musicNow"]=="1");return}
         if(message.data["gamesChanged"]=="1"){com.bunnyos.game.GamesCurfew.sync(applicationContext);return}
+        // A parent switched location tracking on or off, or changed how closely: the watch asks.
+        if(message.data["trackChanged"]=="1"){com.bunnyos.track.TrackWorld.sync(applicationContext);return}
         // A parent changed the special days or the birthday: the note says only that, and the watch asks.
         if(message.data["occasionsChanged"]=="1"){com.bunnyos.occasions.OccasionWorld.sync(applicationContext);return}
         val id=message.data["messageId"]?:return

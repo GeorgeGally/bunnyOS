@@ -8,7 +8,7 @@ A parent who cannot find the child's watch opens BunnyTalk, taps **Ring**, and t
 **Update 2026-12-18 (captain's decision):** a quiet **Locate** and a map are now in scope. See [Locate](#locate). Where this section and the older text differ, Locate wins.
 
 ## Non-goals
-- Continuous tracking, location history, geofences, school-zone alerts.
+- Geofences, school-zone alerts. (Tracking and a 14-day history came later, switched on by a parent: [location tracking](location-tracking.md).)
 - Geocoding, map SDKs or API keys.
 - Lost mode, remote wipe, lock.
 - Reaching the watch with no Wi-Fi and no phone nearby (Wi-Fi watch: impossible).
@@ -80,7 +80,7 @@ A parent taps **Locate**; the watch takes one position fix without sound, vibrat
 
 **Map.** `web/map.js` places OpenStreetMap tiles around the watch with a pin, the accuracy circle and, when the phone shares its position and is near, a dot for the parent. Attribution is on the map. Tiles live only in the browser's own cache, never in the service worker. OpenStreetMap sees the phone's address, the site name (its policy requires a referrer) and which tiles were asked for, so roughly the area; it gets no account, name or exact position. The security policy allows images from `tile.openstreetmap.org` only. **Open in Maps** opens the watch's own pin: a Google Maps web link, and on Android a labelled `geo:` intent with that link behind it. There is no link without a stored fix.
 
-**Background location on the watch.** The FCM push may start a foreground service, but Android 14 and later refuse type location to an app in the background unless it holds `ACCESS_BACKGROUND_LOCATION`. The app never asks for it on screen. Grant it once, over adb, after installing a build that declares it:
+**Background location on the watch.** The FCM push may start a foreground service, but Android 14 and later refuse type location to an app in the background unless it holds `ACCESS_BACKGROUND_LOCATION`. The watch asks for it once a parent switches [location tracking](location-tracking.md) on. For Locate alone, grant it over adb, after installing a build that declares it:
 
 ```sh
 adb shell pm grant com.bunnyos android.permission.ACCESS_FINE_LOCATION

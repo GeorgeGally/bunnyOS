@@ -60,7 +60,7 @@ The compass keeps its approved look (orange spring needle, N lights up, lime LED
 1. **Where am I**: latitude and longitude in the fat numerals with orange N/S/E/W, and a small orange ring that tightens as the fix improves. While searching, soft pills hold the place and an orange arc chases round the edge.
 2. **Drawing**: the walk is drawn live as a thick, slightly inflated orange line, auto-scaled to fit, with a moulded bead for "you are here" and the distance in metres, then kilometres. There are two buttons: reset (start again) and save (keep it; the drawing jiggles happily). Up to 10 drawings are kept privately on the watch.
 
-Location comes from the watch only, is read only while one of these pages is on screen and the app is in front, and is never sent or shared. The drawing filters GPS noise: fixes worse than 25 m are dropped, a small Kalman filter smooths each axis, and a point is only added after moving 3 m.
+For these pages, location comes from the watch only, is read only while one of them is on screen and the app is in front, and is neither sent nor shared; the drawings stay on the watch. Sending location to the family is separate and up to a parent: a Locate, or location tracking, which is off until a parent switches it on and shows a small pin on every page of the watch while it runs ([location tracking](../plans/location-tracking.md)). The drawing filters GPS noise: fixes worse than 25 m are dropped, a small Kalman filter smooths each axis, and a point is only added after moving 3 m.
 
 ## Weather
 

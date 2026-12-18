@@ -1,6 +1,8 @@
-// Find the watch. Parents locate a paired watch on a map, ring it, stop it, and see when it was last online and its battery.
+// Where is she? Parents see a paired watch on a map, when it was last online and its battery; they locate it, ring it and stop it.
+// With tracking on, the map also has the day's trail (track.js).
 // Only map tiles come from outside the family server; the distance to the parent is worked out on this phone and stays there.
-import {mapView} from '/map.js';
+import {createMap} from '/map.js';
+import {initTrack} from '/track.js';
 const ago = ms => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
   if (s < 60) return 'just now';
@@ -48,10 +50,11 @@ export function mapLink({lat, lon}, android) {
   return android ? `intent:${p}?q=${p}(Bunny)#Intent;scheme=geo;S.browser_fallback_url=${encodeURIComponent(web)};end` : web;
 }
 
-export function initFind({$, api, json, status, mk, face}) {
+export function initFind({$, api, json, status, mk, face, ico, armed}) {
   const box = $('find'), android = /Android/.test(navigator.userAgent);
   let watches = [], timer = 0, clock = 0, busy = false, shown = false, me = null;
   const maps = new Map();
+  const track = initTrack({$, api, json, status, armed, mk, ico, changed: () => { if (shown) { render(); schedule(); } }, reload: () => void load()});
   const ringing = w => w.active && ['sent', 'ringing'].includes(w.active.state);
   const locating = w => w.locating && ['sent', 'locating'].includes(w.locating.state);
   const live = w => ringing(w) || locating(w);
@@ -82,18 +85,26 @@ export function initFind({$, api, json, status, mk, face}) {
   }
   /** The map is kept between refreshes and only drawn again when something on it moved. */
   function mapOf(w) {
-    const key = JSON.stringify([w.location.lat, w.location.lon, w.location.accuracy, me]);
-    if (maps.get(w.id)?.key !== key) maps.set(w.id, {key, el: mapView({mk, face}, w.location, me)});
-    return maps.get(w.id).el;
+    if (!maps.has(w.id)) maps.set(w.id, createMap({mk, face, ico}));
+    const m = maps.get(w.id), today = track.today(w);
+    // On an earlier day the map shows that day, not where the watch is now.
+    m.show({watch: today ? w.location : null, me: today ? me : null, trail: track.trail(w), view: track.view(w)});
+    return m.el;
   }
   function place(w) {
-    const l = w.location, loc = mk('div', 'find-loc'), text = mk('div', 'find-where'), meta = mk('p', 'sub');
-    meta.append(since('Updated ', l.at), ' · Your GPS');
-    const open = mk('a', 'pill', 'Open in Maps');
-    open.href = mapLink(l, android);
-    if (!android) { open.target = '_blank'; open.rel = 'noopener'; }
-    text.append(mk('p', 'find-near', near(l)), meta, open);
-    loc.append(mapOf(w), text);
+    const l = w.location, loc = mk('div', 'find-loc'), text = mk('div', 'find-where'), today = track.today(w);
+    const some = today && l || track.trail(w).length;
+    if (some) loc.append(mapOf(w));
+    if (track.shows()) loc.append(track.picker(w));
+    if (today && l) {
+      const meta = mk('p', 'sub');
+      meta.append(since('Last seen ', l.at), ' · Your GPS');
+      const open = mk('a', 'pill', 'Open in Maps');
+      open.href = mapLink(l, android);
+      if (!android) { open.target = '_blank'; open.rel = 'noopener'; }
+      text.append(mk('p', 'find-near', near(l)), meta, open);
+      loc.append(text);
+    }
     return loc;
   }
   function button(w, action, cls, text) {
@@ -115,8 +126,10 @@ export function initFind({$, api, json, status, mk, face}) {
     const acts = mk('div', 'find-acts');
     acts.append(locate, button(w, ringing(w) ? 'stop' : 'ring', 'secondary', ringing(w) ? 'Stop' : 'Ring'));
     c.append(acts, state);
-    if (w.location) c.append(place(w));
-    else if (!locating(w)) c.append(mk('p', 'find-none', 'No location yet. Tap Locate.'));
+    const note = track.notice(w);
+    if (note) { const p = mk('p', 'find-note' + (note.offline ? ' offline' : ''), note.text); p.setAttribute('role', 'status'); c.append(p); }
+    if (w.location || track.shows()) c.append(place(w));
+    if (!w.location && !locating(w) && !note) c.append(mk('p', 'find-none', 'No location yet. Tap Locate.'));
 
     // Every ring and locate, by either parent.
     const past = (w.recent || []).filter(r => r.ended);
@@ -134,7 +147,8 @@ export function initFind({$, api, json, status, mk, face}) {
   }
 
   function render() {
-    if (!watches.length) { box.replaceChildren(mk('p', 'empty-note', 'No watch paired yet')); return; }
+    if ([...maps.values()].some(m => m.busy)) return; // not under a finger that is moving the map
+    if (!watches.length) { track.hide(); box.replaceChildren(mk('p', 'empty-note', 'No watch paired yet')); return; }
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     box.replaceChildren(...watches.map(card));
     if (focused) [...box.querySelectorAll('button')].find(b => b.dataset.key === focused)?.focus({preventScroll: true});
@@ -151,16 +165,21 @@ export function initFind({$, api, json, status, mk, face}) {
   }
 
   async function load() {
-    try { watches = (await (await api('find')).json()).watches || []; render(); }
+    try {
+      watches = (await (await api('find')).json()).watches || [];
+      if (watches.length) try { await track.load(watches); } catch {}
+      render();
+    }
     catch (e) { if (!watches.length) box.replaceChildren(mk('p', 'empty-note', e.offline ? 'No connection' : 'Could not load the watch')); }
     schedule();
   }
-  // Refresh quickly only while a ring or a locate is open and the page is visible; otherwise on open and resume.
+  // While the page is visible: quickly while a ring or a locate is open, twice a minute while tracking is on; otherwise on open and resume.
   function schedule() {
     clearTimeout(timer); clearInterval(clock);
     if (!shown || document.hidden) return;
     clock = setInterval(tickAgo, 15000);
     if (watches.some(live)) timer = setTimeout(load, watches.some(locating) ? 2000 : 3000);
+    else if (track.on) timer = setTimeout(load, 30000);
   }
 
   async function act(w, action) {
@@ -179,5 +198,6 @@ export function initFind({$, api, json, status, mk, face}) {
   return {
     show() { shown = true; void load(); void findMeQuietly(); },
     hide() { shown = false; clearTimeout(timer); clearInterval(clock); },
+    forget() { watches = []; maps.clear(); track.forget(); box.replaceChildren(); },
   };
 }

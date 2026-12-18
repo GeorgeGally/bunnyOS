@@ -118,6 +118,15 @@ internal class TalkStore(context: Context) {
     fun setOccasions(value:String,device:String) = synchronized(lock) {
         if(identity()?.id==device)write(File(dir,"occasions"),value.toByteArray())
     }
+    /** Location tracking, owned by com.bunnyos.track: the parent's switch, and the positions not sent yet. Wiped with the pairing. */
+    fun track():String? = runCatching { read(File(dir,"track"))?.let {String(it,Charsets.UTF_8)} }.getOrNull()
+    fun setTrack(value:String,device:String) = synchronized(lock) {
+        if(identity()?.id==device)write(File(dir,"track"),value.toByteArray())
+    }
+    fun trackQueue():ByteArray? = runCatching { read(File(dir,"track-queue")) }.getOrNull()
+    fun setTrackQueue(value:ByteArray?,device:String) = synchronized(lock) {
+        val f=File(dir,"track-queue");if(value==null)AtomicFile(f).delete() else if(identity()?.id==device)write(f,value)
+    }
     private val phrasePattern = Regex("^[0-9a-f]{16,64}$")
     /** A spoken line kept for instant replay, or null when missing or older than [maxAgeMs]. Encrypted, and wiped with [clear]. */
     fun phrase(key:String,maxAgeMs:Long):ByteArray? = runCatching {

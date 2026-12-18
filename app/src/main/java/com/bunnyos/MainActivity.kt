@@ -143,7 +143,9 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize()) {
                 if (ambient) AmbientClock(ambientTick)
                 else Home(nextAppRequest, nextAppOnce, PageNav.request, interactive, crown, showDiagnostics, ::goHome)
+                com.bunnyos.track.TrackSign(ambient)
                 com.bunnyos.volume.VolumeIndicator()
+                if (!ambient) com.bunnyos.track.TrackIntro()
                 com.bunnyos.alarms.RingingLayer()
             }
         }
@@ -162,6 +164,7 @@ class MainActivity : ComponentActivity() {
         interactive = hasWindowFocus()
         com.bunnyos.talk.TalkSignals.focused.value = interactive
         com.bunnyos.find.FindRingService.checkSoon(applicationContext)
+        com.bunnyos.track.TrackWorld.looked(applicationContext)
         com.bunnyos.volume.Volume.enforce()
         com.bunnyos.game.GamesCurfew.refresh()
         com.bunnyos.game.GamesCurfew.syncSoon(applicationContext, 60_000)

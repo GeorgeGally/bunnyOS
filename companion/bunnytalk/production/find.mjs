@@ -1,7 +1,8 @@
 // Find my watch. A parent rings one paired watch; the watch fetches the ring itself with its own token, rings until a tap,
 // a parent's Stop or two minutes, and reports how it ended, its battery and, while its ring screen is up, where it is.
 // A parent can also locate it: the watch takes one position fix without ringing and reports that.
-// Only the latest location is kept, sealed with the database key, for seven days. This server sends it to nobody but the parents.
+// Only the latest location is kept here, sealed with the database key, for seven days. This server sends it to nobody but the parents.
+// The trail, when a parent switched tracking on, is in track.mjs.
 import {randomUUID} from 'node:crypto';
 export const RING_MS=2*60000, EXPIRE_MS=10*60000, LOCATION_MS=7*86400000, KEEP_MS=30*86400000, SEEN_EVERY_MS=30000;
 // A locate is for now: not fetched within two minutes it expires, and once fetched the watch has a minute (its fix takes up to 30 s).
@@ -123,6 +124,10 @@ export function createFind({db,q,tx,seal,open,now,err,limit,deliver,label}){
     return write(res,200,{state:answer,ring:['sent','ringing'].includes(answer)&&q('SELECT kind FROM finds WHERE id=?').get(r[1]).kind==='ring'});
   }
 
+  /** A newer position from the trail also becomes the one on the map. Within the caller's transaction. */
+  function place(device,l){q('INSERT INTO watch_status(device,location,location_at,location_off) VALUES(?,?,?,0) ON CONFLICT(device) DO UPDATE SET location=excluded.location,location_at=excluded.location_at,location_off=0 WHERE watch_status.location_at IS NULL OR watch_status.location_at<=excluded.location_at').run(device,seal(Buffer.from(JSON.stringify(l)),aad(device)),l.at);}
+  /** Clearing the location history takes the last known place with it. */
+  function forget(){q('UPDATE watch_status SET location=NULL,location_at=NULL').run();}
   function cleanup(){
     const t=now();settle();
     q('DELETE FROM finds WHERE created<=?').run(t-KEEP_MS);
@@ -133,5 +138,5 @@ export function createFind({db,q,tx,seal,open,now,err,limit,deliver,label}){
   function revoke(device){q('DELETE FROM finds WHERE device=?').run(device);q('DELETE FROM watch_status WHERE device=?').run(device);}
   function reset(){db.exec('DELETE FROM finds; DELETE FROM watch_status;');}
   function rekey(next){for(const s of q('SELECT device,location FROM watch_status WHERE location IS NOT NULL').all())q('UPDATE watch_status SET location=? WHERE device=?').run(seal(open(s.location,aad(s.device)),aad(s.device),next),s.device);}
-  return {seen,tell,parentRoute,watchRoute,cleanup,revoke,reset,rekey};
+  return {seen,tell,place,forget,parentRoute,watchRoute,cleanup,revoke,reset,rekey};
 }

@@ -20,11 +20,16 @@ internal fun Location.toFindFix(): FindFix {
 }
 
 /**
- * One position fix for a parent's Locate, then nothing: high accuracy, at most [FindLogic.FIX_MS]. Answers once, on the main
+ * One position fix, for a parent's Locate or for tracking, then nothing: high accuracy, at most [search] ms, less once one is within [good] metres. Answers once, on the main
  * thread, with a new fix, or with the reason there is none (and the last known position, if the watch has one).
  * With the screen off this only works from a foreground service of type location in an app that may use location all the time.
  */
-internal class FindLocator(private val context: Context, private val done: (FindFix?, FindLogic.Miss?) -> Unit) {
+internal class FindLocator(
+    private val context: Context,
+    private val search: Long = FindLogic.FIX_MS,
+    private val good: Float = 25f,
+    private val done: (FindFix?, FindLogic.Miss?) -> Unit,
+) {
     private val main = Handler(Looper.getMainLooper())
     private val cancel = CancellationSignal()
     private var answered = false
@@ -40,18 +45,18 @@ internal class FindLocator(private val context: Context, private val done: (Find
             add(LocationManager.NETWORK_PROVIDER)
         }.filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
         if (providers.isEmpty()) return answer(null, FindLogic.Miss.OFF)
-        val pick = FindLogic.OneFix(providers.size)
+        val pick = FindLogic.OneFix(providers.size, good)
         fun end() {
             val fix = pick.best
             if (fix != null) answer(fix, null)
             else answer(providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.elapsedRealtimeNanos }?.toFindFix(), FindLogic.Miss.NO_FIX)
         }
-        main.postDelayed({ end() }, FindLogic.FIX_MS)
+        main.postDelayed({ end() }, search)
         for (p in providers) {
             val take = { l: Location? -> if (!answered && pick.offer(l?.toFindFix())) end() }
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                    manager.getCurrentLocation(p, LocationRequest.Builder(0L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setDurationMillis(FindLogic.FIX_MS).build(), cancel, context.mainExecutor) { take(it) }
+                    manager.getCurrentLocation(p, LocationRequest.Builder(0L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setDurationMillis(search).build(), cancel, context.mainExecutor) { take(it) }
                 else manager.getCurrentLocation(p, cancel, context.mainExecutor) { take(it) }
             }.onFailure { main.post { take(null) } }
         }

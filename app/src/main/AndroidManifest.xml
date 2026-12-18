@@ -11,7 +11,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <!-- A parent's Locate works with the screen off. Never requested in the app: granted once over adb, see docs/plans/find-my-watch.md. -->
+    <!-- A parent's Locate and location tracking work with the screen off. Asked for on the watch once a parent switches tracking on (track/TrackUi.kt), or granted over adb, see docs/plans/find-my-watch.md. -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Package visibility: see whether YouTube Music is installed and open it. -->
@@ -108,6 +108,15 @@
         <!-- Walk and Draw keeps drawing while the watch sleeps on a walking wrist. -->
         <service android:name=".location.WalkService" android:exported="false"
             android:foregroundServiceType="location" />
+        <!-- Location tracking, only while a parent has it on. -->
+        <service android:name=".track.TrackService" android:exported="false"
+            android:foregroundServiceType="location" />
+        <receiver android:name=".track.TrackReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".alarms.AlarmReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
