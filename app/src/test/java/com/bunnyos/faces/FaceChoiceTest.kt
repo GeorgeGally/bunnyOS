@@ -56,8 +56,8 @@ class FaceChoiceTest {
     }
 
     @Test fun `every system colour has its own number, the same in the app, the face and its app-choice slot`() {
-        assertEquals(Accent.choices.toSet(), FaceColours.all.toSet())
-        assertEquals(Accent.choices.size, FaceColours.all.size)
+        assertEquals(emptySet<Int>(), Accent.choices.toSet() - FaceColours.all.toSet())
+        assertEquals(FaceColours.all.size, FaceColours.all.toSet().size)
         val generator = File("../tools/generate-watchface-styles.py").readText().substringAfter("\nCOLOURS = [").substringBefore("]")
         assertEquals(FaceColours.all.map { "#%06x".format(it and 0xFFFFFF) }, Regex("#\\w{6}").findAll(generator).map { it.value }.toList())
 

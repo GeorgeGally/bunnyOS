@@ -31,7 +31,8 @@ internal enum class FaceChoice(val value: Int, val mode: String, val label: Stri
 
 /**
  * The system colours as the watch face numbers them: the "colour" options of watchface.xml, COLOURS in
- * tools/generate-watchface-styles.py. New colours go at the end, so a colour set in the system picker stays what it was.
+ * tools/generate-watchface-styles.py. New colours go at the end, so a colour set in the system picker stays what it was;
+ * for the same reason a colour the app no longer offers (Coral, Slate) keeps its number here.
  */
 internal object FaceColours {
     val all = intArrayOf(

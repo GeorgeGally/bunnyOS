@@ -45,9 +45,7 @@ object Accent {
         "Sky" to 0xFF85CEFF.toInt(),
         "Lilac" to 0xFFC3A3FA.toInt(),
         "Cocoa" to 0xFFBE896E.toInt(),
-        "Coral" to 0xFFFF5946.toInt(),
         "Vanilla" to 0xFFFFDBAD.toInt(),
-        "Slate" to 0xFF749BBB.toInt(),
     )
     val choices = named.map { it.second }.toIntArray()
 
@@ -58,6 +56,8 @@ object Accent {
         "Pink" to 0xFFEE4C8B.toInt(),
         "Red" to 0xFFD6343A.toInt(),
         "Mint" to 0xFF7CDEC3.toInt(),
+        "Coral" to 0xFFFF5946.toInt(),
+        "Slate" to 0xFF749BBB.toInt(),
     )
 
     /** Furthest (CIELAB) a saved colour may be from a choice and still become it; else the default. */

@@ -29,6 +29,7 @@ CREAM = "#f4efe6"
 GREY = "#8c8c8c"  # ambient lines
 
 # Every system colour of the app (Accent.choices), in the face's own picker order (same as FaceColours in the app).
+# Coral and Slate are no longer offered by the app; they stay so the numbers of the others, and saved picks, hold.
 COLOURS = ["#ff5a1f", "#86e8cd", "#ff9ebf", "#85ceff", "#c3a3fa", "#ffd36c", "#2fae5b", "#2e7de6", "#8e5be8", "#ffb388",
            "#be896e", "#ff5946", "#ffdbad", "#749bbb"]
 ANIMALS = ["bunny", "hopper", "cat", "bear", "wolf", "cub", "calico", "pear", "sprout", "fox"]
