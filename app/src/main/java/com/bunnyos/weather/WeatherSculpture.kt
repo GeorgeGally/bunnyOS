@@ -229,22 +229,9 @@ internal class WeatherSculpture(private val sky: Sky, private val pixels: Int) {
                     if (sky == Sky.STORM) 0xd1ccdf else ivory,
                 )
                 when (sky) {
+                    // rain is drawn live by RainLayer
                     Sky.DRIZZLE,
-                    Sky.RAIN ->
-                        for (i in 0..1) {
-                            val s = if (sky == Sky.DRIZZLE) .64 else 1.0
-                            solid(0x70c9ff) { t ->
-                                val width = sin(PI * t).pow(.72) * (.055 + .11 * t) * s
-                                Section(
-                                    -.33 + .55 * i,
-                                    .26 + .46 * t * s + .06 * i,
-                                    .07 - .06 * i,
-                                    width,
-                                    width,
-                                    0.0,
-                                )
-                            }
-                        }
+                    Sky.RAIN -> Unit
                     Sky.SNOW ->
                         for (i in 0..2) oval(
                             (i - 1) * .33,

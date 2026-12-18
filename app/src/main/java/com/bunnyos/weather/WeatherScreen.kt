@@ -229,14 +229,16 @@ fun WeatherScreen(
             modifier = Modifier.fillMaxSize(),
         ) { virtual ->
             val day = if (count > 1) virtual.mod(count) else 0
+            // the pager composes neighbours ahead of time: only the page in view animates
+            val raining = active && pager.currentPage == virtual
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { onPickTown() }) },
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    day > 0 -> DayCard(days[day - 1], today, r, onPickTown)
+                    day > 0 -> DayCard(days[day - 1], today, r, onPickTown, raining)
                     forecast == null && state.where != Where.KNOWN -> LocationPage(state.where, r, onAskLocation, onPickTown)
-                    fresh -> TodayPage(forecast!!, today, stale(state, nowMillis, zone) ?: "Weather today", r, onPickTown)
+                    fresh -> TodayPage(forecast!!, today, stale(state, nowMillis, zone) ?: "Weather today", r, onPickTown, raining)
                     else -> AsleepPage(state, zone, loading = !state.offline && forecast == null, r)
                 }
             }
@@ -265,7 +267,7 @@ private val Porcelain = Color(0xFFFFF6ED)
 @Composable
 private fun Page(
     word: String, sky: Sky, number: Int?, r: Dp, note: String? = null,
-    low: Int? = null, high: Int? = null, noteY: Float = .54f, onPickTown: () -> Unit = {},
+    low: Int? = null, high: Int? = null, noteY: Float = .54f, onPickTown: () -> Unit = {}, raining: Boolean = false,
 ) {
     Label(word, -.70f, r, 16.sp)
     val turn = remember(sky) { Animatable(0f) }
@@ -274,6 +276,8 @@ private fun Page(
     val pixels = with(LocalDensity.current) { (r * 1.12f).roundToPx().coerceIn(96,256) }
     val model = remember(sky,pixels) { WeatherSculpture(sky,pixels) }
     val hero = Modifier.offset(y = -r * .115f).size(r * 1.12f)
+    // behind the model, so the drops fall out from under the cloud
+    if (sky == Sky.RAIN || sky == Sky.DRIZZLE) RainLayer(heavy = sky == Sky.RAIN, running = raining, modifier = hero)
     Canvas(hero.then(if (number == null) Modifier else Modifier
         .semantics { contentDescription = wordFor(sky, number) }
         .draggable(
@@ -325,14 +329,14 @@ private fun TemperatureReading(number: Int, low: Int?, high: Int?) {
 }
 
 @Composable
-private fun TodayPage(forecast: Forecast, today: LocalDate, stale: String?, r: Dp, onPickTown: () -> Unit) {
+private fun TodayPage(forecast: Forecast, today: LocalDate, stale: String?, r: Dp, onPickTown: () -> Unit, raining: Boolean) {
     val day = forecast.day(today)
-    Page(stale ?: wordFor(forecast.sky, forecast.temperature), forecast.sky, forecast.temperature, r, low = day?.low, high = day?.high, onPickTown = onPickTown)
+    Page(stale ?: wordFor(forecast.sky, forecast.temperature), forecast.sky, forecast.temperature, r, low = day?.low, high = day?.high, onPickTown = onPickTown, raining = raining)
 }
 
 @Composable
-private fun DayCard(day: DayForecast, today: LocalDate, r: Dp, onPickTown: () -> Unit) =
-    Page(dayName(day.date, today), day.sky, day.high, r, low = day.low, high = day.high, onPickTown = onPickTown)
+private fun DayCard(day: DayForecast, today: LocalDate, r: Dp, onPickTown: () -> Unit, raining: Boolean) =
+    Page(dayName(day.date, today), day.sky, day.high, r, low = day.low, high = day.high, onPickTown = onPickTown, raining = raining)
 
 @Composable
 private fun AsleepPage(state: WeatherUiState, zone: ZoneId, loading: Boolean, r: Dp) {
