@@ -90,6 +90,7 @@ private const val permission = Manifest.permission.BODY_SENSORS
 /** One point a second: the line shows the last minute. */
 private const val POINTS = 60
 private const val TURN = 6.2831855f
+private const val KEEP_AWAKE_MS = 60_000L
 
 /** The pulse, read from the wrist only while this screen is showing. Nothing is stored or sent. */
 @Composable
@@ -120,9 +121,14 @@ internal fun HeartPage(active: Boolean, onPage: (Int) -> Unit = {}) {
             }
         }
         if (sensor != null) sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
-        // a reading takes a while with nobody touching the screen, so it must stay awake
-        if (sensor != null) view.keepScreenOn = true
+        // a reading takes a while with nobody touching the screen, so it stays awake, but only for a minute
+        val sleepAgain = Runnable { view.keepScreenOn = false }
+        if (sensor != null) {
+            view.keepScreenOn = true
+            view.postDelayed(sleepAgain, KEEP_AWAKE_MS)
+        }
         onPauseOrDispose {
+            view.removeCallbacks(sleepAgain)
             if (sensor != null) {
                 sensors.unregisterListener(listener)
                 view.keepScreenOn = false

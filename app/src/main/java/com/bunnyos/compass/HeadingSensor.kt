@@ -23,15 +23,15 @@ data class HeadingReading(
 
 /**
  * Heading from the rotation-vector sensor, falling back to accelerometer plus magnetometer.
- * Listeners are registered only while the host lifecycle is resumed, so the sensors sleep
- * whenever the compass is off screen.
+ * Listeners are registered only while the host lifecycle is resumed and [active], so the sensors
+ * sleep whenever the compass is off screen.
  */
 @Composable
-fun rememberHeading(): State<HeadingReading> {
+fun rememberHeading(active: Boolean = true): State<HeadingReading> {
     val context = LocalContext.current
     val source = remember(context) { HeadingSource(context) }
-    LifecycleResumeEffect(source) {
-        source.start()
+    LifecycleResumeEffect(source, active) {
+        if (active) source.start()
         onPauseOrDispose { source.stop() }
     }
     return source.reading

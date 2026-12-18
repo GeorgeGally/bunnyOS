@@ -57,8 +57,8 @@ import kotlin.math.sin
  * owns its sensors and only listens to them while it is on screen.
  */
 @Composable
-fun CompassScreen(modifier: Modifier = Modifier) {
-    val reading by rememberHeading()
+fun CompassScreen(modifier: Modifier = Modifier, active: Boolean = true) {
+    val reading by rememberHeading(active)
     CompassFace(heading = reading.heading, lowAccuracy = reading.lowAccuracy, modifier = modifier)
 }
 

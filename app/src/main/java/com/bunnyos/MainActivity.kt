@@ -227,12 +227,13 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Test aid, works in every build and has no on-screen control:
+     * Debug-only test aid with no on-screen control (release builds ignore it, so no app can put words in the Friend's mouth):
      * `adb shell am start -n com.bunnyos/.MainActivity --es say "Hello" [--es friend bear]`
      * opens the Friend home and speaks exactly that text through the Friend's own voice with the mouth moving.
      * It uses no microphone and no network, and the friend extra changes the saved Friend (the old one is logged).
      */
     private fun sayAloud(intent: Intent) {
+        if (!BuildConfig.DEBUG) return
         val text = intent.getStringExtra("say")?.trim().orEmpty()
         if (text.isEmpty()) return
         intent.getStringExtra("friend")?.let { name ->

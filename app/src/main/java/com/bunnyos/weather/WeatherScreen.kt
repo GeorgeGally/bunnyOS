@@ -81,6 +81,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val NO_FIX_RETRY_MS = longArrayOf(60_000L, 300_000L, 1_800_000L)
+
 /**
  * The weather module: today as one clay character on a cream field; swipe up
  * (or turn the crown) for the next days. Fetches live Open-Meteo data for where the watch is,
@@ -118,15 +120,24 @@ fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(repository, attempt) {
+    // Only while the page is on screen: off-screen the loop (and its GPS search) stops.
+    LaunchedEffect(repository, attempt, active) {
+        if (!active) return@LaunchedEffect
+        var misses = 0
         while (true) {
             if (attempt > 0 || state.offline || state.forecast == null || repository.needsRefresh(state)) {
                 searching = state.forecast == null && state.town == null && location.allowed()
                 state = repository.refresh()
                 searching = false
             }
-            // no fix yet (a cold GPS can be slow): look again soon instead of in half an hour
-            delay(if (state.where == Where.NO_FIX) 60_000L else WeatherConfig.REFRESH_AFTER_MS)
+            // no fix yet (a cold GPS can be slow): look again after 1, 5, then 30 minutes
+            if (state.where == Where.NO_FIX) {
+                delay(NO_FIX_RETRY_MS[minOf(misses, NO_FIX_RETRY_MS.lastIndex)])
+                misses++
+            } else {
+                misses = 0
+                delay(WeatherConfig.REFRESH_AFTER_MS)
+            }
         }
     }
     Box(modifier.fillMaxSize()) {

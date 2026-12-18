@@ -12,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -27,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.bunnyos.pages.PageContext
 
+private const val MAZE_AWAKE_NANOS = 30_000_000_000L
+
 internal object MazeWorld {
     val game = MazeGame()
     var revision by mutableIntStateOf(0)
@@ -35,6 +38,12 @@ internal object MazeWorld {
     /** Counts rounds begun by hand, so each takes a fresh reading of "level". */
     var rounds = 0
         private set
+
+    /** Leaving the page ends the round, so a later visit starts at the home screen with the screen free to sleep. */
+    fun leave() {
+        game.home()
+        revision++
+    }
 
     fun start() {
         rounds++
@@ -83,14 +92,22 @@ internal fun MazePage(ctx: PageContext) {
     val revision = MazeWorld.revision
     val playing = ctx.active && game.phase != MazePhase.HOME
     val tilt = rememberTilt(ctx.active) { MazeWorld.rounds.toLong() }
-    DisposableEffect(playing) {
-        // tilting never touches the screen, so it must not go to sleep mid-maze
-        view.keepScreenOn = playing
+    // tilting never touches the screen, so it must not go to sleep mid-maze, but only while the marble moves
+    var awake by remember { mutableStateOf(true) }
+    DisposableEffect(playing, awake) {
+        view.keepScreenOn = playing && awake
         onDispose { view.keepScreenOn = false }
+    }
+    var wasActive by remember { mutableStateOf(ctx.active) }
+    LaunchedEffect(ctx.active) {
+        if (wasActive && !ctx.active) MazeWorld.leave()
+        wasActive = ctx.active
     }
     LaunchedEffect(ctx.active, revision) {
         if (!ctx.active || game.phase == MazePhase.HOME) return@LaunchedEffect
         var previous = withFrameNanos { it }
+        var lastMove = previous
+        awake = true
         while (true) {
             val now = withFrameNanos { it }
             val step = ((now - previous) / 1e9f).coerceAtMost(0.05f)
@@ -110,7 +127,8 @@ internal fun MazePage(ctx: PageContext) {
                     prefs.edit().putInt("best", best).apply()
                 }
             }
-            if (moving) frame++
+            if (moving) { frame++; lastMove = now }
+            awake = now - lastMove < MAZE_AWAKE_NANOS
         }
     }
     Canvas(Modifier.fillMaxSize()

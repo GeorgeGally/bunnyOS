@@ -137,7 +137,7 @@ Also try once each: no Wi-Fi (local speech fallback, no hang), a wrong token (40
 
 ## Hear the Friend's voice (no microphone, no gateway)
 
-Works on the release build, emulator or watch. `SERIAL=<adb serial>` picks the device.
+Debug builds only (a release build ignores the `say` extra), emulator or watch. `SERIAL=<adb serial>` picks the device.
 
     tools/voice/say.sh "Hello, I am your friend." [bunny|cat|bear|wolf|cub|calico|pear|sprout|fox]
     tools/voice/say-demo.sh                 # twelve friendly lines with pauses

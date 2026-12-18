@@ -47,7 +47,7 @@ fun CompassStack(ctx: PageContext) {
             val d = Loop.distance(i, p, CompassWorld.LEVELS)
             if (kotlin.math.abs(d) < 0.99f) Box(Modifier.fillMaxSize().graphicsLayer { translationY = Loop.distance(i, p, CompassWorld.LEVELS) * h }) { content() }
         }
-        layer(CompassWorld.COMPASS) { CompassScreen() }
+        layer(CompassWorld.COMPASS) { CompassScreen(active = ctx.active && CompassWorld.level == CompassWorld.COMPASS) }
         layer(CompassWorld.COORDINATES) { LocationScreen(active = ctx.active && CompassWorld.level == CompassWorld.COORDINATES) }
         layer(CompassWorld.DRAWING) { DrawScreen(active = ctx.active && CompassWorld.level == CompassWorld.DRAWING) }
     }

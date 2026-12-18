@@ -245,6 +245,7 @@ function setPlaying(id){
 async function showOutbox(){if(!me)return;try{showQueue((await all('outbox')).filter(x=>x.member===me.member&&x.device===me.id));}catch{status('Local storage unavailable');}}
 async function sync(){
   if(!me)return;if(me.offline){void showOutbox();void resumeSession();return;}if(busy){again=true;return;}const m=me.member,device=me.id,e=epoch;busy=true;$('logout').disabled=true;
+  let stuck=null;
   try{
     const items=(await all('outbox')).filter(x=>x.member===m&&x.device===device);
     for(const x of items){
@@ -252,7 +253,7 @@ async function sync(){
       if(Date.now()-x.created>86400000){await del('outbox',x.id);continue;}
       if(x.failed||held.has(x.id))continue;
       try{const blob=await unprotect(x).catch(()=>null);if(!blob){await put('outbox',{...x,failed:'draft unavailable'});continue;}await api('messages',{method:'POST',headers:{'Content-Type':x.type,'X-Client-Id':x.id,'X-Recipients':'child'},body:blob});await del('outbox',x.id);}
-      catch(err){if([400,403,409,410,413,415,422].includes(err.status)){await put('outbox',{...x,failed:err.message});continue;}throw err;}
+      catch(err){if([400,403,409,410,413,415,422].includes(err.status)){await put('outbox',{...x,failed:err.message});continue;}if(err.status===401)throw err;stuck=err;break;}
     }
     const {messages}=await(await api('messages')).json();if(e!==epoch)return;
     const valid=new Set(messages.map(x=>x.id));

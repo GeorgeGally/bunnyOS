@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make the Friend say exact words aloud, with the mouth moving. Works on the release build.
+# Make the Friend say exact words aloud, with the mouth moving. Debug builds only (a release build ignores it).
 #   tools/voice/say.sh "Hello there" [friend]        friend: bunny cat bear wolf cub calico pear sprout fox
 # Device: SERIAL=<adb serial> (emulator or the watch); default is the only connected device.
 # PKG defaults to com.bunnyos. The friend argument changes the saved Friend; say-demo.sh puts it back.

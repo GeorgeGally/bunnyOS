@@ -27,18 +27,21 @@ if "$dry_run"; then
   printf 'Would disable bunnyOS accessibility service: %s\n' "$accessibility_service"
   printf 'Would restore HOME to: %s\n' "$stock_home"
 else
-  services="$("$ADB" shell settings get secure enabled_accessibility_services | tr -d '\r')"
-  remaining="$(printf '%s' "$services" | tr ':' '\n' | grep -Fvx "$accessibility_service" | paste -sd ':' - || true)"
-  if [[ "$remaining" != "$services" ]]; then
-    "$ADB" shell settings put secure enabled_accessibility_services "$remaining"
-    if [[ -z "$remaining" ]]; then
-      "$ADB" shell settings put secure accessibility_enabled 0
-    fi
-  fi
   for package in "${packages[@]}"; do
     if "$ADB" shell pm list packages | tr -d '\r' | grep -Fxq "package:$package"; then
       "$ADB" shell pm enable --user 0 "$package"
     fi
   done
   "$ADB" shell cmd package set-home-activity "$stock_home"
+  # last, so a failure here cannot leave the packages and HOME locked down
+  services="$("$ADB" shell settings get secure enabled_accessibility_services | tr -d '\r')"
+  remaining="$(printf '%s' "$services" | tr ':' '\n' | grep -Fvx "$accessibility_service" | grep -vx 'null' | paste -sd ':' - || true)"
+  if [[ "$remaining" != "$services" ]]; then
+    if [[ -z "$remaining" ]]; then
+      "$ADB" shell settings delete secure enabled_accessibility_services
+      "$ADB" shell settings put secure accessibility_enabled 0
+    else
+      "$ADB" shell settings put secure enabled_accessibility_services "'$remaining'"
+    fi
+  fi
 fi
