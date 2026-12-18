@@ -440,7 +440,7 @@ private fun Home(
         if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "${if (fromSwipe) "swipe" else "scroll"} ${page.id} $dir")
         (if (fromSwipe) page.swipe else page.scroll)?.let {
             it(dir)
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (page.ticks) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
     }
 

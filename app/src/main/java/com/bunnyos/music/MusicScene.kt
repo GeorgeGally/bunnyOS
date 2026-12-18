@@ -53,7 +53,7 @@ internal class Spring(var x: Float = 0f) {
  * The music page, drawn on one moulded cream plate (see docs/design/music-art-direction.md):
  * a turning record, fat rounded title and artist, an inflated orange play button between cream
  * previous/next buttons, and a solid orange progress ring just inside the edge of the full-bleed plate.
- * The crown scrolls an up-next wheel; tapping the record reveals the volume arc.
+ * The crown scrolls a wheel of the songs; tapping the record reveals the volume arc.
  */
 class MusicScene {
     /** Volume, 0..1, and a setter; provided by [MusicWorld] (system media volume). */
@@ -63,8 +63,12 @@ class MusicScene {
 
     // ---- state the input changes
     private var queueOpen = false
-    /** Row of the up-next wheel the crown is on (0 = the song playing now). */
-    private var cursor = 0
+    /** Song of the queue the wheel is on. */
+    internal var cursor = 0
+        private set
+    /** The queue and the playing song at the last [update], to keep the wheel on its song when either changes. */
+    private var queueWas: List<Track> = emptyList()
+    private var playingWas: String? = null
     private var volumeOpen = false
     private var idle = 0f
     private var pressed = NONE
@@ -122,42 +126,38 @@ class MusicScene {
     // ------------------------------------------------------------------ input
 
     /**
-     * Crown detent or vertical swipe: +1 down the up-next wheel, -1 back up. It loops: past the
-     * last song in the queue comes the now-playing view again, and up from now-playing opens the
-     * queue at its last song.
+     * Crown detent or vertical swipe. The first one, either way, opens the wheel on the song that is
+     * playing; then +1 goes down the songs and -1 up. Past either end comes the now-playing view again.
+     * Silent: a buzz for every song on the way to one is too much.
      */
     fun scroll(dir: Int, state: MusicState) {
         idle = 0f
         if (volumeOpen) volumeOpen = false
-        val rows = if (state.track == null || state.status != SourceStatus.READY) 0 else upNext(state).size
+        val rows = rows(state)
         if (rows <= 1) return
         if (!queueOpen) {
             queueOpen = true
-            cursor = if (dir > 0) 1 else rows - 1
-            cur.snap(if (dir > 0) 0f else rows.toFloat())
-            haptic(false)
+            cursor = state.playingIndex().coerceAtLeast(0)
+            cur.snap(cursor.toFloat())
             return
         }
         val next = cursor + dir
-        when {
-            // back up to the song that is playing, or on past the last one = the now-playing view
-            next < 1 || next >= rows -> { queueOpen = false; haptic(false) }
-            else -> { cursor = next; haptic(false) }
-        }
+        if (next in 0 until rows) cursor = next else queueOpen = false
     }
 
-    /** The now-playing view and the songs up next, as one looping vertical stack. */
+    private fun rows(state: MusicState) = if (state.track == null || state.status != SourceStatus.READY) 0 else state.queue.size
+
+    /** The now-playing view and the songs, as one looping vertical stack. */
     fun vertical(state: MusicState): com.bunnyos.pages.Vertical? {
-        val rows = if (state.track == null || state.status != SourceStatus.READY) 0 else upNext(state).size
+        val rows = rows(state)
         if (rows <= 1) return null
-        return com.bunnyos.pages.Vertical(rows, if (queueOpen) cursor else 0)
+        return com.bunnyos.pages.Vertical(rows + 1, if (queueOpen) cursor + 1 else 0)
     }
 
-    /** Finger down: which part is under it (for the squishy press). */
+    /** Finger down: which part is under it (for the squishy press). Silent, since it may be the start of a swipe. */
     fun down(x: Float, y: Float, size: Float): Int {
         idle = 0f
         pressed = hit(x, y, size)
-        if (pressed != NONE && pressed != VOLUME) haptic(false)
         return pressed
     }
 
@@ -171,24 +171,25 @@ class MusicScene {
         val s = source.state
         when (target) {
             PLAY -> { source.playPause(); haptic(true) }
-            PREV -> if (s.canPrevious) { lastAction = -1; source.previous() }
-            NEXT -> if (s.canNext) { lastAction = 1; source.next() }
-            DISC -> { volumeOpen = true; vol.snap(readVolume()) }
+            PREV -> if (s.canPrevious) { lastAction = -1; source.previous(); haptic(false) }
+            NEXT -> if (s.canNext) { lastAction = 1; source.next(); haptic(false) }
+            DISC -> { volumeOpen = true; vol.snap(readVolume()); haptic(false) }
             PILL -> { source.openMusic(context); haptic(true) }
             SWITCH -> { onSwitch(); haptic(true) }
             NOTE -> { onNote(); haptic(false) }
             VOLUME -> setVolumeAt(x, y, size)
             VOLUME_CLOSE -> volumeOpen = false
             ROW -> {
-                val rows = upNext(s)
                 val row = rowAt(y, size)
-                if (row == cursor) {
-                    val q = rows.getOrNull(row) ?: return
-                    lastAction = 1
-                    source.playQueueItem(q)
-                    queueOpen = false
-                    haptic(true)
-                } else if (row in rows.indices) cursor = row
+                if (row !in s.queue.indices) return
+                if (row != cursor) { cursor = row; return }
+                queueOpen = false
+                val playing = s.playingIndex()
+                if (row != playing) {
+                    lastAction = if (row < playing) -1 else 1
+                    source.playQueueItem(row)
+                    haptic(false)
+                } else if (!s.playing) { source.playPause(); haptic(false) } // the song already playing just carries on
             }
         }
     }
@@ -196,7 +197,7 @@ class MusicScene {
     /** Debug staging: open or close the volume arc and keep it open. */
     fun debugVolume(open: Boolean) { volumeOpen = open; idle = -1e6f; if (open) vol.snap(readVolume()) }
 
-    /** Debug staging: open up-next on a row and keep it open. */
+    /** Debug staging: open the wheel on a song and keep it open. */
     fun debugQueue(row: Int) {
         queueOpen = row > 0; cursor = row.coerceAtLeast(0); idle = -1e6f
         cur.snap(cursor.toFloat()); qp.snap(if (queueOpen) 1f else 0f)
@@ -251,11 +252,21 @@ class MusicScene {
         return (cur.x + (y - c) / (r * ROW_GAP)).roundToInt()
     }
 
-    /** Queue indices from the playing song onwards. */
-    private fun upNext(s: MusicState): List<Int> {
-        if (s.queue.isEmpty()) return emptyList()
-        val from = s.queueIndex.coerceAtLeast(0)
-        return (from until s.queue.size).toList()
+    /** Songs came, went or moved: the wheel stays on the song it was on, or goes with the playing one when that changes. */
+    private fun follow(s: MusicState) {
+        val playing = s.playingIndex()
+        val playingId = s.queue.getOrNull(playing)?.id
+        val here = queueWas.getOrNull(cursor)?.id
+        val to = if (here != null && here == playingWas && playingId != null) playing
+            else if (here != null && s.queue.getOrNull(cursor)?.id != here) s.queue.indexOfFirst { it.id == here }
+            else cursor
+        if (to >= 0 && to != cursor) {
+            // the same song in a new place does not roll the wheel
+            if (s.queue[to].id == here) cur.snap(cur.x + to - cursor)
+            cursor = to
+        }
+        queueWas = s.queue
+        playingWas = playingId
     }
 
     // ------------------------------------------------------------------ time
@@ -267,7 +278,8 @@ class MusicScene {
         titleAge += dt
         if (volumeOpen && idle > 3f && pressed == NONE) volumeOpen = false
         if (queueOpen && idle > 8f) queueOpen = false
-        val rows = upNext(s).size
+        if (queueOpen) follow(s) else { queueWas = s.queue; playingWas = s.queue.getOrNull(s.playingIndex())?.id }
+        val rows = s.queue.size
         if (cursor >= rows) cursor = max(0, rows - 1)
         if (queueOpen && rows <= 1) queueOpen = false
         // nothing playing: the wheel and the volume arc have nothing to belong to
@@ -718,15 +730,14 @@ class MusicScene {
         stroke.alpha = 255
     }
 
-    // ---- up next wheel
+    // ---- the wheel of songs
 
     private fun drawQueue(canvas: Canvas, r: Float, c: Float, s: MusicState, q: Float) {
-        val rows = upNext(s)
+        val playing = s.playingIndex()
         val rise = (1f - q) * r * 0.9f
-        for ((k, qi) in rows.withIndex()) {
+        for ((k, track) in s.queue.withIndex()) {
             val d = k - cur.x
             if (abs(d) > 2.6f) continue
-            val track = s.queue[qi]
             val y = c + d * r * ROW_GAP + rise + bounce.x * r * 0.012f
             val sc = 1f - 0.3f * min(abs(d), 1.4f)
             val a = ((q - 0.35f) / 0.65f).coerceIn(0f, 1f) * (1f - 0.5f * min(abs(d), 1.7f))
@@ -742,8 +753,14 @@ class MusicScene {
             val total = dr * 2f + r * 0.07f + max(tw, aw)
             val dx = c - total / 2f + dr
             val tx = dx + dr + r * 0.07f
-            val isNow = k == 0
-            drawDisc(canvas, r, dx, y, dr, track.art, if (isNow) angle else 0f, a, sleepy = false)
+            val isNow = k == playing
+            drawDisc(canvas, r, dx, y, dr, if (isNow) s.track?.art ?: track.art else track.art, if (isNow) angle else 0f, a, sleepy = false)
+            if (isNow) {
+                stroke.shader = null; stroke.maskFilter = null
+                stroke.strokeWidth = r * 0.022f; stroke.color = ORANGE; stroke.alpha = (a * 255).toInt()
+                canvas.drawCircle(dx, y, dr + r * 0.018f, stroke)
+                stroke.alpha = 255
+            }
             MusicType.draw(canvas, title, tx + tw / 2f, y - size * 0.38f, size, MusicType.Tone.INK, a)
             MusicType.draw(canvas, artist, tx + aw / 2f, y + size * 0.6f, size * 0.66f, MusicType.Tone.SOFT, a)
         }

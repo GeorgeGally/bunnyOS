@@ -52,6 +52,17 @@ data class MusicState(
     /** How far a tap on Play has got while there is no [track]; only the YouTube Music remote uses it. */
     val start: PlayStart = PlayStart.IDLE,
 ) {
+    /** Where [track] is in [queue]: [queueIndex] when it points at that song, else found by id, then by name; -1 when it is not there. */
+    fun playingIndex(): Int {
+        val t = track ?: return -1
+        fun named(q: Track) = q.title == t.title && (q.artist == t.artist || q.artist.isEmpty())
+        val at = queue.getOrNull(queueIndex)
+        if (at != null && (at.id == t.id || named(at))) return queueIndex
+        return queue.indexOfFirst { it.id == t.id }.takeIf { it >= 0 }
+            ?: queue.indexOfFirst(::named).takeIf { it >= 0 }
+            ?: if (at != null) queueIndex else -1
+    }
+
     fun positionNow(now: Long = SystemClock.elapsedRealtime()): Long {
         val p = if (playing) positionMs + ((now - positionAt) * speed).toLong() else positionMs
         val d = track?.durationMs ?: 0L

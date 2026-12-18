@@ -25,9 +25,9 @@ A cream plastic turntable lid, one fat orange button, a tiny record that turns w
 | Artist | (0, 0.255) | smaller, warm grey, one line. |
 | Transport | row at y 0.535 | big orange inflated play/pause (radius 0.175), cream previous/next (radius 0.118) at x ±0.43. Only the three transport icons. |
 
-## Up next (crown)
+## Songs (crown)
 
-The crown is the only way through the queue. One detent down slides the now-playing view up and off the plate; the queue rises as a stack of rows, the centred row big and dark, the rows above and below smaller and faded, like a wheel. Each row is a small record plus the title. Tap the centred row to play it. Crown back up to the playing song returns to now-playing. Vertical swipes do the same as the crown. The side button is never used inside music.
+The crown is the only way through the queue. The first detent, either way, slides the now-playing view up and off the plate and the whole queue rises as a wheel of rows, opened on the song that is playing: the centred row big and dark, the rows above and below smaller and faded. Each row is a small record plus the title; the playing song's record turns and wears an orange ring. Tap the centred row to play it; tapping the playing song goes back to now-playing without starting it again, and so does going past either end. Vertical swipes do the same as the crown. Turning through the songs is silent: the only tick is one light one when a song starts. The side button is never used inside music.
 
 ## Volume
 

@@ -45,6 +45,8 @@ class BunnyPage(
     val scroll: ((dir: Int) -> Unit)? = null,
     /** A vertical swipe, when it means something different from the crown; defaults to [scroll]. */
     val swipe: ((dir: Int) -> Unit)? = scroll,
+    /** A tick for every scroll step; false where a child turns through many things to choose one. */
+    val ticks: Boolean = true,
     /** The section's vertical stack, for the edge indicator; null for a single page. */
     val vertical: (() -> Vertical?)? = null,
     /** True while swipes must not leave the page (a game in play); the side button still works. */
@@ -77,7 +79,7 @@ object PageRegistry {
             "compass", scroll = { CompassWorld.scroll(it) },
             vertical = { Vertical(CompassWorld.LEVELS, CompassWorld.level) },
         ) { ctx -> CompassStack(ctx) },
-        BunnyPage("music", scroll = { MusicWorld.scroll(it) }, vertical = { MusicWorld.vertical() }) { ctx -> MusicPage(ctx) },
+        BunnyPage("music", scroll = { MusicWorld.scroll(it) }, ticks = false, vertical = { MusicWorld.vertical() }) { ctx -> MusicPage(ctx) },
         BunnyPage(
             "games", scroll = { GamesWorld.scroll(it, fromSwipe = false) },
             swipe = { GamesWorld.scroll(it, fromSwipe = true) },
