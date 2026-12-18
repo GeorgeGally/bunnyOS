@@ -54,8 +54,11 @@ export async function pushAdapter(env){
   webpush.setVapidDetails(env.VAPID_SUBJECT,env.VAPID_PUBLIC,env.VAPID_PRIVATE);
   const fcm=getMessaging(initializeApp({credential:applicationDefault()}));
   return async(kind,sub,note)=>{
-    if(kind==='web'){try{await webpush.sendNotification(sub,JSON.stringify({id:note.id}),{TTL:86400,urgency:'normal',timeout:10000,topic:note.id.replaceAll('-','').slice(0,32)});}catch(e){if([404,410].includes(e.statusCode))e.permanent=true;throw e;}}
-    else if(kind==='fcm'){try{await fcm.send({token:sub.token,data:{messageId:note.id},android:{priority:'high',ttl:86400000}});}catch(e){if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code))e.permanent=true;throw e;}}
+    if(kind==='web'){if(note.find)return;try{await webpush.sendNotification(sub,JSON.stringify({id:note.id}),{TTL:86400,urgency:'normal',timeout:10000,topic:note.id.replaceAll('-','').slice(0,32)});}catch(e){if([404,410].includes(e.statusCode))e.permanent=true;throw e;}}
+    else if(kind==='fcm'){
+      // A find carries only its id (and a stop flag); the watch fetches the ring itself. It is useless after ten minutes.
+      const msg=note.find?{data:note.stop?{findId:note.find,findStop:'1'}:{findId:note.find},android:{priority:'high',ttl:600000}}:{data:{messageId:note.id},android:{priority:'high',ttl:86400000}};
+      try{await fcm.send({token:sub.token,...msg});}catch(e){if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code))e.permanent=true;throw e;}}
     else throw Object.assign(Error('invalid_push_kind'),{permanent:true});
   };
 }

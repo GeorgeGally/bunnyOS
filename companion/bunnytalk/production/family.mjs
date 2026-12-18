@@ -6,6 +6,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {icon} from './icons.mjs';
 import {createVoiceSettings} from './voice.mjs';
+import {createFind} from './find.mjs';
 const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024, PAIR_TTL=5*60000, PAIR_TRIES=5;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
@@ -16,7 +17,7 @@ const parent=m=>m!=='child';
 const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const web=fileURLToPath(new URL('./web/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/manifest.webmanifest','manifest.webmanifest'],['/icon.svg','icon.svg'],['/icon-192.png','icon-192.png'],['/icon-512.png','icon-512.png']]);
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/find.js','find.js'],['/manifest.webmanifest','manifest.webmanifest'],['/icon.svg','icon.svg'],['/icon-192.png','icon-192.png'],['/icon-512.png','icon-512.png']]);
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 export function validateSubscription(s){
   if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');
@@ -41,12 +42,14 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   function seal(value,aad,k=key){const nonce=randomBytes(12),c=createCipheriv('aes-256-gcm',k,nonce);c.setAAD(Buffer.from(aad));return Buffer.concat([nonce,c.update(value),c.final(),c.getAuthTag()]);}
   function open(value,aad,k=key){const b=Buffer.from(value),c=createDecipheriv('aes-256-gcm',k,b.subarray(0,12));c.setAAD(Buffer.from(aad));c.setAuthTag(b.subarray(-16));return Buffer.concat([c.update(b.subarray(12,-16)),c.final()]);}
   const voiceSettings=createVoiceSettings({q,voice});
+  let limit;
+  const find=createFind({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,label});
   const aad=n=>JSON.stringify([n.id,n.sender,n.client_id,n.recipients,n.digest,n.duration]);
   const keycheck=q("SELECT v FROM meta WHERE k='keycheck'").get();
   if(keycheck){if(open(keycheck.v,'keycheck').toString()!=='bunnytalk-family-v1')throw Error('wrong database key');}else q("INSERT INTO meta VALUES('keycheck',?)").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck'));
   function backupTo(path){q('VACUUM INTO ?').run(path);chmodSync(path,0o600);}
-  function reset(){tx(()=>{for(const table of ['jobs','receipts','notes','subscriptions','pairings','devices','invites'])db.exec('DELETE FROM '+table);});db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
-  function rotateKey(next){if(!Buffer.isBuffer(next)||next.length!==32)throw Error('32-byte replacement key required');tx(()=>{for(const n of q('SELECT * FROM notes WHERE audio IS NOT NULL').all())q('UPDATE notes SET audio=? WHERE id=?').run(seal(open(n.audio,aad(n)),aad(n),next),n.id);for(const s of q('SELECT * FROM subscriptions').all())q('UPDATE subscriptions SET encrypted=? WHERE device=?').run(seal(open(s.encrypted,s.device),s.device,next),s.device);for(const p of q('SELECT id,token FROM pairings WHERE token IS NOT NULL').all())q('UPDATE pairings SET token=? WHERE id=?').run(seal(open(p.token,'pair:'+p.id),'pair:'+p.id,next),p.id);q("UPDATE meta SET v=? WHERE k='keycheck'").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck',next));});key=next;db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
+  function reset(){tx(()=>{find.reset();for(const table of ['jobs','receipts','notes','subscriptions','pairings','devices','invites'])db.exec('DELETE FROM '+table);});db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
+  function rotateKey(next){if(!Buffer.isBuffer(next)||next.length!==32)throw Error('32-byte replacement key required');tx(()=>{for(const n of q('SELECT * FROM notes WHERE audio IS NOT NULL').all())q('UPDATE notes SET audio=? WHERE id=?').run(seal(open(n.audio,aad(n)),aad(n),next),n.id);for(const s of q('SELECT * FROM subscriptions').all())q('UPDATE subscriptions SET encrypted=? WHERE device=?').run(seal(open(s.encrypted,s.device),s.device,next),s.device);for(const p of q('SELECT id,token FROM pairings WHERE token IS NOT NULL').all())q('UPDATE pairings SET token=? WHERE id=?').run(seal(open(p.token,'pair:'+p.id),'pair:'+p.id,next),p.id);find.rekey(next);q("UPDATE meta SET v=? WHERE k='keycheck'").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck',next));});key=next;db.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
   function invite(member){if(!['parent-a','parent-b'].includes(member))throw err(400,'invalid_member');const code=randomBytes(16).toString('hex');tx(()=>{q('DELETE FROM invites WHERE member=?').run(member);q('INSERT INTO invites VALUES(?,?,?)').run(hash(code),member,now()+15*60000);});return code;}
   function redeem(code,kind){
     if(typeof code!=='string'||!/^[a-f0-9]{32}$/.test(code)||kind!=='pwa')throw err(401,'invalid_invite');
@@ -86,7 +89,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     });
   }
   function cleanup(){
-    const t=now();tx(()=>{q('DELETE FROM invites WHERE expires<=?').run(t);for(const p of q('SELECT device FROM pairings WHERE expires<=? AND token IS NOT NULL').all(t))q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(t,p.device);q('DELETE FROM pairings WHERE expires<=?').run(t);q('UPDATE notes SET audio=NULL WHERE expires<=? AND audio IS NOT NULL').run(t);q('DELETE FROM jobs WHERE note IN (SELECT id FROM notes WHERE audio IS NULL) OR device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM subscriptions WHERE device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM receipts WHERE note IN (SELECT id FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL)').run(t-7*DAY,t-7*DAY);q('DELETE FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL').run(t-7*DAY,t-7*DAY);});
+    const t=now();tx(()=>{q('DELETE FROM invites WHERE expires<=?').run(t);for(const p of q('SELECT device FROM pairings WHERE expires<=? AND token IS NOT NULL').all(t))q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(t,p.device);q('DELETE FROM pairings WHERE expires<=?').run(t);q('UPDATE notes SET audio=NULL WHERE expires<=? AND audio IS NOT NULL').run(t);q('DELETE FROM jobs WHERE note IN (SELECT id FROM notes WHERE audio IS NULL) OR device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM subscriptions WHERE device IN (SELECT id FROM devices WHERE revoked IS NOT NULL OR expires<=?)').run(t);q('DELETE FROM receipts WHERE note IN (SELECT id FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL)').run(t-7*DAY,t-7*DAY);q('DELETE FROM notes WHERE (expires<=? OR deleted<=?) AND audio IS NULL').run(t-7*DAY,t-7*DAY);find.cleanup();});
   }
   const cookies=req=>(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-bunny='))?.slice(13);
   function auth(req){
@@ -95,7 +98,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     const d=q('SELECT * FROM devices WHERE hash=? AND expires>? AND revoked IS NULL').get(hash(token),now());
     if(!d||(bearer?d.kind!=='watch':d.kind!=='pwa'))throw err(401,'unauthorized');return d;
   }
-  function revoke(id){tx(()=>{q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(now(),id);q('DELETE FROM subscriptions WHERE device=?').run(id);q('DELETE FROM jobs WHERE device=?').run(id);});}
+  function revoke(id){tx(()=>{q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(now(),id);find.revoke(id);q('DELETE FROM subscriptions WHERE device=?').run(id);q('DELETE FROM jobs WHERE device=?').run(id);});}
   const cookie=(token,max=7776000)=>'__Host-bunny='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+max;
   function write(res,status,data,headers={}){const b=Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Strict-Transport-Security':'max-age=31536000','Content-Security-Policy':"default-src 'self'; media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'Content-Length':b.length,...headers});res.end(b);}
   async function body(req,limit){if(Number(req.headers['content-length']||0)>limit)throw err(413,'too_large');let n=0;const c=[];for await(const b of req){n+=b.length;if(n>limit)throw err(413,'too_large');c.push(b);}return Buffer.concat(c);}
@@ -104,7 +107,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   function dto(n,m){return {id:n.id,clientId:n.client_id,sender:n.sender,recipients:JSON.parse(n.recipients),created:n.created,expires:n.expires,durationMs:n.duration,receipts:q('SELECT recipient,received,listened FROM receipts WHERE note=? ORDER BY recipient').all(n.id).filter(x=>n.sender===m||x.recipient===m)};}
   // The server listens on loopback behind one trusted reverse proxy, which supplies the client address as the last X-Forwarded-For entry.
   const clientIp=req=>{const r=req.socket.remoteAddress||'';const f=String(req.headers['x-forwarded-for']||'').split(',').pop().trim();return (r==='127.0.0.1'||r==='::1'||r==='::ffff:127.0.0.1')&&f?f:r;};
-  const attempts=new Map();function limit(k,n,ms){const t=now(),a=attempts.get(k);if(!a||a.until<=t){attempts.set(k,{n:1,until:t+ms});return;}if(a.n>=n)throw err(429,'rate_limit');a.n++;}
+  const attempts=new Map();limit=function(k,n,ms){const t=now(),a=attempts.get(k);if(!a||a.until<=t){attempts.set(k,{n:1,until:t+ms});return;}if(a.n>=n)throw err(429,'rate_limit');a.n++;}
   let working=false,closed=false;
   async function drain(){
     if(working||closed)return;working=true;
@@ -133,6 +136,9 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(method==='POST'&&p==='/api/v1/pair/challenge'){limit('pair-new:'+clientIp(req),5,15*60000);limit('pair-new',20,15*60000);return write(res,201,pairChallenge());}
     if(method==='POST'&&p==='/api/v1/pair/poll'){limit('pair-poll:'+clientIp(req),400,15*60000);const {id,secret:s}=await json(req);if(typeof id==='string')limit('pair-poll-id:'+id,300,6*60000);return write(res,200,pairPoll(id,s));}
     const d=auth(req),m=d.member;if(mutation&&d.kind==='pwa'&&req.headers.origin!==origin)throw err(403,'wrong_origin');
+    if(d.kind==='watch')find.seen(d.id,req);
+    if(p==='/api/v1/find')return find.parentRoute(method,d,m,()=>json(req),write,res);
+    if(p.startsWith('/api/v1/find/'))return find.watchRoute(method,p,d,()=>json(req),write,res);
     if(method==='GET'&&p==='/api/v1/me')return write(res,200,{id:d.id,member:m,label:label(m),recipients:allowed(m),expires:d.expires,push:!!q('SELECT 1 FROM subscriptions WHERE device=?').get(d.id)});
     if(method==='POST'&&p==='/api/v1/pair/authorize'){
       if(!parent(m)||d.kind!=='pwa')throw err(403,'parent_only');limit('pair-auth:'+d.id,10,15*60000);limit('pair-auth',30,15*60000);
