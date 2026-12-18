@@ -2,6 +2,7 @@ package com.bunnyos
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.HapticFeedbackConstants
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +64,7 @@ import com.bunnyos.face.Expression
 import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.ReelRecorder
 import com.bunnyos.pages.PageContext
+import com.bunnyos.pages.Once
 import com.bunnyos.pages.PageNav
 import com.bunnyos.pages.PageRequest
 import com.bunnyos.pages.PageRegistry
@@ -83,12 +84,9 @@ class MainActivity : ComponentActivity() {
     private var showDiagnostics by mutableStateOf(false)
     /** Incremented to ask the pager for the next app (side button). */
     private var nextAppRequest by mutableLongStateOf(0L)
-    /** Ask the pager to slide to an app: home on back, any app from the debug `page` extra. */
-    private var pageRequest: PageRequest by PageNav::request
+    private val nextAppOnce = Once()
     /** Resumed and focused: a slide started now is actually seen, not hidden behind a system transition. */
     private var interactive by mutableStateOf(false)
-    /** The pager's settled virtual page, kept here so leaving ambient returns to the same app. */
-    private var homePage = -1
     private var foreground = false
     private var lastHomeAt = 0L
     /** Crown rotation in pixels, positive = forward (scroll down). */
@@ -100,6 +98,8 @@ class MainActivity : ComponentActivity() {
             override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
                 ambient = true
                 ambientTick++
+                // the next look at the watch starts on home
+                PageNav.start()
             }
 
             override fun onUpdateAmbient() { ambientTick++ }
@@ -122,15 +122,19 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { goHome() }
         })
-        applyDemoExtras(intent)
-        sayAloud(intent)
-        openLittleNotes(intent)
-        if (intent.action == OPEN_CLOCK) showClock()
-        if (intent.action == OPEN_BUNNYTALK) showBunnyTalk()
+        PageNav.start()
+        // an activity built again, or reopened from recents, carries the intent of an older start
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            applyDemoExtras(intent)
+            sayAloud(intent)
+            openLittleNotes(intent)
+            if (intent.action == OPEN_CLOCK) showClock()
+            if (intent.action == OPEN_BUNNYTALK) showBunnyTalk()
+        }
         setContent {
             Box(Modifier.fillMaxSize()) {
                 if (ambient) AmbientClock(ambientTick)
-                else Home(nextAppRequest, pageRequest, interactive, homePage, { homePage = it }, crown, showDiagnostics, ::goHome)
+                else Home(nextAppRequest, nextAppOnce, PageNav.request, interactive, crown, showDiagnostics, ::goHome)
                 com.bunnyos.volume.VolumeIndicator()
                 com.bunnyos.alarms.AlarmPlaybackService.ringing?.let { alarm ->
                     com.bunnyos.alarms.AlarmRingingScreen(alarm,
@@ -168,6 +172,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         foreground = false
+        // the same when the watch has no always-on screen and simply goes dark
+        if (!getSystemService(PowerManager::class.java).isInteractive) PageNav.start()
         com.bunnyos.face.SpeakingClock.cancel("app stopped")
     }
 
@@ -222,8 +228,12 @@ class MainActivity : ComponentActivity() {
         // the button-protection service). If bunnyOS is already in front, that means "next app".
         // the debug side-button prototype asks for the next app this way
         if (intent.getBooleanExtra("nextapp", false)) { nextAppRequest++; return }
+        // started again from the watch face or the app list; an extra or action below may still name a page
+        // (already in front, the system pauses us only for a moment to hand this over; onStop can come late)
+        val inFront = foreground && SystemClock.uptimeMillis() - lastInFrontAt < HANDOVER_MS
+        if (!inFront) PageNav.start()
         val isHome = intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
-        if (isHome && foreground && SystemClock.uptimeMillis() - lastHomeAt > 250) {
+        if (isHome && inFront && SystemClock.uptimeMillis() - lastHomeAt > 250) {
             lastHomeAt = SystemClock.uptimeMillis()
             Log.i(TAG, "home intent while in front: next app")
             nextAppRequest++
@@ -281,25 +291,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun goHome() {
-        pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.HOME)
+        PageNav.open(PageRegistry.HOME)
     }
 
     private fun openLittleNotes(intent: Intent) {
         if (intent.action != OPEN_LITTLE_NOTES) return
         LittleNotesDeck.reset()
-        pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.pages.indexOfFirst { it.id == LITTLE_NOTES_PAGE_ID })
+        PageNav.open(LITTLE_NOTES_PAGE_ID)
     }
 
     internal fun showClock() {
-        pageRequest = PageRequest(pageRequest.seq + 1, PageRegistry.pages.indexOfFirst { it.id == "clock" })
+        PageNav.open("clock")
     }
 
     internal fun openWalkie() = showBunnyTalk()
 
     private fun showBunnyTalk() {
         com.bunnyos.talk.TalkSignals.changed()
-        val index = PageRegistry.pages.indexOfFirst { it.id == "bunnytalk" }
-        if (index >= 0) pageRequest = PageRequest(pageRequest.seq + 1, index)
+        PageNav.open("bunnytalk")
     }
 
     private fun isSideButton(keyCode: Int) = keyCode == KeyEvent.KEYCODE_STEM_PRIMARY ||
@@ -347,7 +356,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("drawdemo", false)) com.bunnyos.location.DrawWorld.demoHeart()
         if (intent.hasExtra("ambient")) { ambient = intent.getBooleanExtra("ambient", false); ambientTick++ }
         if (intent.hasExtra("page")) {
-            pageRequest = PageRequest(pageRequest.seq + 1, intent.getIntExtra("page", 0).coerceIn(0, PageRegistry.pages.size - 1))
+            PageNav.open(intent.getIntExtra("page", 0).coerceIn(0, PageRegistry.pages.size - 1))
         }
         showDiagnostics = intent.getBooleanExtra("diagnostics", showDiagnostics)
         if (intent.getBooleanExtra("reel", false)) Thread { ReelRecorder.renderReel(applicationContext) }.start()
@@ -381,6 +390,7 @@ class MainActivity : ComponentActivity() {
         internal const val OPEN_BUNNYTALK = "com.bunnyos.OPEN_BUNNYTALK"
         private const val TAG = "bunnyOS.nav"
         private const val LONG_PRESS_MS = 450L
+        private const val HANDOVER_MS = 1000L
     }
 }
 
@@ -397,10 +407,9 @@ private const val CROWN_COOLDOWN_MS = 110L
 @Composable
 private fun Home(
     nextAppRequest: Long,
+    nextAppOnce: Once,
     pageRequest: PageRequest,
     interactive: Boolean,
-    startPage: Int,
-    onSettled: (Int) -> Unit,
     crown: SharedFlow<Float>,
     showDiagnostics: Boolean,
     goHome: () -> Unit,
@@ -408,7 +417,8 @@ private fun Home(
     val pages = PageRegistry.pages
     val n = pages.size
     val middle = VIRTUAL_PAGES / 2 - (VIRTUAL_PAGES / 2) % n
-    val pager = rememberPagerState(initialPage = if (startPage >= 0) startPage else middle + PageRegistry.HOME) { VIRTUAL_PAGES }
+    // not saveable: an app the system rebuilds opens on home, not on the page it was killed on
+    val pager = remember { PagerState(middle + PageRegistry.HOME) { VIRTUAL_PAGES } }
     val canSlide = rememberUpdatedState(interactive)
     /** Wait until the window is in front and focused, so the slide is not hidden behind a system transition. */
     suspend fun whenSeen() = snapshotFlow { canSlide.value }.first { it }
@@ -466,20 +476,21 @@ private fun Home(
         // always one page to the right, so the last app wraps forward to the first
         val next = pager.targetPage + 1
         whenSeen()
+        if (!nextAppOnce.take(nextAppRequest)) return@LaunchedEffect
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "slide to ${pages[next.mod(n)].id}")
         slideTo(next)
     }
     LaunchedEffect(pageRequest) {
-        if (pageRequest.seq == 0L) return@LaunchedEffect
+        if (!pageRequest.jump) whenSeen()
+        if (!PageNav.take(pageRequest)) return@LaunchedEffect
         val target = nearest(pageRequest.app)
+        if (pageRequest.jump) { pager.scrollToPage(target); return@LaunchedEffect }
         if (target == pager.currentPage) return@LaunchedEffect
-        whenSeen()
         if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "slide to ${pages[target.mod(n)].id}")
         slideTo(target)
     }
     LaunchedEffect(pager.settledPage) {
-        onSettled(pager.settledPage)
         if (BuildConfig.DEBUG) Log.d("bunnyOS.nav", "page ${pages[pager.settledPage.mod(n)].id}")
     }
     LaunchedEffect(crown) {

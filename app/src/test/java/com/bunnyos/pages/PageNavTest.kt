@@ -1,0 +1,24 @@
+package com.bunnyos.pages
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PageNavTest {
+    /** A voice "open Games" moves the pager once; a pager built again (screen on, new start) is not sent back there. */
+    @Test fun voiceOpenNavigatesOnceAndAStartIsHome() {
+        PageNav.open("games")
+        val games = PageNav.request
+        assertEquals("games", PageRegistry.pages[games.app].id)
+        assertTrue(PageNav.take(games))
+        assertFalse(PageNav.take(PageNav.request))
+
+        PageNav.open("games") // asked for, but the app was left before it was shown
+        val stale = PageNav.request
+        PageNav.start()
+        assertEquals(PageRegistry.HOME, PageNav.request.app)
+        assertTrue(PageNav.take(PageNav.request))
+        assertFalse(PageNav.take(stale))
+    }
+}
