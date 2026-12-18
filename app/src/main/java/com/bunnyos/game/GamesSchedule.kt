@@ -22,7 +22,7 @@ internal data class GamesSchedule(
     val bedEnd: LocalTime = LocalTime.of(8, 0),
     val schoolDays: Set<DayOfWeek> = DayOfWeek.entries.take(5).toSet(),
     val schoolStart: LocalTime = LocalTime.of(8, 30),
-    val schoolEnd: LocalTime = LocalTime.of(15, 0),
+    val schoolEnd: LocalTime = LocalTime.of(14, 30),
     /** Days without school; bedtime still counts. */
     val holidays: List<ClosedRange<LocalDate>> = emptyList(),
     /** A parent's hour of games ends at this moment (epoch ms). */

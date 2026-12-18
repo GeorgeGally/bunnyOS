@@ -190,16 +190,21 @@
         <div class="times"><label><span>From</span><input id="games-bed-start" type="time" required></label><label><span>Until</span><input id="games-bed-end" type="time" required></label></div>
       </fieldset>
       <fieldset class="tile">
-        <legend class="sr">No games at school</legend>
-        <div class="tile-title" aria-hidden="true"><svg class="ico" width="28" height="28"><use href="#i-book"/></svg><b>No games at school</b></div>
-        <div id="games-days" class="weekdays" role="group" aria-label="School days"></div>
-        <div class="times"><label><span>From</span><input id="games-school-start" type="time" required></label><label><span>Until</span><input id="games-school-end" type="time" required></label></div>
+        <legend class="sr">No games during school hours</legend>
+        <div class="tile-title"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-book"/></svg><b id="games-school-label" class="grow">No games during school hours</b>
+          <button id="games-school-on" type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="games-school-label"><i></i></button></div>
+        <div id="games-school"><div id="games-days" class="weekdays" role="group" aria-label="School days"></div>
+        <div class="times"><label><span>From</span><input id="games-school-start" type="time" required></label><label><span>Until</span><input id="games-school-end" type="time" required></label></div></div>
       </fieldset>
-      <fieldset class="tile">
+      <fieldset id="games-off-school" class="tile">
         <legend class="sr">School holidays</legend>
         <div class="tile-title" aria-hidden="true"><svg class="ico" width="28" height="28"><use href="#i-calendar"/></svg><b>School holidays</b></div>
+        <div class="holiday-now"><b id="games-holiday-label" class="grow">On school holidays now</b>
+          <button id="games-holiday-on" type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="games-holiday-label"><i></i></button></div>
+        <div id="games-back-row" class="times one" hidden><label><span>Back to school on (optional)</span><input id="games-back" type="date"></label></div>
         <ul id="games-holidays" class="holidays"></ul>
         <form id="games-holiday-form"><div class="times"><label><span>First day</span><input id="games-holiday-from" type="date" required></label><label><span>Last day</span><input id="games-holiday-to" type="date" required></label></div>
+        <div class="times one"><label><span>Name (optional)</span><input id="games-holiday-name" type="text" maxlength="40" autocomplete="off" autocapitalize="sentences" placeholder="Summer holidays"></label></div>
         <button class="secondary">Add holiday</button></form>
       </fieldset>
     </div>

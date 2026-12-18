@@ -36,7 +36,7 @@ test('Games settings: switch, times, school days, holidays and an hour of games,
     // What a family gets before touching anything.
     assert.equal(await page.locator('#games-on').getAttribute('aria-checked'),'true');
     const value=id=>page.locator('#games-'+id).inputValue();
-    assert.deepEqual([await value('bed-start'),await value('bed-end'),await value('school-start'),await value('school-end')],['19:00','08:00','08:30','15:00']);
+    assert.deepEqual([await value('bed-start'),await value('bed-end'),await value('school-start'),await value('school-end')],['19:00','08:00','08:30','14:30']);
     const pressed=()=>page.locator('#games-days button').evaluateAll(b=>b.filter(x=>x.getAttribute('aria-pressed')==='true').map(x=>x.getAttribute('aria-label')));
     assert.deepEqual(await pressed(),['Monday','Tuesday','Wednesday','Thursday','Friday']);
     await shot('web-390-default');
@@ -46,7 +46,7 @@ test('Games settings: switch, times, school days, holidays and an hour of games,
     await until(async()=>(await saved()).bedtime.start==='18:30','bedtime saved');
     await page.locator('#games-school-end').fill('07:00');await page.locator('#games-school-end').blur();
     await page.locator('#status').filter({hasText:'School has to end after it starts.'}).waitFor();
-    assert.equal(await page.locator('#games-school-end').getAttribute('aria-invalid'),'true');assert.equal((await saved()).school.end,'15:00');
+    assert.equal(await page.locator('#games-school-end').getAttribute('aria-invalid'),'true');assert.equal((await saved()).school.end,'14:30');
     await page.locator('#games-school-end').fill('15:30');await page.locator('#games-school-end').blur();
     await until(async()=>(await saved()).school.end==='15:30','school end saved');
 
@@ -55,12 +55,39 @@ test('Games settings: switch, times, school days, holidays and an hour of games,
     await until(async()=>(await saved()).school.days.join()==='1,2,3,4,6','school days saved');
     await until(async()=>(await pressed()).join()==='Monday,Tuesday,Wednesday,Thursday,Saturday','school days shown');
 
+    // One tap drops school hours and everything about them; bedtime stays.
+    const on=id=>page.locator('#games-'+id).getAttribute('aria-checked');
+    await page.getByRole('switch',{name:'No games during school hours'}).click();await page.locator('#games-school').waitFor({state:'hidden'});
+    assert.equal((await saved()).schoolOn,false);assert.equal(await page.locator('#games-off-school').isVisible(),false);assert.equal(await page.locator('#games-bed-start').isVisible(),true);
+    await shot('web-390-school-off');
+    await page.locator('#games-school-on').click();await page.locator('#games-school').waitFor({state:'visible'});
+    assert.equal((await saved()).schoolOn,true);assert.equal((await pressed()).length,5);
+
+    // On holiday now, with or without a day back.
+    const day=n=>page.evaluate(n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString('sv');},n);
+    assert.equal(await page.locator('#games-back-row').isVisible(),false);
+    await page.getByRole('switch',{name:'On school holidays now'}).click();await page.locator('#games-back').waitFor({state:'visible'});
+    assert.deepEqual((await saved()).holidayNow,{back:null});
+    await page.locator('#games-back').fill(await day(0));await page.locator('#games-back').blur();
+    await page.locator('#status').filter({hasText:'Back to school has to be after today.'}).waitFor();assert.deepEqual((await saved()).holidayNow,{back:null});
+    const back=await day(17);await page.locator('#games-back').fill(back);await page.locator('#games-back').blur();
+    await until(async()=>(await saved()).holidayNow?.back===back,'day back saved');await shot('web-390-holiday-now');
+    await page.locator('#games-holiday-on').click();await page.locator('#games-back-row').waitFor({state:'hidden'});assert.equal((await saved()).holidayNow,null);
+
+    // A holiday in the list that covers today is a holiday now; switching it off ends it yesterday.
+    await page.locator('#games-holiday-from').fill(await day(-1));await page.locator('#games-holiday-to').fill(await day(5));await page.getByRole('button',{name:'Add holiday'}).click();
+    await until(async()=>await on('holiday-on')==='true','a holiday covering today shows');
+    await page.locator('#games-holiday-on').click();await until(async()=>await on('holiday-on')==='false','holiday ended');
+    assert.deepEqual((await saved()).holidays,[{from:await day(-1),to:await day(-1)}]);
+    await page.getByRole('button',{name:/^Remove /}).click();await until(async()=>(await saved()).holidays.length===0,'ended holiday removed');
+
     // Holidays: one day or a stretch of them.
     const year=new Date().getFullYear()+1;
     await page.locator('#games-holiday-from').fill(year+'-04-03');assert.equal(await value('holiday-to'),year+'-04-03');
-    await page.locator('#games-holiday-to').fill(year+'-04-17');await page.getByRole('button',{name:'Add holiday'}).click();
-    await page.locator('#games-holidays li').waitFor();assert.deepEqual((await saved()).holidays,[{from:year+'-04-03',to:year+'-04-17'}]);
-    assert.match(await page.locator('#games-holidays li').innerText(),new RegExp('3 Apr.*17 Apr '+year));assert.equal(await value('holiday-from'),'');
+    await page.locator('#games-holiday-to').fill(year+'-04-17');await page.locator('#games-holiday-name').fill('Spring holidays');await page.getByRole('button',{name:'Add holiday'}).click();
+    await page.locator('#games-holidays li').waitFor();assert.deepEqual((await saved()).holidays,[{from:year+'-04-03',to:year+'-04-17',name:'Spring holidays'}]);
+    assert.match(await page.locator('#games-holidays li').innerText(),new RegExp('Spring holidays\\s+3 Apr.*17 Apr '+year));assert.equal(await value('holiday-from'),'');assert.equal(await value('holiday-name'),'');
+    await page.locator('#games-holiday-on').click();await page.locator('#games-back').waitFor({state:'visible'});
 
     // An hour of games, and back.
     await page.locator('#games-allow').click();
@@ -74,7 +101,7 @@ test('Games settings: switch, times, school days, holidays and an hour of games,
       const bad=await page.evaluate(()=>{
         const out=[];if(document.documentElement.scrollWidth>innerWidth)out.push('page scrolls sideways');
         for(const e of document.querySelectorAll('#games-limits *')){const b=e.getBoundingClientRect();if(b.width>1&&(b.left<0||b.right>innerWidth))out.push(e.id||e.className||e.tagName);}
-        for(const e of document.querySelectorAll('#games-limits button,#games-limits input')){const b=e.getBoundingClientRect();if(b.height<46||b.width<38)out.push('small '+(e.id||e.getAttribute('aria-label')));}
+        for(const e of document.querySelectorAll('#games-limits button,#games-limits input')){const b=e.getBoundingClientRect();if(b.width&&(b.height<46||b.width<38))out.push('small '+(e.id||e.getAttribute('aria-label')));}
         return out;});
       assert.deepEqual(bad,[],width+' '+colorScheme);
       if(width===390)await shot('web-390-'+colorScheme);

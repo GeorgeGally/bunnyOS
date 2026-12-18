@@ -377,7 +377,7 @@ body.broad main{max-width:1000px}
 /* games limits */
 #games-limits,#games-rules{display:flex;flex-direction:column;gap:12px}
 #games-limits{margin:36px 0 24px}
-#games-limits[hidden],#games-rules[hidden]{display:none}
+#games-limits[hidden],#games-rules[hidden],#games-limits .times[hidden]{display:none}
 #games-limits h3{margin:0 0 4px 20px;font-size:22px;font-weight:800}
 #games-limits fieldset{min-width:0;margin:0;border:0}
 #games-allow{flex:none}
@@ -389,6 +389,8 @@ body.broad main{max-width:1000px}
 .times input[type=date]{padding:0 10px 0 14px;font-size:16px;letter-spacing:-.02em}
 .times input::-webkit-calendar-picker-indicator{margin-left:2px}
 .times input::-webkit-date-and-time-value{text-align:left}
+.times.one{grid-template-columns:1fr}
+.holiday-now{display:flex;align-items:center;gap:12px;margin-top:20px;padding-left:18px;font-size:17px}
 .times input:focus{border-color:var(--orange)}
 .times input[aria-invalid=true]{border-color:var(--danger)}
 .weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:20px -8px 0}
@@ -396,5 +398,6 @@ body.broad main{max-width:1000px}
 .weekdays button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .holidays{list-style:none;margin:12px 0 0;padding:0}.holidays:empty{display:none}
 .holidays li{display:flex;align-items:center;justify-content:space-between;padding-left:18px;font-size:17px;font-weight:700}
+.holidays li b,.holidays li span{display:block;overflow-wrap:anywhere}.holidays li b+span{font-size:15px;color:var(--muted)}
 #games-holiday-form .secondary{min-height:56px;margin-top:16px;font-size:17px}
 @media (max-width:360px){.times{gap:8px}.times input{padding:0 8px 0 12px;font-size:16px}.times input[type=date]::-webkit-calendar-picker-indicator{display:none}}
