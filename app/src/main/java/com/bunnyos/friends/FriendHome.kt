@@ -289,6 +289,7 @@ private fun FriendStage(running: Boolean) {
             }
             var lastNanos = 0L
             var clockAt = -1L
+            var landings = brain.landings
             while (true) {
                 val wait = when (face.mood) {
                     Mood.BUSY -> 0L
@@ -309,6 +310,7 @@ private fun FriendStage(running: Boolean) {
                 face.update(dt * 1000f)
                 face.apply(rig)
                 hop = brain.hop
+                if (brain.landings != landings) { landings = brain.landings; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                 draw()
             }
         }
@@ -486,16 +488,21 @@ private fun FriendSensor(on: Boolean) {
         if (!on || sm == null || sensor == null) return@DisposableEffect onDispose {}
         val tilt = FriendWorld.tilt
         val brain = FriendWorld.brain
+        val jump = LiftJump()
         val listener = object : SensorEventListener {
             private var last = 0L
+            private var shakeUntil = 0L
             override fun onSensorChanged(e: SensorEvent) {
                 val dt = if (last == 0L) .02f else ((e.timestamp - last) / 1e9f).coerceIn(.001f, .2f)
                 last = e.timestamp
                 when (tilt.sample(e.values[0], e.values[1], e.values[2], dt)) {
                     TiltEyes.Event.JOLT -> brain.jolt()
-                    TiltEyes.Event.SHAKE -> brain.shake()
+                    TiltEyes.Event.SHAKE -> { shakeUntil = e.timestamp + SHAKE_HOLD_NS; brain.shake() }
                     TiltEyes.Event.NONE -> Unit
                 }
+                // a quick lift makes it jump; a shake, a steady walk and a chat keep their own reactions
+                val busy = brain.walking || brain.engaged || brain.reaction == Reaction.DIZZY || e.timestamp < shakeUntil
+                if (jump.sample(e.values[0], e.values[1], e.values[2], dt, busy)) brain.lift()
             }
             override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
         }
@@ -523,11 +530,13 @@ private fun FriendSensor(on: Boolean) {
             sm.unregisterListener(listener)
             walker?.let { sm.unregisterListener(it) }
             tilt.reset()
+            jump.reset()
             brain.tilt(0f, 0f)
         }
     }
 }
 
+private const val SHAKE_HOLD_NS = 2_000_000_000L
 private const val RENDER_MAX = 454
 private const val IDLE_GAP_MS = 40L
 private const val ASLEEP_GAP_MS = 140L

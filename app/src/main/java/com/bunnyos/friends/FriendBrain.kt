@@ -35,7 +35,7 @@ internal class Spring(freqHz: Float, zeta: Float) {
 /** What the friend can do besides breathe. */
 internal enum class Reaction(val seconds: Float) {
     TILT_HEAD(1.1f), BOUNCE(.8f), WAVE(1.5f), BLINK(.9f), EAR_WIGGLE(1.0f), JUMP(1.05f),
-    HUG(.9f), GIGGLE(1.2f), DIZZY(2.8f), STARTLE(.9f), SPIN(.9f), SWAY(1.6f), SHRUG(1.1f),
+    HUG(.9f), GIGGLE(1.2f), DIZZY(2.8f), STARTLE(.9f), SPIN(.9f), SWAY(1.6f), SHRUG(1.1f), LEAP(.95f),
 }
 
 internal enum class Zone { HEAD, BODY }
@@ -233,6 +233,18 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         wakeUp()
     }
 
+    /** The watch was lifted quickly: a crouch, a leap with a small arc and a landing bounce. Not while it is busy elsewhere. */
+    fun lift() {
+        if (engaged || reaction == Reaction.DIZZY || walking || (reaction == Reaction.HUG && held)) return
+        play(Reaction.LEAP, 1f)
+        wakeUp()
+    }
+
+    /** Counts footfalls of the leap, so the page can tick the wrist as it lands. */
+    var landings = 0
+        private set
+    private var landed = false
+
     /** A small knock: the friend is startled if asleep, otherwise just stays awake. */
     fun jolt() {
         if (engaged) return
@@ -363,7 +375,8 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         oRoll = 0f; oHeadRoll = 0f; oHeadPitch = 0f; oHeadYaw = 0f; oHop = 0f; oSquash = 0f
         oClose = 0f; oArmL = 0f; oArmR = 0f; oEarL = 0f; oEarR = 0f; oSpin = 0f
         oGazeX = 0f; oGazeY = 0f; oEyeWide = 0f
-        val r = reaction ?: return
+        val r = reaction ?: run { landed = false; return }
+        if (r != Reaction.LEAP) landed = false
         reactionTime += dt
         if (r == Reaction.HUG && held) reactionTime = min(reactionTime, HUG_HOLD)
         if (reactionTime >= r.seconds) { reaction = null; return }
@@ -406,6 +419,21 @@ internal class FriendBrain(private val random: Random = Random.Default) {
                 oSpin = tau * smooth(lift) * d
                 oArmL = 1.1f * bell; oArmR = 1.1f * bell
                 oEarL = .3f * bell; oEarR = .3f * bell
+            }
+            Reaction.LEAP -> {
+                // crouch, spring up and over a low arc, land squashed, then a small second bounce
+                val lift = ((u - .16f) / .46f).coerceIn(0f, 1f)
+                val settle = ((u - .62f) / .38f).coerceIn(0f, 1f)
+                oHop = .3f * sin(PI.toFloat() * lift) + .05f * abs(sin(PI.toFloat() * 2f * settle)) * (1f - settle)
+                oSquash = when {
+                    u < .16f -> -.13f * sin(PI.toFloat() * .5f * u / .16f)
+                    u < .22f -> -.13f * (1f - (u - .16f) / .06f) + .06f * ((u - .16f) / .06f)
+                    u < .62f -> .06f * (1f - (u - .22f) / .4f)
+                    else -> -.11f * sin(PI.toFloat() * min(1f, (u - .62f) / .2f)) * (1f - settle * .5f)
+                }
+                oArmL = .9f * sin(PI.toFloat() * lift); oArmR = .9f * sin(PI.toFloat() * lift)
+                oEarL = .3f * bell; oEarR = .3f * bell
+                if (u >= .62f && !landed) { landed = true; landings++ }
             }
             Reaction.HUG -> {
                 val env = if (t < HUG_HOLD) t / HUG_HOLD else 1f - (t - HUG_HOLD) / (r.seconds - HUG_HOLD)

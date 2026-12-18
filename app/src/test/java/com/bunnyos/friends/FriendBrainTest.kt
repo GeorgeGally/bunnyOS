@@ -330,4 +330,23 @@ class FriendBrainTest {
         assertEquals(0f, b.eyeGazeX, 1e-6f)
         assertEquals(0f, b.eyeWide, 1e-6f)
     }
+
+    @Test fun liftLeapsLandsAndTicksOnce() {
+        val b = brain()
+        b.run(.5f)
+        b.lift(); assertEquals(Reaction.LEAP, b.reaction)
+        var peak = 0f
+        var t = 0f
+        val rig = Rig()
+        while (t < Reaction.LEAP.seconds + .1f) { b.update(1f / 60f); b.apply(rig); peak = maxOf(peak, b.hop); t += 1f / 60f }
+        assertTrue("hop $peak", peak > .2f && peak < .45f)
+        assertEquals(1, b.landings)
+        assertNull(b.reaction)
+    }
+
+    @Test fun liftYieldsToShakeAndChat() {
+        val b = brain()
+        b.shake(); b.lift(); assertEquals(Reaction.DIZZY, b.reaction)
+        val c = brain(); c.engaged = true; c.lift(); assertNull(c.reaction)
+    }
 }
