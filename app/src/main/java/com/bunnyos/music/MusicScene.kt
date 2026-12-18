@@ -681,9 +681,10 @@ class MusicScene {
                 MusicType.draw(canvas, "A grown-up can add some", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
             }
             SourceStatus.READY -> {
-                val youtube = mode == MusicMode.YOUTUBE
-                MusicType.draw(canvas, if (youtube) "Nothing playing" else mode.label, c, c + r * TITLE_Y, r * 0.15f, MusicType.Tone.INK, a, r * 1.3f)
-                pill(canvas, r, c, c + r * PILL_Y, if (youtube) "Open app" else "Play", a, discPress.x)
+                val words = if (mode == MusicMode.YOUTUBE) IdleWords.youtube(s.start) else IdleWords(mode.label, button = "Play")
+                MusicType.draw(canvas, words.title, c, c + r * (if (words.line.isEmpty()) TITLE_Y else 0.07f), r * 0.15f, MusicType.Tone.INK, a, r * 1.3f)
+                MusicType.draw(canvas, words.line, c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.5f)
+                if (words.button.isNotEmpty()) pill(canvas, r, c, c + r * PILL_Y, words.button, a, discPress.x)
             }
         }
         if (nextLabel.isNotEmpty()) MusicType.draw(canvas, nextLabel, c, c + r * SWITCH_Y, r * 0.085f, MusicType.Tone.SOFT, a * 0.9f, r * 0.8f)

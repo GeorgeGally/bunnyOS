@@ -23,6 +23,27 @@ enum class SetupStep {
             !sessionActive -> OPEN
             else -> READY
         }
+
+        /**
+         * What the page may say when it comes to the front, whatever it said before. An installed,
+         * allowed app with no live session is READY, never "get the app".
+         */
+        fun status(installed: Boolean, accessGranted: Boolean): SourceStatus = when {
+            !installed -> SourceStatus.NOT_INSTALLED
+            !accessGranted -> SourceStatus.NO_PERMISSION
+            else -> SourceStatus.READY
+        }
+    }
+}
+
+/** The words on the YouTube screen when it is set up but no song is live. No button while it is starting. */
+data class IdleWords(val title: String, val line: String = "", val button: String = "") {
+    companion object {
+        fun youtube(start: PlayStart): IdleWords = when (start) {
+            PlayStart.IDLE -> IdleWords("Nothing playing", button = "Play")
+            PlayStart.STARTING -> IdleWords("Starting")
+            PlayStart.REFUSED -> IdleWords("Can't play yet", "Needs sign-in and Music Premium", "Open app")
+        }
     }
 }
 

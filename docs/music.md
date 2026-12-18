@@ -26,14 +26,16 @@ Test on the emulator: `tools/voice/e2e-music.sh --serial emulator-5554` runs the
 
 ## Pair YouTube Music
 
-bunnyOS cannot log into YouTube. The YouTube Music app for Wear OS signs in with the watch's Google account; bunnyOS only controls that app's media session, the same way the system media controls do. Nothing is played by bunnyOS itself, and it cannot search, browse or start a song, only play, pause, skip and show what is playing.
+bunnyOS cannot log into YouTube. The YouTube Music app for Wear OS signs in with the watch's Google account; bunnyOS only controls that app's media session, the same way the system media controls do. Nothing is played by bunnyOS itself, and it cannot search or browse, only play, pause, skip and show what is playing.
+
+**The account needs YouTube Music Premium.** Without it the watch app shows "Get Music Premium to listen on your watch", never opens a live session, and nothing bunnyOS sends makes it play (seen on the Pixel Watch 2, app 9.50.41, 2026-12-18). Open YouTube Music on the watch once: if it shows that screen, or a sign-in screen, sort that out on the phone first.
 
 The YouTube screen walks the steps in order and shows only the first one missing, with one big button:
 
 1. Get the app: Install opens the YouTube Music listing in the watch's Play Store.
-2. Allow access: Allow opens Notification access (or, when the watch has no such screen, Settings) so bunnyOS can see the app's media session. bunnyOS ignores every notification. If the watch has no such screen, grant it from a computer:
+2. Needs access: bunnyOS needs Notification access to see the app's media session. bunnyOS ignores every notification. Wear OS has no screen for it, so there is no button; grant it from a computer:
    `adb -s <watch> shell cmd notification allow_listener com.bunnyos/com.bunnyos.music.MusicListenerService`
-3. Open app: Open app starts YouTube Music; sign in there, start a song, and bunnyOS shows it with play, pause, skip and the up-next list.
+3. Nothing playing: Play opens YouTube Music and presses Play there, which asks it to carry on with its last queue (Android does not let it start from the background). Go back to bunnyOS to see the song with play, pause, skip and the up-next list. If no song appears within eight seconds bunnyOS says "Can't play yet" with an Open app button.
 
 When the page comes back to the front the steps are checked again, so it moves on by itself after the store or Settings.
 

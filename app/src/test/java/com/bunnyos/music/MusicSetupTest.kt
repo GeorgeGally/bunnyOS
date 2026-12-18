@@ -27,6 +27,22 @@ class MusicSetupTest {
     }
 
     @Test
+    fun anInstalledAllowedAppIsReadyEvenWithNothingPlaying() {
+        assertEquals(SourceStatus.READY, SetupStep.status(installed = true, accessGranted = true))
+        assertEquals(SourceStatus.NO_PERMISSION, SetupStep.status(installed = true, accessGranted = false))
+        assertEquals(SourceStatus.NOT_INSTALLED, SetupStep.status(installed = false, accessGranted = true))
+    }
+
+    @Test
+    fun youtubeOffersPlayThenSaysWhatIsMissing() {
+        assertEquals(IdleWords("Nothing playing", button = "Play"), IdleWords.youtube(PlayStart.IDLE))
+        assertEquals("", IdleWords.youtube(PlayStart.STARTING).button)
+        val refused = IdleWords.youtube(PlayStart.REFUSED)
+        assertEquals("Needs sign-in and Music Premium", refused.line)
+        assertEquals("Open app", refused.button)
+    }
+
+    @Test
     fun startsInMySongsThenYouTubeThenDemo() {
         assertEquals(MusicMode.MINE, MusicMode.initial(null, hasSongs = true, youtubeInstalled = true))
         assertEquals(MusicMode.YOUTUBE, MusicMode.initial(null, hasSongs = false, youtubeInstalled = true))

@@ -26,6 +26,15 @@ enum class SourceStatus {
     NO_FILES,
 }
 
+/** A tap on Play when YouTube Music has no live session to steer. */
+enum class PlayStart {
+    IDLE,
+    /** YouTube Music was asked to play and has a moment to answer. */
+    STARTING,
+    /** It never answered: nobody is signed in, the account has no Music Premium, or it has nothing to resume. */
+    REFUSED,
+}
+
 /** A snapshot of what the source is doing. Position is extrapolated by [positionNow]. */
 data class MusicState(
     val status: SourceStatus = SourceStatus.READY,
@@ -40,6 +49,8 @@ data class MusicState(
     val queueIndex: Int = -1,
     val canPrevious: Boolean = false,
     val canNext: Boolean = false,
+    /** How far a tap on Play has got while there is no [track]; only the YouTube Music remote uses it. */
+    val start: PlayStart = PlayStart.IDLE,
 ) {
     fun positionNow(now: Long = SystemClock.elapsedRealtime()): Long {
         val p = if (playing) positionMs + ((now - positionAt) * speed).toLong() else positionMs
