@@ -21,6 +21,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 XML = os.path.join(ROOT, "watchface/src/main/res/raw/watchface.xml")
 BEGIN, END = "<!-- choice:slot begin -->", "<!-- choice:slot end -->"
 FULL = 'x="0" y="0" width="450" height="450"'
+# The slot is clipped to a soft-edged circle, so it reaches past the screen: at 450 the face beneath showed as a thin ring.
+OVER = 8
+WIDE = 'x="0" y="0" width="%d" height="%d"' % (450 + 2 * OVER, 450 + 2 * OVER)
 PROVIDER = "com.bunnyos/com.bunnyos.faces.FaceChoiceService"
 
 
@@ -47,7 +50,8 @@ def condition(modes, parts):
     for mode in modes:
         lines += ['    <Compare expression="app_%s">' % mode,
                   # covers the picker's scene underneath
-                  '        <PartDraw %s><Rectangle %s><Fill color="#ff000000" /></Rectangle></PartDraw>' % (FULL, FULL)] + ["        " + l for l in parts[mode]] + ["    </Compare>"]
+                  '        <PartDraw %s><Rectangle %s><Fill color="#ff000000" /></Rectangle></PartDraw>' % (WIDE, WIDE),
+                  '        <Group name="app_scene" x="%d" y="%d" width="450" height="450">' % (OVER, OVER)] + ["            " + l for l in parts[mode]] + ["        </Group>", "    </Compare>"]
     return lines + ["</Condition>"]
 
 
@@ -57,16 +61,17 @@ def slot(xml):
     for name, found in (("awake", awake), ("ambient", ambient)):
         if list(found) != modes:
             sys.exit("the %s scenes %s do not match the modes %s" % (name, list(found), modes))
-    out = ['<ComplicationSlot slotId="2" supportedTypes="RANGED_VALUE EMPTY" isCustomizable="FALSE" %s>' % FULL,
-           '    <BoundingBox %s />' % FULL,
+    out = ['<ComplicationSlot slotId="2" supportedTypes="RANGED_VALUE EMPTY" isCustomizable="FALSE" x="%d" y="%d" width="%d" height="%d">'
+           % (-OVER, -OVER, 450 + 2 * OVER, 450 + 2 * OVER),
+           '    <BoundingBox %s />' % WIDE,
            '    <DefaultProviderPolicy primaryProvider="%s"' % PROVIDER,
            '        primaryProviderType="RANGED_VALUE" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY" />',
            '    <Complication type="RANGED_VALUE">',
-           '        <Group name="app_awake" %s>' % FULL,
+           '        <Group name="app_awake" %s>' % WIDE,
            '            <Variant mode="AMBIENT" target="alpha" value="0" />']
     out += ["            " + l for l in condition(modes, awake)]
     out += ['        </Group>',
-            '        <Group name="app_ambient" %s alpha="0">' % FULL,
+            '        <Group name="app_ambient" %s alpha="0">' % WIDE,
             '            <Variant mode="AMBIENT" target="alpha" value="255" />']
     out += ["            " + l for l in condition(modes, ambient)]
     return out + ['        </Group>', '    </Complication>', '</ComplicationSlot>']
