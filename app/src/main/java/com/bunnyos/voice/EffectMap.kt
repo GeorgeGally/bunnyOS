@@ -22,7 +22,7 @@ internal object EffectMap {
         is LocalEffect.OpenPage -> page(effect.pageId)
         is LocalEffect.OpenGame -> Destination("games", game = effect.game)
         is LocalEffect.SetTimer -> Destination("clock", clockFace = ClockScene.TIMER)
-        is LocalEffect.SetAlarm -> Destination("clock", clockFace = ClockScene.ALARMS)
+        is LocalEffect.SetAlarm, is LocalEffect.CancelAlarm -> Destination("clock", clockFace = ClockScene.ALARMS)
         LocalEffect.CancelTimer -> Destination("clock", clockFace = ClockScene.TIMER)
         is LocalEffect.PlaySong -> Destination("music")
         is LocalEffect.Music -> when (effect.command) {

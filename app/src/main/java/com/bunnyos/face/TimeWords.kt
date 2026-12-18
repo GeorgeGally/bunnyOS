@@ -27,6 +27,13 @@ object TimeWords {
         return "${number(h)} $m"
     }
 
+    /** "8 PM", "7:30 AM". */
+    fun short(hour24: Int, minute: Int): String {
+        val h = if (hour24 % 12 == 0) 12 else hour24 % 12
+        val m = if (minute == 0) "" else ":" + minute.toString().padStart(2, '0')
+        return "$h$m ${if (hour24 < 12) "AM" else "PM"}"
+    }
+
     /** The full announcement for a time whose seconds are a multiple of five. */
     fun announcement(hour24: Int, minute: Int, second: Int): String {
         val sec = if (second == 0) "precisely" else "and ${number(second)} seconds"

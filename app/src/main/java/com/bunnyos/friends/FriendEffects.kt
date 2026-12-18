@@ -2,11 +2,15 @@ package com.bunnyos.friends
 
 import android.content.Context
 import android.util.Log
-import com.bunnyos.alarms.Alarm
 import com.bunnyos.alarms.AlarmNav
+import com.bunnyos.alarms.AlarmStep
 import com.bunnyos.alarms.AlarmStore
+import com.bunnyos.alarms.AlarmWizard
+import com.bunnyos.alarms.toSwitchOff
+import com.bunnyos.alarms.toSwitchOn
 import com.bunnyos.face.Chrono
 import com.bunnyos.face.ClockWorld
+import com.bunnyos.face.TimeWords
 import com.bunnyos.game.GamesCurfew
 import com.bunnyos.game.GamesWorld
 import com.bunnyos.location.CompassWorld
@@ -30,6 +34,7 @@ internal class FriendEffects(private val app: Context) {
     suspend fun apply(effect: LocalEffect): String? = when (effect) {
         is LocalEffect.SetTimer -> startTimer(effect)
         is LocalEffect.SetAlarm -> addAlarm(effect)
+        is LocalEffect.CancelAlarm -> cancelAlarm(effect)
         is LocalEffect.Dress -> { dress(effect); null }
         LocalEffect.CancelTimer -> { Chrono.resetTimer(app); Chrono.dismiss(); null }
         is LocalEffect.PlaySong -> MusicWorld.play(effect.id)
@@ -56,7 +61,11 @@ internal class FriendEffects(private val app: Context) {
 
     fun arrive(effect: LocalEffect) {
         val to = EffectMap.destination(effect) ?: return
-        if (effect is LocalEffect.SetAlarm) AlarmNav.holdList = true
+        when (effect) {
+            is LocalEffect.SetAlarm -> AlarmNav.arrival = AlarmWizard(AlarmStep.SAVED, effect.toAlarm(UUID.randomUUID().toString()))
+            is LocalEffect.CancelAlarm -> AlarmNav.arrival = AlarmWizard.fresh().list()
+            else -> {}
+        }
         show(to)
     }
 
@@ -80,8 +89,22 @@ internal class FriendEffects(private val app: Context) {
     }
 
     private fun addAlarm(effect: LocalEffect.SetAlarm): String? =
-        runCatching { AlarmStore(app).save(Alarm(UUID.randomUUID().toString(), effect.hour, effect.minute)) }
-            .fold({ AlarmNav.external++; null }, { couldNotRing(it) })
+        runCatching {
+            val store = AlarmStore(app)
+            store.save(store.all().toSwitchOn(effect.toAlarm(UUID.randomUUID().toString()), System.currentTimeMillis()))
+        }.fold({ AlarmNav.external++; null }, { couldNotRing(it) })
+
+    private fun cancelAlarm(effect: LocalEffect.CancelAlarm): String? {
+        val store = AlarmStore(app)
+        val off = store.all().toSwitchOff(effect.times, System.currentTimeMillis())
+        val first = off.firstOrNull() ?: return if (effect.times.isEmpty()) "You have no alarm on." else "There is no alarm on at that time."
+        if (!effect.all && off.any { it.hour != first.hour || it.minute != first.minute }) {
+            return "Which one? Say, turn off the ${TimeWords.short(first.hour, first.minute)} alarm."
+        }
+        off.forEach { store.save(it.copy(enabled = false, snoozedUntil = 0)) }
+        AlarmNav.external++
+        return null
+    }
 
     private fun couldNotRing(e: Throwable): String {
         Log.w(TAG, "could not set alarm: ${e.message}")

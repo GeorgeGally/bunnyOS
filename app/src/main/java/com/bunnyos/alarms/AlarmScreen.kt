@@ -204,7 +204,7 @@ private val wizardSaver = listSaver<AlarmWizard, Any>({ it.pack() }, AlarmWizard
 
 @Composable
 internal fun AlarmScreen(
-    canNotify: Boolean, accessRevision: Int, showList: Boolean, onRequestNotifications: () -> Unit,
+    canNotify: Boolean, accessRevision: Int, arrival: AlarmWizard?, onRequestNotifications: () -> Unit,
     onRequestExact: () -> Unit, onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -238,9 +238,9 @@ internal fun AlarmScreen(
         if (alarm.enabled && !store.canSchedule()) { error = listOf("Please allow", "alarms"); onRequestExact(); return }
         commit(alarm)
     }
-    // leaving puts everything back to New alarm; an alarm the Friend just set shows the list instead
-    LaunchedEffect(active, showList) {
-        if (showList) { clearError(); go(wizard.list()) } else if (!active) { clearError(); go(AlarmWizard.fresh()) }
+    // leaving puts everything back to New alarm; an alarm the Friend just set or switched off is shown instead
+    LaunchedEffect(active, arrival) {
+        if (arrival != null) { clearError(); go(arrival) } else if (!active) { clearError(); go(AlarmWizard.fresh()) }
     }
     LaunchedEffect(canNotify, accessRevision) {
         pendingSave?.let { if (canNotify && store.canSchedule()) commit(it) }
@@ -310,7 +310,7 @@ internal fun AlarmScreen(
             }
         }
         AlarmStep.SAVED -> {
-            LaunchedEffect(Unit) { delay(2200); go(wizard.next()) }
+            LaunchedEffect(active) { if (active) { delay(2200); go(wizard.next()) } }
             val time = "%d:%02d".format(draft.hour, draft.minute)
             StepScreen(null, null, screen.clickable(remember { MutableInteractionSource() }, null) { go(wizard.next()) }) {
                 Column(Modifier.clearAndSetSemantics { contentDescription = "Alarm set for $time"; liveRegion = LiveRegionMode.Polite },

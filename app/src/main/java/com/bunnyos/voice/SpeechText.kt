@@ -130,7 +130,11 @@ internal object SpeechText {
             val noName = kept.filterNot { it in ADDRESS }
             kept = if (noName.isNotEmpty()) noName else kept
         } else kept = stripped
-        return kept.fold(ArrayList<String>()) { acc, w -> if (acc.lastOrNull() != w) acc.add(w); acc }
+        return kept.fold(ArrayList<String>()) { acc, w ->
+            // a stutter is said once, but "ten ten" is a time
+            if (acc.lastOrNull() != w || w.length == 2 && w.all { it.isDigit() }) acc.add(w)
+            acc
+        }
     }
 
     private fun removePhrases(words: List<String>): List<String> {

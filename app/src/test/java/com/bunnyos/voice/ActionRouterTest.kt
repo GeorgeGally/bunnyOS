@@ -95,7 +95,85 @@ class ActionRouterTest {
     @Test fun alarmTomorrowMorningWhenEarlierPassed() =
         assertEquals(LocalEffect.SetAlarm(7, 15), local("set an alarm for seven fifteen", router(now = at.withHour(23))).effect)
     @Test fun alarmInMinutesIsATimer() = assertEquals(LocalEffect.SetTimer(600), effect("set an alarm in ten minutes"))
-    @Test fun alarmNonsenseGoesToCloud() { cloud("set an alarm for banana"); cloud("set an alarm for 25 pm") }
+    @Test fun alarmWithoutAClearTimeAsksForOne() {
+        for (p in listOf("set an alarm", "set alarm", "wake me up", "set an alarm for banana", "set an alarm for 25 pm", "set alarm for")) {
+            val l = local(p)
+            assertEquals("'$p'", LocalEffect.OpenPage("alarms"), l.effect)
+            assertTrue("'$p' said ${l.reply}", l.reply.startsWith("What time?"))
+        }
+    }
+    @Test fun alarmTalkThatSetsNothingGoesToCloud() {
+        for (p in listOf("what time is my alarm", "why are alarms so loud", "do not wake me up at seven", "set an alarm for monday at seven")) cloud(p)
+    }
+
+    private fun alarms(hour: Int, minute: Int, vararg phrases: String) {
+        for (p in phrases) assertEquals("'$p'", LocalEffect.SetAlarm(hour, minute), effect(p))
+    }
+
+    /** It is five past ten in the morning. */
+    @Test fun alarmTimesSaidManyWays() {
+        alarms(20, 0, "set alarm for 8 p.m.", "Set alarm for 8 p.m", "set alarm for 8pm", "set alarm for 8 PM", "set an alarm for 8:00 p.m.",
+            "set alarm for eight p m", "set an alarm for eight o'clock tonight", "set alarm for 8 o clock tonight", "set the alarm to 8 pm",
+            "set alarm for 20:00", "hey bunny can you set an alarm for 8 pm please", "alarm 8 pm", "alarm at eight in the evening",
+            "I want an alarm at 8 pm", "set an alarm to go off at 8 pm", "add a new alarm for 8 pm", "wake me at 8 tonight",
+            "set an alarm for 8 at night", "set alarm for 8 pm tonight", "set an alarm for 8 pm for bedtime", "set alarm for eight")
+        alarms(19, 30, "wake me at 7:30", "wake me up at seven thirty", "set an alarm for 730", "set alarm for half past seven", "alarm for half seven")
+        alarms(6, 0, "alarm for 6 in the morning", "wake me at six a.m.", "wake me up at 6 tomorrow morning", "i need to wake up at 6 am",
+            "set an alarm for 6 am for school")
+        alarms(19, 15, "set an alarm for quarter past seven", "set an alarm for a quarter past seven", "set alarm for 15 minutes past 7",
+            "set alarm for quarter after seven")
+        alarms(19, 45, "set alarm for quarter to eight", "wake me at a quarter to 8 pm", "set alarm for quarter till eight")
+        alarms(19, 50, "set alarm for ten minutes to eight", "set alarm for ten to eight")
+        alarms(12, 45, "set alarm for quarter to one", "set alarm for quarter to 1 pm")
+        alarms(11, 45, "set alarm for quarter to twelve", "set alarm for quarter to 12 pm")
+        alarms(10, 10, "set alarm for ten ten", "set alarm for 10:10")
+        alarms(12, 0, "set alarm for noon", "set alarm for 12 noon", "set alarm for 12 pm", "set alarm for twelve")
+        alarms(0, 0, "set alarm for midnight", "set alarm for 12 am", "set alarm for 12 at night")
+        alarms(19, 5, "set alarm for seven oh five", "set alarm for 7:05 pm")
+        alarms(10, 5, "set alarm for 10:05 am")
+        alarms(22, 5, "set alarm for 10:05")
+    }
+    @Test fun tomorrowWithoutAmOrPmIsTheMorning() = alarms(7, 0, "wake me up tomorrow at seven", "set an alarm for 7 tomorrow")
+    @Test fun moreThanADayAwayIsRefusedRatherThanRungToday() {
+        val l = local("set an alarm for 8 pm tomorrow")
+        assertNull(l.effect)
+        assertTrue(l.reply.contains("more than a day"))
+    }
+    @Test fun tomorrowSaidAfterMidnightIsTheMorningToCome() =
+        assertEquals(LocalEffect.SetAlarm(7, 0), local("wake me up tomorrow at seven", router(now = at.withHour(0))).effect)
+    @Test fun repeatingAlarms() {
+        val all = java.time.DayOfWeek.entries.toSet()
+        val school = java.time.DayOfWeek.entries.take(5).toSet()
+        assertEquals(LocalEffect.SetAlarm(7, 0, all), effect("set an alarm for 7 am every day"))
+        assertEquals(LocalEffect.SetAlarm(7, 0, all), effect("wake me up at seven every morning"))
+        assertEquals(LocalEffect.SetAlarm(7, 0, school), effect("set an alarm for 7 am on school days"))
+        assertEquals("Alarm set for 7 AM, every day.", local("set an alarm for 7 am every day").reply)
+    }
+    @Test fun alarmReplyNamesTheTime() {
+        assertEquals("Alarm set for 8 PM.", local("set alarm for 8 p.m.").reply)
+        assertEquals("Alarm set for 7:30 PM.", local("wake me at 7:30").reply)
+        assertEquals("Alarm set for 12:05 AM.", local("set alarm for 12:05 am").reply)
+    }
+    @Test fun cancellingAlarms() {
+        for (p in listOf("cancel my alarm", "turn off my alarm", "stop the alarm", "delete the alarm", "switch off the alarm", "turn the alarm off"))
+            assertEquals("'$p'", LocalEffect.CancelAlarm(), effect(p))
+        for (p in listOf("cancel all my alarms", "turn off the alarms", "delete all alarms"))
+            assertEquals("'$p'", LocalEffect.CancelAlarm(all = true), effect(p))
+        for (p in listOf("turn off the 8 pm alarm", "cancel my 8 p.m. alarm", "turn off the alarm for eight tonight", "delete the alarm at 8 pm"))
+            assertEquals("'$p'", LocalEffect.CancelAlarm(setOf(20 * 60)), effect(p))
+        assertEquals(LocalEffect.CancelAlarm(setOf(8 * 60, 20 * 60)), effect("turn off the eight o'clock alarm"))
+        assertEquals("Okay, the 8 PM alarm is off!", local("turn off the 8 pm alarm").reply)
+    }
+    @Test fun aRequestWithoutItsTimeYetIsHalfSaid() {
+        for (p in listOf("set alarm", "set alarm for", "set alarm for 8", "set alarm for 8 p", "wake me up at", "set a timer for", "set a timer for five"))
+            assertTrue("'$p'", r.halfSaid(p))
+        for (p in listOf("set alarm for 8 p.m.", "set a timer for five minutes", "cancel my alarm", "stop the timer", "open the alarms", "my alarms", "tell me a joke", "wake up"))
+            assertFalse("'$p'", r.halfSaid(p))
+    }
+    @Test fun cancellingATimerByItsLength() {
+        for (p in listOf("cancel the five minute timer", "turn off the 5 minute timer")) assertEquals("'$p'", LocalEffect.CancelTimer, effect(p))
+        assertEquals(LocalEffect.SetTimer(300), effect("set a timer for 5 minutes"))
+    }
     @Test fun alarmWithoutTimeAsks() = assertEquals(LocalEffect.OpenPage("alarms"), effect("set an alarm"))
     @Test fun alarmsPageIsNotAnAlarm() = assertEquals(LocalEffect.OpenPage("alarms"), effect("open the alarms"))
 

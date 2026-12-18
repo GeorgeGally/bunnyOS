@@ -1,6 +1,7 @@
 package com.bunnyos.voice
 
 import com.bunnyos.alarms.Alarm
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 
@@ -15,8 +16,11 @@ sealed class LocalEffect {
     /** Count down [seconds] (1..86400), then ring. See [toAlarm]. */
     data class SetTimer(val seconds: Int) : LocalEffect()
 
-    /** Ring at the next [hour]:[minute] (24-hour clock). See [toAlarm]. */
-    data class SetAlarm(val hour: Int, val minute: Int) : LocalEffect()
+    /** Ring at the next [hour]:[minute] (24-hour clock), once or on every one of [days]. See [toAlarm]. */
+    data class SetAlarm(val hour: Int, val minute: Int, val days: Set<DayOfWeek> = emptySet()) : LocalEffect()
+
+    /** Turn off the alarm at one of [times] (minutes of the day), the only alarm when none is named, or [all] of them. */
+    data class CancelAlarm(val times: Set<Int> = emptySet(), val all: Boolean = false) : LocalEffect()
 
     /** Put [item] on the Friend, or take that slot's item off when [item] is "NONE". [item] is an enum name of Hat, Glasses or Accessory. */
     data class Dress(val slot: DressSlot, val item: String) : LocalEffect()
@@ -53,7 +57,7 @@ sealed class RouteResult {
 }
 
 /** An alarm for the app's existing [com.bunnyos.alarms.AlarmStore]; the caller gives it a unique [id]. */
-fun LocalEffect.SetAlarm.toAlarm(id: String) = Alarm(id, hour, minute)
+fun LocalEffect.SetAlarm.toAlarm(id: String) = Alarm(id, hour, minute, days = days)
 
 /**
  * A timer built from the app's existing alarm code: a one-shot alarm that is off for the day

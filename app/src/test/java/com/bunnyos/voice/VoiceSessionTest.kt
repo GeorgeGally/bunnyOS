@@ -450,4 +450,21 @@ class VoiceSessionTest {
         assertEquals(listOf<LocalEffect>(LocalEffect.PlaySong("a.mp3")), effects)
         assertEquals(listOf(SongRequests.HERE), speaker.said)
     }
+
+    /** The watch's speech engine is slower than the grace: "set alarm" was acted on before "for 8 p.m." arrived. */
+    @Test fun aHalfHeardAlarmWaitsForItsTime() {
+        val router = ActionRouter(now = { java.time.LocalDateTime.of(2031, 3, 4, 18, 20) })
+        route = router::route
+        val s = VoiceSession(
+            scope, face, mic, speaker, { route(it) }, { "sprout" }, { _, _, _ -> reply() }, { effects += it; null }, { arrived += it },
+            releaseGraceMs = 20, releaseMaxMs = 60_000, tailMs = 1, halfSaid = router::halfSaid,
+        )
+        s.press(); mic.partial("set alarm"); s.release()
+        Thread.sleep(150)
+        assertEquals(VoiceState.THINKING, s.state)
+        assertTrue(effects.isEmpty())
+        mic.final("set alarm for 8 p.m.")
+        assertEquals(listOf<LocalEffect>(LocalEffect.SetAlarm(20, 0)), effects)
+        assertEquals(listOf("Alarm set for 8 PM."), speaker.said)
+    }
 }

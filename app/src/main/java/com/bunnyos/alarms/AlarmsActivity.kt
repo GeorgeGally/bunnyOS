@@ -33,8 +33,8 @@ internal object AlarmNav {
     /** Bumped when something outside the screen (the Friend's voice) saved an alarm, so the list reads the store again. */
     var external by androidx.compose.runtime.mutableIntStateOf(0)
 
-    /** Set when the Friend just set an alarm: the page greets, then shows the list instead of New alarm. Cleared on leaving. */
-    var holdList by androidx.compose.runtime.mutableStateOf(false)
+    /** Where the Friend's voice wants the page to open instead of on New alarm: the alarm just set, or the list. Cleared on leaving. */
+    var arrival by androidx.compose.runtime.mutableStateOf<AlarmWizard?>(null)
 
     /** True when the alarms took this step (+1 down, -1 up) and the clock stack should stay put. */
     fun take(dir: Int): Boolean = if (!onList) true else scrollStep?.invoke(dir) ?: false
@@ -83,11 +83,12 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
         // the intro greets every arrival, then makes way for New alarm by itself (a tap hurries it); leaving the page brings it back
         var started by remember { mutableStateOf(false) }
         LaunchedEffect(active) {
-            if (!active) { started = false; AlarmNav.holdList = false }
-            else if (!started) { delay(SPLASH_MS); started = true }
+            if (active && !started) { delay(SPLASH_MS); started = true }
         }
+        // only a page that was open can be left: it is already drawn, not yet active, while it slides in
+        DisposableEffect(active) { onDispose { if (active) { started = false; AlarmNav.arrival = null } } }
         Box {
-        AlarmScreen(canNotify, accessRevision, showList = AlarmNav.holdList,
+        AlarmScreen(canNotify, accessRevision, arrival = AlarmNav.arrival,
             onRequestNotifications = {
                 if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     if (prefs.getBoolean("asked", false) && !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -100,7 +101,7 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
             },
             onRequestExact = { openAccess(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) },
             onClose = onClose)
-        if (!started) PageSplash("Alarms", onSkip = { started = true }) { AlarmClockHero(it, ringing = true) }
+        if (!started && AlarmNav.arrival == null) PageSplash("Alarms", onSkip = { started = true }) { AlarmClockHero(it, ringing = true) }
         }
         }
     }

@@ -57,6 +57,8 @@ internal class VoiceSession(
     private val onBusy: (Boolean) -> Unit = {},
     /** Finds the music the gateway understood the child to ask for, see [GatewayReply.play]. */
     private val song: suspend (String) -> RouteResult.Local = { RouteResult.Local(SongRequests.NOT_FOUND, null) },
+    /** True for partial words that clearly miss their end ("set alarm for"), so the recogniser gets longer to finish them. */
+    private val halfSaid: (String) -> Boolean = { false },
 ) {
     var state = VoiceState.IDLE
         private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onBusy(value != VoiceState.IDLE); onState(value) }
@@ -142,7 +144,7 @@ internal class VoiceSession(
      * The child lets go: think at once, keep hearing for [tailMs] so the last word is whole (longer, up to
      * [tailMaxMs], while a voice is still going or the microphone has only just opened), then wait for the words. However
      * short the hold was, what it caught is sent. On a watch the speech engine may still be loading, so its answer can take
-     * seconds: partial words are used after [releaseGraceMs], silence is only believed after [releaseMaxMs].
+     * seconds: partial words are used after [releaseGraceMs], silence and a sentence that is only [halfSaid] are believed after [releaseMaxMs].
      */
     fun release() {
         if (!holding) return
@@ -165,7 +167,7 @@ internal class VoiceSession(
             if (mine != run) return@launch
             recognizer.stop()
             delay(releaseGraceMs)
-            if (mine == run && latest.isBlank()) delay(releaseMaxMs - releaseGraceMs)
+            if (mine == run && (latest.isBlank() || halfSaid(latest))) delay(releaseMaxMs - releaseGraceMs)
             // the recognizer never answered: use what was caught, or give up
             if (mine == run) heard(mine, latest)
         }

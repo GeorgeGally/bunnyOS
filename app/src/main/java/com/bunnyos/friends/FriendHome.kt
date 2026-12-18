@@ -494,6 +494,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             speaker = speaker,
             route = { if (com.bunnyos.voice.SongRequests.mayName(it)) MusicWorld.songsRead(); router.route(it) },
             song = { MusicWorld.songsRead(); router.song(it) },
+            halfSaid = router::halfSaid,
             onEffect = effects::apply,
             onArrive = effects::arrive,
             releaseGraceMs = VoiceSession.RELEASE_GRACE_MS,

@@ -40,4 +40,24 @@ class AlarmTest {
     @Test fun autumnOverlapDoesNotRingTwice() {
         assertEquals("2026-11-02T06:30:00Z", next(Alarm("a", 1, 30), "2026-11-01T05:45:00Z", ZoneId.of("America/New_York")))
     }
+
+    @Test fun sayingAnAlarmTwiceKeepsOne() {
+        val off = Alarm("a", 20, 0, AlarmSound.ROBOT, enabled = false)
+        val again = listOf(off).toSwitchOn(Alarm("b", 20, 0), 1_000)
+        assertEquals(off.copy(enabled = true), again)
+        assertEquals("b", listOf(off).toSwitchOn(Alarm("b", 8, 0), 1_000).id)
+        // the same hour as a spoken long timer that is still counting is another alarm
+        assertEquals("b", listOf(off.copy(snoozedUntil = 2_000)).toSwitchOn(Alarm("b", 20, 0), 1_000).id)
+    }
+
+    @Test fun switchingOffFindsOnlyAlarmsStillToRing() {
+        val eight = Alarm("a", 20, 0)
+        val seven = Alarm("b", 7, 0)
+        val done = Alarm("c", 8, 0, enabled = false)
+        val snoozed = Alarm("d", 9, 0, enabled = false, snoozedUntil = 2_000)
+        val all = listOf(eight, seven, done, snoozed)
+        assertEquals(listOf(eight), all.toSwitchOff(setOf(8 * 60, 20 * 60), 1_000))
+        assertEquals(listOf(eight, seven, snoozed), all.toSwitchOff(emptySet(), 1_000))
+        assertEquals(emptyList<Alarm>(), all.toSwitchOff(setOf(8 * 60), 1_000))
+    }
 }

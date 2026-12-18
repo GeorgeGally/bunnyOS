@@ -58,3 +58,12 @@ data class Alarm(
         }
     }
 }
+
+/** What to save when [asked] is set by voice: the same alarm switched back on when it is already in the list, so saying it twice does not make two. */
+internal fun List<Alarm>.toSwitchOn(asked: Alarm, nowMs: Long): Alarm =
+    firstOrNull { it.hour == asked.hour && it.minute == asked.minute && it.days == asked.days && (it.enabled || it.snoozedUntil <= nowMs) }
+        ?.copy(enabled = true, snoozedUntil = 0) ?: asked
+
+/** The alarms still to ring at one of [times] (minutes of the day), or at any time when none is named. */
+internal fun List<Alarm>.toSwitchOff(times: Set<Int>, nowMs: Long): List<Alarm> =
+    filter { (it.enabled || it.snoozedUntil > nowMs) && (times.isEmpty() || it.hour * 60 + it.minute in times) }

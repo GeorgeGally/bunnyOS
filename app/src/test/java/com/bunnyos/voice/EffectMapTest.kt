@@ -37,6 +37,7 @@ class EffectMapTest {
     @Test fun timersAndAlarmsShowTheirFace() {
         assertEquals(Destination("clock", clockFace = ClockScene.TIMER), to(LocalEffect.SetTimer(300)))
         assertEquals(Destination("clock", clockFace = ClockScene.ALARMS), to(LocalEffect.SetAlarm(7, 0)))
+        assertEquals(Destination("clock", clockFace = ClockScene.ALARMS), to(LocalEffect.CancelAlarm()))
         assertEquals(Destination("clock", clockFace = ClockScene.TIMER), to(LocalEffect.CancelTimer))
     }
 

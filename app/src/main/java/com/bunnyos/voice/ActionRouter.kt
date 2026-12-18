@@ -1,6 +1,8 @@
 package com.bunnyos.voice
 
+import com.bunnyos.alarms.AlarmRepeat
 import com.bunnyos.music.Track
+import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
@@ -52,10 +54,27 @@ class ActionRouter(
         PhraseTable.target(tokens)?.let { return local(open(it.label), it.effect) }
         cancelTimer(tokens)?.let { return it }
         timer(tokens)?.let { return it }
+        cancelAlarm(tokens)?.let { return it }
         alarm(tokens)?.let { return it }
         wardrobe(tokens)?.let { return it }
         SongRequests.named(text, tokens, songs)?.let { return it }
         return RouteResult.Cloud
+    }
+
+    /**
+     * [partial] asks for an alarm or a timer but its time is missing or could still change: "set alarm", "set alarm for 8"
+     * before the "pm", "set a timer for five". Acting on it would open the page instead of setting anything, or ring at the wrong time.
+     */
+    fun halfSaid(partial: String): Boolean {
+        val tokens = SpeechText.clean(partial)
+        if (tokens.none { it == "alarm" || it == "alarms" || it == "timer" || it == "wake" }) return false
+        if (PhraseTable.intent(tokens) != null || PhraseTable.target(tokens) != null) return false
+        if (cancelTimer(tokens) != null || cancelAlarm(tokens) != null) return false
+        return when (((timer(tokens) ?: alarm(tokens)) as? RouteResult.Local)?.effect) {
+            is LocalEffect.SetTimer -> false
+            is LocalEffect.SetAlarm -> ClockWords.parse(tokens.filterNot { it in ALARM_FILLER })?.size != 1
+            else -> true
+        }
     }
 
     /** A friendly line for when nothing matched and the cloud cannot be reached. */
@@ -185,10 +204,10 @@ class ActionRouter(
         return if (counted) Duration.Seconds(total) else Duration.Missing
     }
 
-    /** "stop the timer", "cancel my timer": only when no length is named, so "timer for five minutes" still sets one. */
+    /** "stop the timer", "cancel the five minute timer"; a sentence that also sets one is not a cancel. */
     private fun cancelTimer(tokens: List<String>): RouteResult? {
         if ("timer" !in tokens && "timers" !in tokens) return null
-        if (tokens.none { it in CANCEL_WORDS } || tokens.any { it.toIntOrNull() != null }) return null
+        if (tokens.none { it in CANCEL_WORDS } || tokens.any { it.toIntOrNull() != null } && tokens.any { it in SET_WORDS || it == "start" }) return null
         return local("Okay, the timer is off!", LocalEffect.CancelTimer)
     }
 
@@ -219,74 +238,56 @@ class ActionRouter(
     // ---- alarms ---------------------------------------------------------------------------
 
     private fun alarm(tokens: List<String>): RouteResult? {
-        val wakeMeUp = "wake" in tokens && "up" in tokens
-        if ("alarm" !in tokens && !wakeMeUp) return null
-        if (tokens.any { it in UNIT_SECONDS }) {
-            // "set an alarm in ten minutes" is a timer.
-            return when (val d = parseDuration(tokens, TIMER_FILLER + ALARM_FILLER)) {
-                is Duration.Seconds -> if (d.value in 1..MAX_TIMER_SECONDS) {
-                    local("Okay! Timer for ${durationWords(d.value.toInt())}.", LocalEffect.SetTimer(d.value.toInt()))
-                } else local("That is too long for me to count! Try less than a day.")
-                else -> null
-            }
+        val named = "alarm" in tokens || "alarms" in tokens
+        val wakeMe = "wake" in tokens && ("up" in tokens || "me" in tokens)
+        if (!named && !wakeMe) return null
+        // "alarm for ten minutes past seven" is a time, "alarm in ten minutes" is a timer
+        val length = tokens.indices.any { tokens[it] in UNIT_SECONDS && tokens.getOrNull(it + 1) !in BESIDE_THE_HOUR }
+        if (length) {
+            val d = parseDuration(tokens, TIMER_FILLER + ALARM_FILLER)
+            if (d is Duration.Seconds) return if (d.value in 1..MAX_TIMER_SECONDS) {
+                local("Okay! Timer for ${durationWords(d.value.toInt())}.", LocalEffect.SetTimer(d.value.toInt()))
+            } else local("That is too long for me to count! Try less than a day.")
         }
         val rest = tokens.filterNot { it in ALARM_FILLER }
-        if (rest.isEmpty()) return local("What time? Say, set an alarm for seven thirty.", LocalEffect.OpenPage("alarms"))
-        val time = parseClock(rest) ?: return null
-        val (h, m) = time
-        return local(
-            "Okay! Alarm for ${com.bunnyos.face.TimeWords.time(h, m)} ${partOfDay(h)}.",
-            LocalEffect.SetAlarm(h, m),
-        )
+        if (rest.isEmpty()) return askTime()
+        // one day of the week is more than the watch understands by itself
+        if (rest.any { it in DAY_NAMES }) return null
+        val times = ClockWords.parse(rest) ?: return if (named && tokens.first() in SET_WORDS) askTime() else null
+        val days = repeatDays(tokens)
+        val at = ClockWords.next(times, minuteOfDay(), tomorrow = "tomorrow" in tokens && days.isEmpty())
+            ?: return local("That is more than a day away! Ask me again later.")
+        val repeat = AlarmRepeat.of(days)?.takeIf { days.isNotEmpty() }?.let { ", ${it.label.lowercase(Locale.ROOT)}" }.orEmpty()
+        return local("Alarm set for ${clock(at)}$repeat.", LocalEffect.SetAlarm(at / 60, at % 60, days))
     }
 
-    /** Hour and minute in 24-hour time, or null when [words] are not a clear time of day. */
-    private fun parseClock(words: List<String>): Pair<Int, Int>? {
-        var meridiem = 0
-        var special: Int? = null
-        val core = ArrayList<String>()
-        for (w in words) when (w) {
-            "am", "morning" -> meridiem = 1
-            "pm", "afternoon", "evening", "night", "tonight" -> meridiem = 2
-            "oclock" -> {}
-            "noon", "midday" -> special = 12
-            "midnight" -> special = 0
-            else -> core += w
-        }
-        if (special != null) return if (core.isEmpty()) special to 0 else null
-        val hour: Int
-        val minute: Int
-        when {
-            core.size == 1 -> { hour = core[0].toIntOrNull() ?: return null; minute = 0 }
-            core.size == 2 && core[0].toIntOrNull() != null && core[1].toIntOrNull() != null -> {
-                hour = core[0].toInt(); minute = core[1].toInt()
-            }
-            core.size == 3 && (core[1] == "past" || core[1] == "to") -> {
-                val n = when (core[0]) { "half" -> 30; "quarter" -> 15; else -> core[0].toIntOrNull() ?: return null }
-                val h = core[2].toIntOrNull() ?: return null
-                if (core[1] == "past") { hour = h; minute = n } else {
-                    if (h < 1) return null
-                    hour = h - 1; minute = 60 - n
-                }
-            }
-            else -> return null
-        }
-        if (hour !in 0..23 || minute !in 0..59) return null
-        return when (meridiem) {
-            1 -> if (hour in 1..12) hour % 12 to minute else if (hour == 0) 0 to minute else null
-            2 -> if (hour in 1..12) hour % 12 + 12 to minute else null
-            else -> if (hour == 0 || hour > 12) hour to minute else nextOccurrence(hour, minute)
-        }
+    private fun askTime() = local("What time? Say, set an alarm for seven thirty.", LocalEffect.OpenPage("alarms"))
+
+    private fun repeatDays(tokens: List<String>): Set<DayOfWeek> = when {
+        tokens.any { it == "weekday" || it == "weekdays" } || "school" in tokens && ("day" in tokens || "days" in tokens) -> AlarmRepeat.SCHOOL_DAYS.days
+        tokens.any { it == "weekend" || it == "weekends" } -> AlarmRepeat.WEEKENDS.days
+        tokens.any { it in EVERY_DAY } -> AlarmRepeat.EVERY_DAY.days
+        else -> emptySet()
     }
 
-    /** "Seven thirty" without am or pm: whichever comes next. */
-    private fun nextOccurrence(hour12: Int, minute: Int): Pair<Int, Int> {
-        val t = now()
-        val nowMinutes = t.hour * 60 + t.minute
-        val first = hour12 % 12 * 60 + minute
-        val chosen = listOf(first, first + 720).firstOrNull { it > nowMinutes } ?: first
-        return chosen / 60 to chosen % 60
+    /** "cancel my alarm", "turn off the eight pm alarm", "delete all my alarms". Which alarms that means is for the watch's own list to say. */
+    private fun cancelAlarm(tokens: List<String>): RouteResult? {
+        if ("alarm" !in tokens && "alarms" !in tokens || "set" in tokens) return null
+        val stops = tokens.indices.any { tokens[it] in CANCEL_WORDS && tokens[it] != "reset" && !(tokens[it] == "off" && tokens.getOrNull(it - 1) == "go") }
+        if (!stops) return null
+        val rest = tokens.filterNot { it in ALARM_FILLER || it in CANCEL_WORDS || it == "turn" || it == "switch" || it == "all" }
+        if (rest.isEmpty()) {
+            val all = "alarms" in tokens || "all" in tokens
+            return local(if (all) "Okay, your alarms are off!" else "Okay, your alarm is off!", LocalEffect.CancelAlarm(all = all))
+        }
+        val times = ClockWords.parse(rest) ?: return null
+        val which = times.singleOrNull()?.let { "the ${clock(it)} alarm" } ?: "that alarm"
+        return local("Okay, $which is off!", LocalEffect.CancelAlarm(times.toSet()))
     }
+
+    private fun clock(minuteOfDay: Int) = com.bunnyos.face.TimeWords.short(minuteOfDay / 60, minuteOfDay % 60)
+
+    private fun minuteOfDay() = now().let { it.hour * 60 + it.minute }
 
     // ---- wardrobe -------------------------------------------------------------------------
 
@@ -338,8 +339,13 @@ class ActionRouter(
             "me", "my", "countdown", "count", "down", "in", "on", "and", "go", "begin",
         )
         val ALARM_FILLER = setOf(
-            "set", "make", "create", "put", "wake", "up", "me", "alarm", "alarms", "clock", "a", "an", "the",
-            "for", "at", "on", "my", "in", "this", "of", "tomorrow", "today", "and",
+            "set", "make", "create", "put", "add", "new", "another", "wake", "up", "me", "alarm", "alarms", "clock", "a", "an", "the",
+            "for", "at", "on", "my", "in", "this", "of", "tomorrow", "today", "and", "i", "need", "want", "have", "go", "off", "ring",
+            "turn", "every", "each", "everyday", "daily", "day", "days", "weekday", "weekdays", "weekend", "weekends", "school", "bed", "bedtime",
         )
+        val SET_WORDS = setOf("set", "make", "create", "put", "add")
+        val BESIDE_THE_HOUR = setOf("past", "after", "to", "till", "til", "until", "before")
+        val EVERY_DAY = setOf("every", "each", "everyday", "daily")
+        val DAY_NAMES = DayOfWeek.entries.flatMap { d -> d.name.lowercase(Locale.ROOT).let { listOf(it, it + "s") } }.toSet()
     }
 }
