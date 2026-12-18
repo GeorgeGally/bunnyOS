@@ -161,7 +161,7 @@ test('a bedtime story is long, whole and starts at once; other answers stay shor
   assert.ok((await (await s.call({ ...ok, text: 'another one please', context })).json()).text.length > 2000);
   const short = await (await s.call({ ...ok, text: 'why is the sky blue', context })).json();
   assert.ok(short.text.length <= 240 && short.text.startsWith('Once'));
-  const gens = s.fake.seen.filter((x) => x.path === '/v1/responses').map((x) => x.body);
+  const gens = s.fake.seen.filter((x) => x.path === '/v1/responses' && !x.body.text).map((x) => x.body);
   assert.deepEqual(gens.map((b) => b.max_output_tokens > 1000), [true, true, false]);
   assert.match(gens[0].instructions, /450 to 600 words/);
   assert.doesNotMatch(gens[2].instructions, /450 to 600 words/);

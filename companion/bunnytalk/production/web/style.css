@@ -243,9 +243,9 @@ body.wide main{max-width:700px}
 #add-device h3{margin:0 0 4px 20px;font-size:22px;font-weight:800}
 
 /* the invitation sheet */
-#invite-sheet{position:fixed;inset:auto 0 0;width:100%;max-width:480px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px - env(safe-area-inset-top));margin:0 auto;padding:24px 20px calc(28px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:38px 38px 0 0;background:var(--panel);color:var(--ink)}
-#invite-sheet::backdrop{background:rgba(20,14,8,.55)}
-body:has(#invite-sheet[open]){overflow:hidden}
+dialog.sheet{position:fixed;inset:auto 0 0;width:100%;max-width:480px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px - env(safe-area-inset-top));margin:0 auto;padding:24px 20px calc(28px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:38px 38px 0 0;background:var(--panel);color:var(--ink)}
+dialog.sheet::backdrop{background:rgba(20,14,8,.55)}
+body:has(dialog.sheet[open]){overflow:hidden}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-left:4px}
 .sheet-head h2{outline:none}
 .code{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-evenly;row-gap:14px;margin-top:20px;padding:28px 8px;border-radius:28px;background:var(--bg);font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:clamp(22px,7.6vw,32px);line-height:1.1;font-weight:700;-webkit-user-select:all;user-select:all}
@@ -317,15 +317,36 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(120px 
 .names[hidden]{display:none}
 
 /* what Friend knows */
-#facts-panel{margin-top:36px}
-#facts-panel h3{margin:0 0 16px 20px;font-size:22px;font-weight:800}
-#facts{display:flex;flex-direction:column;gap:10px}
-#facts .empty-note{margin:12px 0}
+body.broad main{max-width:1000px}
+#facts-panel{padding-top:28px}
+#facts-title{margin-left:20px}
+#facts-learn{margin-top:36px}
+#facts-learn:disabled{opacity:1}
+#facts-learn:disabled .ic{color:var(--orange)}
+#facts-tools{margin-top:36px}
+.search{position:relative}
+.search .ico{position:absolute;left:20px;top:17px;color:var(--muted);pointer-events:none}
+.search input{width:100%;min-height:56px;padding:0 20px 0 54px;border:2px solid transparent;border-radius:28px;background:var(--panel);color:var(--ink);font:inherit;font-size:18px;outline:none;-webkit-appearance:none;appearance:none}
+.search input:focus{border-color:var(--orange)}
+.search input::placeholder{color:var(--muted);opacity:1}
+#facts-people{margin-top:24px}
+#facts-people button{padding:0 18px}
+#facts-people span,.fact-group h3 span{margin-left:4px;font-weight:600;opacity:.65;font-variant-numeric:tabular-nums}
+.fact-group{padding-top:36px;break-inside:avoid}
+.fact-group h3{margin:0 20px 14px;font-size:22px;font-weight:800}
+.fact-rows{display:flex;flex-direction:column;gap:10px}
 .fact{display:flex;align-items:center;gap:4px;padding:6px 8px 6px 20px;border-radius:26px;background:var(--panel)}
 .fact-text{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px 8px 8px 0;border:0;background:transparent;text-align:left;font-size:17px;font-weight:600;overflow-wrap:anywhere}
 .fact-text .ico{color:var(--muted)}
 .song-edit textarea{width:100%;padding:14px 16px;border:0;border-radius:18px;background:var(--bg);color:var(--ink);font:inherit;resize:none}
-#facts-forget{margin-top:36px}
+#facts-forget{margin-top:56px}
+.danger-fill{background:var(--danger);color:var(--on-flag);box-shadow:none}
+@media (min-width:900px){
+  #facts-panel{padding-top:48px}
+  #facts{columns:2;column-gap:28px}
+  #facts-learn,#facts-forget{width:auto;min-width:360px}
+  .search{max-width:466px}
+}
 
 /* music for the watch */
 #music-panel{padding-top:20px}
@@ -351,4 +372,4 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(120px 
 .music-list .empty-note{margin:16px 0}
 .music-send{margin-top:40px}
 .music-rights{margin-top:28px;text-align:center;font-size:14px;color:var(--muted)}
-@media (max-width:420px){.tab{width:min(72px,calc((100vw - 88px) / 5))}}
+@media (max-width:520px){nav{gap:4px;padding:6px}.tab{width:min(72px,calc((100vw - 56px) / 6))}.tab i{right:calc(50% - 16px)}}

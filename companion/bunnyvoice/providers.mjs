@@ -1,10 +1,11 @@
 // Provider adapters. Each exposes:
 //   generate({friend, text, context, story?, facts?, names?}) -> {text, mood, inputTokens, outputTokens}
-//   extractFacts({text, context}) -> proposed facts, checked by memory.mjs before any is kept
+//   extractFacts({text, context, known?}) or, for stored chats, ({turns: [{child, reply}], known?})
+//     -> proposed facts, checked by memory.mjs before any is kept
 //   moderate(text) -> {flagged: boolean}
 // Adapters throw on failure; the gateway turns that into a canned fallback.
 
-import { EXTRACT_FORMAT, EXTRACT_PROMPT, memoryPrompt, ruleFacts } from './memory.mjs';
+import { EXTRACT_FORMAT, EXTRACT_PROMPT, PAST_PROMPT, knownPrompt, memoryPrompt, ruleFacts } from './memory.mjs';
 
 export const MOODS = ['idle', 'happy', 'surprised', 'thinking'];
 
@@ -51,6 +52,9 @@ export const STORY_PROMPT = SYSTEM_PROMPT.replace(SHORT_RULE, STORY_RULE);
 // 600 words is about 800 tokens; the rest is room so the ending is never cut.
 export const STORY_MAX_TOKENS = 1400;
 const STORY_TIMEOUT_MS = 20000;
+// Facts from a batch of stored chats: nobody is waiting for these.
+const PAST_MAX_TOKENS = 3000;
+const PAST_TIMEOUT_MS = 40000;
 
 const MOCK_REPLIES = [
   ['happy', 'Hello, friend! I am so glad you are here.'],
@@ -79,8 +83,8 @@ export function mockProvider() {
       const [mood, reply] = MOCK_REPLIES[hash(`${friend}|${text}`) % MOCK_REPLIES.length];
       return { text: reply, mood, inputTokens: 0, outputTokens: 0 };
     },
-    async extractFacts({ text }) {
-      return ruleFacts(text);
+    async extractFacts({ text, turns }) {
+      return turns ? turns.flatMap((t) => ruleFacts(t.child)) : ruleFacts(text);
     },
     async moderate(text) {
       const t = text.toLowerCase();
@@ -170,16 +174,18 @@ export function openaiProvider({
         outputTokens: Number(body?.usage?.output_tokens) || 0,
       };
     },
-    async extractFacts({ text, context }) {
+    async extractFacts({ text, context, turns, known }) {
       const body = await post('/v1/responses', {
         model,
-        instructions: EXTRACT_PROMPT,
-        input: [...context.slice(-2).map((t) => ({ role: t.role, content: t.text })), { role: 'user', content: text }],
-        max_output_tokens: 300,
+        instructions: (turns ? PAST_PROMPT : EXTRACT_PROMPT) + knownPrompt(known),
+        input: turns
+          ? turns.flatMap((t) => [{ role: 'user', content: t.child }, { role: 'assistant', content: t.reply }])
+          : [...context.slice(-2).map((t) => ({ role: t.role, content: t.text })), { role: 'user', content: text }],
+        max_output_tokens: turns ? PAST_MAX_TOKENS : 600,
         temperature: 0,
         text: { format: EXTRACT_FORMAT },
         store: false,
-      });
+      }, turns ? PAST_TIMEOUT_MS : timeoutMs);
       return JSON.parse(extractText(body)).facts;
     },
     async moderate(text) {

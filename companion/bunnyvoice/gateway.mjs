@@ -1,7 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { MOODS } from './providers.mjs';
-import { MAX_FACTS, acceptFacts, cleanFact, mayHoldFact, ruleFacts } from './memory.mjs';
+import { MAX_FACTS, PAST_BATCH, acceptFacts, acceptPastFacts, cleanFact, describe, mayHoldFact, relevantFacts, ruleFacts, sameFact } from './memory.mjs';
 import { SPEAK_LIMITS } from './speech.mjs';
 
 export const LIMITS = Object.freeze({
@@ -321,13 +321,28 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
         return reply(200, { days });
       }
     }
-    const shown = (f) => ({ id: f.id, created: f.created, updated: f.updated, text: f.text });
+    const shown = (f) => ({ id: f.id, created: f.created, updated: f.updated, text: f.text, ...describe(f) });
     if (url === '/v1/parent/facts') {
-      if (m === 'GET') return reply(200, { facts: store.facts().map(shown), max: MAX_FACTS });
-      if (m === 'DELETE') return reply(200, { ok: true, forgotten: store.forgetAllFacts() });
+      if (m === 'GET') return reply(200, { facts: store.facts().map(shown), max: MAX_FACTS, learning: past });
+      if (m === 'DELETE') return reply(200, { ok: true, forgotten: forgetAll() });
+    }
+    if (url === '/v1/parent/facts/learn' && m === 'POST') {
+      let names;
+      try { names = childNames(JSON.parse((await readBody(req)) || '{}')?.names); } catch (e) { return e.code === 413 ? reply(413, { error: 'too_large' }) : reply(400, { error: 'bad_request' }); }
+      if (!past.running) {
+        deleted.length = 0;
+        past = { running: true, done: 0, total: store.unlearnedCount(), found: 0, failed: false };
+        const job = learnPast(past, names).catch(() => { past.failed = true; }).finally(() => { past.running = false; learning.delete(job); });
+        learning.add(job);
+      }
+      return reply(200, { learning: past });
     }
     const one = /^\/v1\/parent\/facts\/([0-9a-f-]{36})$/.exec(url);
-    if (one && m === 'DELETE') return store.forgetFact(one[1]) ? reply(200, { ok: true }) : reply(404, { error: 'not_found' });
+    if (one && m === 'DELETE') {
+      const gone = store.forgetFact(one[1]);
+      if (gone) deleted.push(gone);
+      return gone ? reply(200, { ok: true }) : reply(404, { error: 'not_found' });
+    }
     if (one && m === 'PUT') {
       let text;
       try { text = JSON.parse(await readBody(req))?.text; } catch (e) { if (e.code === 413) return reply(413, { error: 'too_large' }); }
@@ -343,18 +358,79 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
   // One child's watch. The first token in the file keeps its facts when it is replaced by a new one on the same line.
   const owners = tokens.map((t, i) => (i === 0 ? 'child' : sha(t).toString('hex').slice(0, 16)));
 
-  function known(idx) {
-    try { return store.facts(owners[idx]).map((f) => f.text); } catch { return []; }
+  function known(idx, input) {
+    try { return relevantFacts(store.facts(owners[idx]), input).map((f) => f.text); } catch { return []; }
+  }
+
+  /** The facts that pass moderation. When it can not be asked, this throws and nothing is kept. */
+  async function moderated(facts) {
+    if (!facts.length || !(await provider.moderate(facts.map((f) => f.text).join('\n'))).flagged) return facts;
+    const out = [];
+    for (const f of facts) if (!(await provider.moderate(f.text)).flagged) out.push(f);
+    return out;
   }
 
   /** Works out, after the child has the answer, whether something was said that Friend should know next time. */
-  async function learn(idx, input, r) {
-    if (r.fallback || r.moderated || r.category || classifyChild(input.text) || !mayHoldFact(input)) return;
+  async function learn(idx, input, r, facts) {
+    if (r.fallback || r.moderated || r.category || classifyChild(input.text)) return;
+    if (!mayHoldFact(input)) return store.setLearned([r.turn]);
     const before = store.forgets();
-    let proposed;
-    try { proposed = await provider.extractFacts(input); } catch { proposed = ruleFacts(input.text); }
-    if (store.forgets() !== before) return; // a parent deleted something meanwhile
-    for (const fact of acceptFacts(proposed, input)) store.keepFact(owners[idx], fact, MAX_FACTS);
+    let proposed, failed = false;
+    try { proposed = await provider.extractFacts({ ...input, known: facts }); } catch { failed = true; proposed = ruleFacts(input.text); }
+    const kept = await moderated(acceptFacts(proposed, input));
+    if (store.forgets() !== before) return store.setLearned([r.turn]); // a parent deleted something meanwhile
+    for (const fact of kept) store.keepFact(owners[idx], fact, MAX_FACTS);
+    if (!failed) store.setLearned([r.turn]); // after a failure, "Learn from past chats" can still read it properly
+  }
+
+  // "Learn from past chats", started by a parent: reads the stored turns nothing was learned from yet, oldest first.
+  // Only counts are kept here. A batch that fails stays unlearned, so the button can be pressed again.
+  let past = { running: false, done: 0, total: 0, found: 0, failed: false };
+  let stopped = null; // the run a parent ended by forgetting everything
+  const deleted = []; // what a parent took out during this run, so a later batch can not bring it back
+
+  function forgetAll() {
+    stopped = past;
+    return store.forgetAllFacts();
+  }
+
+  async function learnPast(job, names) {
+    let after = 0, misses = 0;
+    while (job.done < job.total) {
+      const turns = store.unlearned(after, Math.min(PAST_BATCH, job.total - job.done));
+      if (!turns.length) break;
+      after = turns.at(-1).row;
+      try {
+        let found = 0;
+        // Turns stored before owners were kept belong to the first child.
+        for (const owner of new Set(turns.map((t) => t.owner ?? owners[0]))) {
+          const said = await suitable(turns.filter((t) => (t.owner ?? owners[0]) === owner));
+          if (!said.length) continue;
+          const proposed = await provider.extractFacts({ turns: said, known: store.facts(owner).map((f) => f.text) });
+          const facts = await moderated(acceptPastFacts(proposed, { turns: said, names }));
+          if (stopped === job) return;
+          const gone = deleted.filter((f) => f.owner === owner);
+          for (const f of facts) if (!sameFact(gone, f) && store.keepFact(owner, f, MAX_FACTS, said.at(-1).created)) found++;
+        }
+        if (stopped === job) return;
+        store.setLearned(turns.map((t) => t.id));
+        job.found += found;
+        misses = 0;
+      } catch {
+        job.failed = true;
+        if (++misses === 2) return; // the provider is down
+      }
+      job.done += turns.length;
+    }
+  }
+
+  /** The stored turns that may be learned from: what a live turn would have to pass, asked again because some were stored when moderation was down. */
+  async function suitable(turns) {
+    const ok = turns.filter((t) => !t.flagged && !t.replaced && !t.category && !classifyChild(t.child) && mayHoldFact({ text: t.child }));
+    if (!ok.length || !(await provider.moderate(ok.map((t) => t.child).join('\n'))).flagged) return ok;
+    const out = [];
+    for (const t of ok) if (!(await provider.moderate(t.child)).flagged) out.push(t);
+    return out;
   }
   const learning = new Set();
 
@@ -368,15 +444,16 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
     const key = `${idx}|${id}`;
     if (id && answers.has(key)) return answers.get(key).answer;
     const answer = (async () => {
-      let r = await talk(input, known(idx));
+      const facts = known(idx, input);
+      let r = await talk(input, facts);
       try {
-        store.add({ friend: input.friend, child: input.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
+        r.turn = store.add({ owner: owners[idx], friend: input.friend, child: input.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
       } catch {
         // No copy for the parent means no reply: fail closed to the canned fallback.
         r = { ...r, text: FALLBACK_REPLY, mood: 'idle', fallback: true, moderated: false };
       }
       if (r.fallback) answers.delete(key); // asking again is worth a real try
-      const job = learn(idx, input, r).catch(() => {}).finally(() => learning.delete(job));
+      const job = learn(idx, input, r, facts).catch(() => {}).finally(() => learning.delete(job));
       learning.add(job);
       return r;
     })();

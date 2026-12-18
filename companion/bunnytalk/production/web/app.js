@@ -89,9 +89,9 @@ function liveWake(){
   }
   if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
 }
-function signedOut(){closeInvite();forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();$('music-panel').hidden=true;musicPanel?.hide();friendFacts?.clear();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
+function signedOut(){closeInvite();forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();$('music-panel').hidden=true;musicPanel?.hide();$('facts-panel').hidden=true;friendFacts?.clear();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.body.classList.remove('wide','broad');document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
-function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('tab-find').setAttribute('aria-current',view==='find'?'page':'false');$('tab-music').setAttribute('aria-current',view==='music'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
+function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('tab-find').setAttribute('aria-current',view==='find'?'page':'false');$('tab-music').setAttribute('aria-current',view==='music'?'page':'false');$('tab-facts').setAttribute('aria-current',view==='facts'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
   let info;
   try{info=await(await api('me')).json();}
@@ -387,13 +387,14 @@ function showView(next,fromPop=false){
   if(!me||next===view)return;
   closeInvite();
   scrollAt[view]=window.scrollY;view=next;
-  $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';$('music-panel').hidden=next!=='music';document.body.classList.toggle('wide',next==='chats');renderTabs();
+  $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';$('music-panel').hidden=next!=='music';$('facts-panel').hidden=next!=='facts';document.body.classList.toggle('wide',next==='chats');document.body.classList.toggle('broad',next==='facts');renderTabs();
   if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
-  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();void friendFacts.show();}
+  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();}
   if(next==='chats'){void showChats();}
   chatsPoll();
   if(next==='find')findPanel.show();else findPanel.hide();
   if(next==='music')musicPanel.show();else musicPanel.hide();
+  if(next==='facts')void friendFacts.show();else friendFacts.hide();
   window.scrollTo(0,scrollAt[next]||0);
   if(next==='home')void sync();
 }
@@ -402,8 +403,9 @@ $('settings').onclick=()=>{if(view!=='settings')showView('settings');};
 $('tab-chats').onclick=()=>{if(view!=='chats')showView('chats');};
 $('tab-find').onclick=()=>{if(view!=='find')showView('find');};
 $('tab-music').onclick=()=>{if(view!=='music')showView('music');};
+$('tab-facts').onclick=()=>{if(view!=='facts')showView('facts');};
 $('tab-talk').onclick=()=>{if(view!=='home')closeOverlay();else window.scrollTo({top:0,behavior:reduced.matches?'auto':'smooth'});};
-window.addEventListener('popstate',()=>showView(['settings','chats','find','music'].includes(history.state?.view)?history.state.view:'home',true));
+window.addEventListener('popstate',()=>showView(['settings','chats','find','music','facts'].includes(history.state?.view)?history.state.view:'home',true));
 let chatsFlagged=false,chatDay=null;
 const chatClock=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 const dayKey=t=>{const d=new Date(t);return d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate();};
@@ -567,7 +569,7 @@ async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=tr
 const POLL_MS=30000;
 function startPolling(){stopPolling();if(document.hidden)return;pollTimer=setInterval(()=>{if(!document.hidden&&me&&!recording)void sync();},POLL_MS);}
 function stopPolling(){clearInterval(pollTimer);pollTimer=null;}
-const back=()=>{if(!document.hidden){if(me)startPolling();if(view==='chats'&&me){void showChats(true);chatsPoll();}void resumeSession();}};
+const back=()=>{if(!document.hidden){if(me)startPolling();if(view==='chats'&&me){void showChats(true);chatsPoll();}if(view==='facts'&&me)void friendFacts.show();void resumeSession();}};
 window.addEventListener('online',back);window.addEventListener('offline',()=>setOffline(true));window.addEventListener('focus',back);window.addEventListener('pageshow',back);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stopPolling();chatsPoll();endHold(false);stopRecord(true);stopPlayer();finalizeSent();}else back();});
 function openNote(id){if(/^[a-f0-9-]{36}$/.test(id||'')){pendingTarget=id;if(me){showView('home');void sync();}}}

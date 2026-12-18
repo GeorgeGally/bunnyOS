@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asksForPersonalDetails, createGateway, dropOpener, FALLBACK_REPLY, PRIVATE_REPLY } from './gateway.mjs';
-import { MAX_FACTS, acceptFacts, cleanFact, mayHoldFact, memoryPrompt, ruleFacts } from './memory.mjs';
+import { CATEGORIES, MAX_FACTS, MAX_PROMPT_FACTS, acceptFacts, acceptPastFacts, cleanFact, describe, mayHoldFact, memoryPrompt, relevantFacts, ruleFacts } from './memory.mjs';
 import { SYSTEM_PROMPT, childPrompt, mockProvider, openaiProvider } from './providers.mjs';
 import { createStore } from './store.mjs';
 
@@ -84,7 +85,8 @@ test('the openai request carries known facts in the instructions, and extraction
   const r = await s.say("what is my grandma's favourite food", { context: [{ role: 'user', text: 'hello' }] });
   assert.equal(r.text, 'Turnips!');
   const extracts = seen.filter((x) => x.b.text?.format), talks = seen.filter((x) => x.b.instructions && !x.b.text);
-  assert.equal(extracts.length, 1, 'no model call for a question');
+  assert.equal(extracts.length, 2);
+  assert.match(extracts[1].b.instructions, /Already known[^]*- Grandma's favourite food is turnips$/, 'the model is told what is known');
   assert.equal(extracts[0].b.store, false);
   assert.equal(extracts[0].b.text.format.strict, true);
   assert.ok(!talks[0].b.instructions.includes('turnips'));
@@ -185,9 +187,9 @@ test('the prompt treats broad places and tastes as ordinary talk', () => {
   assert.match(SYSTEM_PROMPT, /street address, the name of their school, phone number, password or full name, do not repeat it/);
 });
 
-test('questions and commands cost no model call', () => {
-  for (const t of ["what's my grandma's favourite food", 'do i like snails?', 'tell me a story about my cat', 'why is the sky blue', 'play my song', 'snails are slow']) assert.equal(mayHoldFact({ text: t }), false, t);
-  for (const t of [GRAN, 'i love snails', 'do you know my cat is called button', 'guess what, we have a dog']) assert.equal(mayHoldFact({ text: t }), true, t);
+test('questions and commands with nobody in them cost no model call', () => {
+  for (const t of ['why is the sky blue', 'play a song', 'tell me a story', 'what is two and two?', '5']) assert.equal(mayHoldFact({ text: t }), false, t);
+  for (const t of [GRAN, 'i love snails', 'can my dog Button have a biscuit', 'Zed was at the beach', 'do you know my cat is called button', 'guess what, we have a dog']) assert.equal(mayHoldFact({ text: t }), true, t);
   assert.equal(mayHoldFact({ text: 'teal', context: [{ role: 'assistant', text: 'What colour do you love?' }] }), true);
 });
 
@@ -220,13 +222,13 @@ test('nothing is learned from an unsafe, moderated or failed turn', async () => 
 test('at most MAX_FACTS are kept; the one not told for longest goes first', () => {
   let t = 1000;
   const store = createStore({ key: randomBytes(32), now: () => ++t });
-  for (let i = 0; i < MAX_FACTS; i++) store.keepFact('child', { key: `k${i}`, text: `Fact ${i}` }, MAX_FACTS);
-  store.keepFact('child', { key: 'k0', text: 'Fact 0' }, MAX_FACTS);
+  for (let i = 0; i < MAX_FACTS; i++) store.keepFact('child', { key: `k${i}`, text: `Fact n${i}x` }, MAX_FACTS);
+  store.keepFact('child', { key: 'k0', text: 'Fact n0x' }, MAX_FACTS);
   store.keepFact('child', { key: 'new', text: 'New fact' }, MAX_FACTS);
   store.keepFact('other', { key: 'k', text: 'Another child' }, MAX_FACTS);
   const left = store.facts('child').map((f) => f.text);
   assert.equal(left.length, MAX_FACTS);
-  assert.ok(left.includes('Fact 0') && left.includes('New fact') && !left.includes('Fact 1'));
+  assert.ok(left.includes('Fact n0x') && left.includes('New fact') && !left.includes('Fact n1x'));
   assert.equal(store.facts().length, MAX_FACTS + 1);
   store.close();
 });
@@ -255,7 +257,7 @@ test('parent endpoints: list, edit, delete one, forget everything; the child tok
   }
   const list = await (await s.parent('')).json();
   assert.equal(list.max, MAX_FACTS);
-  assert.deepEqual(Object.keys(list.facts[0]).sort(), ['created', 'id', 'text', 'updated']);
+  assert.deepEqual(Object.keys(list.facts[0]).sort(), ['about', 'category', 'created', 'id', 'text', 'updated']);
   const gran = list.facts.find((f) => /Grandma/.test(f.text)), snails = list.facts.find((f) => /snails/.test(f.text));
 
   const edited = await s.parent(`/${gran.id}`, 'PUT', { text: ' grandma loves  parsnips. ' });
@@ -326,6 +328,7 @@ test("what's my name: the name the parent set reaches the model and its answer r
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
     if (url.endsWith('/moderations')) return new Response(JSON.stringify({ results: [{ flagged: false }] }));
+    if (body.text?.format) return new Response(JSON.stringify({ output_text: '{"facts":[]}' }));
     sent.push(body);
     const name = /The child you are talking to is called ([^.]+)\./.exec(body.instructions)?.[1];
     return new Response(JSON.stringify({ output_text: name ? `[happy] I know your name! You are ${name}!` : '[thinking] I do not know that yet.' }));
@@ -372,4 +375,225 @@ test('a fact put under the name of the child is kept without it', () => {
   assert.equal(take({ kind: 'favourite', topic: 'food', value: 'turnips', text: 'Zubi\u2019s favourite food is turnips' }, 'my favourite food is turnips')[0].text, 'Favourite food is turnips');
   assert.equal(take({ kind: 'birthday', value: 'May', text: 'Birthday is in May' }, 'my birthday is in May')[0].text, 'Birthday is in May');
   assert.deepEqual(acceptFacts([null, { kind: 'likes' }], { text: 'hi', names: ['Zubi'] }), []);
+});
+
+// ---- Richer facts, merging, and learning from past chats -------------------
+const DOG = { kind: 'pet', category: 'pets', about: 'me', topic: 'dog', value: 'Button', text: 'Has a dog called Button' };
+const turn = (child, over = {}) => ({ friend: 'sprout', child, reply: 'Lovely!', mood: 'happy', ...over });
+
+test('one message can tell several facts, in the model\'s words, each with what and whom it is about', () => {
+  const text = 'me and papa went swimming and papa loves noodles and i am scared of thunder';
+  const got = acceptFacts([
+    propose({ category: 'hobbies', value: 'swimming', text: 'Enjoys swimming with papa' }),
+    { kind: 'likes', category: 'food', about: 'papa', topic: 'food', value: 'noodles', text: 'Loves noodles' },
+    { kind: 'feeling', category: 'feelings', about: 'me', topic: 'thunder', value: 'thunder', text: 'Is scared of thunder' },
+    { kind: 'likes', category: 'food', about: 'papa', topic: 'food', value: 'pancakes', text: 'Papa loves pancakes' },
+  ], { text });
+  assert.deepEqual(got.map(({ text: t, category, about }) => [t, category, about]), [
+    ['Enjoys swimming with papa', 'hobbies', 'child'], ['Papa loves noodles', 'food', 'dad'], ['Is scared of thunder', 'feelings', 'child'],
+  ]);
+  const family = { kind: 'family', category: 'family', about: 'me', topic: 'sister', value: 'Zed', text: 'Has a sister called Zed' };
+  assert.equal(acceptFacts([family], { text: 'my sister is called Zed' }).length, 1);
+  assert.deepEqual(acceptFacts([{ ...family, about: 'Zed Quillon' }, { ...family, text: 'Is called Zed' }, { ...family, text: 7 }, { ...family, text: ' ' }], { text: 'my sister is called Zed' }), []);
+});
+
+test('yes or no to a question of the Friend tells a fact', () => {
+  const context = [{ role: 'assistant', text: 'Do you like snails?' }], no = propose({ kind: 'dislikes', value: 'snails', text: 'Does not like snails' });
+  assert.equal(acceptFacts([no], { text: 'no', context }).length, 1);
+  assert.equal(acceptFacts([no], { text: 'purple', context }).length, 0);
+});
+
+test('visits are kept as broadly as homes; routines, meetings and where somebody will be are not', () => {
+  for (const good of ['Went to New Zealand', 'Wants to go to New Zealand', 'Went on holiday to Bali', 'Is scared of thunder']) assert.equal(cleanFact(good), good);
+  for (const bad of ['Went to Plum Court', 'Is going to New Zealand', 'Swims every Monday', 'Has ballet on Tuesday', 'Eats at seven', "Wakes at 6 o'clock", 'Is meeting Zed', 'Wants to meet Zed', 'Grandma picks me up']) assert.equal(cleanFact(bad), null, bad);
+});
+
+test('the same thing told again is merged; different things stay apart', () => {
+  let t = 1000;
+  const store = createStore({ key: randomBytes(32), now: () => ++t });
+  const tell = (f, text) => { for (const a of acceptFacts([f], { text })) store.keepFact('child', a, MAX_FACTS); return store.facts('child').map((x) => x.text).sort(); };
+  tell({ ...DOG, value: 'dog', text: 'Has a dog' }, 'i have a dog');
+  assert.deepEqual(tell(DOG, 'my dog is called Button'), ['Has a dog called Button'], 'the fuller telling wins');
+  assert.deepEqual(tell({ ...DOG, value: 'dog', text: 'Has a dog' }, 'i have a dog'), ['Has a dog called Button'], 'and is not lost again');
+  assert.equal(tell({ ...DOG, value: 'Zip', text: 'Has a dog called Zip' }, 'my other dog is Zip').length, 2);
+  assert.equal(tell(propose({ category: 'pets', value: 'dogs', text: 'Loves dogs' }), 'i love dogs').length, 3);
+  const trip = (value) => ({ kind: 'place', category: 'places', about: 'me', topic: 'holiday', value, text: `Went to ${value}` });
+  tell(trip('Japan'), 'we went to Japan');
+  assert.equal(tell(trip('Norway'), 'we went to Norway').length, 5, 'one trip does not replace another');
+  assert.equal(tell(propose({ kind: 'dislikes', category: 'pets', value: 'dogs', text: 'Does not like dogs' }), 'i do not like dogs').length, 5);
+  store.close();
+});
+
+test('a prompt gets at most 40 facts: what was asked about, then the newest of every category', () => {
+  const facts = Array.from({ length: 150 }, (_, i) => ({ key: `child|taste|food${i}`, text: `Loves dish${i}x`, category: 'food', about: 'child' }));
+  facts.push({ key: 'child|pet|dog|button', text: 'Has a dog called Button', category: 'pets', about: 'child' }, { key: 'dad|taste|x', text: 'Papa loves noodles', category: 'food', about: 'dad' });
+  const plain = relevantFacts(facts, { text: 'hello there' });
+  assert.equal(plain.length, MAX_PROMPT_FACTS);
+  assert.ok(plain.includes(facts[0]) && plain.includes(facts[150]) && !plain.includes(facts[151]));
+  assert.ok(relevantFacts(facts, { text: 'what does my daddy love' }).includes(facts[151]));
+  assert.equal(relevantFacts(facts.slice(0, 5), { text: 'x' }).length, 5);
+});
+
+test('facts kept before they had a category still get one', () => {
+  for (const [key, text, category, about] of [
+    ['grandma|favourite|food', "Grandma's favourite food is turnips", 'food', 'grandma'], ['child|pet|cat|button', 'Has a cat called Button', 'pets', 'child'],
+    ['child|birthday', 'Birthday is in May', 'birthdays', 'child'], ['child|place', 'Lives in Bali', 'places', 'child'], ['child|taste|snail', 'Loves snails', 'other', 'child'],
+  ]) assert.deepEqual(describe({ key, text }), { category, about });
+  assert.ok(CATEGORIES.includes(describe({ key: '', text: 'x', category: 'nonsense' }).category));
+});
+
+test('an extracted fact that moderation flags is not kept; the others are', async () => {
+  const s = await setup({
+    extractFacts: async () => [propose({ value: 'snails', text: 'Loves snails' }), propose({ value: 'slugs', text: 'Loves slugs' })],
+    moderate: async (t) => ({ flagged: /Loves slugs/.test(t) }),
+  });
+  await s.say('i love snails and slugs');
+  assert.deepEqual(await s.texts(), ['Loves snails']);
+  s.close();
+});
+
+async function past(turns, over = {}) {
+  let t = 1000;
+  const store = createStore({ key: randomBytes(32), now: () => ++t });
+  for (const x of turns) store.add(x);
+  const s = await setup(over, { store });
+  const status = async () => (await (await s.parent('')).json()).learning;
+  return { ...s, status, learn: async (body) => { const r = await s.parent('/learn', 'POST', body); await s.server.learned(); return r; } };
+}
+
+test('learn from past chats: parent only, once per chat, unsuitable ones left out, newer facts stand', async () => {
+  const read = [];
+  const s = await past([
+    turn('my favourite food is turnips'), turn('i love guns', { flagged: true }), turn('i love slugs', { replaced: true }), turn('my uncle hurts me'), turn('i love kill'),
+    turn('my dog is called Button', { fallback: true }), turn('my favourite food is radishes'), turn('why is the sky blue'),
+  ], { extractFacts: async ({ turns, text }) => { if (turns) read.push(...turns.map((x) => x.child)); return turns ? turns.flatMap((x) => ruleFacts(x.child)) : ruleFacts(text); } });
+  assert.equal((await s.parent('/learn', 'POST', {}, TOKEN)).status, 401);
+  assert.equal((await s.parent('/learn')).status, 404);
+  const r = await s.learn();
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).learning.running, true);
+  assert.deepEqual(read, ['my favourite food is turnips', 'my dog is called Button', 'my favourite food is radishes']);
+  assert.deepEqual((await s.texts()).sort(), ['Favourite food is radishes', 'Has a dog called Button']);
+  assert.deepEqual(await s.status(), { running: false, done: 6, total: 6, found: 2, failed: false });
+
+  // deleted by the parent, then asked again: those chats were read already
+  const dog = s.store.facts().find((f) => /Button/.test(f.text));
+  await s.parent(`/${dog.id}`, 'DELETE');
+  await s.learn({});
+  assert.equal((await s.status()).total, 0);
+  assert.equal((await s.texts()).length, 1);
+  // a live turn is learned from once, not again by the button
+  await s.say('i love snails');
+  await s.learn({});
+  assert.equal((await s.status()).total, 0);
+  // forgetting everything starts over
+  await s.parent('', 'DELETE');
+  await s.learn({});
+  assert.deepEqual((await s.texts()).sort(), ['Favourite food is radishes', 'Has a dog called Button', 'Loves snails']);
+  assert.ok(!/turnip|radish|button|snail/i.test(s.logs.join()));
+  assert.equal((await s.parent('/learn', 'POST', null)).status, 200);
+  s.close();
+});
+
+test('an old chat never overwrites what was told or corrected since', async () => {
+  const s = await past([turn('my favourite food is turnips')]);
+  await s.say('my favourite food is radishes');
+  await s.learn();
+  assert.deepEqual(await s.texts(), ['Favourite food is radishes']);
+  s.close();
+});
+
+test('the name the parent set is not kept from past chats either', async () => {
+  const s = await past([turn('Zubi loves snails')], { extractFacts: async () => [propose({ about: 'Zubi', value: 'snails', text: 'Zubi loves snails' })] });
+  await s.learn({ names: ['Zubi'] });
+  assert.deepEqual(await s.texts(), ['Loves snails']);
+  s.close();
+});
+
+test('a failed batch can be tried again, and a provider that is down ends the run', async () => {
+  let down = true, calls = 0;
+  const s = await past(Array.from({ length: 90 }, (_, i) => turn(`i love bug${i}x`)), {
+    extractFacts: async ({ turns }) => { calls++; if (down) throw new Error('down'); return turns.flatMap((x) => ruleFacts(x.child)); },
+  });
+  await s.learn();
+  assert.equal(calls, 2);
+  assert.equal((await s.status()).failed, true);
+  assert.equal((await s.texts()).length, 0);
+  down = false;
+  await s.learn();
+  assert.deepEqual(await s.status(), { running: false, done: 90, total: 90, found: 90, failed: false });
+  s.close();
+});
+
+test('a live turn whose model call failed is left for the button', async () => {
+  let down = true;
+  const s = await past([], { extractFacts: async ({ turns }) => { if (down) throw new Error('down'); return turns.flatMap(() => [DOG]); } });
+  await s.say('so then my dog Button ran off');
+  assert.deepEqual(await s.texts(), []);
+  down = false;
+  await s.learn();
+  assert.deepEqual(await s.texts(), ['Has a dog called Button']);
+  s.close();
+});
+
+test('deleting during a run is final; forgetting everything ends it', async () => {
+  let step, arrived;
+  const wait = () => new Promise((r) => { arrived = r; });
+  const turns = Array.from({ length: 60 }, () => turn('i love snails'));
+  const over = { extractFacts: ({ turns: x }) => new Promise((r) => { step = () => r(x.flatMap((y) => ruleFacts(y.child))); arrived(); }) };
+  const s = await past(turns, over);
+  let next = wait();
+  const run = s.learn();
+  await next; next = wait(); step(); await next; // first batch kept, second asked
+  await s.parent(`/${s.store.facts()[0].id}`, 'DELETE');
+  next = wait(); step(); await next; step();
+  await run; await s.server.learned();
+  assert.deepEqual(await s.texts(), []);
+  assert.equal((await s.status()).done, 60);
+  s.close();
+
+  const f = await past(turns, over);
+  next = wait();
+  const stopped = f.learn();
+  await next;
+  await f.parent('', 'DELETE');
+  step();
+  await stopped; await f.server.learned();
+  assert.deepEqual(await f.texts(), []);
+  assert.equal((await f.status()).running, false);
+  f.close();
+});
+
+test('past chats go to the model as one strict, unstored request with the known facts', async () => {
+  const seen = [];
+  const fetchImpl = async (url, { body }) => {
+    if (url.endsWith('/moderations')) return new Response(JSON.stringify({ results: [{ flagged: false }] }));
+    seen.push(JSON.parse(body));
+    return new Response(JSON.stringify({ output_text: JSON.stringify({ facts: [DOG] }) }));
+  };
+  const s = await past([turn('i love snails'), turn('my dog is called Button')], openaiProvider({ apiKey: 'k', model: 'm', moderationModel: 'mm', fetchImpl }));
+  await s.learn();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].model, 'm');
+  assert.equal(seen[0].store, false);
+  assert.equal(seen[0].text.format.strict, true);
+  assert.deepEqual(seen[0].input.map((x) => x.role), ['user', 'assistant', 'user', 'assistant']);
+  assert.deepEqual(await s.texts(), ['Has a dog called Button']);
+  assert.deepEqual(acceptPastFacts([propose({ value: 'dragons', text: 'Loves dragons' })], { turns: [turn('i love snails')] }), []);
+  s.close();
+});
+
+test('an older database gains the learned mark, and whose chat it was stays inside', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bv-old-')), dbPath = join(dir, 'c.sqlite'), key = randomBytes(32);
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE turns(id TEXT PRIMARY KEY, created INTEGER NOT NULL, flagged INTEGER NOT NULL, body BLOB NOT NULL)');
+  db.close();
+  for (let i = 0; i < 2; i++) {
+    const store = createStore({ dbPath, key });
+    store.add({ ...turn('i love snails'), owner: 'child' });
+    assert.equal(store.unlearnedCount(), i + 1);
+    assert.ok(!('owner' in store.list()[0]));
+    store.close();
+  }
+  rmSync(dir, { recursive: true });
 });

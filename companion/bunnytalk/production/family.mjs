@@ -166,12 +166,15 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     }
     if(p==='/api/v1/friend-facts'||p.startsWith('/api/v1/friend-facts/')){
       if(!parent(m))throw err(403,'parent_only');if(!friendChats)throw err(503,'friend_chats_unavailable');limit('facts:'+d.id,120,60000);
-      const id=p.slice('/api/v1/friend-facts'.length);if(!(id?/^\/[0-9a-f-]{36}$/.test(id)&&['PUT','DELETE'].includes(method):['GET','DELETE'].includes(method)))throw err(404,'not_found');
+      const learn=p==='/api/v1/friend-facts/learn'&&method==='POST',id=p.slice('/api/v1/friend-facts'.length);if(!learn&&!(id?/^\/[0-9a-f-]{36}$/.test(id)&&['PUT','DELETE'].includes(method):['GET','DELETE'].includes(method)))throw err(404,'not_found');
       let body;if(method==='PUT'){const {text}=await json(req);if(typeof text!=='string')throw err(400,'bad_request');body={text};}
+      if(learn)body={names:voiceSettings.read(m).names}; // so the child's own name is never kept as a fact
       let r;try{r=await friendChats(method,'/v1/parent/facts'+id,body);}catch{throw err(502,'friend_chats_unavailable');}
       if(id&&r.status===404)throw err(404,'not_found');if(method==='PUT'&&r.status===400)throw err(400,'private_fact');if(r.status!==200)throw err(502,'friend_chats_unavailable');
+      const l=r.body?.learning,learning=l?{running:!!l.running,done:Number(l.done)||0,total:Number(l.total)||0,found:Number(l.found)||0,failed:!!l.failed}:null;
+      if(learn)return write(res,200,{learning});
       if(method!=='GET')return write(res,200,{ok:true});
-      return write(res,200,{facts:(r.body.facts||[]).map(f=>({id:f.id,created:f.created,text:f.text}))});
+      return write(res,200,{facts:(r.body.facts||[]).map(f=>({id:f.id,created:f.created,text:f.text,category:f.category||'other',about:f.about||'child'})),learning});
     }
     if(method==='GET'&&p==='/api/v1/devices'){if(!parent(m))throw err(403,'parent_only');return write(res,200,{devices:q('SELECT id,member,kind,expires,created,revoked,EXISTS(SELECT 1 FROM subscriptions WHERE device=devices.id) AS push FROM devices ORDER BY created DESC').all()});}
     if(method==='DELETE'&&p==='/api/v1/session'){revoke(d.id);return write(res,200,{ok:true},{'Set-Cookie':cookie('',0)});}

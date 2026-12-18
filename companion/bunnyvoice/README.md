@@ -6,7 +6,7 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 
 - Built at the owner's request for a simple cloud brain without waiting for OpenAI Zero Data Retention (ZDR) approval. `docs/specs/2026-12-17-bunnyvoice.md` requires ZDR approval before child traffic. **That gate is not met by this service.** Treat it as adult and family-pilot only until ZDR is verified or the owner accepts the risk in writing.
 - Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no device ids, tokens, IPs or timestamps sent upstream, no names beyond what the child says and what the parent lets the Friend call them (`names`), moderation on input and reply, fixed child-safe system prompt, logs carry no content.
-- **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. The same database holds the few facts under "What Friend knows". Nothing else is written to disk.
+- **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. The same database holds the facts under "What Friend knows". Nothing else is written to disk.
 - OpenAI may still retain abuse-monitoring data under default terms. `store:false` does not equal ZDR.
 - Caring path: when a child's words point to self-harm, being hurt, feeling very sad or unsafe, a stranger asking to meet, or a secret from grown-ups, the gateway skips the model and the "something fun" deflection and answers with a fixed warm reply that says they matter and to tell mum, dad or a teacher right now (never methods or advice about harm). It works even when the provider is down. Moderation self-harm categories take the same path. Violence, weapons and other unsuitable topics keep the deflection.
 - Parent flag labels (`category` on a turn, shown on BunnyTalk's Friend chats page): `safety: wellbeing` and `safety: secrets` (strong), `safety: feelings` (anger at a sibling, calm reply, mild), `safety: adult topic` (sexual, undressed-picture, cigarette/alcohol questions: answered safely and flagged), `safety: unsuitable` (moderation or reply replaced by the deflection).
@@ -41,7 +41,7 @@ curl -s http://127.0.0.1:8789/healthz
 ## Conversation copy for the parent
 
 - Where: `/var/lib/bunnyvoice/conversations.sqlite` (dir mode 0700, owned by `bunnyvoice`). One row per turn.
-- What is stored per turn: time, friend id, child text, reply text, mood, whether moderation flagged it, whether the reply was replaced by the kind redirect, whether the provider failed (fallback). Content fields are sealed with AES-256-GCM (row id as AAD) using the key in `BUNNYVOICE_DATA_KEY_FILE` (64 hex chars, like BunnyTalk's `BUNNY_KEY`). Only id, time and the flagged bit are plaintext. `secure_delete` is on.
+- What is stored per turn: time, friend id, child text, reply text, mood, whether moderation flagged it, whether the reply was replaced by the kind redirect, whether the provider failed (fallback). Content fields are sealed with AES-256-GCM (row id as AAD) using the key in `BUNNYVOICE_DATA_KEY_FILE` (64 hex chars, like BunnyTalk's `BUNNY_KEY`). Only id, time, the flagged bit and the learned bit are plaintext. `secure_delete` is on.
 - If a turn cannot be stored, the child gets the canned fallback, not a model reply.
 - Retention: 90 days by default, purged hourly, at start and on every read. Change with `PUT /v1/parent/retention {"days":N}` (1–365). Back up the data key separately: without it the copy is unreadable.
 - Not stored: the original text of a reply that moderation replaced, prior-turn context (each turn is stored on its own), tokens, IPs, device ids.
@@ -62,23 +62,27 @@ Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/t
 
 ## What Friend knows
 
-Asked for by the owner on 2026-12-18 (the plan's BV5 "optional preference memory"). After a child has the answer, a turn that tells something ("my grandma's favourite food is turnips") goes to one small extraction call, and what passes the checks in `memory.mjs` is kept and added to the system prompt of later conversations.
+Asked for by the owner on 2026-12-18 (the plan's BV5 "optional preference memory"). After a child has the answer, the turn goes to one small extraction call to the chat model, which returns a short list of facts. What passes the checks in `memory.mjs` and then moderation is kept, and the facts that matter go into the system prompt of later conversations.
 
-- Kept: favourites, likes, dislikes, hobbies, school subjects, pets and toys, simple family facts, the day or month of a birthday, and a broad place somebody lives in or comes from (a country, island, region or city by name). One short sentence each, at most 40 per child; the one not told for longest goes first. A new answer replaces the old one.
-- Never kept, whatever the model proposes: street addresses, villages, neighbourhoods and buildings, which school, class or teacher, phone numbers, emails, passwords, codes, secrets, surnames and full names, the child's own name, ages and birth years, work, money, health, routines. Every word of a fact must have been said by the child, except the sort of favourite (food, colour). Nothing is learned from a flagged, replaced or failed turn.
+- Kept: people and their favourites, likes, dislikes, hobbies, games and shows, school subjects, pets, toys, food, feelings about things, the day or month of a birthday, and broad places somebody lives in, comes from, has been or wants to go (a country, island, region or city by name). One short sentence each, with a category (`family`, `pets`, `food`, `places`, `hobbies`, `toys`, `birthdays`, `school`, `feelings`, `other`) and whom it is about (`child`, `mum`, `dad`, or the word or first name the child used).
+- At most 200 per child; the one not told for longest goes first. The same thing told again is merged: a new answer replaces the old one, and the fuller telling wins.
+- At most 40 go into one prompt: those the question touches, then the newest of every category in turn.
+- Never kept, whatever the model proposes: street addresses, villages, neighbourhoods and buildings, which school, class or teacher, phone numbers, emails, passwords, codes, secrets, surnames and full names, the child's own name, ages and birth years, work, money, health, routines, meetings. The thing itself must have been said by the child, or asked by the Friend and answered with yes or no. Nothing is learned from a flagged or replaced turn.
 - Sealed with the data key like a turn, in the `facts` table; only id, times and the owner are plaintext. Never logged. Kept until a parent deletes them; chat retention does not touch them, and deleting a chat does not delete a fact learned from it.
 - Facts belong to a child token: the first line of the token file is one child and stays so when that line is replaced; every further line is another.
 - `POST /v1/talk` may carry an `id` (8 to 64 letters, digits or dashes). The same `id` from the same token within a minute gets the first answer again: one model call, one parent copy. The watch uses it to ask again after a lost connection.
-- Questions and commands cost no extraction call. If the call fails, plain rules catch the common sentences.
+- Questions and commands with nobody in them ("why is the sky blue") cost no extraction call. If the call fails, plain rules catch the common sentences and the turn stays open for the next point.
+- **Learn from past chats** is started by a parent. It reads the stored turns nothing was learned from yet, oldest first, 20 to a model call, and leaves out flagged, replaced and unsuitable ones. Stored chat text goes to the same provider again, with `store:false`. An old chat never replaces something told or corrected later, and a fact deleted from a chat that was already read does not come back. **Forget everything** clears that mark, so a parent can start over. A plaintext `learned` bit per turn keeps track; a database from before gains the column at start. Turns stored before 2026-12-18 do not say which child they belong to and count for the first one.
 
 | Route (parent token) | Result |
 |---|---|
-| `GET /v1/parent/facts` | `{facts:[{id,created,updated,text}],max}` newest first |
+| `GET /v1/parent/facts` | `{facts:[{id,created,updated,text,category,about}],max,learning}` newest first. `learning` is `{running,done,total,found,failed}`: counts of chats and new facts |
+| `POST /v1/parent/facts/learn` `{"names":[...]}` | Starts learning from past chats: `{learning}` at once, the work goes on in the background. `names` optional, as in `/v1/talk` |
 | `PUT /v1/parent/facts/<id>` `{"text":"..."}` | `{fact}`, 404, or 400 `private_fact` when the words are not allowed |
 | `DELETE /v1/parent/facts/<id>` | `{ok:true}` or 404 |
 | `DELETE /v1/parent/facts` | Forget everything: `{ok:true,forgotten}` |
 
-Parents use it as **What Friend knows** in BunnyTalk's Settings.
+Parents use it as the **What Friend knows** page in BunnyTalk.
 
 ## Environment
 
