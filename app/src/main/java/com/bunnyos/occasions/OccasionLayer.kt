@@ -204,8 +204,12 @@ private fun Splash(moment: Moment, alpha: Float, burst: Float, onSkip: () -> Uni
         )
         // one or two lines, never wider than the round dial lets them be
         val words = headline.split(' ')
-        val lines = if (words.size <= 2) listOf(headline) else listOf(words.dropLast(words.size / 2).joinToString(" "), words.takeLast(words.size / 2).joinToString(" "))
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textAlign = Paint.Align.CENTER }
+        paint.textSize = radius * (if (moment.age != null) .2f else .3f)
+        // the words stay between the balloons and under the lights: two lines when one would reach the sides
+        val room = radius * (if (moment.age != null) 1.25f else 1.06f)
+        val lines = if (words.size < 2 || paint.measureText(headline) <= room) listOf(headline)
+        else listOf(words.dropLast(words.size / 2).joinToString(" "), words.takeLast(words.size / 2).joinToString(" "))
         drawIntoCanvas { c ->
             val native = c.nativeCanvas
             var y = center.y
@@ -218,9 +222,7 @@ private fun Splash(moment: Moment, alpha: Float, burst: Float, onSkip: () -> Uni
             }
             paint.color = 0xff5a3340.toInt()
             paint.alpha = (255 * alpha).roundToInt()
-            paint.textSize = radius * (if (moment.age != null) .2f else .3f)
             val widest = lines.maxOf { paint.measureText(it) }
-            val room = radius * (if (moment.age != null) 1.25f else 1.5f)
             if (widest > room) paint.textSize *= room / widest
             val step = paint.textSize * 1.08f
             val first = y - (lines.size - 1) * step / 2f + paint.textSize * .34f
