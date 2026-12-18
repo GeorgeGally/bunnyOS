@@ -61,8 +61,26 @@ class LocalSource : MusicSource {
     /** The folder as it was when [entries] were read. */
     @Volatile private var seenFolder = ""
 
-    /** The titles on the watch, for asking by name; [look] reads them. */
-    val titles: List<String> get() = entries.map { it.track.title }
+    /** The songs on the watch, for asking by name; [look] reads them. */
+    val songs: List<Track> get() = entries.map { it.track }
+    val read get() = scanned
+    /** Ids of the songs moved to the front of the list, since a song of that artist was asked for. */
+    private var first: List<String> = emptyList()
+
+    /** Playing unheard, see [mute]; [mutedFrom] is where a song loaded meanwhile began. */
+    private var muted = false
+    private var mutedFrom: Long? = null
+    override val soundingAt: Long? get() = player?.takeIf { prepared }?.let { p -> runCatching { if (p.isPlaying) p.currentPosition.toLong() else null }.getOrNull() }
+
+    override fun mute(on: Boolean) {
+        if (muted == on) return
+        muted = on
+        val from = mutedFrom
+        mutedFrom = null
+        if (prepared) runCatching { player?.let { p -> level(p); if (from != null) p.seekTo(from.toInt()) } }
+    }
+
+    private fun level(p: MediaPlayer) { val v = if (muted) 0f else 1f; p.setVolume(v, v) }
 
     override fun hush(on: Boolean) {
         if (hushed == on) return
@@ -79,11 +97,16 @@ class LocalSource : MusicSource {
         rescan(app, onlyIfChanged = true)
     }
 
-    /** Play the song called [title], or carry on with the last one when null. */
-    fun playTitle(title: String?) {
-        if (!scanned) { asked = title.orEmpty(); return }
-        val i = if (title.isNullOrEmpty()) -1 else entries.indexOfFirst { it.track.title == title }
-        if (i >= 0) playQueueItem(i) else resume()
+    /** Play the song [id] and then the same artist's others, or carry on with the last one when null. */
+    fun playSong(id: String?) {
+        if (!scanned) { asked = id.orEmpty(); return }
+        if (id.isNullOrEmpty() || entries.none { it.track.id == id }) { resume(); return }
+        // the place in the song that was on is kept under its own name, before the list moves
+        if (prepared) saveResume()
+        releasePlayer()
+        first = TrackList.artistFirst(entries.map { it.track }, id)
+        entries = TrackList.arranged(entries, first) { it.track.id }
+        playQueueItem(entries.indexOfFirst { it.track.id == id })
     }
 
     override fun start(context: Context) {
@@ -120,7 +143,8 @@ class LocalSource : MusicSource {
         }, "bunnyOS-my-music-scan").apply { isDaemon = true; start() }
     }
 
-    private fun adopt(list: List<Entry>) {
+    private fun adopt(found: List<Entry>) {
+        val list = TrackList.arranged(found, first) { it.track.id }
         val current = entries.getOrNull(index)?.track?.id
         val firstTime = !scanned
         scanned = true
@@ -137,7 +161,7 @@ class LocalSource : MusicSource {
             } else 0L
             if (index < 0) { releasePlayer(); wantPlay = false }
         } else index = keep
-        asked?.let { asked = null; playTitle(it) }
+        asked?.let { asked = null; playSong(it) }
         // a song waiting to resume shows its cover before it is played
         if (pendingSeek > 0 && !prepared) list.getOrNull(index)?.let { loadArt(it) }
         publish()
@@ -217,6 +241,8 @@ class LocalSource : MusicSource {
                 if (player !== mp) return@setOnPreparedListener
                 prepared = true
                 if (seekTo > 0) mp.seekTo(seekTo.toInt())
+                level(mp)
+                if (muted) mutedFrom = seekTo
                 if (wantPlay && !hushed) mp.start()
                 loadArt(e)
                 publish()
@@ -380,16 +406,17 @@ class LocalSource : MusicSource {
                 val files = TrackList.audioFiles(dir.listFiles()).sortedWith(compareBy({ SongLibrary.idOf(it.name) != null }, { named[SongLibrary.idOf(it.name)]?.order ?: 0 }))
                 return files.map { f ->
                     val (nameTitle, nameArtist) = TrackList.namesFromFile(f.name)
-                    var title = nameTitle; var artist = nameArtist; var dur = 0L
+                    var title = nameTitle; var artist = nameArtist; var album = ""; var dur = 0L
                     runCatching {
                         mmr.setDataSource(f.path)
                         mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it.trim() }
                         (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
                             ?.takeIf { it.isNotBlank() }?.let { artist = it.trim() }
+                        album = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty()
                         dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     }
                     named[SongLibrary.idOf(f.name)]?.let { n -> if (n.title.isNotBlank()) title = n.title; artist = n.artist }
-                    Entry(f, Track(f.name, title, artist, dur))
+                    Entry(f, Track(f.name, title, artist, dur, album = album))
                 }
             } finally { runCatching { mmr.release() } }
         }

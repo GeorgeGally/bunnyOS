@@ -482,13 +482,15 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
         )
     }
     val effects = remember(app) { FriendEffects(app) }
+    val router = remember(app) { ActionRouter(friend = { FriendStore.get(app).look.animal.name }, songs = MusicWorld::songs, musicOn = { MusicWorld.going }) }
     val session = remember(app) {
         VoiceSession(
             scope = scope,
             face = FriendWorld.face,
             recognizer = com.bunnyos.voice.StandInRecognizer(AndroidRecognizer(app)),
             speaker = speaker,
-            route = ActionRouter(friend = { FriendStore.get(app).look.animal.name }, songs = MusicWorld::titles, musicOn = { MusicWorld.going })::route,
+            route = { if (com.bunnyos.voice.SongRequests.mayName(it)) MusicWorld.songsRead(); router.route(it) },
+            song = { MusicWorld.songsRead(); router.song(it) },
             onEffect = effects::apply,
             onArrive = effects::arrive,
             releaseGraceMs = VoiceSession.RELEASE_GRACE_MS,

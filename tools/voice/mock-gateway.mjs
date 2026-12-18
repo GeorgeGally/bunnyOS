@@ -15,6 +15,7 @@
 //   slow     canned reply after --delay-ms                 tag: [slow]
 //   fail     provider failure: 200 {fallback:true}         tag: [fail]
 //   flagged  moderated: kind redirect, no fallback flag    tag: [flag]
+//   A child text starting "i fancy hearing" gets the play action for the rest of it, as the real model does for music.
 //   error    HTTP 500 {"error":"internal"}                 tag: [error]
 // The tag is stripped before the reply is chosen. The log prints method, path, status and mode only,
 // never the child text or the token.
@@ -114,6 +115,7 @@ const server = createServer(async (req, res) => {
           if (mode === 'error') done(500, { error: 'internal' });
           else if (mode === 'fail') done(200, { text: FALLBACK, mood: 'idle', fallback: true });
           else if (mode === 'flagged') done(200, { text: REDIRECT, mood: 'idle' });
+          else if (/^i fancy hearing /i.test(text)) done(200, { text: 'To hear music, say: play a song!', mood: 'happy', action: { type: 'play', query: text.slice(16) } });
           else if (/\bstory\b/i.test(text)) done(200, { text: STORY, mood: 'idle' });
           else { const [t, mood] = replies[n++ % replies.length]; done(200, { text: t, mood }); }
         }

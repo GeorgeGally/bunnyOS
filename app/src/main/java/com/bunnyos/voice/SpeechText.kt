@@ -1,5 +1,6 @@
 package com.bunnyos.voice
 
+import java.text.Normalizer
 import java.util.Locale
 
 /** Turns what the recogniser heard into plain lowercase words that phrase tables can match exactly. */
@@ -37,9 +38,11 @@ internal object SpeechText {
     )
     private const val MAX_WORDS = 14
 
-    /** Lowercase words with contractions opened, digits split from letters and number words as digits. */
+    private val ACCENTS = Regex("\\p{M}+")
+
+    /** Lowercase words, accents off, with contractions opened, digits split from letters and number words as digits. */
     fun words(raw: String): List<String> {
-        val flat = raw.lowercase(Locale.ROOT).replace('\u2019', '\'').replace("'", "")
+        val flat = Normalizer.normalize(raw.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(ACCENTS, "").replace("&", " and ").replace('\u2019', '\'').replace("'", "")
             .replace(Regex("(?<=\\d)(?=[a-z])|(?<=[a-z])(?=\\d)"), " ")
             .replace(Regex("[^a-z0-9]+"), " ").trim()
         if (flat.isEmpty()) return emptyList()

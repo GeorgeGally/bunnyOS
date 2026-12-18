@@ -154,7 +154,7 @@ internal object PhraseTable {
         game(GamesWorld.MAZE, "Maze", "maze", "the maze", "maze game", "labyrinth", "maze page"),
         game(GamesWorld.OOTD, "Dress Up", "dress up", "dressing up", "dress up game", "outfits", "outfit of the day", "ootd", "fashion game", "dress up friend"),
         game(GamesWorld.ORBIT, "Orbit", "orbit", "planets", "orbit game", "planet game", "space game", "solar system"),
-        game(GamesWorld.EIGHT_BALL, "the Magic Eight Ball", "eight ball", "magic eight ball", "magic ball", "magic 8 ball", "8 ball"),
+        game(GamesWorld.EIGHT_BALL, "the Magic Eight Ball", "eight ball", "magic eight ball", "magic ball", "magic 8 ball", "8 ball", "magic 8"),
         page(LITTLE_NOTES_PAGE_ID, "Little Notes", "notes", "little notes", "my notes", "love notes", "sweet notes"),
         page(
             "steps", "your steps", "steps", "step count", "how many steps", "how many steps have i taken",
@@ -183,6 +183,8 @@ internal object PhraseTable {
         "let us play", "i want to play", "i want to see", "i want to go to", "i want to open", "see",
         "check", "look at", "switch to", "i want", "how about", "can i play", "can i see", "let me see",
         "let me play", "i want to look at", "bring up", "pull up",
+        "give me", "get me", "bring me", "i need", "can i have", "can we have", "can we play", "can we see", "may i have", "may i play", "i would like",
+        "i would like to play", "i would like to see", "i want to use", "we want", "we want to play", "let us see", "let us open", "let me have", "use", "turn on", "switch on",
     ).map { it.split(' ') }.sortedByDescending { it.size }
 
     /** Spoken after the name: "the weather page", "ski game". */
@@ -197,6 +199,9 @@ internal object PhraseTable {
             check(old == null || old === t) { "alias '$a' belongs to both ${old?.label} and ${t.label}" }
         }
     }
+
+    /** Starts with "open", "show me" and the like. */
+    fun opens(words: List<String>) = OPEN_VERBS.any { words.size > it.size && words.subList(0, it.size) == it }
 
     fun target(tokens: List<String>): Target? {
         val t = dropDeterminers(tokens)

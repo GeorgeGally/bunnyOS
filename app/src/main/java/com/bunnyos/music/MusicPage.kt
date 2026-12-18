@@ -24,6 +24,8 @@ import androidx.lifecycle.LifecycleOwner
 import com.bunnyos.BuildConfig
 import com.bunnyos.face.rememberFrames
 import com.bunnyos.pages.PageContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.hypot
 
 /** The music app's state, shared so the crown can reach it from the pager. */
@@ -97,15 +99,24 @@ object MusicWorld {
     }
 
     /** What can be asked for by name: the songs on the watch, or the demo tunes when there are none. */
-    fun titles(): List<String> = mine.titles.ifEmpty { DemoSource.TITLES }
+    fun songs(): List<Track> = mine.songs.ifEmpty { DemoSource.SONGS }
+
+    /** Waits until the songs on the watch have been read, which takes a moment after the app starts. */
+    suspend fun songsRead() {
+        val app = context ?: return
+        if (mine.read || !LocalSource.hasSongs(app)) return
+        mine.look(app)
+        if (withTimeoutOrNull(READ_MS) { while (!mine.read) delay(50) } == null) Log.w(TAG, "the songs are not read yet")
+    }
 
     /** Something plays, or waits for the Friend to finish talking. */
     val going get() = source.going || mine.going || demo.going || youtube?.going == true
 
     /** Music keeps quiet while the Friend listens and speaks. The short wait after keeps it quiet between two of her lines. */
     fun hush(on: Boolean) {
+        // the page being left says once more that she is done: that must not start the wait again
+        if (!on) { if (!main.hasCallbacks(unhush)) main.postDelayed(unhush, HUSH_TAIL_MS); return }
         main.removeCallbacks(unhush)
-        if (!on) { main.postDelayed(unhush, HUSH_TAIL_MS); return }
         if (hushed) return
         hushed = true
         mine.hush(true); demo.hush(true)
@@ -122,25 +133,53 @@ object MusicWorld {
     }
 
     /**
-     * Plays [title], or any song: the ones on the watch first, then YouTube Music when it is ready, then the demo tunes.
-     * Null when it worked, else the line to say instead.
+     * Plays the song [id], or any song: the ones on the watch first, then YouTube Music when it is ready, then the demo
+     * tunes. Returns null once it is really playing, else the line to say instead.
      */
-    fun play(title: String? = null): String? {
+    suspend fun play(id: String? = null): String? {
         val app = context ?: return CANNOT
-        if (title != null && title in DemoSource.TITLES && title !in mine.titles) {
+        val tune = DemoSource.SONGS.indexOfFirst { it.id == id }
+        if (tune >= 0) {
             ensure(MusicMode.DEMO)
-            demo.resume()
-            demo.playQueueItem(DemoSource.TITLES.indexOf(title))
-        } else if (LocalSource.hasSongs(app)) {
-            ensure(MusicMode.MINE)
-            mine.playTitle(title)
-        } else {
-            ensure(if (liveYouTube(app) != null) MusicMode.YOUTUBE else MusicMode.DEMO)
-            source.resume()
-            // a remote only hears back later; it had a song ready, so take its word
-            if (mode == MusicMode.YOUTUBE) return null
+            return begin(id) { demo.resume(); demo.playQueueItem(tune) }
         }
-        return if (source.going) null else CANNOT
+        if (LocalSource.hasSongs(app)) {
+            ensure(MusicMode.MINE)
+            return begin(id) { mine.playSong(id) }
+        }
+        ensure(if (liveYouTube(app) != null) MusicMode.YOUTUBE else MusicMode.DEMO)
+        return begin { source.resume() }
+    }
+
+    /**
+     * Runs [start] and waits until the sound really moves, unheard, so the Friend never promises a song that does not
+     * play. Then the song waits for her to finish talking, as any music does. Null when it plays, else the line to say.
+     */
+    private suspend fun begin(id: String? = null, start: () -> Unit): String? {
+        val s = source
+        s.mute(true)
+        s.hush(false)
+        try {
+            start()
+            val plays = withTimeoutOrNull(START_MS) {
+                var from: Long? = null
+                while (true) {
+                    val at = s.soundingAt?.takeIf { id == null || s.state.track?.id == id }
+                    if (at != null && from != null && at != from) break
+                    if (at != null) from = at
+                    // refused at once (no audio focus, every file broken); a remote only hears back later
+                    if (s !== youtube && !s.going) return@withTimeoutOrNull false
+                    delay(40)
+                }
+                true
+            } ?: false
+            Log.i(TAG, if (plays) "asked for music: playing" else "asked for music: did not start")
+            if (!plays) s.pause()
+            return if (plays) null else CANNOT
+        } finally {
+            if (hushed) s.hush(true)
+            s.mute(false)
+        }
     }
 
     /** Makes [m] the page's player, the only one that is on. */
@@ -159,24 +198,22 @@ object MusicWorld {
         return null
     }
 
-    fun resume(): String? {
+    suspend fun resume(): String? {
         val s = source
         if (s.going) return null
         ensure(mode)
         if (s.state.track == null) return play()
-        s.resume()
-        return if (s.going || mode == MusicMode.YOUTUBE) null else CANNOT
+        return begin { s.resume() }
     }
 
     /** One song on ([dir] 1) or back (-1), playing even when it was paused. */
-    fun skip(dir: Int): String? {
+    suspend fun skip(dir: Int): String? {
         val s = current()
         ensure(when (s) { mine -> MusicMode.MINE; demo -> MusicMode.DEMO; else -> MusicMode.YOUTUBE })
         val st = s.state
         if (st.track == null) return play()
         if (s === youtube) { if (dir > 0) s.next() else s.previous(); s.resume(); return null }
-        s.playQueueItem(if (dir > 0) TrackList.nextIndex(st.queueIndex, st.queue.size) else TrackList.previousIndex(st.queueIndex, st.queue.size))
-        return if (s.going) null else CANNOT
+        return begin { s.playQueueItem(if (dir > 0) TrackList.nextIndex(st.queueIndex, st.queue.size) else TrackList.previousIndex(st.queueIndex, st.queue.size)) }
     }
 
     private fun yt(pkg: String = YouTubeMusicSource.YT_MUSIC) =
@@ -227,6 +264,9 @@ object MusicWorld {
     private const val TAG = "bunnyOS.music"
     private const val PREFS = "bunnyos_music"
     private const val CANNOT = "I can not play music right now. Let us try again soon!"
+    private const val READ_MS = 8_000L
+    /** A song on the watch starts well within a second; a remote may need a few. */
+    private const val START_MS = 5_000L
     private const val HUSH_TAIL_MS = 350L
     private const val KEY_MODE = "mode"
 }

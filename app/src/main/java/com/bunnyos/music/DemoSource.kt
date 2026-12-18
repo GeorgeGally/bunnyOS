@@ -45,6 +45,9 @@ class DemoSource : MusicSource {
     /** The Friend is listening or speaking. */
     @Volatile private var hushed = false
     override val going get() = playing
+    private var muted = false
+
+    override fun mute(on: Boolean) { muted = on; audio?.setVolume(if (on) 0f else 1f) }
 
     override fun hush(on: Boolean) {
         if (hushed == on) return
@@ -181,6 +184,7 @@ class DemoSource : MusicSource {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         audio = a
+        if (muted) a.setVolume(0f)
         thread = Thread({ pump(a) }, "bunnyOS-demo-audio").apply { isDaemon = true; start() }
         return a
     }
@@ -311,6 +315,6 @@ class DemoSource : MusicSource {
         const val RATE = 22050
         private val NAMES = listOf("Pebble Parade" to "The Dumplings", "Moon Bakery" to "Sleepy Orchestra", "Puddle Jump" to "bunnyOS band",
             "Snail Mail" to "The Dumplings", "Cloud Cushion" to "Sleepy Orchestra")
-        val TITLES = NAMES.map { it.first }
+        val SONGS = NAMES.mapIndexed { i, (title, artist) -> Track("demo-$i", title, artist, 0L) }
     }
 }

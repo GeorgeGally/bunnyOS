@@ -1,5 +1,6 @@
 package com.bunnyos.music
 
+import com.bunnyos.voice.SongMatch
 import java.io.File
 
 /** The pure rules behind My music: which files count, how they are named and ordered, where next/previous go. */
@@ -28,6 +29,20 @@ object TrackList {
 
     /** Previous restarts the song once it has been going a few seconds, like every player. */
     fun previousRestarts(positionMs: Long): Boolean = positionMs > RESTART_AFTER_MS
+
+    /** The song asked for and then the same artist's others, as ids: what plays first. */
+    fun artistFirst(songs: List<Track>, id: String): List<String> {
+        val asked = songs.firstOrNull { it.id == id } ?: return emptyList()
+        return listOf(id) + songs.filter { it.id != id && SongMatch.sameArtist(it.artist, asked.artist) }.map { it.id }
+    }
+
+    /** [songs] with the ones in [first] moved to the front, in that order; the rest keep theirs. */
+    fun <T> arranged(songs: List<T>, first: List<String>, id: (T) -> String): List<T> {
+        if (first.isEmpty()) return songs
+        val at = songs.associateBy(id)
+        val front = first.mapNotNull { at[it] }
+        return front + songs.filter { id(it) !in first }
+    }
 
     /** Where to start: the saved song when it is still in the folder, else the first one. */
     fun resumeIndex(ids: List<String>, savedId: String?): Int =

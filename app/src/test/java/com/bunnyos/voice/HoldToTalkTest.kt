@@ -156,7 +156,7 @@ class HoldToTalkTest {
     }
 
     @Test fun thePrefetchedSetIsSmall() {
-        for (a in Animal.values()) assertTrue(a.name, CloudPrefetch.lines(a).size <= 6)
+        for (a in Animal.values()) assertTrue(a.name, CloudPrefetch.lines(a).size <= 7)
     }
 
     @Test fun aKeptLineIsFiledWithoutItsWords() {

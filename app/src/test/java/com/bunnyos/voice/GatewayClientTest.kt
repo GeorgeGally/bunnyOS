@@ -98,4 +98,11 @@ class GatewayClientTest {
         assertTrue(r.fallback)
         assertEquals("idle", r.mood)
     }
+
+    @Test fun onlyThePlayActionIsTaken() {
+        assertEquals("The Dumplings", GatewayClient.parseReply("""{"text":"x","mood":"happy","action":{"type":"play","query":" The Dumplings "}}""").play)
+        assertEquals("", GatewayClient.parseReply("""{"text":"","action":{"type":"play"}}""").play)
+        assertEquals(80, GatewayClient.parseReply("""{"text":"x","action":{"type":"play","query":"${"a".repeat(200)}"}}""").play!!.length)
+        for (raw in listOf("""{"text":"x"}""", """{"text":"x","action":{"type":"open","query":"y"}}""", """{"text":"x","action":"play"}""")) assertEquals(raw, null, GatewayClient.parseReply(raw).play)
+    }
 }

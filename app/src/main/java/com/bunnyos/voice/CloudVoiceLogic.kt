@@ -110,6 +110,6 @@ internal object PhraseAudio {
 internal object CloudPrefetch {
     fun lines(animal: com.bunnyos.friends.Animal): List<String> {
         val flavour = RouterContent.FLAVOUR[animal.name] ?: RouterContent.GENERIC
-        return listOf(VoiceSession.SAY_AGAIN, VoiceSession.COME_CLOSER, VoiceSession.DID_NOT_HEAR, flavour.hello, flavour.bye, SongRequests.HERE)
+        return listOf(VoiceSession.SAY_AGAIN, VoiceSession.COME_CLOSER, VoiceSession.DID_NOT_HEAR, flavour.hello, flavour.bye, SongRequests.HERE, SongRequests.NOT_FOUND)
     }
 }

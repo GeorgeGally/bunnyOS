@@ -8,8 +8,11 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** What the Friend says back, and the face it says it with: idle, happy, surprised or thinking. */
-data class GatewayReply(val text: String, val mood: String, val fallback: Boolean)
+/**
+ * What the Friend says back, and the face it says it with: idle, happy, surprised or thinking. [play] is set when the child
+ * asked for music: what to look for on the watch, blank for any song. Then the watch answers itself and [text] is not said.
+ */
+data class GatewayReply(val text: String, val mood: String, val fallback: Boolean, val play: String? = null)
 
 /**
  * The only place a child's words leave the watch: `POST {baseUrl}/v1/talk` to the owner's gateway,
@@ -149,6 +152,7 @@ class GatewayClient(
             }, "gateway-warm").apply { isDaemon = true }.start()
         }
 
+        private const val MAX_QUERY = 80
         private const val MAX_REPLY_BYTES = 16 * 1024
         private val MOODS = setOf("idle", "happy", "surprised", "thinking")
 
@@ -172,9 +176,11 @@ class GatewayClient(
         internal fun parseReply(raw: String): GatewayReply {
             val json = try { JSONObject(raw) } catch (e: org.json.JSONException) { return fallback(Failure.BROKEN) }
             val text = json.optString("text").trim()
-            if (text.isEmpty()) return fallback(Failure.BROKEN)
+            // the only thing the gateway may ask the watch to do; anything else is ignored
+            val play = json.optJSONObject("action")?.takeIf { it.optString("type") == "play" }?.optString("query")?.trim()?.take(MAX_QUERY)
+            if (text.isEmpty() && play == null) return fallback(Failure.BROKEN)
             val mood = json.optString("mood").takeIf { it in MOODS } ?: "idle"
-            return GatewayReply(text, mood, json.optBoolean("fallback", false))
+            return GatewayReply(text, mood, json.optBoolean("fallback", false), play)
         }
     }
 }

@@ -12,6 +12,7 @@ data class Track(
     val durationMs: Long,
     /** Cover art when the source publishes it; the page draws a fallback record when null. */
     val art: Bitmap? = null,
+    val album: String = "",
 )
 
 /** Whether the source can be used at all. */
@@ -103,6 +104,10 @@ interface MusicSource {
     val going: Boolean get() = state.playing
     /** Keep quiet while the Friend listens and speaks, then carry on by itself. */
     fun hush(on: Boolean) = Unit
+    /** Where in the song the sound is right now, or null while nothing sounds: moves only when it really plays. */
+    val soundingAt: Long? get() = if (state.playing) state.positionNow() else null
+    /** Play without being heard, to see that a song really starts. */
+    fun mute(on: Boolean) = Unit
     /** Pause because the child asked, whatever is playing. */
     fun pause() = pauseIfPlaying()
     /** Play or carry on, without opening anything. */

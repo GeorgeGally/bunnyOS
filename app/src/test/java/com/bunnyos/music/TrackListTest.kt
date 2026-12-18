@@ -63,4 +63,14 @@ class TrackListTest {
         assertEquals(0L, TrackList.resumePosition(179_000L, 180_000L))
         assertEquals(5_000L, TrackList.resumePosition(5_000L, 0L))
     }
+
+    @Test fun theArtistsOtherSongsComeAfterTheOneAskedFor() {
+        val songs = listOf("a" to "Gloop", "b" to "The Dumplings", "c" to "", "d" to "Dumplings feat. Zed", "e" to "", "f" to "Various", "g" to "Various").map { (id, by) -> Track(id, "Song $id", by, 0L) }
+        assertEquals(listOf("d", "b"), TrackList.artistFirst(songs, "d"))
+        assertEquals(listOf("c"), TrackList.artistFirst(songs, "c"))
+        assertEquals(listOf("f"), TrackList.artistFirst(songs, "f"))
+        assertEquals(emptyList<String>(), TrackList.artistFirst(songs, "gone"))
+        assertEquals(listOf("d", "b", "a", "c", "e", "f", "g"), TrackList.arranged(songs, listOf("d", "gone", "b")) { it.id }.map { it.id })
+        assertEquals(songs, TrackList.arranged(songs, emptyList()) { it.id })
+    }
 }

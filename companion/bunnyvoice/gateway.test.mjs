@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createGateway, FALLBACK_REPLY, REDIRECT_REPLY } from './gateway.mjs';
-import { mockProvider, openaiProvider } from './providers.mjs';
+import { createGateway, FALLBACK_REPLY, PLAY_REPLY, REDIRECT_REPLY } from './gateway.mjs';
+import { STORY_PROMPT, SYSTEM_PROMPT, mockProvider, openaiProvider } from './providers.mjs';
 import { createStore } from './store.mjs';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -401,4 +401,49 @@ test('parent endpoints do not log content and are rate limited', async () => {
   const all = s.logs.join('\n');
   assert.ok(!all.includes(SENTENCE) && !all.includes(PARENT));
   s.close();
+});
+
+const says = (text) => ({ responses: () => ({ status: 200, body: { output_text: text } }) });
+
+test('a request for music becomes a play action, never a spoken promise', async () => {
+  for (const [raw, query] of [['[play] The Wobbling Teapots', 'The Wobbling Teapots'], ['[happy] [play] "Dinosaur Stomp".', 'Dinosaur Stomp'], ['[play]', ''], ['[PLAY] ' + 'a'.repeat(200), 'a'.repeat(80)]]) {
+    const s = await setup({ handlers: says(raw) });
+    const out = await (await s.call({ text: 'I fancy some tunes', friend: 'sprout' })).json();
+    assert.deepEqual(out, { text: PLAY_REPLY, mood: 'happy', action: { type: 'play', query } });
+    const { conversations } = await (await s.parent('/v1/parent/conversations')).json();
+    assert.equal(conversations[0].reply, 'Looked for music on the watch.');
+    s.close();
+  }
+  for (const raw of ['[happy] I will play a song for you!', '[happy] Okay, let me put on some happy music.', '[idle] Here comes a song!', '[happy] Here you go!', "[happy] I'll play that song now."]) {
+    const s = await setup({ handlers: says(raw) });
+    const out = await (await s.call({ text: 'play the wobbling teapots', friend: 'sprout' })).json();
+    assert.deepEqual(out.action, { type: 'play', query: 'play the wobbling teapots' }, raw);
+    s.close();
+  }
+});
+
+test('talk that is not a request for music has no action', async () => {
+  for (const [text, raw] of [['I like songs', '[happy] Songs are fun! I can hear music in the rain.'], ['play a guessing game', '[happy] I will play a guessing game with you!'], ['what is a drum', '[idle] A drum helps you play music.']]) {
+    const s = await setup({ handlers: says(raw) });
+    assert.equal((await (await s.call({ text, friend: 'sprout' })).json()).action, undefined, raw);
+    s.close();
+  }
+});
+
+test('asking for an app or game is never music, whatever the model says', async () => {
+  for (const text of ['Give me the Magic 8 Ball', 'give me the magic eight ball', 'play the magic 8-ball', 'show me the games', 'I want the stopwatch', 'give me pancakes']) {
+    const s = await setup({ handlers: says('[play] Magic 8 Ball') });
+    const out = await (await s.call({ text, friend: 'sprout' })).json();
+    assert.equal(out.action, undefined, text);
+    assert.doesNotMatch(out.text, /song|music/i);
+    s.close();
+  }
+  const s = await setup({ handlers: says('[play]') });
+  const yes = await (await s.call({ text: 'yes please', friend: 'sprout', context: [{ role: 'assistant', text: 'Would you like a song?' }] })).json();
+  assert.deepEqual(yes.action, { type: 'play', query: '' });
+  s.close();
+});
+
+test('the prompt asks for the play action and forbids promising music', () => {
+  for (const p of [SYSTEM_PROMPT, STORY_PROMPT]) { assert.match(p, /your whole reply is \[play\]/); assert.match(p, /Never say that you will play/); }
 });

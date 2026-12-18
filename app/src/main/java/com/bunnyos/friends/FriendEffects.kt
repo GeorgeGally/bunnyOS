@@ -22,21 +22,21 @@ import java.util.UUID
 
 /**
  * What the Friend does after the router understood a phrase. [apply] changes state at once (timer,
- * alarm, outfit) and may return a line to say instead when it could not; [arrive] then takes the
+ * alarm, outfit; music once it is really playing) and may return a line to say instead when it could not; [arrive] then takes the
  * screen to the page, once the Friend has finished its sentence.
  */
 internal class FriendEffects(private val app: Context) {
-    fun apply(effect: LocalEffect): String? = when (effect) {
+    suspend fun apply(effect: LocalEffect): String? = when (effect) {
         is LocalEffect.SetTimer -> startTimer(effect)
         is LocalEffect.SetAlarm -> addAlarm(effect)
         is LocalEffect.Dress -> { dress(effect); null }
         LocalEffect.CancelTimer -> { Chrono.resetTimer(app); Chrono.dismiss(); null }
-        is LocalEffect.PlaySong -> MusicWorld.play(effect.title)
+        is LocalEffect.PlaySong -> MusicWorld.play(effect.id)
         is LocalEffect.Music -> music(effect.command)
         is LocalEffect.OpenPage, is LocalEffect.OpenGame, LocalEffect.StopSpeaking -> null
     }
 
-    private fun music(command: MusicCommand): String? = when (command) {
+    private suspend fun music(command: MusicCommand): String? = when (command) {
         MusicCommand.PAUSE -> MusicWorld.pause()
         MusicCommand.RESUME -> MusicWorld.resume()
         MusicCommand.NEXT -> MusicWorld.skip(1)

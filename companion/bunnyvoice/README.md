@@ -24,6 +24,7 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 - `text` 1–300 chars, `friend` matches `[a-z0-9_-]{1,32}`, `context` optional, up to 6 turns of `user|assistant`, 300 chars each (longer `assistant` turns are cut, not refused).
 - `names` optional: what the parent lets the Friend call the child, main name first, up to 3 of 24 letters, spaces, hyphens or apostrophes. Odd ones are left out, not refused. They go into the prompt, so "What's my name?" is answered; they are never logged or kept as facts. A reply that says the name is in the parent copy and goes to the speech provider like any other.
 - Reply `{"text":"...","mood":"idle|happy|surprised|thinking"}`, text at most 240 chars, or 4000 when the child asks for a story.
+- Music: when the child asks to hear something, the reply also has `"action":{"type":"play","query":"..."}` (query at most 80 chars, empty for any song). `play` is the only action. The watch looks for it among its own songs and answers itself; `text` is only for a watch that does not know the action. The gateway never learns which songs there are, or whether one played.
 - Provider failure: `{"text":"...","mood":"idle","fallback":true}` with HTTP 200. The watch should then use local speech.
 - Moderated content: a kind redirect, `mood:"idle"`, no `fallback`.
 - Errors: `{"error":"unauthorized|rate_limited|daily_cap|bad_request|too_large|method_not_allowed|not_found|internal"}` with 401/429/429/400/413/405/404/500. Never echoes input or secrets.

@@ -26,8 +26,8 @@ sealed class LocalEffect {
         override fun toString() = "CancelTimer"
     }
 
-    /** Play the song on the watch called [title], or any song when null. */
-    data class PlaySong(val title: String?) : LocalEffect()
+    /** Play the song on the watch with this [com.bunnyos.music.Track] id, or any song when null. */
+    data class PlaySong(val id: String?) : LocalEffect()
 
     /** Steer the music that is on. */
     data class Music(val command: MusicCommand) : LocalEffect()

@@ -395,4 +395,37 @@ class VoiceSessionTest {
         assertTrue(sent.none { (_, _, c) -> c.any { it.second == "lost" } })
         assertEquals("line 2", sent.last().third.first().second)
     }
+
+    @Test fun sheSaysHereYouGoOnlyOnceTheSongPlays() {
+        val playing = kotlinx.coroutines.CompletableDeferred<String?>()
+        route = { RouteResult.Local(SongRequests.HERE, LocalEffect.PlaySong("a.mp3")) }
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { _, _, _ -> reply() }, onEffect = { playing.await() })
+        s.listen(); mic.final("play the wobbling teapots")
+        assertEquals(VoiceState.THINKING, s.state); assertTrue(speaker.said.isEmpty())
+        playing.complete(null)
+        assertEquals(listOf(SongRequests.HERE), speaker.said)
+        speaker.done()
+        val broken = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { _, _, _ -> reply() }, onEffect = { error("no player") })
+        broken.listen(); mic.final("play the wobbling teapots")
+        assertTrue(SongRequests.HERE != speaker.said.last())
+    }
+
+    @Test fun aNewHoldWhileASongStartsDropsTheOldLine() {
+        val playing = kotlinx.coroutines.CompletableDeferred<String?>()
+        route = { RouteResult.Local(SongRequests.HERE, LocalEffect.PlaySong("a.mp3")) }
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { _, _, _ -> reply() }, onEffect = { playing.await() })
+        s.listen(); mic.final("play the wobbling teapots"); s.press(); playing.complete(null)
+        assertEquals(VoiceState.LISTENING, s.state); assertTrue(speaker.said.isEmpty())
+    }
+
+    @Test fun aMusicRequestTheChatUnderstoodIsDoneNotSpoken() {
+        reply = { GatewayReply("old watch line", "happy", false, play = "The Wobbling Teapots") }
+        val looked = mutableListOf<String>()
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { _, _, _ -> reply() }, onEffect = { effects += it; null },
+            song = { looked += it; RouteResult.Local(SongRequests.HERE, LocalEffect.PlaySong("a.mp3")) })
+        s.listen(); mic.final("I am in the mood for the wobbling teapots")
+        assertEquals(listOf("The Wobbling Teapots"), looked)
+        assertEquals(listOf<LocalEffect>(LocalEffect.PlaySong("a.mp3")), effects)
+        assertEquals(listOf(SongRequests.HERE), speaker.said)
+    }
 }

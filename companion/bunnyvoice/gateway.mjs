@@ -15,6 +15,25 @@ export const LIMITS = Object.freeze({
 export const FALLBACK_REPLY = 'Hmm, I could not hear that well. Let us try again in a moment!';
 export const REDIRECT_REPLY = 'Let us talk about something fun instead. Do you like bunnies?';
 
+// Said only by a watch too old to know the play action; a newer one looks for the song and answers itself.
+export const PLAY_REPLY = 'To hear music, say: play a song!';
+const PLAY_LOGGED = 'Looked for music on the watch.';
+const MAX_PLAY_QUERY = 80;
+// A spoken promise of music is never kept, as only the action plays: it is turned into one.
+const PLAY_PROMISE = /\b(?:I(?:['\u2019]ll| will| can|(?:['\u2019]m| am) (?:going to|gonna))|let me|let(?:['\u2019]s| us)) (?:\w+ )?(?:play|put on|start|find|hear|listen to) (?:[\w'\u2019]+ ){0,5}(?:songs?|music|tunes?)\b|\b(?:now playing|playing (?:a|the|your|some) (?:\w+ )?(?:song|music|tune))\b|\bhere you go\b|\bhere (?:comes|is) (?:a|the|your|some) (?:\w+ )?(?:song|music|tune)\b/i;
+// Music is only ever played when the child's own words are about it, whatever the model made of them.
+const ASKS_MUSIC = /\b(?:play\w*|put on|hear\w*|listen\w*|sing\w*|songs?|music|tunes?|tracks?|albums?|bands?|artists?)\b/i;
+const ASKS_TO_HEAR = /\b(?:play|put on|hear|listen)\b/i;
+const WATCH_APP = /\b(?:(?:magic )?(?:8|eight)[ -]?ball|pocket memory|maths? champion|puddle hop|maze|dress up|orbit|stop ?watch|timer|alarms?|weather|compass|little notes|games?)\b/i;
+const SAYS_YES = /^\W*(?:yes|yeah|yep|ok|okay|sure|please)\b/i;
+const SAY_OPEN_REPLY = 'To open something on your watch, say "open" and its name!';
+
+function wantsMusic({ text, context }) {
+  if (WATCH_APP.test(text) && !/\b(?:songs?|music|tunes?)\b/i.test(text)) return false;
+  const before = context.at(-1);
+  return ASKS_MUSIC.test(text) || (SAYS_YES.test(text) && before?.role === 'assistant' && /\b(?:songs?|music|tunes?)\b/i.test(before.text));
+}
+
 export const PRIVATE_REPLY = 'That is something to keep private. Let us play a guessing game instead! Can you guess my favourite snack?';
 
 // Output filter: a Friend must never ask a child for personal details or ask for secrets kept from grown-ups.
@@ -447,7 +466,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       const facts = known(idx, input);
       let r = await talk(input, facts);
       try {
-        r.turn = store.add({ owner: owners[idx], friend: input.friend, child: input.text, reply: r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
+        r.turn = store.add({ owner: owners[idx], friend: input.friend, child: input.text, reply: r.action ? PLAY_LOGGED : r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
       } catch {
         // No copy for the parent means no reply: fail closed to the canned fallback.
         r = { ...r, text: FALLBACK_REPLY, mood: 'idle', fallback: true, moderated: false };
@@ -558,7 +577,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
   }
 
   async function talk(input, facts) {
-    // returns {text, mood, fallback, inputTokens, outputTokens, moderated, category}
+    // returns {text, mood, fallback, inputTokens, outputTokens, moderated, category, action?}
     const base = { inputTokens: 0, outputTokens: 0, moderated: false };
     const kind = classifyChild(input.text);
     if (kind === 'wellbeing' || kind === 'secrets' || kind === 'feelings') {
@@ -575,7 +594,11 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       }
       const story = wantsStory(input);
       const out = await provider.generate({ ...input, ...(story && { story }), ...(facts.length && { facts }) });
-      const said = dropOpener(clean(out.text));
+      const tokens = { inputTokens: out.inputTokens, outputTokens: out.outputTokens };
+      // Nothing of the query is spoken or stored; the watch only compares it with the songs it has.
+      const play = !wantsMusic(input) ? null : typeof out.play === 'string' ? out.play : !story && ASKS_TO_HEAR.test(input.text) && PLAY_PROMISE.test(out.text) ? input.text : null;
+      if (play !== null) return { ...base, ...tokens, text: PLAY_REPLY, mood: 'happy', fallback: false, action: { type: 'play', query: clean(play).slice(0, MAX_PLAY_QUERY) } };
+      const said = typeof out.play === 'string' ? SAY_OPEN_REPLY : dropOpener(clean(out.text));
       const reply = story ? safeStory(wholeSentences(clampReply(said, LIMITS.maxStoryChars)), input.names) : clampReply(said);
       if (!reply) throw new Error('empty');
       const unsafe = (await provider.moderate(reply)).flagged;
@@ -646,6 +669,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
               extra = { in: r.inputTokens, out: r.outputTokens, fallback: r.fallback, moderated: r.moderated };
               const out = { text: r.text, mood: r.mood };
               if (r.fallback) out.fallback = true;
+              if (r.action) out.action = r.action;
               reply(200, out);
             }
           }

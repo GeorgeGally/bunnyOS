@@ -1,5 +1,6 @@
 package com.bunnyos.voice
 
+import com.bunnyos.music.Track
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
@@ -13,31 +14,47 @@ import kotlin.random.Random
  * different requests are left to the cloud rather than guessed.
  *
  * [friend] is the current Friend's animal enum name (BUNNY, CAT, ...) for its own flavour.
- * [songs] are the titles on the watch, [musicOn] whether music is playing: then a plain "stop" means the music.
+ * [songs] are the ones on the watch, [musicOn] whether music is playing: then a plain "stop" means the music.
  * [now] and [random] are injectable for tests.
  */
 class ActionRouter(
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
     private val friend: () -> String = { "BUNNY" },
     private val random: Random = Random.Default,
-    private val songs: () -> List<String> = { emptyList() },
+    private val songs: () -> List<Track> = { emptyList() },
     private val musicOn: () -> Boolean = { false },
 ) {
     private val last = HashMap<Any, Int>()
+    /** She has just asked "shall I play something else?". */
+    private var offered = false
 
     fun route(text: String): RouteResult {
+        val wasOffered = offered
+        offered = false
+        return (if (wasOffered) SongRequests.answer(text) else null) ?: understand(text).also { noteOffer(it) }
+    }
+
+    /** The chat heard a request for music in what the child said: [query] is what to look for. An app's own name still opens the app. */
+    fun song(query: String): RouteResult.Local {
+        val app = PhraseTable.target(SpeechText.clean(query))?.takeIf { it.effect != LocalEffect.OpenPage("music") }
+        return if (app != null) local(open(app.label), app.effect) else SongRequests.asked(query, songs()).also { noteOffer(it) }
+    }
+
+    private fun noteOffer(r: RouteResult) { offered = r is RouteResult.Local && r.reply == SongRequests.NOT_FOUND }
+
+    private fun understand(text: String): RouteResult {
         val tokens = SpeechText.clean(text)
         if (tokens.isEmpty()) return local(pick(RouterContent.DID_NOT_HEAR))
         if (SpeechText.tooLong(tokens)) return RouteResult.Cloud
         PhraseTable.intent(tokens)?.let { return answer(it) }
-        val titles = songs()
-        SongRequests.understand(text, tokens, titles)?.let { return it }
+        val songs = songs()
+        SongRequests.understand(text, tokens, songs)?.let { return it }
         PhraseTable.target(tokens)?.let { return local(open(it.label), it.effect) }
         cancelTimer(tokens)?.let { return it }
         timer(tokens)?.let { return it }
         alarm(tokens)?.let { return it }
         wardrobe(tokens)?.let { return it }
-        SongRequests.named(text, tokens, titles)?.let { return it }
+        SongRequests.named(text, tokens, songs)?.let { return it }
         return RouteResult.Cloud
     }
 
@@ -297,7 +314,7 @@ class ActionRouter(
 
     // ---- helpers --------------------------------------------------------------------------
 
-    private fun local(reply: String, effect: LocalEffect? = null) = RouteResult.Local(reply, effect)
+    private fun local(reply: String, effect: LocalEffect? = null): RouteResult.Local = RouteResult.Local(reply, effect)
 
     /** A random item that is never the one just said for the same pool. */
     private fun pick(pool: List<String>, key: Any = pool): String {

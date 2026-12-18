@@ -26,11 +26,11 @@ internal class VoiceSession(
     private val face: FriendFaceController,
     private val recognizer: Recognizer,
     private val speaker: Speaker,
-    private val route: (String) -> RouteResult,
+    private val route: suspend (String) -> RouteResult,
     private val friend: () -> String,
     private val talk: suspend (text: String, friend: String, context: List<Pair<String, String>>) -> GatewayReply,
-    /** Does what [LocalEffect] asks, at once; a returned line is said instead of the usual reply (when it could not be done). */
-    private val onEffect: (LocalEffect) -> String? = { null },
+    /** Does what [LocalEffect] asks and returns when it is done; a returned line is said instead of the usual reply (when it could not be done). */
+    private val onEffect: suspend (LocalEffect) -> String? = { null },
     /** Takes the child to the page the effect opens. Runs when the Friend has finished saying the reply. */
     private val onArrive: (LocalEffect) -> Unit = {},
     private val listenMs: Long = LISTEN_MS,
@@ -55,6 +55,8 @@ internal class VoiceSession(
     private val conversation: Conversation = Conversation(),
     /** True while she listens, thinks or speaks, false at rest: music keeps quiet in between. */
     private val onBusy: (Boolean) -> Unit = {},
+    /** Finds the music the gateway understood the child to ask for, see [GatewayReply.play]. */
+    private val song: suspend (String) -> RouteResult.Local = { RouteResult.Local(SongRequests.NOT_FOUND, null) },
 ) {
     var state = VoiceState.IDLE
         private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onBusy(value != VoiceState.IDLE); onState(value) }
@@ -311,15 +313,16 @@ internal class VoiceSession(
                 val routed = route(text)
                 if (mine != run) return@launch
                 when (routed) {
-                    is RouteResult.Local -> {
-                        val effect = routed.effect
-                        if (effect === LocalEffect.StopSpeaking) { cancel(); return@launch }
-                        val instead = effect?.let { runCatching { onEffect(it) }.getOrNull() }
-                        say(mine, instead ?: routed.reply, "idle", if (instead == null) effect else null, kind = "local")
-                    }
+                    is RouteResult.Local -> act(mine, routed)
                     RouteResult.Cloud -> {
                         val reply = talk(text, friend(), conversation.heard(text))
                         if (mine != run) return@launch
+                        if (reply.play != null) {
+                            val found = song(reply.play)
+                            // not kept in the chat: the model would copy the line instead of asking for the song
+                            if (mine == run) act(mine, found)
+                            return@launch
+                        }
                         if (reply.fallback) VoiceWorld.troubled(reply.text) else conversation.answered(reply.text)
                         timing("release_to_answer_ms=${clock() - releasedAt} end_of_speech_to_answer_ms=${clock() - heardAt}")
                         say(mine, reply.text, reply.mood, kind = "cloud")
@@ -332,6 +335,16 @@ internal class VoiceSession(
                 if (mine == run) fail(LOST_WORDS)
             }
         }
+    }
+
+    /** Does what the watch understood, then says so, or says why not. */
+    private suspend fun act(mine: Int, routed: RouteResult.Local) {
+        val effect = routed.effect
+        if (effect === LocalEffect.StopSpeaking) { cancel(); return }
+        val instead = effect?.let {
+            try { onEffect(it) } catch (e: CancellationException) { throw e } catch (e: Exception) { if (it is LocalEffect.PlaySong) throw e else null }
+        }
+        say(mine, instead ?: routed.reply, "idle", if (instead == null) effect else null, kind = "local")
     }
 
     /** Says [reply], a long one piece by piece with the next piece fetched while one is heard. */

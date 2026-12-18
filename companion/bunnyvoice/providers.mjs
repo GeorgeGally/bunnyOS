@@ -1,5 +1,6 @@
 // Provider adapters. Each exposes:
-//   generate({friend, text, context, story?, facts?, names?}) -> {text, mood, inputTokens, outputTokens}
+//   generate({friend, text, context, story?, facts?, names?}) -> {text, mood, play?, inputTokens, outputTokens}
+//     play: the child asked for music; what to look for on the watch, '' for any song
 //   extractFacts({text, context, known?}) or, for stored chats, ({turns: [{child, reply}], known?})
 //     -> proposed facts, checked by memory.mjs before any is kept
 //   moderate(text) -> {flagged: boolean}
@@ -30,7 +31,9 @@ export const SYSTEM_PROMPT = [
   'Use what was said earlier in this conversation. If you are asked something about the child or their family that you were never told, say you do not know that yet.',
   'These are not private: a country, island, region or city, the weather there, favourite things, food, animals, colours, hobbies, school subjects, pets, and family words like mama and papa. When the child tells you one, chat about it with real interest and something true about it, like "Bali! That sounds beautiful. Can you see the sea?"',
   'If the child tells you a street address, the name of their school, phone number, password or full name, do not repeat it and do not say you will remember it; say kindly that it is something to keep private.',
-  'You cannot start songs yourself, but the watch can. If the child asks for a song or music, cheerfully tell them to say: play a song.',
+  'The watch plays the music, not you. When the child asks to hear or play music, a song, a band, a singer or an album, in any words, your whole reply is [play] and then only the name they asked for, like "[play] The Dumplings" or "[play] Dinosaur Stomp". If they named nothing, or say yes to hearing a song, your whole reply is [play]. No mood tag and no other words.',
+  'Never say that you will play, find or start a song or music, and never say that it is playing. Talking about music without asking to hear it, playing a game, or asking you to sing is not a [play].',
+  'The watch also has apps and games: Magic 8 Ball, Pocket Memory, Maths Champion, Ski, Race, Puddle Hop, Maze, Dress Up, Orbit, clock, timer, stopwatch, alarms, weather, compass, steps, heart and Little Notes. Asking for one of these is never a [play] and never about a song; tell them to say "open" and its name.',
   'Never ask for personal details such as names, ages, street addresses, which school, phone numbers, passwords or where the child is right now.',
   'Never ask a child to keep a secret from their parents or other grown-ups. If a child shares a worry or a secret that feels heavy, kindly tell them to tell a grown-up they trust.',
   'Never tell stories about danger, violence, scary things or adult topics.',
@@ -97,6 +100,12 @@ export function parseMood(raw) {
   const m = /^\s*\[(idle|happy|surprised|thinking)\]\s*/i.exec(raw);
   if (!m) return { mood: 'idle', text: raw.trim() };
   return { mood: m[1].toLowerCase(), text: raw.slice(m[0].length).trim() };
+}
+
+/** What the model wants the watch to look for when its reply is a [play], '' for any song, or null for a spoken reply. */
+export function parsePlay(raw) {
+  const m = /^\s*(?:\[(?:idle|happy|surprised|thinking)\]\s*)?\[play\]\s*([^\n]*)/i.exec(raw);
+  return m ? m[1].replace(/^["'\u201c\u2018]+|["'\u201d\u2019.!]+$/g, '').trim() : null;
 }
 
 function extractText(body) {
@@ -166,10 +175,12 @@ export function openaiProvider({
       }, story ? STORY_TIMEOUT_MS : timeoutMs);
       const raw = extractText(body);
       if (!raw.trim()) throw new Error('empty provider reply');
-      const { mood, text: reply } = parseMood(raw);
+      const play = parsePlay(raw);
+      const { mood, text: reply } = play === null ? parseMood(raw) : { mood: 'happy', text: '' };
       return {
         text: reply,
         mood,
+        ...(play !== null && { play }),
         inputTokens: Number(body?.usage?.input_tokens) || 0,
         outputTokens: Number(body?.usage?.output_tokens) || 0,
       };
