@@ -29,8 +29,10 @@ import com.bunnyos.music.MusicType
 internal val alarmInk = Color(0xFF714D47)
 internal val alarmPink get() = Color(com.bunnyos.Accent.base)
 /** The accent, deepened so the colon stays visible on the pale plate in every system colour. */
-internal val alarmColon get() = Color(com.bunnyos.Accent.base).let { Color(it.red * .72f, it.green * .72f, it.blue * .72f) }
-private const val IVORY = 0xFFFFF6F0.toInt()
+internal val alarmColon get() = Color(com.bunnyos.Accent.base).let { Color(markOnPlate(Color(it.red * .72f, it.green * .72f, it.blue * .72f).toArgb())) }
+/** The system colour where it is drawn straight on the plate, deepened when it is too pale to read there. */
+internal val alarmMark get() = Color(markOnPlate(com.bunnyos.Accent.base))
+private const val IVORY = PLATE
 private const val BLUSH = 0xFFF7E4E2.toInt()
 private val ROSE get() = com.bunnyos.Accent.base
 private val ROSE_SHADE get() = com.bunnyos.Accent.shade
@@ -122,6 +124,10 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
     val dots = remember { FloatArray(3) }
     val part = remember { Path() }
     val colonGap = 3.0f
+    // the lit pair keeps the system colour's own light and shade while that reads on the plate
+    val mark = markOnPlate(com.bunnyos.Accent.base)
+    val markLit = if (mark == com.bunnyos.Accent.base) ROSE_LIT else mark
+    val markShade = if (mark == com.bunnyos.Accent.base) ROSE_SHADE else alarmMark.let { Color(it.red * .8f, it.green * .8f, it.blue * .8f).toArgb() }
     val groups = text.split(':')
     val paired = groups.size == 2
     Canvas(modifier.semantics { contentDescription = text }) {
@@ -147,8 +153,8 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
             c.save(); c.translate(h*.015f,h*.06f); c.drawPath(path,paint); c.restore()
             paint.maskFilter=null; paint.alpha=255
             paint.shader=LinearGradient(0f,center.y-h*.5f,0f,center.y+h*.6f,
-                if(selected) ROSE_LIT else 0xFF967169.toInt(),
-                if(selected) ROSE_SHADE else 0xFF67433F.toInt(),Shader.TileMode.CLAMP)
+                if(selected) markLit else 0xFF967169.toInt(),
+                if(selected) markShade else 0xFF67433F.toInt(),Shader.TileMode.CLAMP)
             c.drawPath(path,paint); paint.shader=null
             if (!dots[0].isNaN()) {
                 paint.style=Paint.Style.FILL; paint.color=colonColor.toArgb()
@@ -161,28 +167,31 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
 }
 
 @Composable
-internal fun MouldedSurface(primary: Boolean, modifier: Modifier = Modifier, round: Boolean = false) {
+internal fun MouldedSurface(primary: Boolean, modifier: Modifier = Modifier, round: Boolean = false, corner: androidx.compose.ui.unit.Dp? = null) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     Canvas(modifier) {
         drawIntoCanvas {
             val c=it.nativeCanvas
-            val hw=if(round) size.minDimension*.42f else size.width*.46f
-            val hh=if(round) hw else size.height*.38f
+            val hw=if(round) size.minDimension*.42f else size.width*(if(corner!=null) .485f else .46f)
+            val hh=if(round) hw else size.height*(if(corner!=null) .44f else .38f)
             val x=center.x; val y=center.y
             val rect=RectF(x-hw,y-hh,x+hw,y+hh)
-            paint.softShadow(hh*.25f,0x508D4B52)
-            c.save(); c.translate(hh*.03f,hh*.16f)
-            c.drawRoundRect(rect,hh,hh,paint); c.restore()
+            // a card keeps its own corner, and a shallower shadow than a pill of the same height
+            val bend=corner?.toPx()?.coerceAtMost(hh) ?: hh
+            val lift=if(corner==null) hh else minOf(hh,20.dp.toPx())
+            paint.softShadow(lift*.25f,0x508D4B52)
+            c.save(); c.translate(lift*.03f,lift*.16f)
+            c.drawRoundRect(rect,bend,bend,paint); c.restore()
             paint.maskFilter=null; paint.alpha=255
             paint.shader=LinearGradient(x-hw,y-hh,x+hw*.3f,y+hh,
                 intArrayOf(if(primary) ROSE_LIT else IVORY,
                     if(primary) ROSE else 0xFFF9E7E3.toInt(),
                     if(primary) ROSE_SHADE else 0xFFE7C9C4.toInt()),
                 floatArrayOf(0f,.6f,1f),Shader.TileMode.CLAMP)
-            c.drawRoundRect(rect,hh,hh,paint); paint.shader=null
-            paint.style=Paint.Style.STROKE; paint.strokeWidth=hh*.035f
+            c.drawRoundRect(rect,bend,bend,paint); paint.shader=null
+            paint.style=Paint.Style.STROKE; paint.strokeWidth=lift*.035f
             paint.color=0x88FFFFFF.toInt()
-            c.drawRoundRect(RectF(rect.left+1,rect.top+1,rect.right-1,rect.bottom-1),hh,hh,paint)
+            c.drawRoundRect(RectF(rect.left+1,rect.top+1,rect.right-1,rect.bottom-1),bend,bend,paint)
             paint.style=Paint.Style.FILL
         }
     }
@@ -277,14 +286,14 @@ internal fun AlarmSwitch(active: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         drawIntoCanvas {
             val c=it.nativeCanvas
-            val w=32.dp.toPx(); val h=19.dp.toPx()
+            val w=minOf(size.width,52.dp.toPx()); val h=w*.6f
             val rect=RectF(center.x-w/2,center.y-h/2,center.x+w/2,center.y+h/2)
             paint.alpha=255
             paint.shader=LinearGradient(0f,rect.top,0f,rect.bottom,
-                if(active) ROSE_LIT else 0xFFE3CEC8.toInt(),
-                if(active) ROSE_SHADE else 0xFFD8BEB6.toInt(),Shader.TileMode.CLAMP)
+                if(active) ROSE_LIT else 0xFFCDB1AA.toInt(),
+                if(active) ROSE_SHADE else 0xFFBFA098.toInt(),Shader.TileMode.CLAMP)
             c.drawRoundRect(rect,h/2,h/2,paint); paint.shader=null
-            val r=h*.38f
+            val r=h*.39f
             val x=rect.left+h/2+(w-h)*position
             paint.softShadow(1.dp.toPx(),0x558D4B52)
             c.drawCircle(x,center.y+1.dp.toPx(),r,paint)

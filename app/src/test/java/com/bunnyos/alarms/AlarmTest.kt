@@ -60,4 +60,52 @@ class AlarmTest {
         assertEquals(listOf(eight, seven, snoozed), all.toSwitchOff(emptySet(), 1_000))
         assertEquals(emptyList<Alarm>(), all.toSwitchOff(setOf(8 * 60), 1_000))
     }
+
+    @Test fun saysHowLongUntilItRings() {
+        fun rings(alarm: Alarm, now: String) = alarm.ringsText(Instant.parse(now), utc)
+        val seven = Alarm("a", 7, 0)
+        assertEquals("In 1 min", rings(seven, "2026-07-01T06:59:30Z"))
+        assertEquals("In 59 min", rings(seven, "2026-07-01T06:01:00Z"))
+        assertEquals("In 1 h", rings(seven, "2026-07-01T06:00:00Z"))
+        assertEquals("In 5 h 20 min", rings(seven, "2026-07-01T01:40:00Z"))
+        assertEquals("tomorrow morning is still counted in hours", "In 9 h 30 min", rings(seven, "2026-07-01T21:30:00Z"))
+        assertEquals("In 23 h 59 min", rings(seven, "2026-07-01T07:01:00Z"))
+        // 2026-07-01 is a Wednesday
+        assertEquals("Tomorrow", rings(seven.copy(days = setOf(DayOfWeek.THURSDAY)), "2026-07-01T06:00:00Z"))
+        assertEquals("On Sat", rings(seven.copy(days = setOf(DayOfWeek.SATURDAY)), "2026-07-01T06:00:00Z"))
+        assertEquals("Off", rings(seven.copy(enabled = false), "2026-07-01T06:00:00Z"))
+    }
+
+    @Test fun theAlarmThatRingsFirstLeadsTheList() {
+        val now = Instant.parse("2026-07-01T12:00:00Z")
+        val morning = Alarm("m", 7, 0)
+        val evening = Alarm("e", 19, 30)
+        val off = Alarm("o", 12, 5, enabled = false)
+        assertEquals("19:30 today comes before 07:00 tomorrow", evening, listOf(morning, evening, off).nextToRing(now, utc))
+        assertEquals("a snoozed alarm still rings", "o",
+            listOf(morning, off.copy(snoozedUntil = now.toEpochMilli() + 60_000)).nextToRing(now, utc)!!.id)
+        assertNull(listOf(off).nextToRing(now, utc))
+        assertNull(emptyList<Alarm>().nextToRing(now, utc))
+    }
+
+    @Test fun everyHourHasItsPartOfTheDay() {
+        assertEquals(DayPart.MORNING, DayPart.of(7))
+        assertEquals(DayPart.EVENING, DayPart.of(19))
+        assertEquals(DayPart.NIGHT, DayPart.of(0))
+        assertEquals(DayPart.AFTERNOON, DayPart.of(12))
+        assertEquals("the sun is up from five to six", (5..17).toList(), (0..23).filter { DayPart.of(it).sunny })
+    }
+
+    @Test fun everySystemColourReadsOnThePlate() {
+        for (colour in com.bunnyos.Accent.choices) {
+            val mark = markOnPlate(colour)
+            assertTrue("%08X is drawn as %08X".format(colour, mark), contrast(mark, PLATE) >= 3.0)
+            if (contrast(colour, PLATE) >= 3.0) assertEquals("a colour that already reads is left alone", colour, mark)
+        }
+        assertNotEquals("Vanilla is too pale as it is", 0xFFFFDBAD.toInt(), markOnPlate(0xFFFFDBAD.toInt()))
+    }
+
+    @Test fun aSoundGoesByItsShortName() {
+        assertEquals(listOf("Bunny", "Rooster", "Trumpet", "Robot"), AlarmSound.entries.map { it.label })
+    }
 }

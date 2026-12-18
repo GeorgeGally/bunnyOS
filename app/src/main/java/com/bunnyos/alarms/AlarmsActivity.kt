@@ -42,10 +42,11 @@ internal object AlarmNav {
 
 /** The alarms, as a layer of the clock section's vertical stack. */
 @Composable
-internal fun AlarmsLayer(active: Boolean, onClose: () -> Unit) = AlarmApp(active, onClose)
+internal fun AlarmsLayer(active: Boolean, onClose: () -> Unit, onLeave: (Int) -> Unit) = AlarmApp(active, onClose, onLeave)
 
+/** [onLeave] moves on to the next face of the stack (+1 down, -1 up) when the list is dragged past its end. */
 @Composable
-private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
+private fun AlarmApp(active: Boolean, onClose: () -> Unit, onLeave: (Int) -> Unit = {}) {
     val activity = LocalActivity.current as ComponentActivity
     var canNotify by remember { mutableStateOf(false) }
     var accessRevision by remember { mutableIntStateOf(0) }
@@ -75,7 +76,7 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit) {
         activity.lifecycle.addObserver(observer)
         onDispose { activity.lifecycle.removeObserver(observer); AlarmPreview.stop() }
     }
-    CompositionLocalProvider(LocalAlarmActive provides active) {
+    CompositionLocalProvider(LocalAlarmActive provides active, LocalAlarmLeave provides onLeave) {
         val ringing = AlarmPlaybackService.ringing
         if (ringing != null) AlarmRingingScreen(ringing,
             { answerAlarm(activity, ringing, true) }, { answerAlarm(activity, ringing, false) })

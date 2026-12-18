@@ -134,6 +134,7 @@ fun ClockPage(ctx: PageContext) {
             com.bunnyos.alarms.AlarmsLayer(
                 active = ctx.active && onAlarms(scene),
                 onClose = { scene.mode = ClockScene.ANALOG },
+                onLeave = { ClockWorld.scroll(it) },
             )
         }
     }
