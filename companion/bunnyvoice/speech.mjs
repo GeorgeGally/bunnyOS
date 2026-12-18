@@ -1,5 +1,5 @@
 // Natural Friend voices. The watch asks POST /v1/speak {text, friend}; the gateway returns short audio.
-// Only the reply text goes to the speech provider: never what the child said, never names or ids.
+// Only the reply text goes to the speech provider: never what the child said, never ids. A reply may say the child's name.
 // Audio is raw 16-bit little-endian mono PCM at 24 kHz, streamed as it is made: the watch needs no decoder,
 // starts playing from the first chunk and measures the loudness of what it plays to move the mouth.
 // Nothing about content is logged.

@@ -13,7 +13,7 @@ internal data class VoiceConfig(
     val enabled: Boolean,
     val gatewayUrl: String?,
     val gatewayToken: String?,
-    /** What the parent lets the Friend call the child; only ever spoken by the greeting, never sent to the chat model. */
+    /** What the parent lets the Friend call the child; for the greeting, and sent with each question so the Friend knows it. Never logged. */
     val names: List<String> = emptyList(),
 ) {
     companion object {
@@ -85,7 +85,8 @@ object VoiceSettings {
     /** True when a paired watch could learn something new from the server (never for debug overrides). */
     fun pairedForSync(ctx: Context): Boolean = debugOverride == null && TalkStore(ctx).identity() != null
 
-    private fun config(ctx: Context): VoiceConfig =
+    /** Decrypts on every call, a few hundred ms on the watch: read once for several values, off the main thread. */
+    internal fun config(ctx: Context): VoiceConfig =
         debugOverride ?: if (TalkStore(ctx).identity() == null) VoiceConfig.OFF else VoiceConfig.decode(TalkStore(ctx).voice())
 
     /** True only while a parent has switched Friend voice on for a paired watch. The microphone must not start otherwise. */

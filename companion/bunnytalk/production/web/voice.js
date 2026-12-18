@@ -19,7 +19,7 @@ export function initVoice({$, api, json, status}) {
     catch (e) { status(e.message); }
     sw.disabled = false;
   };
-  // Names are typed by a parent only; the watch speaks them, the chat model never receives them.
+  // Names are typed by a parent only; the watch greets with them and sends them with each question, so Friend knows them.
   const saveNames = async () => {
     try {
       const r = await (await api('voice', json('PUT', {names: fields.map(f => f.value.trim()).filter(Boolean)}))).json();

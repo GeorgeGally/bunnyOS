@@ -19,6 +19,12 @@ class GatewayClientTest {
         assertEquals(setOf("text", "friend", "context"), body.keys().asSequence().toSet())
     }
 
+    @Test fun theNamesTheParentSetGoWithTheQuestion() = flaky(drop = 0) { url, asked ->
+        GatewayClient(url, { "t" }, names = { listOf("Nicky", "Nick-Nick") }).talk("what's my name", "sprout", emptyList())
+        val sent = asked.single().getJSONArray("names")
+        assertEquals(listOf("Nicky", "Nick-Nick"), (0 until sent.length()).map(sent::getString))
+    }
+
     @Test fun parsesAReply() {
         val r = GatewayClient.parseReply("""{"text":" Hi there! ","mood":"happy"}""")
         assertEquals(GatewayReply("Hi there!", "happy", false), r)

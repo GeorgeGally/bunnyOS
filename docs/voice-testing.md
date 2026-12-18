@@ -52,7 +52,7 @@ Debug-only hooks it uses (a release build ignores all of them):
 | What | How |
 |---|---|
 | Voice on for this run, gateway and token (memory only) | `am start -n com.bunnyos.voicelab/com.bunnyos.MainActivity --es voiceurl URL --es voicetoken T` |
-| A child's name for the greeting (use an invented one) | add `--es voicenames "Nicky"` to the line above. She greets once, then not for 4 hours: `adb shell pm clear <pkg>` starts again |
+| A child's name for the greeting and the chat (use an invented one) | add `--es voicenames "Nicky"` to the line above. She greets once, then not for 4 hours: `adb shell pm clear <pkg>` starts again |
 | Voice off (what a watch without the parent switch does) | `--ez voiceoff true` |
 | Type a sentence instead of speaking | `am broadcast -n com.bunnyos.voicelab/com.bunnyos.voice.VoiceDebugReceiver --es text "a child sentence"` |
 | Show the listening face for 4 s | same receiver, `--el listenms 4000` |
@@ -163,7 +163,7 @@ Owner setup, in the gateway env (see `companion/bunnyvoice/deploy/production.env
 | `BUNNYVOICE_TTS_DAILY_CHARS` | Characters sent to OpenAI per day, default 30000 (about ten bedtime stories). Cached lines do not count |
 | `BUNNYVOICE_TTS_CACHE_MB` | In-memory audio cache, default 32 |
 
-Each Friend has its own voice and speaking style in `companion/bunnyvoice/speech.mjs`. Only the reply text is sent to OpenAI. The greeting holds the child's name, so it is said with the watch's own offline voice and never sent. Models that ignore speaking style (`tts-1`) work too; the style line is dropped for them.
+Each Friend has its own voice and speaking style in `companion/bunnyvoice/speech.mjs`. Only the reply text is sent to OpenAI. The greeting is said with the watch's own offline voice and never sent; a chat reply may say the child's name and is sent like any other. Models that ignore speaking style (`tts-1`) work too; the style line is dropped for them.
 
 Offline fallback: the watch ranks its installed offline English voices (quality, neural or enhanced names first, legacy and compact last) and shares out only the best ones. Look at the choice with `adb logcat -s TtsSpeaker` (line `offline voices`).
 

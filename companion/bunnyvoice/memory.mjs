@@ -99,15 +99,27 @@ function grounded(fact, text, context) {
   return mine.length > 0 && mine.every((w) => [...now, ...before].some((x) => sameWord(w, x))) && mine.some((w) => now.some((x) => sameWord(w, x)));
 }
 
+/** "Nicky loves snails" about the child is "loves snails", as when the child says "I": the fact is kept, the name is not. */
+function withoutOwnName(f, names) {
+  if (typeof f.text !== 'string') return f;
+  const same = (s, n) => String(s ?? '').replace(/\u2019/g, "'").trim().toLowerCase() === n.toLowerCase();
+  const about = names.some((n) => same(f.about, n)) ? 'me' : f.about;
+  if (norm(about) !== 'child') return f;
+  const text = f.text.replace(/\u2019/g, "'").trim();
+  const name = names.find((n) => new RegExp(`^${n}(?:'s)? `, 'i').test(text));
+  return { ...f, about, text: name ? text.slice(name.length).replace(/^'s/i, '').trim() : text };
+}
+
 /** What may be kept of what was proposed: [{key, text}]. */
-export function acceptFacts(proposed, { text, context = [] }) {
+export function acceptFacts(proposed, { text, context = [], names = [] }) {
   const out = [];
-  for (const f of Array.isArray(proposed) ? proposed : []) {
+  for (const p of Array.isArray(proposed) ? proposed : []) {
+    const f = p && withoutOwnName(p, names);
     if (out.length >= MAX_PER_TURN) break;
     if (!f || !FACT_KINDS.includes(f.kind)) continue;
     const fact = cleanFact(f.text);
     if (!fact || !grounded(fact, text, context)) continue;
-    // the child's own name never leaves the parent's settings
+    // the child's own name is the parent's to set, never a fact
     if (f.kind !== 'pet' && norm(f.about || '') === 'child' && /\b(?:names?|called|named)\b/i.test(fact)) continue;
     if (/^(?:likes?|dislikes?)$/.test(f.kind) && /^(?:you|it|that|this|him|her|them|friend)?$/.test(norm(f.value))) continue;
     const key = keyOf(f);

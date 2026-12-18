@@ -497,9 +497,10 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
             talk = { text, who, history ->
                 val mark: (String, Long) -> Unit = { stage, at -> if (BuildConfig.DEBUG) VoiceWorld.session?.mark(stage, at) }
-                GatewayClient(VoiceSettings.gatewayUrl(app), { VoiceSettings.gatewayToken(app) }, mark, online = {
+                val voice by lazy { VoiceSettings.config(app) }
+                GatewayClient(VoiceSettings.gatewayUrl(app), { voice.gatewayToken }, mark, online = {
                     app.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
-                }).talk(text, who, history)
+                }, names = { voice.names }).talk(text, who, history)
             },
             // the settings are decrypted on every read, a few hundred ms on the watch: never on the main thread during a press
             prepareNetwork = {

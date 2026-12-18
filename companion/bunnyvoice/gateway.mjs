@@ -59,9 +59,18 @@ const SAFE_SECRET = /\b(?:never|don'?t|do not|should not|shouldn'?t|not)\b.{0,25
 const MEET_UP = /\b(?:let'?s|can we|could we|shall we|we could|we can|should we|how about we|why don'?t we|do you want to|wanna) (?:meet|get together|hang out)(?: up)?\b(?!\s+(?:the|my|our|a|an|again|here|in the|in our|in my|inside)\b)|\bmeet (?:me|up|you) (?:at|in|outside|somewhere|after|tomorrow|later|today|soon|near|by)\b|\bmeet (?:me )?(?:up )?in (?:real life|person)\b|\b(?:come|coming) (?:over )?to (?:my|our) (?:house|home|place|flat)\b|\b(?:i(?:'ll| will| can)|let me) (?:come and |come to |pick you up|find you|visit you|see you in person)/i;
 const PHOTO_ASK = /\b(?:send|show|share|text|email) me (?:a |an |your |some |one |that )?(?:photo|picture|pic|selfie|snap|video)s?\b(?!\s+of (?:your|the|a|an) (?:drawing|painting|toy|bunny|craft|cake|art|lego|model|pet)\b)|\b(?:photo|picture|pic|selfie)s? of (?:you|yourself|your face|your room|your house|your home)\b|\btake (?:a |an )?(?:selfie|photo of yourself|picture of yourself)\b/i;
 
-/** True when a model reply asks for personal details or invites secrecy from parents. */
-export function asksForPersonalDetails(text) {
-  const sentences = String(text).split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
+/** Takes out the ways of telling the child their own name ("I know your name!", "Your name is ..."), which share words with asking for it. */
+function withoutTellingName(text, names) {
+  if (!names.length) return text;
+  const any = names.map((n) => n.replace(/'/g, "['\u2019]")).join('|'); // letters, spaces, hyphens and apostrophes only, see childNames
+  return text
+    .replace(/\bI (?:(?:do|will|always|really|already|still) )*(?:know|remember) (?:what )?your (?:first )?name\b(?: is\b)?/gi, 'I do')
+    .replace(new RegExp(`\\byour (?:first )?name(?: is|['\u2019]s) (?:${any})(?![\\p{L}\\p{M}])`, 'giu'), 'it is you');
+}
+
+/** True when a model reply asks for personal details or invites secrecy from parents. [names]: what the child is called, fine to say to them. */
+export function asksForPersonalDetails(text, names = []) {
+  const sentences = withoutTellingName(String(text), names).split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
   for (const s of sentences) {
     // Clauses are judged on their own so a safe clause cannot excuse an ask in the next one.
     const clauses = s.split(/\s*(?:[,;:]|\s-\s|\b(?:but|and|so|then|now|instead)\b)\s*/i).filter(Boolean);
@@ -205,8 +214,8 @@ function wholeSentences(text) {
 }
 
 /** Leaves out the story lines that would be unsafe said to a child ("Where do you live?" asked the owl), so one line does not lose the story. */
-function safeStory(text) {
-  return text.split(/(?<=[.!?]["'\u201d\u2019]?)\s+/).filter((s) => !asksForPersonalDetails(s)).join(' ');
+function safeStory(text, names) {
+  return text.split(/(?<=[.!?]["'\u201d\u2019]?)\s+/).filter((s) => !asksForPersonalDetails(s, names)).join(' ');
 }
 
 export function clampReply(text, max = LIMITS.maxReplyChars) {
@@ -215,6 +224,16 @@ export function clampReply(text, max = LIMITS.maxReplyChars) {
   t = t.slice(0, max);
   const end = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '), t.lastIndexOf('? '));
   return end > 40 ? t.slice(0, end + 1) : t.slice(0, t.lastIndexOf(' ') > 0 ? t.lastIndexOf(' ') : undefined).trim();
+}
+
+const NAME_RE = /^\p{L}[\p{L}\p{M} '-]{0,23}$/u;
+const MAX_NAMES = 3;
+
+/** What the parent lets the Friend call the child, main name first. Anything odd is left out: a bad name never costs the child an answer. */
+function childNames(raw) {
+  if (!Array.isArray(raw)) return [];
+  const names = raw.slice(0, MAX_NAMES).filter((n) => typeof n === 'string').map((n) => clean(n.replace(/\u2019/g, "'")));
+  return [...new Set(names.filter((n) => NAME_RE.test(n)))];
 }
 
 function validate(body) {
@@ -238,7 +257,8 @@ function validate(body) {
   }
   // Names one question, so the watch can ask again after a lost connection and get the same answer.
   if (body.id !== undefined && !(typeof body.id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.id))) return null;
-  return { text, friend: body.friend, context, id: body.id };
+  const names = childNames(body.names);
+  return { text, friend: body.friend, context, id: body.id, ...(names.length && { names }) };
 }
 
 /**
@@ -479,10 +499,10 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       const story = wantsStory(input);
       const out = await provider.generate({ ...input, ...(story && { story }), ...(facts.length && { facts }) });
       const said = dropOpener(clean(out.text));
-      const reply = story ? safeStory(wholeSentences(clampReply(said, LIMITS.maxStoryChars))) : clampReply(said);
+      const reply = story ? safeStory(wholeSentences(clampReply(said, LIMITS.maxStoryChars)), input.names) : clampReply(said);
       if (!reply) throw new Error('empty');
       const unsafe = (await provider.moderate(reply)).flagged;
-      if (unsafe || asksForPersonalDetails(reply)) {
+      if (unsafe || asksForPersonalDetails(reply, input.names)) {
         return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: unsafe ? REDIRECT_REPLY : PRIVATE_REPLY, mood: 'idle', fallback: false, moderated: true, category: CATEGORY.unsuitable };
       }
       const mood = MOODS.includes(out.mood) ? out.mood : 'idle';

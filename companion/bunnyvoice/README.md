@@ -5,7 +5,7 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 ## Status and safety
 
 - Built at the owner's request for a simple cloud brain without waiting for OpenAI Zero Data Retention (ZDR) approval. `docs/specs/2026-12-17-bunnyvoice.md` requires ZDR approval before child traffic. **That gate is not met by this service.** Treat it as adult and family-pilot only until ZDR is verified or the owner accepts the risk in writing.
-- Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no device ids, tokens, IPs or timestamps sent upstream, and no names beyond what the child says, moderation on input and reply, fixed child-safe system prompt, logs carry no content.
+- Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no device ids, tokens, IPs or timestamps sent upstream, no names beyond what the child says and what the parent lets the Friend call them (`names`), moderation on input and reply, fixed child-safe system prompt, logs carry no content.
 - **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. The same database holds the few facts under "What Friend knows". Nothing else is written to disk.
 - OpenAI may still retain abuse-monitoring data under default terms. `store:false` does not equal ZDR.
 - Caring path: when a child's words point to self-harm, being hurt, feeling very sad or unsafe, a stranger asking to meet, or a secret from grown-ups, the gateway skips the model and the "something fun" deflection and answers with a fixed warm reply that says they matter and to tell mum, dad or a teacher right now (never methods or advice about harm). It works even when the provider is down. Moderation self-harm categories take the same path. Violence, weapons and other unsuitable topics keep the deflection.
@@ -18,10 +18,11 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 `POST /v1/talk` with `Authorization: Bearer <token>`
 
 ```json
-{"text":"hello friend","friend":"sprout","context":[{"role":"user","text":"hi"},{"role":"assistant","text":"Hello!"}]}
+{"text":"hello friend","friend":"sprout","context":[{"role":"user","text":"hi"},{"role":"assistant","text":"Hello!"}],"names":["Nicky"]}
 ```
 
 - `text` 1–300 chars, `friend` matches `[a-z0-9_-]{1,32}`, `context` optional, up to 6 turns of `user|assistant`, 300 chars each (longer `assistant` turns are cut, not refused).
+- `names` optional: what the parent lets the Friend call the child, main name first, up to 3 of 24 letters, spaces, hyphens or apostrophes. Odd ones are left out, not refused. They go into the prompt, so "What's my name?" is answered; they are never logged or kept as facts. A reply that says the name is in the parent copy and goes to the speech provider like any other.
 - Reply `{"text":"...","mood":"idle|happy|surprised|thinking"}`, text at most 240 chars, or 4000 when the child asks for a story.
 - Provider failure: `{"text":"...","mood":"idle","fallback":true}` with HTTP 200. The watch should then use local speech.
 - Moderated content: a kind redirect, `mood:"idle"`, no `fallback`.

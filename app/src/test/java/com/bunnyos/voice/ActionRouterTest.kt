@@ -182,6 +182,7 @@ class ActionRouterTest {
         assertEquals("I am Bunny, your friend!", local("what is your name").reply)
         assertEquals("I am Hamster, your friend!", local("who are you", router("PEAR")).reply)
     }
+    @Test fun theChildsOwnNameIsAskedOfTheGateway() = listOf("what's my name", "what is my name?", "who am i", "do you know my name").forEach(::cloud)
     @Test fun howAreYou() = assertTrue(local("how are you").reply in RouterContent.HOW_ARE_YOU)
     @Test fun stopIsSilent() {
         assertEquals(RouteResult.Local("", LocalEffect.StopSpeaking), r.route("stop"))

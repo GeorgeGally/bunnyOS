@@ -173,7 +173,7 @@ internal class VoiceSession(
     private fun stillTalking() = voiceGoing || !voiceHeard && (openedAt < 0 || clock() - openedAt < FAIR_MS)
 
     /**
-     * Says hello to the child with the watch's own voice, so the name in [line] never leaves the watch. Only from quiet; a
+     * Says hello to the child with the watch's own voice, so [line] is never sent anywhere. Only from quiet; a
      * press cuts it off and listens. [onSaid] runs when it was said to the end. Never part of the conversation.
      */
     fun greet(line: String, onSaid: () -> Unit) {
