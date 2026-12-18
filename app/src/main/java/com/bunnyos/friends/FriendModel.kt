@@ -12,7 +12,7 @@ private const val SORBET = Accent.SORBET and 0xFFFFFF
 private const val PEACH_EAR = 0xf4b3a3
 private const val TANGERINE = 0xff7a2e
 
-internal class FriendModel(private val look: Look) : ToyParts() {
+internal class FriendModel(private val look: Look, private val sleeping: Boolean = false) : ToyParts() {
     private val hasHat = look.hat != Hat.NONE
     private val hopper = look.animal == Animal.HOPPER
     private val bunny = look.animal == Animal.BUNNY || hopper
@@ -150,8 +150,17 @@ internal class FriendModel(private val look: Look) : ToyParts() {
         for (side in listOf(-1f, 1f)) {
             val x = side * .365f
             mesh.part = if (side < 0f) Part.EYE_L else Part.EYE_R
-            oval(x, .073f, eyeZ, .108f, .132f, .074f, INK, rings = 14)
-            oval(x - .033f, .018f, eyeZ + .063f, .024f, .026f, .012f, 0xffffff)
+            if (sleeping) {
+                // A closed eye: a short downward curve resting on the cheek.
+                cord(INK, .024f, rows = 12) { t ->
+                    val u = 2f * t - 1f
+                    Bend(x + .118f * u, .066f + .05f * (1f - u * u), eyeZ + .03f - .05f * u * u, PI_F / 2,
+                        min(1f, sin(PI_F * t) * 5f))
+                }
+            } else {
+                oval(x, .073f, eyeZ, .108f, .132f, .074f, INK, rings = 14)
+                oval(x - .033f, .018f, eyeZ + .063f, .024f, .026f, .012f, 0xffffff)
+            }
             mesh.part = Part.HEAD
             if (hamster) {
                 // Puffy cheeks that stick out past the head.
@@ -449,6 +458,15 @@ internal class FriendModel(private val look: Look) : ToyParts() {
                 if (fox) starFox(portrait = true)
             }
         }
+        mesh.shadeContacts()
+        return mesh
+    }
+
+    /** Head and headwear only, eyes closed; frame it with [ToyMesh.thumbnail]. */
+    fun sleepingHead(): ToyMesh {
+        portrait()
+        hat(look.hat)
+        eyewear(look.glasses, wolf)
         mesh.shadeContacts()
         return mesh
     }

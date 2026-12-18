@@ -24,6 +24,9 @@ import android.util.Log
  * ignored; nothing is read, kept or forwarded.
  */
 class MusicListenerService : NotificationListenerService() {
+    // The system keeps this process bound, which is what lets the charging screen hear the charger.
+    override fun onListenerConnected() = com.bunnyos.charging.ChargingTrigger.attach(this)
+    override fun onListenerDisconnected() = com.bunnyos.charging.ChargingTrigger.detach(this)
     override fun onNotificationPosted(sbn: StatusBarNotification?) = Unit
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = Unit
 }

@@ -28,3 +28,4 @@ if ! printf '%s' "$services" | tr ':' '\n' | grep -Fxq "$accessibility_service";
 fi
 "$ADB" shell settings put secure enabled_accessibility_services "$services"
 "$ADB" shell settings put secure accessibility_enabled 1
+"$ADB" shell appops set com.bunnyos SYSTEM_ALERT_WINDOW allow

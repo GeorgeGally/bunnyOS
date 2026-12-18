@@ -1,0 +1,71 @@
+package com.bunnyos.charging
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** Pure decisions for the charging screen, kept free of Android so they can be tested directly. */
+internal object ChargingPolicy {
+    const val GOOGLE_PACKAGE = "com.google.android.wearable.sysui"
+    const val GOOGLE_CHARGING =
+        "com.google.android.clockwork.sysui.experiences.charging.ui.composable.ChargingComposeActivity"
+
+    /** Brightness requested while showing the clock: the dimmest the window can ask for. */
+    const val NIGHT_BRIGHTNESS = 0.01f
+    const val TORCH_BRIGHTNESS = 1f
+
+    /** How often the clock, battery and drift are redrawn. A once-a-second tick would be wasted work. */
+    const val REDRAW_MILLIS = 1000L
+
+    /** Breathing is drawn at this period only; the sleeping Friend does not need smooth motion. */
+    const val BREATH_FRAME_MILLIS = 120L
+
+    fun isGoogleChargingScreen(packageName: CharSequence?, className: CharSequence?): Boolean =
+        packageName == GOOGLE_PACKAGE && className == GOOGLE_CHARGING
+
+    /** Show once per plug-in: a long press hides the screen until the charger is removed and put back. */
+    fun shouldLaunch(plugged: Boolean, showing: Boolean, dismissedThisCharge: Boolean): Boolean =
+        plugged && !showing && !dismissedThisCharge
+
+    /** Slow wander of the whole layout so no pixel stays lit; each axis returns -1..1. */
+    fun drift(seconds: Double): Pair<Float, Float> = Pair(
+        (sin(seconds * 2 * PI / 173.0) * .6 + sin(seconds * 2 * PI / 61.0) * .4).toFloat(),
+        (sin(seconds * 2 * PI / 131.0 + 1.3) * .6 + sin(seconds * 2 * PI / 47.0) * .4).toFloat(),
+    )
+
+    /** Breathing as a scale: about four seconds a breath, three percent either side. */
+    fun breath(seconds: Double): Float = 1f + .03f * sin(seconds * 2 * PI / 4.2).toFloat()
+
+    fun hourText(hour: Int, is24: Boolean): String = when {
+        is24 -> "%02d".format(Locale.ROOT, hour)
+        else -> (if (hour % 12 == 0) 12 else hour % 12).toString()
+    }
+
+    fun minuteText(minute: Int): String = "%02d".format(Locale.ROOT, minute)
+
+    fun meridiem(hour: Int, is24: Boolean): String? = if (is24) null else if (hour < 12) "AM" else "PM"
+
+    fun dateText(date: LocalDate, locale: Locale): String =
+        "${date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} ${date.dayOfMonth} ${date.month.getDisplayName(TextStyle.SHORT, locale)}"
+
+    /** The alarm line is shown only when it can ring within a day, so it never nags about next week. */
+    fun alarmText(trigger: Long, now: Instant, zone: ZoneId, is24: Boolean): String? {
+        if (trigger <= now.toEpochMilli() || trigger - now.toEpochMilli() > 24 * 3_600_000L) return null
+        val at = Instant.ofEpochMilli(trigger).atZone(zone)
+        val minutes = minuteText(at.minute)
+        return if (is24) "${hourText(at.hour, true)}:$minutes" else "${hourText(at.hour, false)}:$minutes ${meridiem(at.hour, false)}"
+    }
+
+    /** Scales a colour channelwise; used to keep every lit pixel dim. */
+    fun dim(argb: Int, level: Float): Int {
+        val k = level.coerceIn(0f, 1f)
+        val r = ((argb shr 16 and 0xff) * k).toInt()
+        val g = ((argb shr 8 and 0xff) * k).toInt()
+        val b = ((argb and 0xff) * k).toInt()
+        return 0xff shl 24 or (r shl 16) or (g shl 8) or b
+    }
+}
