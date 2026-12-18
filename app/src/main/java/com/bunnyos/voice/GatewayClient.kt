@@ -46,7 +46,7 @@ class GatewayClient(
                 return@withContext fallback(Failure.NOT_SET_UP)
             }
             // the same id each time, so the gateway answers the question once however often it has to be asked
-            val body = requestBody(text, friend, context, java.util.UUID.randomUUID().toString(), names(), today(), occasion())
+            val body = requestBody(text, friend, context, java.util.UUID.randomUUID().toString(), names(), today(), occasion = occasion())
             val waitMs = if (mayBeStory(text, context)) STORY_TIMEOUT_MS else TIMEOUT_MS
             val startedAt = nowMs()
             // the watch drops its Wi-Fi and is back a second or two later, often mid-question: wait for it quietly and ask again
