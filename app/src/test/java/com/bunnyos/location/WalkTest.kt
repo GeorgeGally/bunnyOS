@@ -1,5 +1,6 @@
 package com.bunnyos.location
 
+import com.bunnyos.face.ClockDial
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -118,5 +119,15 @@ class WalkTest {
 
     @Test fun theLineStaysReadable() {
         for (m in listOf(1f, 35f, 700f, 4000f, 1e6f)) assertTrue(WalkCamera.lineWidth(m) in 0.037f..0.056f)
+    }
+
+    @Test fun theCameraButtonSavesAndHasRoomAboveIt() {
+        val scene = DrawScene(ClockDial())
+        val r = 227f
+        val x = r + r * DrawScene.BTN_X; val y = r + r * DrawScene.BTN_Y
+        assertEquals(DrawScene.SAVE, scene.hit(x, y, 2 * r, true))
+        val lowestInk = DrawScene.AREA_Y + WalkCamera.HALF_H + DrawScene.BEAD_R
+        assertTrue(DrawScene.BTN_Y - DrawScene.BTN_R - lowestInk >= DrawScene.BTN_R)
+        assertTrue(hypot(DrawScene.BTN_X, DrawScene.BTN_Y) + DrawScene.BTN_R < 0.9f)
     }
 }

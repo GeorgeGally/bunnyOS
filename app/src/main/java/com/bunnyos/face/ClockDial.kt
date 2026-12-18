@@ -388,10 +388,6 @@ class ClockDial {
                 half.moveTo(ex + s * 0.45f, ey - s * 0.05f); half.lineTo(ex - s * 0.1f, ey - s * 0.5f); half.lineTo(ex - s * 0.15f, ey + s * 0.35f); half.close()
                 canvas.drawPath(half, fill)
             }
-            ICON_CHECK -> {
-                half.reset(); half.moveTo(cx - s * 0.8f, cy + s * 0.05f); half.lineTo(cx - s * 0.2f, cy + s * 0.65f); half.lineTo(cx + s * 0.85f, cy - s * 0.6f)
-                canvas.drawPath(half, stroke)
-            }
             ICON_LAP -> {
                 canvas.drawLine(cx - s * 0.6f, cy - s * 0.9f, cx - s * 0.6f, cy + s * 0.95f, stroke)
                 half.reset(); half.moveTo(cx - s * 0.6f, cy - s * 0.9f); half.lineTo(cx + s * 0.85f, cy - s * 0.45f); half.lineTo(cx - s * 0.6f, cy + s * 0.05f); half.close()
@@ -573,7 +569,6 @@ class ClockDial {
         const val ICON_PAUSE = 1
         const val ICON_RESET = 2
         const val ICON_LAP = 3
-        const val ICON_CHECK = 4
         /** Numeral height and letter gap, as a fraction of the radius and in glyph units. */
         const val DIGIT_H = 0.33f
         const val DIGIT_GAP = 3.6f

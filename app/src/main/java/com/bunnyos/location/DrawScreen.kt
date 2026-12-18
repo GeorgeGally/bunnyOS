@@ -26,18 +26,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import com.bunnyos.Accent
 import com.bunnyos.face.Bouncy
 import com.bunnyos.face.ClockDial
 import com.bunnyos.face.ClockPalette
 import com.bunnyos.face.Glyphs
 import com.bunnyos.music.MusicType
+import com.bunnyos.ootd.Shutter
+import com.bunnyos.ootd.icon
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -117,7 +123,7 @@ object DrawWorld {
 
 /**
  * Draws where you walk. Drawing starts by itself when the page is open and a fix arrives, goes on
- * while the screen sleeps ([WalkService]), and pauses when the page is left. Two buttons: reset (start a fresh drawing) and save (keep it).
+ * while the screen sleeps ([WalkService]), and pauses when the page is left. Two buttons: reset (start a fresh drawing) and a camera (keep it).
  */
 @Composable
 fun DrawScreen(active: Boolean) {
@@ -132,6 +138,8 @@ fun DrawScreen(active: Boolean) {
     val dial = remember { ClockDial() }
     val intro = remember { DrawIntro(dial) }
     val scene = remember { DrawScene(dial) }
+    val shutter = remember { Shutter() }
+    DisposableEffect(Unit) { onDispose { shutter.release() } }
     val resumed = rememberResumed()
     val on = locationOn(context)
 
@@ -177,7 +185,7 @@ fun DrawScreen(active: Boolean) {
                             }
                         }
                         DrawScene.RESET -> { scene.press(DrawScene.RESET); DrawWorld.clear(); scene.kick(0.1f) }
-                        DrawScene.SAVE -> { scene.press(DrawScene.SAVE); if (DrawWorld.save(context)) scene.saved() }
+                        DrawScene.SAVE -> { scene.press(DrawScene.SAVE); shutter.click(); if (DrawWorld.save(context)) scene.saved() }
                     }
                 }
             }
@@ -188,7 +196,7 @@ fun DrawScreen(active: Boolean) {
             val diameter = size.minDimension
             if (introAlpha < 1f) {
                 @Suppress("UNUSED_EXPRESSION") DrawWorld.version
-                scene.draw(canvas, diameter, t, granted && on)
+                with(scene) { draw(canvas, diameter, t, granted && on) }
             }
             if (introAlpha > 0f) intro.draw(canvas, diameter, introAge, introAlpha)
         }
@@ -250,7 +258,7 @@ private class DrawIntro(private val dial: ClockDial) {
 }
 
 /** The drawing page's pixels: the line fitted to the dial, the bead, distance and buttons. */
-private class DrawScene(private val dial: ClockDial) {
+internal class DrawScene(private val dial: ClockDial) {
     private val path = Path()
     private val squash = Bouncy(420f, 0.28f)
     private val pop = Bouncy(260f, 0.32f)
@@ -284,7 +292,7 @@ private class DrawScene(private val dial: ClockDial) {
         return -1
     }
 
-    fun draw(canvas: Canvas, size: Float, t: Float, ready: Boolean) {
+    fun DrawScope.draw(canvas: Canvas, size: Float, t: Float, ready: Boolean) {
         val r = size / 2f
         val c = size / 2f
         dial.drawDial(canvas, size, analog = 0f, night = 0f)
@@ -342,7 +350,7 @@ private class DrawScene(private val dial: ClockDial) {
             return
         }
         button(canvas, size, RESET, c - r * BTN_X, c + r * BTN_Y, r * BTN_R, false, ClockDial.ICON_RESET)
-        button(canvas, size, SAVE, c + r * BTN_X, c + r * BTN_Y, r * BTN_R, true, ClockDial.ICON_CHECK)
+        button(canvas, size, SAVE, c + r * BTN_X, c + r * BTN_Y, r * BTN_R, true, NO_ICON) { cameraIcon(it) }
     }
 
     /** No position yet: rings spread from the bead like a call going out, until a satellite answers. */
@@ -367,13 +375,24 @@ private class DrawScene(private val dial: ClockDial) {
         canvas.restore()
     }
 
+    /** The outfit page's camera on the save button; it sinks with the button when pressed. */
+    private fun DrawScope.cameraIcon(press: Float) {
+        val r = size.minDimension / 2f
+        val s = r * BTN_R * 2f * 0.56f
+        val sink = press * r * BTN_R * 0.06f
+        translate(r + r * BTN_X - s / 2f, r + r * BTN_Y - s / 2f + sink) { icon("camera", Color(Accent.onBase), s) }
+    }
+
     private val ripple = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ClockPalette.ORANGE }
 
-    private fun button(canvas: Canvas, size: Float, id: Int, cx: Float, cy: Float, radius: Float, primary: Boolean, icon: Int) {
+    private fun button(canvas: Canvas, size: Float, id: Int, cx: Float, cy: Float, radius: Float, primary: Boolean, icon: Int,
+        face: (press: Float) -> Unit = {}) {
         val q = if (pressed == id) squash.x * 0.16f else 0f
         canvas.save()
         canvas.scale(1f + q, 1f - q, cx, cy + radius)
-        dial.drawButton(canvas, size, cx, cy, radius, primary, icon, 1f, if (pressed == id) squash.x.coerceIn(0f, 1f) else 0f)
+        val press = if (pressed == id) squash.x.coerceIn(0f, 1f) else 0f
+        dial.drawButton(canvas, size, cx, cy, radius, primary, icon, 1f, press)
+        face(press)
         canvas.restore()
     }
 
@@ -383,13 +402,15 @@ private class DrawScene(private val dial: ClockDial) {
         const val SAVE = 3
         private const val DIST_S = 0.5f
         private const val DIST_Y = 0.58f
-        private const val AREA_Y = -0.01f
+        internal const val AREA_Y = -0.01f
         private const val MIN_SEGMENT = 0.012f
         /** Searching this long usually means a roof overhead. */
         private const val OUTSIDE_S = 20f
-        private const val BEAD_R = 0.06f
-        private const val BTN_Y = 0.6f
-        private const val BTN_R = 0.13f
-        private const val BTN_X = 0.2f
+        internal const val BEAD_R = 0.06f
+        /** The button's face is drawn by the page, not by the dial. */
+        private const val NO_ICON = -1
+        internal const val BTN_Y = 0.69f
+        internal const val BTN_R = 0.13f
+        internal const val BTN_X = 0.2f
     }
 }
