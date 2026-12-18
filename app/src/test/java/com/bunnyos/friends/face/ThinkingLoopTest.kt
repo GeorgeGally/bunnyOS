@@ -25,4 +25,14 @@ class ThinkingLoopTest {
         assertEquals(0f, t.at(.8f).earL, 0f)
         assertTrue(t.at(ThinkingLoop.FLICK_S * .71f + ThinkingLoop.FLICK_S).earL > .1f)
     }
+
+    @Test fun pawStaysNearTheChinAndBreathes() {
+        val t = ThinkingLoop()
+        assertEquals(0f, t.at(0f).armX, 0f)
+        var lo = 9f; var hi = -9f
+        var s = .5f
+        while (s < 12f) { t.at(s); lo = minOf(lo, t.armX); hi = maxOf(hi, t.armX); s += .05f }
+        assertTrue("breathing", hi - lo > .03f)
+        assertTrue("never drifts from the chin", lo > ThinkingLoop.ARM_FORWARD - .05f && hi < ThinkingLoop.ARM_FORWARD + .05f)
+    }
 }

@@ -113,6 +113,30 @@ class FriendFaceControllerTest {
         assertEquals(1f, rig[Part.EYE_L, Ch.SX], 0f)
     }
 
+    @Test fun thinkingRaisesAPawToTheChinWithinAFewFramesAndLowersItAgain() {
+        val f = controller(); val rig = Rig().also { it.fit(Animal.BUNNY) }
+        fun arm(): Float { f.apply(rig); return rig[Part.ARM_R, Ch.RX] }
+        f.run(400)
+        assertEquals("arms hang before", 0f, arm(), 0f)
+        f.setState(FaceState.THINKING)
+        f.run(160)
+        assertTrue("paw is up in ~150 ms", arm() > ThinkingLoop.ARM_FORWARD * .8f)
+        f.run(3000)
+        assertEquals("held there", ThinkingLoop.ARM_FORWARD, arm(), .06f)
+        assertTrue("paw comes in to the chin", rig[Part.ARM_R, Ch.RZ] > .3f)
+        f.setState(FaceState.IDLE)
+        f.run(1500)
+        assertEquals("back down", 0f, arm(), 0f)
+        assertEquals(0f, rig[Part.ARM_L, Ch.RX], 0f)
+    }
+
+    @Test fun thinkingUsesTheFreeArm() {
+        val f = controller(); val rig = Rig().also { it.fit(Animal.SPROUT) }
+        f.setState(FaceState.THINKING); f.run(1000); f.apply(rig)
+        assertTrue("sprout waves its right, so the left thinks", rig[Part.ARM_L, Ch.RX] > .5f && rig[Part.ARM_L, Ch.RZ] < -.3f)
+        assertEquals(0f, rig[Part.ARM_R, Ch.RX], 0f)
+    }
+
     @Test fun anotherStateInterruptsSpeechAndSpeechInterruptsAnother() {
         val f = controller(); val clock = FakeClock()
         f.setState(FaceState.THINKING); f.speak(long, clock)
