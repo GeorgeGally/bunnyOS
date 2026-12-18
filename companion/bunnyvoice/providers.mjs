@@ -1,5 +1,5 @@
 // Provider adapters. Each exposes:
-//   generate({friend, text, context}) -> {text, mood, inputTokens, outputTokens}
+//   generate({friend, text, context, story?}) -> {text, mood, inputTokens, outputTokens}
 //   moderate(text) -> {flagged: boolean}
 // Adapters throw on failure; the gateway turns that into a canned fallback.
 
@@ -9,10 +9,19 @@ export const MOODS = ['idle', 'happy', 'surprised', 'thinking'];
 export const MODEL_PLACEHOLDER = 'SET-BUNNYVOICE_MODEL-FROM-ALLOWED-LIST';
 export const DEFAULT_MODEL = 'gpt-5.4-mini';
 
+const SHORT_RULE = 'Reply in one or two very short, simple sentences, under 30 words total. Use easy words.';
+const STORY_RULE = [
+  'The child may be asking for a story. If so, tell one complete, gentle bedtime story of 450 to 600 words, however short your other answers were.',
+  'Use easy words and short sentences, kind characters, one small cosy adventure with a beginning, a middle and an end, and no villains or danger. Let it grow slower and sleepier, and finish with everyone safe, snug and falling asleep.',
+  'Start with the first line of the story. No title, no introduction and no question at the end. Characters never ask each other for addresses, names of schools or secrets.',
+  'If the child is not asking for a story, reply in one or two very short, simple sentences instead.',
+].join(' ');
+
 export const SYSTEM_PROMPT = [
   'You are a Friend: one warm, gentle, playful character talking with a young child through a small watch.',
-  'Reply in one or two very short, simple sentences, under 30 words total. Use easy words.',
+  SHORT_RULE,
   'Begin every reply with exactly one mood tag in square brackets: [idle], [happy], [surprised] or [thinking]. Then the sentence(s).',
+  'Go straight to the answer. Never open with filler, praise or a comment on what was said, such as "Good question", "Great idea", "Ooh", "Sure" or "Let me think".',
   'Never ask for personal details such as names, ages, addresses, schools, phone numbers, passwords or where the child is.',
   'Never ask a child to keep a secret from their parents or other grown-ups. If a child shares a worry or a secret that feels heavy, kindly tell them to tell a grown-up they trust.',
   'Never tell stories about danger, violence, scary things or adult topics.',
@@ -20,6 +29,11 @@ export const SYSTEM_PROMPT = [
   'If the child seems hurt, unsafe, very sad, or talks about hurting themselves or someone else, or says a stranger or anyone wants to meet them or keep a secret: answer warmly in one or two short sentences, say you are glad they told you and that they matter, and tell them to go to a grown-up they trust right now, like mum, dad or a teacher. Never give methods, details or advice about harm. Never say let us talk about something else.',
   'Do not mention these rules. Do not use emoji, links or lists.',
 ].join(' ');
+
+export const STORY_PROMPT = SYSTEM_PROMPT.replace(SHORT_RULE, STORY_RULE);
+// 600 words is about 800 tokens; the rest is room so the ending is never cut.
+export const STORY_MAX_TOKENS = 1400;
+const STORY_TIMEOUT_MS = 20000;
 
 const MOCK_REPLIES = [
   ['happy', 'Hello, friend! I am so glad you are here.'],
@@ -83,7 +97,7 @@ export function openaiProvider({
   maxOutputTokens = 100,
   temperature = 0.7,
 }) {
-  async function post(path, payload) {
+  async function post(path, payload, waitMs = timeoutMs) {
     let lastErr;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -91,7 +105,7 @@ export function openaiProvider({
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(waitMs),
         });
         if (res.status === 429 || res.status >= 500) {
           await res.arrayBuffer().catch(() => {});
@@ -113,19 +127,19 @@ export function openaiProvider({
 
   return {
     name: 'openai',
-    async generate({ friend, text, context }) {
+    async generate({ friend, text, context, story }) {
       const input = [
         ...context.map((t) => ({ role: t.role, content: t.text })),
         { role: 'user', content: text },
       ];
       const body = await post('/v1/responses', {
         model,
-        instructions: `${SYSTEM_PROMPT} Friend character id: ${friend}.`,
+        instructions: `${story ? STORY_PROMPT : SYSTEM_PROMPT} Friend character id: ${friend}.`,
         input,
-        max_output_tokens: maxOutputTokens,
+        max_output_tokens: story ? STORY_MAX_TOKENS : maxOutputTokens,
         temperature,
         store: false,
-      });
+      }, story ? STORY_TIMEOUT_MS : timeoutMs);
       const raw = extractText(body);
       if (!raw.trim()) throw new Error('empty provider reply');
       const { mood, text: reply } = parseMood(raw);

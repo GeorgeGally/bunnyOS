@@ -147,6 +147,28 @@ test('reply capped at 240 chars', async () => {
   s.close();
 });
 
+test('a bedtime story is long, whole and starts at once; other answers stay short', async () => {
+  const line = 'The little rabbit hopped softly through the quiet, silver grass. ';
+  const story = `Good question! Once upon a time there was a rabbit. ${line.repeat(45)}"Where do you live?" asked the owl. Everyone was snug and fast asleep. And then the`;
+  const s = await setup({ handlers: { responses: () => ({ status: 200, body: { output_text: `[happy] ${story}` } }) } });
+  const j = await (await s.call({ ...ok, text: 'tell me a bedtime story' })).json();
+  assert.ok(j.text.startsWith('Once upon a time'));
+  assert.ok(j.text.endsWith('fast asleep.'), 'ends on a whole sentence');
+  assert.ok(j.text.split(' ').length > 400);
+  assert.ok(!j.text.includes('Where do you live'));
+  // the watch sends the start of the story back as context; a longer one from an older watch is cut, not refused
+  const context = [{ role: 'user', text: 'tell me a bedtime story' }, { role: 'assistant', text: j.text.slice(0, 2000) }];
+  assert.ok((await (await s.call({ ...ok, text: 'another one please', context })).json()).text.length > 2000);
+  const short = await (await s.call({ ...ok, text: 'why is the sky blue', context })).json();
+  assert.ok(short.text.length <= 240 && short.text.startsWith('Once'));
+  const gens = s.fake.seen.filter((x) => x.path === '/v1/responses').map((x) => x.body);
+  assert.deepEqual(gens.map((b) => b.max_output_tokens > 1000), [true, true, false]);
+  assert.match(gens[0].instructions, /450 to 600 words/);
+  assert.doesNotMatch(gens[2].instructions, /450 to 600 words/);
+  assert.match(gens[2].instructions, /Never open with filler/);
+  s.close();
+});
+
 test('request shape sent to provider is minimal', async () => {
   const s = await setup();
   const ctx = [{ role: 'user', text: 'one' }, { role: 'assistant', text: 'two' }];

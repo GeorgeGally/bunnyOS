@@ -6,6 +6,7 @@ import { SPEAK_LIMITS } from './speech.mjs';
 export const LIMITS = Object.freeze({
   maxInputChars: 300,
   maxReplyChars: 240,
+  maxStoryChars: 4000,
   maxContextTurns: 6,
   maxBodyBytes: 8192,
 });
@@ -167,10 +168,40 @@ function clean(s) {
   return s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-export function clampReply(text) {
+const STORY = /\b(?:story|stories|tales?|fairytales?)\b/i;
+const MORE = /\b(?:another|one more|again|more|next|keep going|carry on|go on)\b/i;
+
+/** True when the child may be asking for a story, or for another one straight after a story. The prompt makes the final call. */
+export function wantsStory({ text, context }) {
+  if (STORY.test(text)) return true;
+  const last = context.findLast((c) => c.role === 'user');
+  return !!last && MORE.test(text) && STORY.test(last.text);
+}
+
+const OPENER = /^(?:(?:oh|ooh+|wow|hmm+|aww+|yay)\b[\s,.!]*)?(?:(?:that(?:'s| is| was)|what)\s+)?(?:an?\s+)?(?:(?:very|really|such an?)\s+)?(?:good|great|nice|lovely|wonderful|excellent|interesting|fun|clever|super|brilliant|amazing|fantastic)\s+question\b[^.!?,:]{0,30}[.!?,:]+\s*/i;
+
+/** Takes a "Good question!" off the front, in case the model says it anyway. */
+export function dropOpener(text) {
+  const rest = text.replace(OPENER, '');
+  return rest && rest !== text ? rest[0].toUpperCase() + rest.slice(1) : text;
+}
+
+/** A story cut off by the token limit ends at its last whole sentence. */
+function wholeSentences(text) {
+  if (/[.!?]["'\u201d\u2019]?$/.test(text)) return text;
+  const end = Math.max(text.lastIndexOf('.'), text.lastIndexOf('!'), text.lastIndexOf('?'));
+  return end > 0 ? text.slice(0, end + 1) : text;
+}
+
+/** Leaves out the story lines that would be unsafe said to a child ("Where do you live?" asked the owl), so one line does not lose the story. */
+function safeStory(text) {
+  return text.split(/(?<=[.!?]["'\u201d\u2019]?)\s+/).filter((s) => !asksForPersonalDetails(s)).join(' ');
+}
+
+export function clampReply(text, max = LIMITS.maxReplyChars) {
   let t = clean(text);
-  if (t.length <= LIMITS.maxReplyChars) return t;
-  t = t.slice(0, LIMITS.maxReplyChars);
+  if (t.length <= max) return t;
+  t = t.slice(0, max);
   const end = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '), t.lastIndexOf('? '));
   return end > 40 ? t.slice(0, end + 1) : t.slice(0, t.lastIndexOf(' ') > 0 ? t.lastIndexOf(' ') : undefined).trim();
 }
@@ -187,7 +218,9 @@ function validate(body) {
     for (const t of body.context) {
       if (!t || typeof t !== 'object' || (t.role !== 'user' && t.role !== 'assistant')) return null;
       if (typeof t.text !== 'string') return null;
-      const tt = clean(t.text);
+      let tt = clean(t.text);
+      // the Friend's own last line may have been a whole story: its beginning is enough
+      if (t.role === 'assistant') tt = tt.slice(0, LIMITS.maxInputChars);
       if (!tt || tt.length > LIMITS.maxInputChars) return null;
       context.push({ role: t.role, text: tt });
     }
@@ -199,7 +232,7 @@ function validate(body) {
  * config: {tokens: string[], provider, rateLimitPerMin=20, dailyCap=300, now=Date.now, log=fn(obj)}
  * Logs carry only request id, latency, status, token counts, flags. Never content.
  */
-export function createGateway({ tokens, parentTokens = [], store, provider, rateLimitPerMin = 20, dailyCap = 300, parentRatePerMin = 120, speech = null, speakRatePerMin = 30, speakDailyChars = 6000, now = Date.now, log = () => {} }) {
+export function createGateway({ tokens, parentTokens = [], store, provider, rateLimitPerMin = 20, dailyCap = 300, parentRatePerMin = 120, speech = null, speakRatePerMin = 30, speakDailyChars = 30000, now = Date.now, log = () => {} }) {
   if (!store) throw new Error('conversation store required');
   const tokenDigests = tokens.map(sha);
   const parentDigests = parentTokens.map(sha);
@@ -370,8 +403,10 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
         const text = k === 'wellbeing' ? CARE_REPLY : REDIRECT_REPLY;
         return { ...base, text, mood: 'idle', fallback: false, moderated: true, inputFlagged: true, category: CATEGORY[k] };
       }
-      const out = await provider.generate(input);
-      const reply = clampReply(out.text);
+      const story = wantsStory(input);
+      const out = await provider.generate(story ? { ...input, story } : input);
+      const said = dropOpener(clean(out.text));
+      const reply = story ? safeStory(wholeSentences(clampReply(said, LIMITS.maxStoryChars))) : clampReply(said);
       if (!reply) throw new Error('empty');
       const unsafe = (await provider.moderate(reply)).flagged;
       if (unsafe || asksForPersonalDetails(reply)) {

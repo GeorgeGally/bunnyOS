@@ -23,9 +23,9 @@ class HoldToTalkTest {
     private var now = 0L
     private var reply: () -> GatewayReply = { GatewayReply("Because!", "idle", false) }
 
-    private fun session(tail: Long = 0, grace: Long = 60_000, max: Long = grace) = VoiceSession(
+    private fun session(tail: Long = 0, grace: Long = 60_000, max: Long = grace, tailMax: Long = tail) = VoiceSession(
         scope, face, mic, speaker, { RouteResult.Cloud }, { "bunny" }, { t, _, _ -> sent += t; reply() },
-        listenMs = 60_000, graceMs = 60_000, releaseGraceMs = grace, releaseMaxMs = max, tailMs = tail, moodMs = 10, fillerMs = 0, clock = { now },
+        listenMs = 60_000, graceMs = 60_000, releaseGraceMs = grace, releaseMaxMs = max, tailMs = tail, tailMaxMs = tailMax, moodMs = 10, clock = { now },
     ).also { it.onState = { s -> states += s } }
 
     @After fun end() = scope.cancel()
@@ -83,6 +83,28 @@ class HoldToTalkTest {
         assertEquals(VoiceSession.DID_NOT_HEAR, VoiceWorld.trouble.line)
         s.press()
         assertEquals("she is ready for the next try at once", VoiceState.LISTENING, s.state)
+    }
+
+    /** The captain's report, from the watch log: three loud sentences came back with no words and each got "I didn't hear you". */
+    @Test fun didNotHearIsOnlyForSilence() {
+        val s = session()
+        s.press(); mic.ear(Ear.OPEN); mic.ear(Ear.VOICE); now = 2_000; s.release(); mic.error(VoiceSession.NOTHING_HEARD)
+        assertEquals(listOf(VoiceSession.SAY_AGAIN), speaker.said)
+        s.press(); mic.ear(Ear.OPEN); now = 4_000; s.release(); mic.error(VoiceSession.NOTHING_HEARD)
+        assertEquals(VoiceSession.DID_NOT_HEAR, speaker.said.last())
+    }
+
+    /** Also from the log: the microphone opened 0.86 s into a 1.3 s hold, and closed again before the child was done. */
+    @Test fun theMicrophoneStaysOpenWhileTheChildIsStillTalking() {
+        val s = session(tail = 20, tailMax = 60_000)
+        s.press(); assertFalse("not open yet, so no cue", VoiceWorld.micOpen)
+        now = 856; mic.ear(Ear.OPEN); assertTrue(VoiceWorld.micOpen)
+        now = 1_339; s.release(); Thread.sleep(200)
+        assertEquals("opened late: still listening", 0, mic.stops)
+        mic.ear(Ear.VOICE); now = 5_000; Thread.sleep(200)
+        assertEquals("mid-sentence: still listening", 0, mic.stops)
+        mic.ear(Ear.PAUSE); Thread.sleep(200)
+        assertEquals(1, mic.stops)
     }
 
     @Test fun aRecogniserThatKeepsFailingIsNotHidden() {

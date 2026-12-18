@@ -64,8 +64,7 @@ import com.bunnyos.pages.PageContext
 import com.bunnyos.voice.ActionRouter
 import com.bunnyos.voice.AndroidRecognizer
 import com.bunnyos.voice.GatewayClient
-import com.bunnyos.voice.LocalLine
-import com.bunnyos.voice.LocalVoice
+import com.bunnyos.voice.Greeting
 import com.bunnyos.voice.CloudPrefetch
 import com.bunnyos.voice.CloudSpeaker
 import com.bunnyos.voice.TtsSpeaker
@@ -153,6 +152,8 @@ internal fun DrawScope.toyBackdrop() {
 private const val FRAME_TOP = TOY_TOP - .3f
 private const val FRAME_BOTTOM = TOY_BOTTOM + .06f
 private const val BUFFERS = 3
+/** Long enough for the page to settle and a hold to win. */
+private const val GREET_AFTER_MS = 700L
 private const val DEEP_NIGHT_FROM = 21f
 private const val DEEP_NIGHT_TO = 6f
 
@@ -273,6 +274,15 @@ private fun FriendStage(running: Boolean) {
             else cannotTalk()
         }
     }
+    // the watch needs up to a second to open the microphone: the ring and the tick say "talk now" only once it is open
+    val micOpen = com.bunnyos.voice.VoiceWorld.micOpen
+    LaunchedEffect(micOpen) { if (micOpen) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    // a story is longer than the screen stays on, and a dark screen stops her
+    val talking = cueState != com.bunnyos.voice.VoiceState.IDLE
+    DisposableEffect(talking) {
+        view.keepScreenOn = talking
+        onDispose { view.keepScreenOn = false }
+    }
     // the microphone while she listens (a gentle breath when the device reports none), her mouth while she talks
     val mic by animateFloatAsState(com.bunnyos.voice.VoiceWorld.micLevel, tween(110), label = "mic")
     var shaking by remember { mutableStateOf(false) }
@@ -370,13 +380,13 @@ private fun FriendStage(running: Boolean) {
                     var downAt = 0L
                     fun listening() {
                         holding = true
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        android.util.Log.d("FriendHold", "listening cue +${SystemClock.uptimeMillis() - downAt}ms after touch-down")
+                        android.util.Log.d("FriendHold", "listening +${SystemClock.uptimeMillis() - downAt}ms after touch-down")
                     }
                     // only a deliberate hold talks; a tap plays with her and never reaches the voice or the editor
                     val touch = FriendTouch(play = {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         brain.tap()
+                        talk?.tapped?.invoke()
                     }, talk = {
                         val v = talk
                         if (v == null) brain.longPress()
@@ -435,7 +445,7 @@ private fun FriendStage(running: Boolean) {
                     com.bunnyos.voice.VoiceState.SPEAKING -> (face.mouth[com.bunnyos.friends.face.Mouth.OPEN] / com.bunnyos.friends.face.Viseme.A.shape[com.bunnyos.friends.face.Mouth.OPEN]).coerceIn(0f, 1f)
                     else -> 0f
                 }
-                voiceCue(cueState, pulse, level)
+                voiceCue(if (cueState == com.bunnyos.voice.VoiceState.LISTENING && !micOpen) com.bunnyos.voice.VoiceState.IDLE else cueState, pulse, level)
             }
         }
         if (notice == null && note == null) WalkieSign()
@@ -482,7 +492,7 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             onArrive = effects::arrive,
             releaseGraceMs = VoiceSession.RELEASE_GRACE_MS,
             releaseMaxMs = VoiceSession.RELEASE_MAX_MS,
-            filler = { LocalVoice.pick(FriendStore.get(app).look.animal, LocalLine.THINKING) },
+            tailMaxMs = VoiceSession.TAIL_MAX_MS,
             friend = { VoiceWorld.slug(FriendStore.get(app).look.animal.name) },
             talk = { text, who, history ->
                 val mark: (String, Long) -> Unit = { stage, at -> if (BuildConfig.DEBUG) VoiceWorld.session?.mark(stage, at) }
@@ -514,13 +524,23 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
     // keep the recogniser ready whenever the Friend is on screen and quiet, so a hold starts listening at once
     LaunchedEffect(live, voiceState.value) { if (live && voiceState.value == com.bunnyos.voice.VoiceState.IDLE && VoiceSettings.enabled(app)) session.warm() }
     LaunchedEffect(live) { if (live) speaker.prefetch(CloudPrefetch.lines(FriendStore.get(app).look.animal), com.bunnyos.talk.TalkStore(app)) }
+    val greeting = remember(app) { Greeting({ VoiceSettings.names(app) }, GreetingKeep(app), hour = { java.time.LocalTime.now().hour }) }
+    // reading the settings decrypts them: not on the main thread
+    suspend fun greet(tapped: Boolean) { withContext(Dispatchers.IO) { greeting.next(tapped) }?.let { session.greet(it, greeting::greeted) } }
+    VoiceSettings.revision // names a parent has just added are greeted too
+    LaunchedEffect(live, VoiceSettings.revision) {
+        if (!live) return@LaunchedEffect
+        delay(GREET_AFTER_MS)
+        // silenced: she does not speak up by herself, and the child's first tap gets the greeting instead
+        if (!silenced(app)) greet(false)
+    }
     val say = com.bunnyos.voice.VoiceWorld.sayRequest
     LaunchedEffect(say.seq, live) {
         if (live) com.bunnyos.voice.VoiceWorld.takeSay()?.let { session.speakAloud(it) }
     }
     VoiceSettings.revision // read so the answer below is re-asked when a parent changes the switch
     if (!live || !VoiceSettings.enabled(app)) return null
-    return remember(session) { VoiceHold(session, context, { asked.launch(android.Manifest.permission.RECORD_AUDIO) }, voiceState) }
+    return remember(session) { VoiceHold(session, context, { asked.launch(android.Manifest.permission.RECORD_AUDIO) }, { scope.launch { greet(true) } }, voiceState) }
 }
 
 /**
@@ -600,11 +620,31 @@ internal class FriendTouch(private val play: () -> Unit, private val talk: () ->
     fun hold() = talk()
 }
 
+/** Silent ringer or Do Not Disturb. */
+private fun silenced(context: Context): Boolean {
+    val filter = context.getSystemService(android.app.NotificationManager::class.java).currentInterruptionFilter
+    return filter > android.app.NotificationManager.INTERRUPTION_FILTER_ALL ||
+        context.getSystemService(android.media.AudioManager::class.java).ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
+}
+
+/** When she last greeted, kept over restarts. Holds no name. */
+private class GreetingKeep(context: Context) : Greeting.Keep {
+    private val prefs = context.getSharedPreferences("bunnyos_greeting", Context.MODE_PRIVATE)
+    override var at: Long
+        get() = prefs.getLong("at", 0L)
+        set(value) = prefs.edit().putLong("at", value).apply()
+    override var count: Int
+        get() = prefs.getInt("count", 0)
+        set(value) = prefs.edit().putInt("count", value).apply()
+}
+
 /** What the page drives: a hold talks. */
 private class VoiceHold(
     val session: VoiceSession,
     val context: Context,
     val askMic: () -> Unit,
+    /** The child tapped her: says hello when a greeting is due. */
+    val tapped: () -> Unit,
     val shownState: androidx.compose.runtime.State<com.bunnyos.voice.VoiceState>,
 ) {
     val listening get() = shownState.value == com.bunnyos.voice.VoiceState.LISTENING

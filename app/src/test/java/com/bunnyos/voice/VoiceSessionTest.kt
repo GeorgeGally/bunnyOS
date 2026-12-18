@@ -29,6 +29,8 @@ internal class FakeRecognizer : Recognizer {
     }
     override fun stop() { stops++ }
     override fun cancel() { cancels++ }
+    var ear: (Ear) -> Unit = {}
+    override fun onEar(listener: (Ear) -> Unit) { ear = listener }
 }
 
 internal class FakeSpeaker : Speaker {
@@ -36,6 +38,12 @@ internal class FakeSpeaker : Speaker {
     var done: () -> Unit = {}
     var stops = 0
     var boom = false
+    val here = mutableListOf<String>()
+    val preloaded = mutableListOf<String>()
+    var audio: () -> Unit = {}
+    override fun speakHere(text: String, face: FriendFaceController, onDone: () -> Unit) { here += text; done = onDone }
+    override fun onFirstAudio(listener: () -> Unit) { audio = listener }
+    override fun preload(text: String) { preloaded += text }
     override fun speak(text: String, face: FriendFaceController, onDone: () -> Unit) {
         if (boom) throw IllegalStateException("tts dead")
         said += text; done = onDone; face.setState(FaceState.SPEAKING)
@@ -55,12 +63,12 @@ class VoiceSessionTest {
     private val arrived = mutableListOf<LocalEffect>()
     private val states = mutableListOf<VoiceState>()
 
-    private fun session(listenMs: Long = 60_000, graceMs: Long = 60_000, fillerMs: Long = 0, prepare: () -> Unit = {}, onEffect: (LocalEffect) -> String? = { effects += it; null }) = VoiceSession(
+    private fun session(listenMs: Long = 60_000, graceMs: Long = 60_000, prepare: () -> Unit = {}, onEffect: (LocalEffect) -> String? = { effects += it; null }) = VoiceSession(
         scope, face, mic, speaker,
         { route(it) },
         { "sprout" },
         { t, f, c -> sent += Triple(t, f, c); reply() },
-        onEffect, { arrived += it }, listenMs, graceMs, moodMs = 40, fillerMs = fillerMs, filler = { "Hmm, let me think." }, prepareNetwork = prepare,
+        onEffect, { arrived += it }, listenMs, graceMs, moodMs = 40, prepareNetwork = prepare,
     ).also { s -> s.onState = { states += it } }
 
     @After fun end() = scope.cancel()
@@ -324,40 +332,18 @@ class VoiceSessionTest {
         assertEquals(VoiceState.IDLE, s.state); assertTrue(speaker.said.isEmpty()); assertTrue(arrived.isEmpty())
     }
 
-    @Test fun aSlowCloudAnswerGetsOneShortFillerThenTheAnswerAfterIt() {
-        val gate = kotlinx.coroutines.CompletableDeferred<GatewayReply>()
-        reply = { gate.await() }
-        val s = session(fillerMs = 30)
-        s.inject("why is the sky blue")
-        Thread.sleep(150)
-        assertEquals(listOf("Hmm, let me think."), speaker.said)
-        assertEquals(VoiceState.THINKING, s.state)
-        gate.complete(GatewayReply("Because of sunlight!", "idle", false))
-        assertEquals("the answer waits for the filler to end", listOf("Hmm, let me think."), speaker.said)
-        speaker.done()
-        assertEquals(listOf("Hmm, let me think.", "Because of sunlight!"), speaker.said)
-        assertEquals(VoiceState.SPEAKING, s.state)
-    }
-
-    @Test fun aQuickCloudAnswerGetsNoFiller() {
-        val s = session(fillerMs = 300)
-        s.inject("why is the sky blue")
-        assertEquals(listOf("Hi!"), speaker.said)
-        Thread.sleep(400)
-        assertEquals(listOf("Hi!"), speaker.said)
-    }
-
-    @Test fun fillerIsOncePerTurnAndLocalAnswersNeverGetOne() {
-        val gate = kotlinx.coroutines.CompletableDeferred<GatewayReply>()
-        reply = { gate.await() }
-        val s = session(fillerMs = 20)
-        s.inject("a slow question"); Thread.sleep(150)
-        assertEquals(1, speaker.said.size)
-        speaker.done(); Thread.sleep(100)
-        assertEquals(1, speaker.said.size)
-        s.cancel()
-        route = { RouteResult.Local("Hello!", null) }
-        s.inject("hello"); Thread.sleep(100)
-        assertEquals(listOf("Hmm, let me think.", "Hello!"), speaker.said)
+    @Test fun aLongStoryIsSaidWholeInPiecesWithTheNextOneReady() {
+        val line = "The little rabbit hopped softly through the quiet, silver grass. "
+        val story = "Once upon a time there was a rabbit. " + line.repeat(45) + "And everyone was fast asleep."
+        reply = { GatewayReply(story, "idle", false) }
+        val s = session()
+        s.inject("tell me a bedtime story")
+        while (s.state == VoiceState.SPEAKING) { speaker.audio(); speaker.done() }
+        assertEquals(story, speaker.said.joinToString(" "))
+        assertTrue(speaker.said.size > 10); assertTrue(speaker.said.all { it.length <= SpokenText.PIECE })
+        assertEquals("every piece but the first is fetched ahead", speaker.said.drop(1), speaker.preloaded)
+        reply = { GatewayReply("Hi!", "idle", false) }
+        s.inject("thank you")
+        assertTrue("the gateway refuses longer turns", sent.last().third.all { it.second.length <= VoiceSession.MAX_TEXT })
     }
 }

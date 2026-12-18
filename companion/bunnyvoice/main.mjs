@@ -75,7 +75,7 @@ const server = createGateway({
   dailyCap: num(env.BUNNYVOICE_DAILY_CAP, 300),
   speech,
   speakRatePerMin: num(env.BUNNYVOICE_TTS_RATE_PER_MIN, 30),
-  speakDailyChars: num(env.BUNNYVOICE_TTS_DAILY_CHARS, 6000),
+  speakDailyChars: num(env.BUNNYVOICE_TTS_DAILY_CHARS, 30000),
   log: (o) => console.log(JSON.stringify(o)),
 });
 

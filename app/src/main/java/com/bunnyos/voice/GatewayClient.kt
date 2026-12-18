@@ -30,14 +30,15 @@ class GatewayClient(
                 return@withContext fallback(Failure.NOT_SET_UP)
             }
             val body = requestBody(text, friend, context)
+            val waitMs = if (mayBeStory(text, context)) STORY_TIMEOUT_MS else TIMEOUT_MS
             val startedAt = nowMs()
             try {
                 try {
-                    post("$base/v1/talk", token, body)
+                    post("$base/v1/talk", token, body, waitMs)
                 } catch (e: java.io.IOException) {
                     // a pooled socket gone stale or a radio waking up fails at once: ask once more, but never make the child wait twice
                     if (nowMs() - startedAt > RETRY_WITHIN_MS) throw e
-                    post("$base/v1/talk", token, body)
+                    post("$base/v1/talk", token, body, waitMs)
                 }
             } catch (e: java.io.IOException) {
                 android.util.Log.w("GatewayClient", "talk failed: ${e.javaClass.simpleName}")
@@ -47,7 +48,7 @@ class GatewayClient(
             }
         }
 
-    private fun post(url: String, token: String, body: ByteArray): GatewayReply {
+    private fun post(url: String, token: String, body: ByteArray, waitMs: Int): GatewayReply {
         val c = URL(url).openConnection() as HttpURLConnection
         var failed = false
         try {
@@ -55,7 +56,7 @@ class GatewayClient(
             c.instanceFollowRedirects = false
             c.useCaches = false
             c.connectTimeout = TIMEOUT_MS
-            c.readTimeout = TIMEOUT_MS
+            c.readTimeout = waitMs
             c.doOutput = true
             c.setRequestProperty("Authorization", "Bearer $token")
             c.setRequestProperty("Content-Type", "application/json")
@@ -97,6 +98,14 @@ class GatewayClient(
 
     companion object {
         const val TIMEOUT_MS = 10_000
+        /** A whole bedtime story takes the gateway much longer to write and check than a short answer. */
+        const val STORY_TIMEOUT_MS = 45_000
+        private val STORY = Regex("\\b(?:story|stories|tales?|fairytales?)\\b", RegexOption.IGNORE_CASE)
+
+        /** The answer may be a story: asked for now, or the turn before ("another one"). */
+        internal fun mayBeStory(text: String, context: List<Pair<String, String>>) =
+            STORY.containsMatchIn(text) || context.lastOrNull { it.first == "user" }?.let { STORY.containsMatchIn(it.second) } == true
+
         private const val RETRY_WITHIN_MS = 2_000L
         private const val WARM_TIMEOUT_MS = 4_000
         /** A pooled socket is good for a few minutes; warming again sooner than this does nothing useful. */

@@ -41,10 +41,9 @@ internal class VoiceSession(
     private val releaseMaxMs: Long = releaseGraceMs,
     /** How long the microphone stays open after the finger lifts, for the last word. */
     private val tailMs: Long = TAIL_MS,
+    /** At most this long after the finger lifts, while the child is still talking or the microphone opened late. */
+    private val tailMaxMs: Long = tailMs,
     private val moodMs: Long = MOOD_MS,
-    /** A cloud answer slower than this gets one short spoken "hmm, let me think" ([filler]); 0 turns it off. */
-    private val fillerMs: Long = FILLER_MS,
-    private val filler: () -> String? = { null },
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
     /** The longest one hold may listen for, a safety so a stuck finger never leaves the microphone open. */
     private val holdMaxMs: Long = HOLD_MAX_MS,
@@ -61,15 +60,30 @@ internal class VoiceSession(
 
     /** When the words were heard (end of speech) and how long each stage took, logged as `timing ...` for the e2e script. */
     private var heardAt = 0L
-    private var fillerPlaying = false
-    private var afterFiller: (() -> Unit)? = null
     private var firstAudioFor = ""
+    /** The next piece of a long reply, fetched as soon as the one before it is heard. */
+    private var nextPiece: String? = null
+
+    /** When the microphone opened for this phrase, or -1; whether a voice was heard at all, and whether it is still going. */
+    private var openedAt = -1L
+    private var voiceHeard = false
+    private var voiceGoing = false
 
     init {
         speaker.onFirstAudio { onAudio() }
+        recognizer.onEar(::onEar)
+    }
+
+    private fun onEar(ear: Ear) {
+        when (ear) {
+            Ear.OPEN -> { if (openedAt < 0) openedAt = clock(); if (state == VoiceState.LISTENING) VoiceWorld.micOpen = true }
+            Ear.VOICE -> { voiceHeard = true; voiceGoing = true }
+            Ear.PAUSE -> voiceGoing = false
+        }
     }
 
     private fun onAudio() {
+        nextPiece?.let { nextPiece = null; speaker.preload(it) }
         val what = firstAudioFor
         if (what.isEmpty() || heardAt == 0L) return
         firstAudioFor = ""
@@ -120,7 +134,8 @@ internal class VoiceSession(
     }
 
     /**
-     * The child lets go: think at once, keep hearing for [tailMs] so the last word is whole, then wait for the words. However
+     * The child lets go: think at once, keep hearing for [tailMs] so the last word is whole (longer, up to
+     * [tailMaxMs], while a voice is still going or the microphone has only just opened), then wait for the words. However
      * short the hold was, what it caught is sent. On a watch the speech engine may still be loading, so its answer can take
      * seconds: partial words are used after [releaseGraceMs], silence is only believed after [releaseMaxMs].
      */
@@ -132,18 +147,40 @@ internal class VoiceSession(
         job?.cancel()
         releasedAt = clock()
         heldMs = releasedAt - pressedAt
+        VoiceWorld.micOpen = false
         // thinking shows the moment the finger lifts, not when the words come back
         state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
         android.util.Log.d("VoiceSession", "release after ${heldMs}ms held")
         job = scope.launch {
             delay(tailMs)
+            var kept = tailMs
+            while (mine == run && kept < tailMaxMs && stillTalking()) { delay(TAIL_STEP_MS); kept += TAIL_STEP_MS }
             if (mine != run) return@launch
             recognizer.stop()
             delay(releaseGraceMs)
             if (mine == run && latest.isBlank()) delay(releaseMaxMs - releaseGraceMs)
             // the recognizer never answered: use what was caught, or give up
             if (mine == run) heard(mine, latest)
+        }
+    }
+
+    /** The child is in the middle of a word, or the microphone opened so late that it has had no fair chance to hear one. */
+    private fun stillTalking() = voiceGoing || !voiceHeard && (openedAt < 0 || clock() - openedAt < FAIR_MS)
+
+    /**
+     * Says hello to the child with the watch's own voice, so the name in [line] never leaves the watch. Only from quiet; a
+     * press cuts it off and listens. [onSaid] runs when it was said to the end. Never part of the conversation.
+     */
+    fun greet(line: String, onSaid: () -> Unit) {
+        if (state != VoiceState.IDLE) return
+        val mine = ++run
+        state = VoiceState.SPEAKING
+        face.setState(FaceState.SPEAKING)
+        try {
+            speaker.speakHere(line, face) { scope.launch { if (mine == run) { onSaid(); after(mine, "happy") } } }
+        } catch (e: RuntimeException) {
+            fail()
         }
     }
 
@@ -173,6 +210,7 @@ internal class VoiceSession(
         val mine = ++run
         state = VoiceState.LISTENING
         face.setState(FaceState.LISTENING)
+        VoiceWorld.micOpen = true
         job = scope.launch { delay(ms); if (mine == run) rest() }
     }
 
@@ -193,6 +231,9 @@ internal class VoiceSession(
 
     private fun startListening(maxMs: Long) {
         val mine = ++run
+        openedAt = -1L
+        voiceHeard = false
+        voiceGoing = false
         showListening(mine, maxMs)
         openRecognizer(mine)
     }
@@ -214,6 +255,7 @@ internal class VoiceSession(
 
     private fun openRecognizer(mine: Int) {
         latest = ""
+        voiceGoing = false
         try {
             recognizer.start(
                 onPartial = { if (mine == run) latest = it },
@@ -239,8 +281,15 @@ internal class VoiceSession(
         }
     }
 
-    /** The hold is over and caught no words: a slip gets the silent hint, a real try is told so. */
-    private fun nothing() = fail(if (heldMs in 0 until SLIP_MS) null else DID_NOT_HEAR)
+    /**
+     * The hold is over and caught no words. A slip gets the silent hint. "I didn't hear you" is only for real silence: when a
+     * voice was heard and the watch could not make words of it, she asks to hear it again instead.
+     */
+    private fun nothing() = fail(when {
+        voiceHeard -> SAY_AGAIN
+        heldMs in 0 until SLIP_MS -> null
+        else -> DID_NOT_HEAR
+    })
 
     private fun heard(mine: Int, said: String) {
         if (mine != run) return
@@ -252,8 +301,6 @@ internal class VoiceSession(
         heardAt = clock()
         if (releasedAt == 0L || heardAt < releasedAt) releasedAt = heardAt
         timing("release_to_heard_ms=${heardAt - releasedAt}")
-        fillerPlaying = false
-        afterFiller = null
         job = scope.launch {
             try {
                 val routed = route(text)
@@ -266,17 +313,11 @@ internal class VoiceSession(
                         say(mine, instead ?: routed.reply, "idle", if (instead == null) effect else null, kind = "local")
                     }
                     RouteResult.Cloud -> {
-                        val cue = if (fillerMs > 0) launch { delay(fillerMs); if (mine == run) startFiller(mine) } else null
-                        val reply = try { talk(text, friend(), turns.toList()) } finally { cue?.cancel() }
+                        val reply = talk(text, friend(), turns.toList())
                         if (mine != run) return@launch
                         if (reply.fallback) VoiceWorld.troubled(reply.text) else remember(text, reply.text)
                         timing("release_to_answer_ms=${clock() - releasedAt} end_of_speech_to_answer_ms=${clock() - heardAt}")
-                        // the answer came while the filler was still being said: let it finish, then answer
-                        if (fillerPlaying) {
-                            speaker.preload(reply.text)
-                            afterFiller = { say(mine, reply.text, reply.mood, kind = "cloud") }
-                        }
-                        else say(mine, reply.text, reply.mood, kind = "cloud")
+                        say(mine, reply.text, reply.mood, kind = "cloud")
                     }
                 }
             } catch (e: CancellationException) {
@@ -288,34 +329,24 @@ internal class VoiceSession(
         }
     }
 
-    /** Once per turn, when the cloud is slow: a short authored "hmm, let me think" so the child is never left in silence. */
-    private fun startFiller(mine: Int) {
-        if (mine != run || state != VoiceState.THINKING || fillerPlaying) return
-        val line = filler() ?: return
-        fillerPlaying = true
-        firstAudioFor = "filler"
-        try {
-            speaker.speak(line, face) {
-                scope.launch {
-                    if (mine != run) return@launch
-                    fillerPlaying = false
-                    val next = afterFiller
-                    afterFiller = null
-                    if (next != null) next() else face.setState(FaceState.THINKING)
-                }
-            }
-        } catch (e: RuntimeException) {
-            fillerPlaying = false
-            firstAudioFor = ""
-        }
-    }
-
+    /** Says [reply], a long one piece by piece with the next piece fetched while one is heard. */
     private fun say(mine: Int, reply: String, mood: String, arrive: LocalEffect? = null, kind: String = "") {
         if (mine != run) return
         state = VoiceState.SPEAKING
         firstAudioFor = kind
+        sayPieces(mine, SpokenText.pieces(reply), mood, arrive)
+    }
+
+    private fun sayPieces(mine: Int, pieces: List<String>, mood: String, arrive: LocalEffect?) {
+        val rest = pieces.drop(1)
+        nextPiece = rest.firstOrNull()
         try {
-            speaker.speak(reply, face) { scope.launch { if (mine == run) after(mine, mood, arrive) } }
+            speaker.speak(pieces.first(), face) {
+                scope.launch {
+                    if (mine != run) return@launch
+                    if (rest.isEmpty()) after(mine, mood, arrive) else sayPieces(mine, rest, mood, arrive)
+                }
+            }
         } catch (e: RuntimeException) {
             fail()
         }
@@ -335,7 +366,7 @@ internal class VoiceSession(
 
     private fun remember(user: String, assistant: String) {
         turns.addLast("user" to user)
-        turns.addLast("assistant" to assistant)
+        turns.addLast("assistant" to assistant.take(MAX_TEXT))
         while (turns.size > MAX_TURNS) turns.removeFirst()
     }
 
@@ -358,6 +389,8 @@ internal class VoiceSession(
     private fun rest() {
         holding = false
         heldMs = -1L
+        nextPiece = null
+        VoiceWorld.micOpen = false
         VoiceWorld.micLevel = 0f
         face.setState(FaceState.IDLE)
         state = VoiceState.IDLE
@@ -369,13 +402,16 @@ internal class VoiceSession(
         /** A hold that caught nothing and lasted less than this was a slip: the hint shows how, nothing is said. */
         const val SLIP_MS = 300L
         const val TAIL_MS = 400L
+        const val TAIL_MAX_MS = 1_800L
+        private const val TAIL_STEP_MS = 50L
+        /** An open microphone that heard no voice for this long has had its chance. */
+        const val FAIR_MS = 1_200L
         const val RELEASE_GRACE_MS = 1_500L
         /** The Pixel Watch 2 loads its speech engine anew for each phrase, about two seconds, before it answers. */
         const val RELEASE_MAX_MS = 6_000L
         const val MAX_REOPEN = 5
         const val GRACE_MS = 1_500L
         const val MOOD_MS = 1_400L
-        const val FILLER_MS = 1_200L
         const val MAX_TURNS = 6
         const val MAX_TEXT = 300
         const val MAX_SAY = 400
@@ -383,6 +419,7 @@ internal class VoiceSession(
         const val NO_MIC = "Microphone is off. Allow it in watch Settings."
         const val NOTHING_HEARD = "nothing heard"
         const val DID_NOT_HEAR = "I didn't hear you. Try again!"
+        const val SAY_AGAIN = "Can you say that again?"
         const val EARS_STUCK = "My ears got stuck. Try again!"
         const val LOST_WORDS = "I lost my words. Try again!"
 
@@ -405,6 +442,9 @@ internal object VoiceWorld {
 
     /** The microphone loudness in 0..1 while she listens, for the ring on the page. Zero otherwise. */
     var micLevel by androidx.compose.runtime.mutableFloatStateOf(0f)
+
+    /** True from the moment the microphone really is open until the finger lifts: the time to talk. */
+    var micOpen by androidx.compose.runtime.mutableStateOf(false)
 
     /** Counts the holds that caught nothing, so the page can shake once and say "Hold and talk". */
     var nothingHeard by androidx.compose.runtime.mutableIntStateOf(0)

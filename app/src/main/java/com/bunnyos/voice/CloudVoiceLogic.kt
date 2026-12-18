@@ -98,16 +98,18 @@ internal object PhraseAudio {
     /** Kept lines are fetched again after this, in case the Friend's voice has changed. */
     const val STALE_MS = 30L * 24 * 60 * 60_000
 
+    /** Change this when the Friends' voices change, so lines kept in the old voice are dropped at once. */
+    private const val VOICES = "2"
+
     /** A file key for one friend's one line. */
     fun key(friend: String, text: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest("$friend|${text.trim()}".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+        java.security.MessageDigest.getInstance("SHA-256").digest("$VOICES|$friend|${text.trim()}".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 }
 
 /** The few authored lines that must play with no wait, fetched ahead. Anything else is fetched when it is said. */
 internal object CloudPrefetch {
     fun lines(animal: com.bunnyos.friends.Animal): List<String> {
         val flavour = RouterContent.FLAVOUR[animal.name] ?: RouterContent.GENERIC
-        // the "let me think" fillers first: they fill a silence
-        return LocalVoice.lines(animal, LocalLine.THINKING) + listOf(VoiceSession.DID_NOT_HEAR, flavour.hello, flavour.bye)
+        return listOf(VoiceSession.SAY_AGAIN, VoiceSession.DID_NOT_HEAR, flavour.hello, flavour.bye)
     }
 }

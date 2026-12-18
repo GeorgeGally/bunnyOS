@@ -13,16 +13,20 @@ internal data class VoiceInfo(
 /**
  * Chooses among the offline voices the watch has. The best-sounding come first: higher engine quality, neural
  * or "enhanced" names, American then British English; legacy, formant or "compact" voices (the flat robotic
- * ones) go last. Voices that need the network or are not installed are never used.
+ * ones) go last, and so do men's voices: a Friend is small and cute. Voices that need the network or are not installed are never used.
  */
 internal object OfflineVoicePicker {
     private val GOOD = Regex("neural|enhanced|premium|studio|wavenet", RegexOption.IGNORE_CASE)
     private val ROBOTIC = Regex("legacy|espeak|flite|formant|compact|robot|pico", RegexOption.IGNORE_CASE)
 
+    /** Google's English voices do not say whether they are a man's; these codes are. */
+    private val MAN = Regex("-x-(?:iol|iom|tpd|gbb|gbd|rjs|aub|aud|end|ene)\\b|(?<!fe)male", RegexOption.IGNORE_CASE)
+
     fun score(v: VoiceInfo): Int {
         var s = v.quality
         if (GOOD.containsMatchIn(v.name)) s += 60
         if (ROBOTIC.containsMatchIn(v.name)) s -= 250
+        if (MAN.containsMatchIn(v.name)) s -= 150
         if (v.name.endsWith("-local")) s += 5
         s += when (v.country.uppercase()) { "US" -> 20; "GB" -> 12; else -> 0 }
         return s

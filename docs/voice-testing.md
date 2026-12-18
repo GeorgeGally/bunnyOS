@@ -52,6 +52,7 @@ Debug-only hooks it uses (a release build ignores all of them):
 | What | How |
 |---|---|
 | Voice on for this run, gateway and token (memory only) | `am start -n com.bunnyos.voicelab/com.bunnyos.MainActivity --es voiceurl URL --es voicetoken T` |
+| A child's name for the greeting (use an invented one) | add `--es voicenames "Nicky"` to the line above. She greets once, then not for 4 hours: `adb shell pm clear <pkg>` starts again |
 | Voice off (what a watch without the parent switch does) | `--ez voiceoff true` |
 | Type a sentence instead of speaking | `am broadcast -n com.bunnyos.voicelab/com.bunnyos.voice.VoiceDebugReceiver --es text "a child sentence"` |
 | Show the listening face for 4 s | same receiver, `--el listenms 4000` |
@@ -145,21 +146,9 @@ Debug builds only (a release build ignores the `say` extra), emulator or watch. 
 
 Underneath: `adb shell am start -n com.bunnyos/.MainActivity --es say "text" [--es friend bear]` opens the Friend home and speaks that exact text (up to 400 characters) through the Friend's own voice with the mouth moving. The `friend` extra changes the saved Friend; the previous one is logged as `say: friend was X`.
 
-Each Friend is the same offline Android engine with its own pitch, speech rate and voice slot (`FriendVoices.kt`). Slots pick from the installed offline English voices, American first, sorted by name, wrapping when fewer are installed.
+Each Friend is the same offline Android engine with its own pitch, speech rate and voice slot (`FriendVoices.kt`). Slots pick from the installed offline English voices, best first, wrapping when fewer are installed.
 
-| Friend | Pitch | Rate | Slot |
-|---|---|---|---|
-| Bunny | 1.45 | 1.00 | 0 |
-| Cat | 1.30 | 0.95 | 1 |
-| Bear | 0.80 | 0.85 | 2 |
-| Wolf | 0.70 | 0.92 | 3 |
-| Mouse | 1.60 | 1.05 | 1 |
-| Calico | 1.20 | 0.90 | 0 |
-| Hamster | 0.95 | 0.95 | 2 |
-| Sprout | 1.75 | 1.10 | 3 |
-| Fox | 1.10 | 1.12 | 1 |
-
-The Wear emulator has seven American and six British offline voices, but only slots 0 to 3 are used, so it has four timbres (en-us-x-iob, iog, iol, iom) with pitch and rate making nine different Friends. The Pixel Watch 2 list may differ; `adb logcat -s TtsSpeaker` prints the offline voices on first speech.
+Pitches, rates and slots are in `FriendVoices.kt`. Men's voices are ranked last (`OfflineVoicePicker`), so a Friend only gets one when nothing else is installed. `adb logcat -s TtsSpeaker` prints the offline voices on first speech.
 
 ## Natural voices (text-to-speech)
 
@@ -171,10 +160,10 @@ Owner setup, in the gateway env (see `companion/bunnyvoice/deploy/production.env
 |---|---|
 | `BUNNYVOICE_TTS_MODEL` | Default `gpt-4o-mini-tts`; the OpenAI project must allow it. Chat default is `gpt-5.4-mini` (`BUNNYVOICE_MODEL`) |
 | `BUNNYVOICE_TTS_RATE_PER_MIN` | `/v1/speak` calls per minute per token, default 30 |
-| `BUNNYVOICE_TTS_DAILY_CHARS` | Characters sent to OpenAI per day, default 6000. Cached lines do not count |
+| `BUNNYVOICE_TTS_DAILY_CHARS` | Characters sent to OpenAI per day, default 30000 (about ten bedtime stories). Cached lines do not count |
 | `BUNNYVOICE_TTS_CACHE_MB` | In-memory audio cache, default 32 |
 
-Each Friend has its own voice and speaking style in `companion/bunnyvoice/speech.mjs`. Only the reply text is sent to OpenAI. Models that ignore speaking style (`tts-1`) work too; the style line is dropped for them.
+Each Friend has its own voice and speaking style in `companion/bunnyvoice/speech.mjs`. Only the reply text is sent to OpenAI. The greeting holds the child's name, so it is said with the watch's own offline voice and never sent. Models that ignore speaking style (`tts-1`) work too; the style line is dropped for them.
 
 Offline fallback: the watch ranks its installed offline English voices (quality, neural or enhanced names first, legacy and compact last) and shares out only the best ones. Look at the choice with `adb logcat -s TtsSpeaker` (line `offline voices`).
 

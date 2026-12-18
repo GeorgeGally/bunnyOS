@@ -114,6 +114,9 @@ object VoiceSettings {
         else -> VoiceRecheck.offLine(unreachable)
     }
 
+    /** The names the parent typed for the Friend to call the child; empty while voice is off. Never log or store them elsewhere. */
+    fun names(ctx: Context): List<String> = config(ctx).names
+
     fun gatewayToken(ctx: Context): String? = config(ctx).gatewayToken
 
     fun gatewayUrl(ctx: Context): String = config(ctx).gatewayUrl ?: VoiceConfig.DEFAULT_URL

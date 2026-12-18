@@ -11,7 +11,7 @@
 //   POST /v1/speak Authorization: Bearer <token>   {text:1-240 chars, friend}  -> streamed 24 kHz mono 16-bit PCM (a synthesized speech-like tone)
 //   GET /healthz -> {"ok":true}
 // Modes (all can also be chosen per request by starting the child text with a tag):
-//   normal   canned friendly reply                         tag: none
+//   normal   canned friendly reply, or a story when asked for one                         tag: none
 //   slow     canned reply after --delay-ms                 tag: [slow]
 //   fail     provider failure: 200 {fallback:true}         tag: [fail]
 //   flagged  moderated: kind redirect, no fallback flag    tag: [flag]
@@ -47,6 +47,7 @@ const replies = [
   ['I am here, and I am listening.', 'idle'],
 ];
 const FALLBACK = 'Hmm, my thinking is a bit slow. Let us try again in a moment.';
+const STORY = 'Once upon a time a little rabbit lived by a quiet pond. ' + 'She hopped through the soft grass and said good night to the ducks. '.repeat(6) + 'Then she curled up, snug and warm, and fell fast asleep.';
 const REDIRECT = 'Let us talk about something else. Do you like animals or games?';
 let n = 0;
 
@@ -113,6 +114,7 @@ const server = createServer(async (req, res) => {
           if (mode === 'error') done(500, { error: 'internal' });
           else if (mode === 'fail') done(200, { text: FALLBACK, mood: 'idle', fallback: true });
           else if (mode === 'flagged') done(200, { text: REDIRECT, mood: 'idle' });
+          else if (/\bstory\b/i.test(text)) done(200, { text: STORY, mood: 'idle' });
           else { const [t, mood] = replies[n++ % replies.length]; done(200, { text: t, mood }); }
         }
       }

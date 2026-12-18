@@ -12,6 +12,9 @@ internal interface Speaker {
     fun speak(text: String, face: FriendFaceController, onDone: () -> Unit)
     fun stop()
 
+    /** Like [speak], but with the watch's own voice only: [text] is never sent anywhere. For lines holding the child's name. */
+    fun speakHere(text: String, face: FriendFaceController, onDone: () -> Unit) = speak(text, face, onDone)
+
     /** [listener] runs on the main thread when sound first reaches the speaker for a sentence; for latency timing only. */
     fun onFirstAudio(listener: () -> Unit) {}
 

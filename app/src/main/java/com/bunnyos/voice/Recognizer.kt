@@ -7,8 +7,11 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 
+/** What the microphone is doing during a phrase: open at last, hearing a voice, or the voice has paused. */
+internal enum class Ear { OPEN, VOICE, PAUSE }
+
 /** Turns speech into text on the watch. One [start] listens to one phrase. */
-interface Recognizer {
+internal interface Recognizer {
     /** Partials are best guesses so far; exactly one of [onFinal] or [onError] ends the phrase. */
     fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit)
 
@@ -23,6 +26,9 @@ interface Recognizer {
 
     /** Let go of anything [warm] prepared. */
     fun cool() {}
+
+    /** [listener] hears of each [Ear] change of the phrase going on. May never be called. */
+    fun onEar(listener: (Ear) -> Unit) {}
 }
 
 /**
@@ -37,6 +43,9 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
     private var startedAt = 0L
     /** The loudest moment of this phrase, logged at its end: tells a silent microphone from words not understood. */
     private var peakDb = -99f
+    private var ear: (Ear) -> Unit = {}
+
+    override fun onEar(listener: (Ear) -> Unit) { ear = listener }
 
     override fun warm() {
         if (spare != null || engine != null) return
@@ -57,7 +66,7 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
 
     override fun cool() {
@@ -104,15 +113,16 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
 
             override fun onReadyForSpeech(params: Bundle?) {
                 android.util.Log.d("VoiceSession", "timing recogniser_ready_ms=${android.os.SystemClock.uptimeMillis() - startedAt}")
+                if (!done) ear(Ear.OPEN)
             }
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { if (!done) ear(Ear.VOICE) }
             override fun onRmsChanged(rmsdB: Float) {
                 if (done) return
                 peakDb = maxOf(peakDb, rmsdB)
                 VoiceWorld.micLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
             }
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() { if (!done) ear(Ear.PAUSE) }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         try { made.startListening(request()) } catch (e: RuntimeException) { done = true; release(); onError("unavailable") }
@@ -142,7 +152,7 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
         android.util.Log.d("VoiceSession", "recogniser $how peak_db=$peakDb after ${android.os.SystemClock.uptimeMillis() - startedAt}ms")
 
     private fun best(bundle: Bundle?): String? =
-        bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+        bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { it.isNotBlank() }?.trim()
 
     private fun describe(code: Int) = when (code) {
         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceSession.NOTHING_HEARD
@@ -160,11 +170,15 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
 internal class StandInRecognizer(private val inner: Recognizer) : Recognizer {
     private var finalCb: ((String) -> Unit)? = null
     private var said = ""
+    private var ear: (Ear) -> Unit = {}
+
+    override fun onEar(listener: (Ear) -> Unit) { ear = listener; inner.onEar(listener) }
 
     override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
         said = VoiceWorld.heardInstead.orEmpty()
         if (said.isEmpty()) { finalCb = null; inner.start(onPartial, onFinal, onError); return }
         finalCb = onFinal
+        ear(Ear.OPEN)
     }
 
     override fun stop() {

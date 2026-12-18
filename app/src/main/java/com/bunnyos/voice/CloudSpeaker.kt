@@ -141,6 +141,13 @@ internal class CloudSpeaker(
         }
     }
 
+    override fun speakHere(text: String, face: FriendFaceController, onDone: () -> Unit) {
+        stop()
+        val turn = Turn(text.trim(), face, onDone)
+        current = turn
+        if (turn.text.isEmpty()) finish(turn) else useOffline(turn)
+    }
+
     /**
      * More audio for [turn], on the network thread: once the voice has started it goes straight into the
      * AudioTrack, so a busy main thread cannot starve it. Before that it is kept until a tenth of a second
@@ -179,7 +186,8 @@ internal class CloudSpeaker(
     }
 
     private fun begin(turn: Turn) {
-        val rate = turn.rate
+        // played a little fast, which lifts the pitch: a smaller, cuter voice
+        val rate = (turn.rate * CUTE).toInt()
         val player = try {
             AudioTrack.Builder()
                 .setAudioAttributes(attrs)
@@ -365,6 +373,7 @@ internal class CloudSpeaker(
     private companion object {
         const val TAG = "CloudSpeaker"
         const val POLL_MS = 40L
+        const val CUTE = 1.08
         const val STALL_MS = 3_000L
         /** Shared by every speaker the page makes, so scrolling away and back never fetches a line again. */
         val kept = AudioCache()

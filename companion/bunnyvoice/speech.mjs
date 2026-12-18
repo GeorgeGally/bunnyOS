@@ -13,19 +13,21 @@ export const PCM_TYPE = `audio/pcm; rate=${PCM_RATE}`;
 
 export const SPEAK_LIMITS = Object.freeze({ maxChars: 240, maxAudioBytes: 4 * 1024 * 1024 });
 
-const STYLE = 'Speak as a warm, gentle, playful friend talking to a young child. Use clear, simple pacing, a smile in the voice, a little animation and no baby talk.';
+const STYLE = 'You are a cute little cartoon animal friend talking to a young child. Voice: high, light, soft and sweet, young and warm, with a smile in it. Never deep, gruff or like a grown man. Clear, gentle pacing, a little playful, no baby talk.';
 
-// One distinct voice and a short speaking style per Friend. Speed is a small nudge (OpenAI allows 0.25 to 4).
+// A light voice and a short speaking style per Friend. Only OpenAI's lighter voices are used (coral, nova, sage, shimmer;
+// echo, onyx, ash, ballad and fable sound like men), so Friends share them and differ in speed and style.
+// Speed is a small nudge (OpenAI allows 0.25 to 4).
 export const FRIEND_VOICES = Object.freeze({
-  bunny:  { voice: 'coral',   speed: 1.04, style: `${STYLE} Bright and quick, light and giggly.` },
-  cat:    { voice: 'shimmer', speed: 0.98, style: `${STYLE} Soft and lilting, a little purr in the warmth.` },
-  bear:   { voice: 'echo',    speed: 0.92, style: `${STYLE} Low, slow and cuddly, like a big hug.` },
-  wolf:   { voice: 'onyx',    speed: 0.95, style: `${STYLE} Deep and steady but kind, never scary.` },
-  cub:    { voice: 'nova',    speed: 1.06, style: `${STYLE} Small, eager and curious.` },
-  calico: { voice: 'sage',    speed: 0.96, style: `${STYLE} Cosy and gentle, like a bedtime story.` },
-  pear:   { voice: 'fable',   speed: 0.97, style: `${STYLE} Round, cheerful and relaxed.` },
-  sprout: { voice: 'ballad',  speed: 1.08, style: `${STYLE} Tiny, chirpy and excited.` },
-  fox:    { voice: 'ash',     speed: 1.07, style: `${STYLE} Sly, brisk and playful.` },
+  bunny:  { voice: 'coral',   speed: 1.04, style: `${STYLE} Bright and quick, giggly.` },
+  cat:    { voice: 'shimmer', speed: 0.98, style: `${STYLE} Lilting, a little purr in the warmth.` },
+  bear:   { voice: 'sage',    speed: 0.94, style: `${STYLE} A cuddly bear cub: slow and snuggly, like a hug.` },
+  wolf:   { voice: 'nova',    speed: 0.98, style: `${STYLE} A fluffy wolf pup: brave and kind.` },
+  cub:    { voice: 'shimmer', speed: 1.08, style: `${STYLE} A tiny mouse: eager and curious.` },
+  calico: { voice: 'sage',    speed: 1.0,  style: `${STYLE} Cosy and gentle, like a bedtime story.` },
+  pear:   { voice: 'coral',   speed: 0.97, style: `${STYLE} A round little hamster: cheerful and relaxed.` },
+  sprout: { voice: 'nova',    speed: 1.08, style: `${STYLE} Tiny, chirpy and excited.` },
+  fox:    { voice: 'sage',    speed: 1.07, style: `${STYLE} A fox kit: brisk and playful.` },
 });
 
 export const DEFAULT_FRIEND = 'bunny';
@@ -123,7 +125,7 @@ export function openaiSpeechProvider({
 }
 
 /**
- * Voice map, provider and an in-memory cache keyed by voice + speed + text (never by child or token),
+ * Voice map, provider and an in-memory cache keyed by voice + speed + style + text (never by child or token),
  * capped in bytes so repeated jokes and greetings are free. Least recently used goes first.
  * `open` returns {contentType, cached, chunks}: a hit is one chunk; a miss streams from the provider and is
  * cached only if the whole clip arrived and is not over the size cap.
@@ -131,7 +133,7 @@ export function openaiSpeechProvider({
 export function createSpeech({ provider, voices = FRIEND_VOICES, cacheBytes = 32 * 1024 * 1024 }) {
   const cache = new Map();
   let size = 0;
-  const key = (v, text) => crypto.createHash('sha256').update(`${v.voice}|${v.speed}|${text}`).digest('hex');
+  const key = (v, text) => crypto.createHash('sha256').update(`${v.voice}|${v.speed}|${v.style}|${text}`).digest('hex');
 
   function store(k, audio) {
     if (audio.length > cacheBytes || audio.length < 2) return;

@@ -4,7 +4,7 @@ import com.bunnyos.friends.Animal
 import com.bunnyos.friends.face.FriendFaceController
 
 /** Why the friend is speaking a line it already knows. */
-internal enum class LocalLine { GREETING, DIDNT_HEAR, OFFLINE, THINKING, GOODBYE }
+internal enum class LocalLine { GREETING, DIDNT_HEAR, OFFLINE, GOODBYE }
 
 /**
  * Local voice: authored lines the friend can say with no network and no reply from anywhere, such
@@ -16,7 +16,6 @@ internal object LocalVoice {
         LocalLine.GREETING to listOf("Hello! Shall we play?", "Hi there! I am so happy to see you."),
         LocalLine.DIDNT_HEAR to listOf("Hmm, I did not hear that. Can you say it again?", "Oops, say that one more time?"),
         LocalLine.OFFLINE to listOf("My thinking cap is asleep right now. Let us play instead!", "I cannot think that far right now, but I am still here."),
-        LocalLine.THINKING to listOf("Hmm, let me think.", "Ooh, good question."),
         LocalLine.GOODBYE to listOf("Bye bye! See you soon.", "See you later!"),
     )
 

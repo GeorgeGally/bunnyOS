@@ -28,6 +28,13 @@ class OfflineVoicePickerTest {
         assertTrue(OfflineVoicePicker.pick(pool, 3) !== OfflineVoicePicker.pick(pool, 2))
     }
 
+    /** What the captain's watch has installed. */
+    @Test fun friendsNeverShareOutAMansVoice() {
+        val watch = listOf("gba", "gbb", "gbc", "gbd", "gbg", "rjs").map { v("en-gb-x-$it-local", cc = "GB") }
+        val pool = OfflineVoicePicker.pool(OfflineVoicePicker.rank(watch))
+        assertEquals(listOf("gba", "gbc", "gbg"), pool.map { it.name.substringAfter("-x-").substringBefore("-") })
+    }
+
     @Test fun nothingInstalledPicksNothing() {
         assertNull(OfflineVoicePicker.pick(OfflineVoicePicker.pool(OfflineVoicePicker.rank(emptyList())), 0))
     }

@@ -1,6 +1,6 @@
 # BunnyVoice text gateway
 
-Small Node 24 service, no npm dependencies. The watch turns speech into text, posts it here, gets a short Friend reply as text, and speaks it locally.
+Small Node 24 service, no npm dependencies. The watch turns speech into text, posts it here, gets a short Friend reply (or a whole bedtime story) as text, and speaks it locally.
 
 ## Status and safety
 
@@ -21,8 +21,8 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 {"text":"hello friend","friend":"sprout","context":[{"role":"user","text":"hi"},{"role":"assistant","text":"Hello!"}]}
 ```
 
-- `text` 1–300 chars, `friend` matches `[a-z0-9_-]{1,32}`, `context` optional, up to 6 turns of `user|assistant`, 300 chars each.
-- Reply `{"text":"...","mood":"idle|happy|surprised|thinking"}`, text at most 240 chars.
+- `text` 1–300 chars, `friend` matches `[a-z0-9_-]{1,32}`, `context` optional, up to 6 turns of `user|assistant`, 300 chars each (longer `assistant` turns are cut, not refused).
+- Reply `{"text":"...","mood":"idle|happy|surprised|thinking"}`, text at most 240 chars, or 4000 when the child asks for a story.
 - Provider failure: `{"text":"...","mood":"idle","fallback":true}` with HTTP 200. The watch should then use local speech.
 - Moderated content: a kind redirect, `mood:"idle"`, no `fallback`.
 - Errors: `{"error":"unauthorized|rate_limited|daily_cap|bad_request|too_large|method_not_allowed|not_found|internal"}` with 401/429/429/400/413/405/404/500. Never echoes input or secrets.
@@ -71,15 +71,15 @@ Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/t
 | `BUNNYVOICE_DATA_DIR` | `/var/lib/bunnyvoice` | Encrypted database location |
 | `BUNNYVOICE_OPENAI_KEY_FILE` | required for openai | File with the API key. Never read from env text, never logged |
 | `BUNNYVOICE_TTS_MODEL` | `gpt-4o-mini-tts` | Text-to-speech model for `POST /v1/speak`; the project must allow it. The old placeholder is refused |
-| `BUNNYVOICE_TTS_RATE_PER_MIN` / `_DAILY_CHARS` / `_CACHE_MB` | 30 / 6000 / 32 | Speak limits and audio cache |
+| `BUNNYVOICE_TTS_RATE_PER_MIN` / `_DAILY_CHARS` / `_CACHE_MB` | 30 / 30000 / 32 | Speak limits and audio cache. A bedtime story is about 3000 characters |
 | `BUNNYVOICE_MODEL` | `gpt-5.4-mini` | Chat model for openai. The old placeholder is refused |
 | `BUNNYVOICE_MODERATION_MODEL` | `omni-moderation-latest` | Moderation model |
 | `BUNNYVOICE_RATE_PER_MIN` | `20` | Per token |
 | `BUNNYVOICE_DAILY_CAP` | `300` | Requests per UTC day, in-memory counter, resets on restart |
-| `BUNNYVOICE_MAX_OUTPUT_TOKENS` | `100` | Provider output cap |
+| `BUNNYVOICE_MAX_OUTPUT_TOKENS` | `100` | Provider output cap. Stories use a fixed 1400 |
 | `BUNNYVOICE_TEMPERATURE` | `0.7` | |
 
-Provider calls: 8 s timeout, one retry on timeout, network error, 429 or 5xx.
+Provider calls: 8 s timeout (20 s for a story), one retry on timeout, network error, 429 or 5xx.
 
 ## Tests
 
