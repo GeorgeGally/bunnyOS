@@ -44,7 +44,7 @@ internal object FriendsNav {
 }
 
 @Composable
-internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
+internal fun FriendsPage(active: Boolean, onClose: () -> Unit, onFriendTap: () -> Unit) {
     val context = LocalContext.current
     val wardrobe = FriendStore.get(context)
     var picker by FriendHome::picker
@@ -123,7 +123,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit) {
                 onDragStarted = { dragging = true },
                 onDragStopped = { dragging = false })
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                role = Role.Button, onClickLabel = "Back to your friend") { onClose() })
+                role = Role.Button, onClickLabel = "Back to your friend") { onFriendTap() })
 
         run {
             if (category == null) {

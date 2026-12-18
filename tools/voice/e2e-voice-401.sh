@@ -40,7 +40,7 @@ $ADB shell input keyevent KEYCODE_WAKEUP
 start --es talkid 22222222-2222-4222-8222-222222222222 --es talktoken watch-token-0123456789abcdef
 sleep 4
 
-note "1. a tap: no voice state change, same as swiping up (the dress-up editor opens)"
+note "1. a tap: no voice state change, the Friend plays and the dress-up editor stays shut"
 start; sleep 2; $ADB logcat -c; $ADB shell input tap 227 227; sleep 2
 [[ "$(states)" == 0 ]] && note "tap: no listening, thinking or speaking" || bad "a tap reached the voice"
 shot 01-after-tap

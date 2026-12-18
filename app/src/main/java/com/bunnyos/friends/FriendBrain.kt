@@ -188,7 +188,8 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     /** The page went away mid-touch: let go of everything held. */
     fun settle() { touching = false; held = false }
 
-    fun tap(nx: Float, ny: Float) {
+    /** A poke, where the finger last landed unless told otherwise. */
+    fun tap(nx: Float = touchX, ny: Float = touchY) {
         val asleep = sleep > .6f
         taps = if (sinceTap < RAPID_WINDOW) taps + 1 else 1
         sinceTap = 0f

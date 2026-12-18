@@ -165,6 +165,7 @@ private const val DEEP_NIGHT_TO = 6f
 @Composable
 fun FriendHomePage(ctx: PageContext) {
     val editing = FriendHome.editing
+    val view = LocalView.current
     val reveal by animateFloatAsState(if (editing) 1f else 0f, tween(300, easing = FastOutSlowInEasing), label = "editor")
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
@@ -172,7 +173,12 @@ fun FriendHomePage(ctx: PageContext) {
             FriendStage(ctx.active && !editing)
         }
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - reveal) * height }) {
-            FriendsPage(ctx.active && editing, onClose = FriendHome::close)
+            FriendsPage(ctx.active && editing, onClose = FriendHome::close, onFriendTap = {
+                // home to the full-size friend, who is pleased to see you
+                FriendHome.close()
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                FriendWorld.brain.tap(0f, 0f)
+            })
         }
     }
     // arriving back from other apps counts as someone being there; leaving closes the editor
@@ -345,7 +351,7 @@ private fun FriendStage(running: Boolean) {
                 .fillMaxSize()
                 .semantics {
                     contentDescription = "Your friend, ${look.animal.label}. " +
-                        (if (voice != null) "Hold to talk, tap or swipe up to dress up" else "Tap or swipe up to dress up")
+                        (if (voice != null) "Tap to play, hold to talk, swipe up to dress up" else "Tap to play, swipe up to dress up")
                 }
                 .pointerInput(Unit) {
                     // follow the finger with the eyes and head; observe only, so swipes still work
@@ -367,8 +373,11 @@ private fun FriendStage(running: Boolean) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         android.util.Log.d("FriendHold", "listening cue +${SystemClock.uptimeMillis() - downAt}ms after touch-down")
                     }
-                    // only a deliberate hold talks; a tap is the same as swiping up and never reaches the voice
-                    val touch = FriendTouch(swipe = FriendHome::swipe, talk = {
+                    // only a deliberate hold talks; a tap plays with her and never reaches the voice or the editor
+                    val touch = FriendTouch(play = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        brain.tap()
+                    }, talk = {
                         val v = talk
                         if (v == null) brain.longPress()
                         when {
@@ -585,11 +594,10 @@ private const val REASON_MS = 4500L
 private const val HOLD_LINE = "Hold to talk"
 private const val PAIR_GAP_MS = 1800L
 
-/** The Friend's touch decision: a tap does what swiping up does and nothing else; only a hold reaches the voice. */
-internal class FriendTouch(private val swipe: (Int) -> Unit, private val talk: () -> Unit) {
-    fun tap() = swipe(UP)
+/** The Friend's touch decision: a tap plays with her and stays here; only a hold reaches the voice. Swiping up dresses her. */
+internal class FriendTouch(private val play: () -> Unit, private val talk: () -> Unit) {
+    fun tap() = play()
     fun hold() = talk()
-    companion object { const val UP = 1 }
 }
 
 /** What the page drives: a hold talks. */
