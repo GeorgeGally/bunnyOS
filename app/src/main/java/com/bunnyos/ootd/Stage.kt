@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -44,6 +45,8 @@ import kotlin.math.sin
 @Composable
 fun StageScreen(st: DressUpState, family: androidx.compose.ui.text.font.FontFamily, active: Boolean) {
     val view = LocalView.current
+    val shutter = remember { Shutter() }
+    DisposableEffect(Unit) { onDispose { shutter.release() } }
     val turn = remember { Animatable(REST_ANGLE.toFloat()) }
     var drag by remember { mutableStateOf<Float?>(null) }
     var released by remember { mutableIntStateOf(0) }
@@ -101,8 +104,9 @@ fun StageScreen(st: DressUpState, family: androidx.compose.ui.text.font.FontFami
                         },
                         onDragCancel = { drag = null },
                         onDragEnd = {
-                            val t = 36.dp.toPx()
-                            if (abs(dx) > abs(dy) && abs(dx) > t) st.category(if (dx < 0) 1 else -1)
+                            val t = SWIPE.toPx()
+                            // a swipe to the right never ends here: the page takes it as the way out
+                            if (abs(dx) > abs(dy)) { if (dx < -t) st.category(1) }
                             else if (abs(dy) > t) st.step(if (dy < 0) 1 else -1)
                             if (drag != null) released++
                         },
@@ -131,7 +135,7 @@ fun StageScreen(st: DressUpState, family: androidx.compose.ui.text.font.FontFami
                 "face" -> st.m.skins[st.outfit.skin.coerceIn(st.m.skins.indices)]
                 else -> st.activeWorn?.main
             }
-            RoundButton(btn, "colours", at(-.324f, .224f), faceScale = .725f,
+            RoundButton(btn, "colours", at(-.288f, .268f), faceScale = .725f,
                 onClick = { st.go(Screen.Colours) }) { diameter ->
                 val dyes = listOf(current ?: st.outfit.hairColour, st.m.swatches[5], st.m.swatches[2])
                 dyes.forEachIndexed { i, dye ->
@@ -142,11 +146,13 @@ fun StageScreen(st: DressUpState, family: androidx.compose.ui.text.font.FontFami
                 }
             }
         }
-        IconButton("tick", btn, "save outfit of the day", at(.324f, .224f), Pal.ok, Color.White, .76f) {
+        IconButton("camera", btn, "save outfit of the day", at(.288f, .268f), Pal.ok, Color.White, .76f) {
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            shutter.click()
             st.save()
         }
         Cue(st, s)
+        Flash(st)
         Burst(st, s, family)
     }
 }
@@ -179,6 +185,20 @@ private fun Cue(st: DressUpState, s: androidx.compose.ui.unit.Dp) {
             }
         }
     }
+}
+
+/** The camera's flash: one short white blink over the stage. */
+@Composable
+private fun Flash(st: DressUpState) {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(st.flash) {
+        a.snapTo(0f)
+        if (st.flash > 0 && st.flashKind == 3) {
+            a.snapTo(.85f)
+            a.animateTo(0f, tween(260))
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) { if (a.value > 0f) drawRect(Color.White, alpha = a.value) }
 }
 
 /** Confetti ring when the outfit is saved. */

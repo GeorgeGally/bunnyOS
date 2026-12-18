@@ -14,15 +14,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 sealed interface Screen {
     data object Stage : Screen
@@ -30,6 +36,13 @@ sealed interface Screen {
     data object Name : Screen
     data object Closet : Screen
     data class Look(val outfit: Outfit, val backdrop: Int, val saved: Saved? = null) : Screen
+
+    /** One step out: the screen behind this one, or null when the next step leaves the dress-up. */
+    fun behind(): Screen? = when (this) {
+        Stage -> null
+        is Look -> Closet
+        else -> Stage
+    }
 }
 
 /** Everything the screens share. One place, plain functions, no hidden rules in the UI. */
@@ -112,11 +125,9 @@ class DressUpState(
         if (s is Screen.Colours) paintTrim = false
     }
 
+    /** Back button, back gesture or a swipe to the right: one screen out, and from the stage to the splash. */
     fun back() {
-        screen = when (screen) {
-            is Screen.Look -> Screen.Closet
-            else -> Screen.Stage
-        }
+        screen.behind()?.let { screen = it } ?: OotdWorld.leave()
     }
 
     fun category(dir: Int) {
@@ -172,7 +183,7 @@ class DressUpState(
         screen = Screen.Closet
     }
 
-    /** The tick: keep today's look on the shelf. */
+    /** The camera: keep today's look on the shelf. */
     fun save() {
         flashKind = 3
         flash++
@@ -190,7 +201,7 @@ class DressUpState(
 
 /**
  * OOTD's place in the Games stack: [playing] once its splash has been tapped (swipes and the crown
- * then belong to the dress-up), and the crown's one job, stepping the item in the open category.
+ * then belong to the dress-up) until a step back from the stage, and the crown's one job, stepping the item in the open category.
  */
 object OotdWorld {
     var playing by mutableStateOf(false)
@@ -203,6 +214,9 @@ object OotdWorld {
 
     internal fun bind(step: ((Int) -> Unit)?) { stepper = step }
 }
+
+/** How far a finger travels before a drag counts as a swipe. */
+internal val SWIPE = 36.dp
 
 /** The dress-up as a bunnyOS page. Nothing runs while [active] is false. */
 @Composable
@@ -226,9 +240,27 @@ fun DressUp(active: Boolean, modifier: Modifier = Modifier) {
         OotdWorld.bind(if (active) { dir -> if (state.screen == Screen.Stage) state.step(dir) } else null)
         onDispose { OotdWorld.bind(null) }
     }
-    BackHandler(enabled = active && state.screen != Screen.Stage) { state.back() }
+    BackHandler(enabled = active) { state.back() }
+    // the splash wears what she has on now
+    DisposableEffect(Unit) { onDispose { OotdArt.refresh(context) } }
 
-    Box(modifier.fillMaxSize()) {
+    Box(
+        modifier.fillMaxSize().pointerInput(Unit) {
+            // Judged from where the finger went down to where it came up: on a busy watch the moves
+            // between can be lost, and the buttons and the figure would take the swipe for a tap.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                do {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    val d = change.position - down.position
+                    if (!change.pressed && d.x > SWIPE.toPx() && d.x > abs(d.y)) {
+                        change.consume()
+                        state.back()
+                    }
+                } while (change.pressed)
+            }
+        },
+    ) {
         when (val s = state.screen) {
             Screen.Stage -> StageScreen(state, family, active)
             Screen.Colours -> ColourScreen(state, family)

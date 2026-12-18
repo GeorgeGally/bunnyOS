@@ -81,6 +81,14 @@ fun DrawScope.icon(kind: String, ink: Color, s: Float, accent: Color = ink) {
             drawPath(path { m(8.5f, 9f); c(8.5f, 2.5f, 15.5f, 2.5f, 15.5f, 9f) }, ink, style = line)
         }
         "tick" -> drawPath(path { m(5f, 12.5f); l(10f, 17.5f); l(19f, 7f) }, ink, style = thick)
+        "camera" -> {
+            drawPath(path {
+                m(5.5f, 7f); l(7.2f, 7f); c(8.6f, 7f, 8.4f, 4.2f, 10f, 4.2f); l(14f, 4.2f); c(15.6f, 4.2f, 15.4f, 7f, 16.8f, 7f); l(18.5f, 7f)
+                c(20.6f, 7f, 22f, 8.4f, 22f, 10.5f); l(22f, 16.5f); c(22f, 18.6f, 20.6f, 20f, 18.5f, 20f)
+                l(5.5f, 20f); c(3.4f, 20f, 2f, 18.6f, 2f, 16.5f); l(2f, 10.5f); c(2f, 8.4f, 3.4f, 7f, 5.5f, 7f); close()
+            }, ink, style = line)
+            drawCircle(ink, 3.6f * k, p(12f, 13.2f), style = line)
+        }
         "closet" -> {
             drawPath(path { m(12f, 9f); l(12f, 8f); c(12f, 6.4f, 14f, 6f, 14f, 4.6f); c(14f, 3.4f, 13f, 2.8f, 12f, 2.8f); c(10.8f, 2.8f, 10f, 3.6f, 10f, 4.6f) }, ink, style = line)
             drawPath(path { m(12f, 9f); l(3f, 16.5f); c(2.2f, 17.4f, 2.8f, 19f, 4f, 19f); l(20f, 19f); c(21.2f, 19f, 21.8f, 17.4f, 21f, 16.5f); close() }, ink, style = line)
