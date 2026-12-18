@@ -78,7 +78,7 @@ test('no connection: never blank, never the code screen, last notes stay, reconn
    await p2.locator('#offline').waitFor();await p2.locator('#notes article.in').waitFor();assert.equal(await p2.locator('#enroll').isHidden(),true);await p2.close();
    // The cache holds the shell only: no API response and no token.
    const cached=await page.evaluate(async()=>{const out=[];for(const k of await caches.keys())for(const r of await (await caches.open(k)).keys())out.push(k+' '+new URL(r.url).pathname);return out;});
-   assert.ok(cached.every(x=>x.startsWith('bunnytalk-family-shell-v14 ')),cached.join());
+   assert.ok(cached.every(x=>x.startsWith('bunnytalk-family-shell-v15 ')),cached.join());
    assert.ok(!cached.some(x=>x.includes('/api/')),cached.join());
    // Back online: it reconnects by itself, with no reload.
    await listen(proxy,18807);await context.setOffline(false);

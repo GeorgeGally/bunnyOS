@@ -63,7 +63,7 @@ object GamesWorld {
     fun show(page: Int) { goal = Loop.nearest(goal, page, PAGES) }
 
     /** A game is in play: swipes and the crown belong to it, not to paging. */
-    fun playing(): Boolean = when (page) {
+    fun playing(): Boolean = if (GamesCurfew.block != null) false else when (page) {
         SKI -> SkiWorld.game.phase == SkiPhase.PLAYING
         RACE -> RaceWorld.game.phase == CircuitPhase.PLAYING
         PUDDLE_HOP -> HopWorld.game.phase == HopPhase.PLAYING
@@ -73,10 +73,11 @@ object GamesWorld {
     }
 
     /** Sideways swipes stay inside the page: a game in play, or the Zoo, where they walk along the animals. */
-    fun locked(): Boolean = playing() || (page == ZOO && ZooWorld.open)
+    fun locked(): Boolean = playing() || (page == ZOO && ZooWorld.open && GamesCurfew.block == null)
 
     /** Crown detent or vertical swipe. In play the crown steers the game; otherwise it pages, looping. */
     fun scroll(dir: Int, fromSwipe: Boolean) {
+        if (GamesCurfew.block != null) return
         // Peekaboo only needs taps, so swipes always leave it; the crown still moves its focus ring
         if (!fromSwipe && page == POCKET_MEMORY && PocketMemoryWorld.game.phase == MemPhase.PLAYING) {
             PocketMemoryWorld.scroll(dir)
@@ -101,11 +102,42 @@ object GamesWorld {
         goal += dir
     }
 
-    fun vertical() = Vertical(PAGES, page)
+    /** The stack, or null while games are asleep and there is nothing to turn through. */
+    fun vertical(): Vertical? = if (GamesCurfew.block != null) null else Vertical(PAGES, page)
+
+    /** The games have been on screen since the app started. */
+    internal var opened = false
+
+    /** Ends whatever is being played, so every game opens on its splash next time. A Peekaboo board is put aside to finish later. */
+    fun close() {
+        // nothing was ever on screen: leave the games unbuilt
+        if (!opened) return
+        PocketMemoryWorld.leave()
+        MoonshotWorld.close()
+        SkiWorld.game.goHome()
+        RaceWorld.game.home()
+        HopWorld.game.home()
+        MazeWorld.leave()
+        OotdWorld.leave()
+        OrbitWorld.leave()
+        EightBallWorld.leave()
+        ZooWorld.leave()
+    }
 }
 
 @Composable
 fun GamesSection(ctx: PageContext) {
+    val context = LocalContext.current
+    LaunchedEffect(ctx.active) {
+        // the section next door stays composed; one look is enough until it is on screen
+        do { GamesCurfew.refresh(); delay(500) } while (ctx.active)
+    }
+    LaunchedEffect(ctx.active, GamesCurfew.block != null) {
+        // a parent may be opening games for an hour right now
+        while (ctx.active && GamesCurfew.block != null) { GamesCurfew.syncSoon(context, 20_000); delay(20_000) }
+    }
+    GamesCurfew.block?.let { GamesAsleepPage(ctx, it); return }
+    GamesWorld.opened = true
     val p by animateFloatAsState(GamesWorld.goal.toFloat(), spring(dampingRatio = 0.8f, stiffness = 300f), label = "games-stack")
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val h = constraints.maxHeight.toFloat()

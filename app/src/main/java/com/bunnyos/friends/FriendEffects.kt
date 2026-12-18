@@ -7,6 +7,7 @@ import com.bunnyos.alarms.AlarmNav
 import com.bunnyos.alarms.AlarmStore
 import com.bunnyos.face.Chrono
 import com.bunnyos.face.ClockWorld
+import com.bunnyos.game.GamesCurfew
 import com.bunnyos.game.GamesWorld
 import com.bunnyos.location.CompassWorld
 import com.bunnyos.music.MusicWorld
@@ -33,7 +34,9 @@ internal class FriendEffects(private val app: Context) {
         LocalEffect.CancelTimer -> { Chrono.resetTimer(app); Chrono.dismiss(); null }
         is LocalEffect.PlaySong -> MusicWorld.play(effect.id)
         is LocalEffect.Music -> music(effect.command)
-        is LocalEffect.OpenPage, is LocalEffect.OpenGame, LocalEffect.StopSpeaking -> null
+        is LocalEffect.OpenGame -> GamesCurfew.refusal()
+        is LocalEffect.OpenPage -> if (effect.pageId == "games") GamesCurfew.refusal() else null
+        LocalEffect.StopSpeaking -> null
     }
 
     private suspend fun music(command: MusicCommand): String? = when (command) {

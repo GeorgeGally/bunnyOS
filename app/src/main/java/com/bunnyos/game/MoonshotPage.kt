@@ -127,6 +127,12 @@ internal object MoonshotWorld {
         introTime = 0f
     }
 
+    /** Ends the race, under way or not: the next visit opens on the splash. */
+    fun close() {
+        stage(MoonshotRun(levelIndex = run.levelIndex))
+        atSplash = true
+    }
+
     /** Off the page with no race under way: the next visit opens on the splash again. */
     fun leave() {
         if (racing || atSplash) return

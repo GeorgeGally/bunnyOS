@@ -2,6 +2,7 @@ import {initVoice} from '/voice.js';
 import {initFacts} from '/facts.js';
 import {initFind} from '/find.js';
 import {initMusic} from '/music.js';
+import {initGames} from '/games.js';
 const $=id=>document.getElementById(id), apiBase='/api/v1/';
 let lastNotes='',playingId=null,view='home',held=new Set(),sentNote=null,away=false,again=false,pollTimer=null,pendingTarget=null,freshIds=new Set(),pushOn=false,testSent=false,setupWarn='',watchCode='',watchPaired=false,me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
 let toastTimer=0;
@@ -380,6 +381,7 @@ async function showDevices(){try{const devices=await loadDevices();$('devices').
 }));}catch(e){status(e.message);}}
 const scrollAt={home:0,settings:0};
 const friendVoice=initVoice({$,api,json,status});
+const gamesLimits=initGames({$,api,json,status,mk,ico});
 const friendFacts=initFacts({$,api,json,status,mk,ico,armed});
 const musicPanel=initMusic({$,api,json,status,mk,ico});
 const findPanel=initFind({$,api,json,status,mk,face});
@@ -389,7 +391,7 @@ function showView(next,fromPop=false){
   scrollAt[view]=window.scrollY;view=next;
   $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';$('music-panel').hidden=next!=='music';$('facts-panel').hidden=next!=='facts';document.body.classList.toggle('wide',next==='chats');document.body.classList.toggle('broad',next==='facts');renderTabs();
   if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
-  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();}
+  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();void gamesLimits.show();}
   if(next==='chats'){void showChats();}
   chatsPoll();
   if(next==='find')findPanel.show();else findPanel.hide();

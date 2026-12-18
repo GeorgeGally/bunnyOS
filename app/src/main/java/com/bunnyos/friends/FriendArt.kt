@@ -39,10 +39,17 @@ internal enum class Figure {
     CHAMPION,
     /** Puddle Hop's player, turned to run across the screen: [HOP_RUN_FRAMES] of a run, a leap with both arms flung out, then a giggle with happy closed eyes. */
     HOP,
+    /** Sleepy, for breathing and the odd yawn: eyes closed at rest, then [YAWN_FRAMES] of a mouth opening wide with an arm stretching up. */
+    YAWN,
+    /** Looking down with both arms forward, to hold something drawn over the tummy; the second picture blinks. */
+    READ,
 }
 
 /** How many frames of [Figure.HOP] are the run; the leap and the giggle follow. */
 internal const val HOP_RUN_FRAMES = 12
+
+/** How many frames of [Figure.YAWN] follow the resting one. */
+internal const val YAWN_FRAMES = 6
 
 private const val WALK_FRAMES = 24
 private const val CHEER_ARM = 1.9f
@@ -110,6 +117,26 @@ private object Frames {
             rig[Part.ARM_L, Ch.RZ] = HOP_ARM; rig[Part.ARM_R, Ch.RZ] = -HOP_ARM
             rig[Part.HEAD, Ch.RZ] = .08f
             return run + leap + shot()
+        }
+        if (key.figure == Figure.YAWN) return List(YAWN_FRAMES + 1) { frame ->
+            val k = frame.toFloat() / YAWN_FRAMES
+            val mouth = FloatArray(Viseme.REST.shape.size)
+            com.bunnyos.friends.face.Mouth.blend(Viseme.REST.shape, Viseme.O.shape, k, mouth)
+            toy.face?.pose(mouth, 1f)
+            rig.reset()
+            rig[Part.HEAD, Ch.RX] = -.16f * k
+            rig[Part.HEAD, Ch.RZ] = .1f * (1f - k)
+            rig[Part.ARM_R, Ch.RZ] = -1.9f * k
+            rig[Part.ARM_R, Ch.TZ] = .4f * k
+            shot()
+        }
+        if (key.figure == Figure.READ) return List(2) { frame ->
+            toy.face?.pose(Viseme.SMILE.shape.copyOf(), frame.toFloat())
+            rig.reset()
+            rig[Part.HEAD, Ch.RX] = .14f
+            rig[Part.ARM_L, Ch.RZ] = .35f; rig[Part.ARM_R, Ch.RZ] = -.35f
+            rig[Part.ARM_L, Ch.TZ] = .3f; rig[Part.ARM_R, Ch.TZ] = .3f
+            shot()
         }
         if (key.figure != Figure.WALK) return listOf(shot())
         return List(WALK_FRAMES) { frame ->

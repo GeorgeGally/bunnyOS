@@ -8,6 +8,7 @@ import {icon,iconSvg,ICON_SIZES} from './icons.mjs';
 import {createVoiceSettings} from './voice.mjs';
 import {createFind} from './find.mjs';
 import {createMusic} from './music.mjs';
+import {createGames} from './games.mjs';
 const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024, PAIR_TTL=5*60000, PAIR_TRIES=5;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
@@ -18,7 +19,7 @@ const parent=m=>m!=='child';
 const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const web=fileURLToPath(new URL('./web/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/facts.js','facts.js'],['/find.js','find.js'],['/map.js','map.js'],['/music.js','music.js'],['/manifest.webmanifest','manifest.webmanifest']]);
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/facts.js','facts.js'],['/find.js','find.js'],['/map.js','map.js'],['/music.js','music.js'],['/games.js','games.js'],['/manifest.webmanifest','manifest.webmanifest']]);
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 export function validateSubscription(s){
   if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');
@@ -45,6 +46,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   const voiceSettings=createVoiceSettings({q,voice});
   let limit;
   const find=createFind({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,label});
+  const games=createGames({q,now,err,limit:(...a)=>limit(...a),tell:find.tell});
   const music=createMusic({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,song});
   const aad=n=>JSON.stringify([n.id,n.sender,n.client_id,n.recipients,n.digest,n.duration]);
   const keycheck=q("SELECT v FROM meta WHERE k='keycheck'").get();
@@ -142,6 +144,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(d.kind==='watch')find.seen(d.id,req);
     if(p==='/api/v1/find')return find.parentRoute(method,d,m,()=>json(req),write,res);
     if(p.startsWith('/api/v1/find/'))return find.watchRoute(method,p,d,()=>json(req),write,res);
+    if(p==='/api/v1/games')return games.route(method,d,m,()=>json(req),write,res);
     if(p==='/api/v1/music'||p.startsWith('/api/v1/music/'))return music.route(method,p,d,req,()=>json(req),write,res);
     if(method==='GET'&&p==='/api/v1/me')return write(res,200,{id:d.id,member:m,label:label(m),recipients:allowed(m),expires:d.expires,push:!!q('SELECT 1 FROM subscriptions WHERE device=?').get(d.id)});
     if(method==='POST'&&p==='/api/v1/pair/authorize'){

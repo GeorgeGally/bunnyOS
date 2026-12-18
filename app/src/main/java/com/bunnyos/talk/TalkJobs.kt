@@ -126,6 +126,7 @@ class TalkApplication:Application(){
     override fun onCreate(){
         super.onCreate()
         com.bunnyos.Accent.load(this)
+        com.bunnyos.game.GamesCurfew.load(this)
         TalkApi.battery={com.bunnyos.find.FindBattery.header(this)}
         // Raw recording/playing scratch files never survive a process restart.
         cacheDir.listFiles()?.filter{it.name.startsWith("bunnytalk-raw-")||it.name.startsWith("bunnytalk-play-")}?.forEach{it.delete()}
@@ -139,6 +140,7 @@ class TalkPushService:FirebaseMessagingService(){
         com.bunnyos.find.FindLogic.parsePush(message.data)?.let{com.bunnyos.find.FindRingService.onPush(applicationContext,it);return}
         // A parent changed the songs: carries only the library version, and "now" for Send now.
         if(message.data["musicVersion"]?.let{Regex("^[0-9]{1,12}$").matches(it)}==true){com.bunnyos.music.SongSync.onPush(applicationContext,message.data["musicNow"]=="1");return}
+        if(message.data["gamesChanged"]=="1"){com.bunnyos.game.GamesCurfew.sync(applicationContext);return}
         val id=message.data["messageId"]?:return
         if(!Regex("^[a-f0-9-]{36}$").matches(id))return
         TalkUnread.ensureLoaded(TalkStore(this));TalkUnread.tracker.arrived(id)

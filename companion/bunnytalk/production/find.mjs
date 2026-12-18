@@ -52,6 +52,9 @@ export function createFind({db,q,tx,seal,open,now,err,limit,deliver,label}){
     return false;
   }
 
+  /** Sends [data] to every paired watch, without waiting for it to arrive. */
+  function tell(data){for(const w of watches())void push(w.id,data).catch(()=>{});}
+
   function status(device){
     const s=q('SELECT * FROM watch_status WHERE device=?').get(device.id);let location=null;
     if(s?.location&&s.location_at>now()-LOCATION_MS){try{location=JSON.parse(open(s.location,aad(device.id)).toString());}catch{location=null;}}
@@ -130,5 +133,5 @@ export function createFind({db,q,tx,seal,open,now,err,limit,deliver,label}){
   function revoke(device){q('DELETE FROM finds WHERE device=?').run(device);q('DELETE FROM watch_status WHERE device=?').run(device);}
   function reset(){db.exec('DELETE FROM finds; DELETE FROM watch_status;');}
   function rekey(next){for(const s of q('SELECT device,location FROM watch_status WHERE location IS NOT NULL').all())q('UPDATE watch_status SET location=? WHERE device=?').run(seal(open(s.location,aad(s.device)),aad(s.device),next),s.device);}
-  return {seen,parentRoute,watchRoute,cleanup,revoke,reset,rekey};
+  return {seen,tell,parentRoute,watchRoute,cleanup,revoke,reset,rekey};
 }

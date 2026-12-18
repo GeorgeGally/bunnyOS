@@ -163,6 +163,8 @@ class MainActivity : ComponentActivity() {
         com.bunnyos.talk.TalkSignals.focused.value = interactive
         com.bunnyos.find.FindRingService.checkSoon(applicationContext)
         com.bunnyos.volume.Volume.enforce()
+        com.bunnyos.game.GamesCurfew.refresh()
+        com.bunnyos.game.GamesCurfew.syncSoon(applicationContext, 60_000)
     }
 
     override fun onPause() {
@@ -357,6 +359,10 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("compasslevel")) com.bunnyos.location.CompassWorld.level = intent.getIntExtra("compasslevel", 0).coerceIn(0, 2)
         if (intent.getBooleanExtra("speakprobe", false)) com.bunnyos.face.SpeakingClock.probe(applicationContext, intent.getFloatExtra("speakrate", 1f), intent.getFloatExtra("speakpitch", 1f), intent.getBooleanExtra("speakdirect", false))
         if (intent.hasExtra("game")) com.bunnyos.game.GamesWorld.show(intent.getIntExtra("game", 0))
+        // pretend clock and limits for the games curfew: --es gamesclock 2026-12-18T18:59:50 (runs on from there; "off" = the real one)
+        // and --es gameslimits '<the GET games answer>' ("off" = the defaults)
+        intent.getStringExtra("gameslimits")?.let { com.bunnyos.game.GamesCurfew.debugLimits(applicationContext, it) }
+        intent.getStringExtra("gamesclock")?.let { com.bunnyos.game.GamesCurfew.debugClock(it) }
         intent.getStringExtra("moonshot")?.let { com.bunnyos.game.MoonshotWorld.debugStage(it) }
         intent.getStringExtra("ski")?.let { com.bunnyos.game.SkiWorld.debugStage(it) }
         intent.getStringExtra("race")?.let { com.bunnyos.game.RaceWorld.debugStage(it) }
