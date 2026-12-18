@@ -142,8 +142,8 @@ internal object PhraseTable {
             "peekaboo", "peek a boo", "pocket", "matching", "match game",
         ),
         game(
-            GamesWorld.MOONSHOT, "Moonshot", "moonshot", "moon shot", "rocket", "moon rocket", "math race", "maths race",
-            "math game", "maths game", "rocket game", "moon game", "space rocket",
+            GamesWorld.MATHS_CHAMPION, "Maths Champion", "maths champion", "math champion", "champion game", "moonshot", "moon shot",
+            "rocket", "moon rocket", "math race", "maths race", "math game", "maths game", "rocket game", "moon game", "space rocket",
         ),
         game(GamesWorld.SKI, "Ski", "ski", "skiing", "skis", "ski game", "snow game", "ski run", "go skiing"),
         game(GamesWorld.RACE, "Race", "race", "racing", "race car", "racecar", "car race", "racing game", "race game", "car game", "cars", "driving"),
@@ -152,7 +152,6 @@ internal object PhraseTable {
         game(GamesWorld.OOTD, "Dress Up", "dress up", "dressing up", "dress up game", "outfits", "outfit of the day", "ootd", "fashion game", "dress up friend"),
         game(GamesWorld.ORBIT, "Orbit", "orbit", "planets", "orbit game", "planet game", "space game", "solar system"),
         game(GamesWorld.EIGHT_BALL, "the Magic Eight Ball", "eight ball", "magic eight ball", "magic ball", "magic 8 ball", "8 ball"),
-        game(GamesWorld.MATHS_CHAMPION, "Maths Champion", "maths champion", "math champion", "champion game"),
         page(LITTLE_NOTES_PAGE_ID, "Little Notes", "notes", "little notes", "my notes", "love notes", "sweet notes"),
         page(
             "steps", "your steps", "steps", "step count", "how many steps", "how many steps have i taken",

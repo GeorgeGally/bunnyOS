@@ -22,7 +22,7 @@ import com.bunnyos.pages.PageContext
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
-internal const val MATH_RACE_TITLE = "Math Race"
+internal const val MATHS_CHAMPION_TITLE = "Maths Champion"
 
 internal object MoonshotWorld {
     private const val COUNTDOWN_SECONDS = 3
@@ -295,8 +295,8 @@ internal fun moonshotControls(): List<MoonshotControl> {
 }
 
 internal fun moonshotDescription(): String = when {
-    MoonshotWorld.run.phase == RacePhase.READY -> "$MATH_RACE_TITLE. ${MoonshotWorld.run.level.title}. Starting in ${MoonshotWorld.countdownNumber}. You are the cream bunny."
-    MoonshotWorld.run.phase == RacePhase.WON -> if (MoonshotWorld.run.finalLevel) "Race champion!" else "You win!"
+    MoonshotWorld.run.phase == RacePhase.READY -> "$MATHS_CHAMPION_TITLE. ${MoonshotWorld.run.level.title}. Starting in ${MoonshotWorld.countdownNumber}. You are the cream bunny."
+    MoonshotWorld.run.phase == RacePhase.WON -> if (MoonshotWorld.run.finalLevel) "Maths champion!" else "You win!"
     MoonshotWorld.run.phase == RacePhase.LOST -> "Computer wins"
     else -> MoonshotWorld.question()?.let { question ->
         val p = question.prompt

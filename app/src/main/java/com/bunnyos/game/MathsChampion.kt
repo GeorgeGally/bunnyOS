@@ -18,9 +18,11 @@ import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -37,32 +39,18 @@ import com.bunnyos.face.rememberFrames
 import com.bunnyos.friends.Figure
 import com.bunnyos.friends.rememberFriendFrames
 import com.bunnyos.pages.PageContext
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Maths Champion's place in the games stack: its splash until tapped, then a friendly "coming soon" until you leave. */
-internal object MathsChampionWorld {
-    var atSplash by mutableStateOf(true)
-        private set
-
-    fun begin() { atSplash = false }
-
-    fun leave() { atSplash = true }
-}
-
-internal const val MATHS_CHAMPION_TITLE = "Maths Champion"
-
-/** The splash, and after a tap the "coming soon" page, share one scene; the soon page only swaps the title. */
+/**
+ * Maths Champion's splash. A tap starts the race ([MoonshotPage]); a tap on the Friend makes it
+ * jump and cheer first.
+ */
 @Composable
-internal fun MathsChampionSplash(ctx: PageContext, onTap: () -> Unit) = ChampionScene(ctx, soon = false, onTap = onTap)
-
-@Composable
-internal fun MathsChampionPage(ctx: PageContext) = ChampionScene(ctx, soon = true, onTap = MathsChampionWorld::leave)
-
-@Composable
-private fun ChampionScene(ctx: PageContext, soon: Boolean, onTap: () -> Unit) {
+internal fun MathsChampionSplash(ctx: PageContext, onTap: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
     val fontScale = LocalDensity.current.fontScale
@@ -71,30 +59,40 @@ private fun ChampionScene(ctx: PageContext, soon: Boolean, onTap: () -> Unit) {
     val frames = rememberFriendFrames(Figure.CHAMPION, 256)
     // animates only while this page is on screen
     val frame = rememberFrames(ctx.active && !calm) { }
+    val start by rememberUpdatedState(onTap)
+    var cheering by remember { mutableStateOf(false) }
     var cheerAt by remember { mutableStateOf(-10f) }
     val clock = remember { floatArrayOf(0f) }
-    val label = if (soon) "$MATHS_CHAMPION_TITLE. Coming soon. Tap to go back." else MATHS_CHAMPION_TITLE
+    LaunchedEffect(cheering, ctx.active) {
+        if (!cheering) return@LaunchedEffect
+        if (ctx.active) {
+            delay((ChampionArt.CHEER_TIME * 1000).toLong())
+            start()
+        }
+        cheering = false
+    }
     ComposeCanvas(
         Modifier
             .fillMaxSize()
             .semantics {
-                contentDescription = label
-                onClick(label = if (soon) "Back" else "Play $MATHS_CHAMPION_TITLE") { onTap(); true }
+                contentDescription = MATHS_CHAMPION_TITLE
+                onClick(label = "Play $MATHS_CHAMPION_TITLE") { start(); true }
             }
-            .pointerInput(soon) {
+            .pointerInput(calm) {
                 detectTapGestures { at ->
                     val s = minOf(size.width, size.height).toFloat()
-                    if (ChampionArt.hitsFriend(at.x / s, at.y / s) && cheerAt < clock[0] - ChampionArt.CHEER_TIME) {
+                    if (!calm && !cheering && ChampionArt.hitsFriend(at.x / s, at.y / s)) {
                         cheerAt = clock[0]
+                        cheering = true
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    } else if (!ChampionArt.hitsFriend(at.x / s, at.y / s)) onTap()
+                    } else start()
                 }
             }
     ) {
         val t = if (calm) 0f else (frame / 1e9 % 3600.0).toFloat()
         clock[0] = t
         val shots = frames?.map { it.asAndroidBitmap() }
-        drawIntoCanvas { ChampionArt.draw(it.nativeCanvas, size.minDimension, t, soon, fontScale, shots, t - cheerAt) }
+        drawIntoCanvas { ChampionArt.draw(it.nativeCanvas, size.minDimension, t, fontScale, shots, t - cheerAt) }
     }
 }
 
@@ -153,9 +151,9 @@ private object ChampionArt {
 
     // ---- the frame
 
-    fun draw(c: Canvas, s: Float, t: Float, soon: Boolean, fontScale: Float, shots: List<Bitmap>?, cheerAge: Float) {
-        val stamp = "${s.toInt()}/$soon/${(fontScale * 10).toInt()}"
-        if (stamp != made || back == null) paintStill(s, soon, fontScale, stamp)
+    fun draw(c: Canvas, s: Float, t: Float, fontScale: Float, shots: List<Bitmap>?, cheerAge: Float) {
+        val stamp = "${s.toInt()}/${(fontScale * 10).toInt()}"
+        if (stamp != made || back == null) paintStill(s, fontScale, stamp)
         c.drawBitmap(back!!, 0f, 0f, null)
         val cheer = cheerAge in 0f..CHEER_TIME
         keys(c, s, t, if (cheer) cheerAge / CHEER_TIME else -1f)
@@ -164,7 +162,7 @@ private object ChampionArt {
         sparkles(c, s, t, cheer)
     }
 
-    private fun paintStill(s: Float, soon: Boolean, fontScale: Float, stamp: String) {
+    private fun paintStill(s: Float, fontScale: Float, stamp: String) {
         made = stamp
         val side = s.toInt().coerceAtLeast(1)
         val a = back?.takeIf { it.width == side } ?: Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
@@ -174,7 +172,7 @@ private object ChampionArt {
         sky(back, s)
         clouds(back, s)
         hill(back, s, .86f, 0xFFFFE6C8.toInt(), 0xFFFAD0B4.toInt(), -.2f, 2.35f, 1.5f)
-        title(back, s, if (soon) "Coming\nsoon!" else "Maths\nChampion", fontScale)
+        title(back, s, "Maths\nChampion", fontScale)
         hill(Canvas(b), s, HILL, 0xFFFFDE8E.toInt(), 0xFFF2B34C.toInt(), .5f, 2.12f, 1.19f, grass = true)
         this.back = a
         this.front = b

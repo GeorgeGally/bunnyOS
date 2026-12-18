@@ -55,7 +55,7 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
         drawRacers(c, w)
         when {
             w.run.phase == RacePhase.READY -> intro(c, w)
-            w.run.phase == RacePhase.WON -> title(c, if (w.run.finalLevel) "Race champion!" else "You win!", "Round ${w.run.levelIndex + 1} of ${MoonshotLevel.entries.size}")
+            w.run.phase == RacePhase.WON -> title(c, if (w.run.finalLevel) "Maths champion!" else "You win!", "Round ${w.run.levelIndex + 1} of ${MoonshotLevel.entries.size}")
             w.run.phase == RacePhase.LOST -> title(c, "Computer wins", "${w.run.questionIndex} correct")
             else -> {
                 w.question()?.let { question(c, it.prompt) }
@@ -184,7 +184,7 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
 
     private fun intro(c: Canvas, w: MoonshotWorld) {
         val first = w.run.levelIndex == 0
-        title(c, if (first) MATH_RACE_TITLE else "Round ${w.run.levelIndex + 1}",
+        title(c, if (first) MATHS_CHAMPION_TITLE else "Round ${w.run.levelIndex + 1}",
             if (first) "Solve to race" else "${w.run.level.title} · ${w.run.level.lapCount} laps")
         text(c, w.countdownNumber.toString(), 0.5f, 0.62f, 0.155f, 0.24f, softInk)
     }

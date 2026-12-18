@@ -41,7 +41,7 @@ import kotlin.math.abs
  */
 object GamesWorld {
     const val POCKET_MEMORY = 0
-    const val MOONSHOT = 1
+    const val MATHS_CHAMPION = 1
     const val SKI = 2
     const val RACE = 3
     const val HURDLES = 4
@@ -49,8 +49,7 @@ object GamesWorld {
     const val OOTD = 6
     const val ORBIT = 7
     const val EIGHT_BALL = 8
-    const val MATHS_CHAMPION = 9
-    const val PAGES = 10
+    const val PAGES = 9
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
     var goal by mutableIntStateOf(POCKET_MEMORY)
@@ -77,8 +76,8 @@ object GamesWorld {
             PocketMemoryWorld.scroll(dir)
             return
         }
-        // Math Race only needs taps too: a swipe leaves it, and the race waits until you are back
-        if (!fromSwipe && page == MOONSHOT && MoonshotWorld.racing) return
+        // Maths Champion only needs taps too: a swipe leaves it, and the race waits until you are back
+        if (!fromSwipe && page == MATHS_CHAMPION && MoonshotWorld.racing) return
         if (playing()) {
             if (fromSwipe) return
             when (page) {
@@ -112,8 +111,8 @@ fun GamesSection(ctx: PageContext) {
         layer(GamesWorld.POCKET_MEMORY) {
             GameLayer(it, Splash.PEEKABOO, init = PocketMemoryWorld::init, idle = { PocketMemoryWorld.game.phase == MemPhase.HOME }, start = PocketMemoryWorld::start) { PocketMemoryPage(it) }
         }
-        layer(GamesWorld.MOONSHOT) {
-            GameLayer(it, Splash.MATH_RACE, init = {}, idle = { MoonshotWorld.atSplash }, start = MoonshotWorld::begin, onLeave = MoonshotWorld::leave) { MoonshotPage(it) }
+        layer(GamesWorld.MATHS_CHAMPION) {
+            GameLayer(it, Splash.MATHS_CHAMPION, init = {}, idle = { MoonshotWorld.atSplash }, start = MoonshotWorld::begin, onLeave = MoonshotWorld::leave) { MoonshotPage(it) }
         }
         layer(GamesWorld.SKI) {
             GameLayer(it, Splash.DOWNHILL, init = SkiWorld::init, idle = { SkiWorld.game.phase == SkiPhase.HOME }, start = SkiWorld.scene::tap) { SkiPage(it) }
@@ -135,9 +134,6 @@ fun GamesSection(ctx: PageContext) {
         }
         layer(GamesWorld.EIGHT_BALL) {
             GameLayer(it, Splash.EIGHT_BALL, init = {}, idle = { EightBallWorld.atSplash }, start = EightBallWorld::begin, onLeave = EightBallWorld::leave) { MagicEightBall(it.active) }
-        }
-        layer(GamesWorld.MATHS_CHAMPION) {
-            GameLayer(it, Splash.MATHS_CHAMPION, init = {}, idle = { MathsChampionWorld.atSplash }, start = MathsChampionWorld::begin, onLeave = MathsChampionWorld::leave) { MathsChampionPage(it) }
         }
     }
 }

@@ -114,14 +114,14 @@ class ActionRouterTest {
     @Test fun everyGameByName() {
         plays(GamesWorld.SKI, "play the ski game", "play ski", "let's play the skiing game")
         plays(GamesWorld.POCKET_MEMORY, "play pocket memory", "play peekaboo", "play the memory game")
-        plays(GamesWorld.MOONSHOT, "play moonshot", "play the math race", "play the rocket game")
         plays(GamesWorld.RACE, "play race", "play the racing game", "let's play the car game")
         plays(GamesWorld.HURDLES, "play hurdles", "play the hurdle game", "play the jumping game")
         plays(GamesWorld.MAZE, "play the maze", "open the maze game")
         plays(GamesWorld.OOTD, "play dress up", "play the dress up game")
         plays(GamesWorld.ORBIT, "play orbit", "play the orbit game", "play the planet game")
         plays(GamesWorld.EIGHT_BALL, "play the magic eight ball", "open the magic eight ball", "play the 8 ball")
-        plays(GamesWorld.MATHS_CHAMPION, "play maths champion", "play the math champion game", "open maths champion")
+        plays(GamesWorld.MATHS_CHAMPION, "play maths champion", "play the math champion game", "open maths champion",
+            "play moonshot", "play the math race", "play maths race", "play the rocket game")
     }
     @Test fun settingAnAlarmForSevenFromNoon() = assertEquals(LocalEffect.SetAlarm(19, 0), effect("set an alarm for seven"))
     @Test fun timerForFiveMinutesWithFiller() = assertEquals(LocalEffect.SetTimer(300), effect("hey bunny can you start a timer for five minutes please"))

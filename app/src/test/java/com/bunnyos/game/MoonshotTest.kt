@@ -256,4 +256,21 @@ class MoonshotTest {
         val (top, bottom) = choice.split('/').map(String::toInt)
         return top * denominator == bottom * numerator
     }
+
+    @Test
+    fun theMathsChampionSplashLeadsToTheRaceAndIsTheOnlyMathsGame() {
+        assertEquals(GamesWorld.PAGES, Splash.entries.size)
+        assertEquals(Splash.MATHS_CHAMPION, Splash.entries[GamesWorld.MATHS_CHAMPION])
+        assertEquals(listOf("Maths Champion"), Splash.entries.map { it.title }.filter { "math" in it.lowercase() })
+
+        MoonshotWorld.debugStage("ready")
+        MoonshotWorld.leave()
+        assertTrue(MoonshotWorld.atSplash)
+        MoonshotWorld.begin()
+        assertEquals(false, MoonshotWorld.atSplash)
+        assertEquals(RacePhase.READY, MoonshotWorld.run.phase)
+        MoonshotWorld.update(3f)
+        assertEquals(RacePhase.RACING, MoonshotWorld.run.phase)
+        MoonshotWorld.debugStage("ready")
+    }
 }

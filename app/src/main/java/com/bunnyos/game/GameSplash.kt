@@ -43,7 +43,7 @@ import kotlin.math.sin
 /** One game's opening screen in the games stack: its own picture and name. */
 internal enum class Splash(val title: String) {
     PEEKABOO("Peekaboo"),
-    MATH_RACE(MATH_RACE_TITLE),
+    MATHS_CHAMPION(MATHS_CHAMPION_TITLE),
     DOWNHILL("Downhill"),
     RACE("Race"),
     HURDLES("Hurdles"),
@@ -51,7 +51,6 @@ internal enum class Splash(val title: String) {
     OOTD("OOTD"),
     ORBIT("Orbit"),
     EIGHT_BALL("Eight Ball"),
-    MATHS_CHAMPION(MATHS_CHAMPION_TITLE),
 }
 
 /** A full-screen splash; tapping it starts the game. */
@@ -64,7 +63,6 @@ internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
     }
     val context = LocalContext.current
     remember { SplashArt.load(context) }
-    remember(com.bunnyos.friends.FriendStore.get(context).look) { SplashArt.friend(context) }
     val calm = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     val frame = rememberFrames(ctx.active && !calm) { }
     ComposeCanvas(
@@ -108,10 +106,6 @@ private object SplashArt {
     private lateinit var skier: Bitmap
     private lateinit var car: Bitmap
     private lateinit var hurdler: Bitmap
-    private lateinit var friend: Bitmap
-
-    /** The Friend in the math-race icon follows the one the child has chosen. */
-    fun friend(context: Context) { friend = com.bunnyos.friends.friendHeadBitmap(context) }
 
     fun load(context: Context) {
         if (loaded) return
@@ -135,7 +129,6 @@ private object SplashArt {
     fun draw(c: Canvas, s: Float, splash: Splash, t: Float) {
         when (splash) {
             Splash.PEEKABOO -> c.drawColor(PLATE)
-            Splash.MATH_RACE -> mathRaceBackdrop(c, s)
             Splash.DOWNHILL -> c.drawColor(SNOW)
             Splash.RACE -> flat(c, s, 0xffcf3d30.toInt(), 0xffac2728.toInt())
             Splash.HURDLES -> flat(c, s, 0xfff09a58.toInt(), 0xffc66839.toInt())
@@ -150,7 +143,6 @@ private object SplashArt {
         c.translate(0f, bob)
         when (splash) {
             Splash.PEEKABOO -> peekaboo(c, s)
-            Splash.MATH_RACE -> mathRace(c, s)
             Splash.DOWNHILL -> downhill(c, s)
             Splash.RACE -> race(c, s)
             Splash.HURDLES -> hurdles(c, s)
@@ -164,7 +156,6 @@ private object SplashArt {
         when (splash) {
             Splash.RACE -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
             Splash.PEEKABOO -> name(c, s, splash.title, COCOA, COCOA, false)
-            Splash.MATH_RACE -> name(c, s, splash.title, MATH_INK, MATH_INK, false)
             Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
             Splash.HURDLES -> name(c, s, splash.title, 0xff203139.toInt(), 0xff203139.toInt(), false)
             Splash.MAZE -> name(c, s, splash.title, 0xFFFFF4E0.toInt(), 0xFFFFE2C2.toInt(), true, "A-Maze-\nzing", 0.55f, 0.135f, 0.38f, 0.12f)
@@ -178,7 +169,6 @@ private object SplashArt {
     private const val PLATE = 0xFFFCF0EB.toInt()
     private const val COCOA = 0xFF6B4A4E.toInt()
     private const val SNOW = 0xFFFFFCF7.toInt()
-    private const val MATH_INK = 0xFF563B35.toInt()
 
     // ------------------------------------------------------------------ shared pieces
 
@@ -328,49 +318,6 @@ private object SplashArt {
         picture(c, tileBack, s * 0.385f, s * 0.5f, s * 0.27f, -7f)
         picture(c, tileFace, s * 0.625f, s * 0.5f, s * 0.27f, 6f)
         picture(c, heart, s * 0.625f, s * 0.5f, s * 0.15f, 6f)
-    }
-
-    private fun mathRaceBackdrop(c: Canvas, s: Float) = ringBackdrop(c, s, 0xFFFFEBEF.toInt(), 0xFFF8ACCA.toInt(), 0xFFFFD2E1.toInt())
-
-    private fun ringBackdrop(c: Canvas, s: Float, fill: Int, outer: Int, inner: Int) {
-        c.drawColor(fill)
-        // the track's grooves, ring on ring
-        line.strokeCap = Paint.Cap.BUTT
-        for ((r, color) in listOf(0.49f to outer, 0.435f to inner)) {
-            line.color = color
-            line.strokeWidth = s * 0.04f
-            c.drawCircle(s * 0.5f, s * 0.5f, s * r, line)
-        }
-        line.strokeCap = Paint.Cap.ROUND
-    }
-
-    private fun mathRace(c: Canvas, s: Float) {
-        bunny(c, s, s * 0.64f, s * 0.35f, s * 0.085f, 0xFFFFECFC.toInt(), 0xFFF0B5E5.toInt(), 0xFFD483BA.toInt())
-        val r = s * 0.125f
-        val side = r * 2.44f
-        c.drawBitmap(friend, null, RectF(s * 0.43f - side / 2f, s * 0.42f - side * 0.561f, s * 0.43f + side / 2f, s * 0.42f + side * 0.439f), Paint(Paint.FILTER_BITMAP_FLAG))
-    }
-
-    private fun bunny(c: Canvas, s: Float, cx: Float, cy: Float, r: Float, lit: Int, mid: Int, dark: Int) {
-        for (side in intArrayOf(-1, 1)) {
-            c.save()
-            c.rotate(side * 14f, cx + side * r * 0.45f, cy - r * 0.7f)
-            box.set(cx + side * r * 0.45f - r * 0.3f, cy - r * 2.0f, cx + side * r * 0.45f + r * 0.3f, cy - r * 0.6f)
-            path.reset(); path.addOval(box, Path.Direction.CW)
-            clay(c, path, lit, dark, s, 0f, false)
-            body.color = 0xFFFFC2D4.toInt()
-            box.inset(r * 0.14f, r * 0.2f)
-            c.drawOval(box, body)
-            c.restore()
-        }
-        path.reset()
-        path.addCircle(cx, cy, r, Path.Direction.CW)
-        clay(c, path, lit, mid, s)
-        body.color = dark
-        body.alpha = 60
-        c.drawCircle(cx, cy + r * 0.4f, r * 0.55f, body)
-        body.alpha = 255
-        face(c, cx, cy - r * 0.05f, r * 0.2f, MATH_INK)
     }
 
     private fun downhill(c: Canvas, s: Float) {
