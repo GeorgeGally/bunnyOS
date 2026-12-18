@@ -65,4 +65,49 @@ class FindLogicTest {
         assertTrue(FindLogic.better(a.copy(accuracy = 20f, at = 5000), a))
         assertTrue(FindLogic.better(a.copy(accuracy = 100f, at = 61_000), a))
     }
+
+    @Test fun locateComesInItsOwnFieldAndNeverRings() {
+        val raw = """{"find":null,"locate":{"id":"$id","by":"parent-a","byLabel":"Dad","created":1,"state":"sent"}}"""
+        assertEquals(FindPending(null, FindCommand(id, "Dad")), FindLogic.parseOpen(raw))
+        assertNull(FindLogic.parsePending(raw))
+        assertEquals(FindPending(null, null), FindLogic.parseOpen("<html>"))
+        assertEquals(FindPending(null, null), FindLogic.parseOpen("""{"find":null,"locate":{"id":"x"}}"""))
+        assertFalse(FindLogic.keepRinging("""{"state":"locating","ring":false}"""))
+    }
+
+    @Test fun theFirstPreciseFixIsSentAtOnce() {
+        val pick = FindLogic.OneFix(3)
+        assertFalse(pick.offer(FindFix(1.0, 1.0, 400f, 0)))
+        assertTrue(pick.offer(FindFix(1.0, 2.0, 8f, 0)))
+        assertEquals(8f, pick.best!!.accuracy)
+    }
+
+    @Test fun otherwiseTheBestOneWhenEveryProviderHasAnswered() {
+        val pick = FindLogic.OneFix(3)
+        assertFalse(pick.offer(FindFix(1.0, 1.0, 60f, 0)))
+        assertFalse(pick.offer(FindFix(1.0, 2.0, 400f, 0)))
+        assertTrue(pick.offer(null))
+        assertEquals(60f, pick.best!!.accuracy)
+        val none = FindLogic.OneFix(1)
+        assertTrue(none.offer(null))
+        assertNull(none.best)
+    }
+
+    @Test fun locateReportSaysWhereOrWhyNot() {
+        val fix = FindFix(51.5, -0.12, 9f, 1000L)
+        val found = JSONObject(FindLogic.locateReport(fix, null, 50, false))
+        assertEquals("location", found.getString("state"))
+        assertEquals(51.5, found.getJSONObject("location").getDouble("lat"), 0.0)
+        assertFalse(found.has("reason"))
+        // No new fix: says so, and passes on the last known position with its own time.
+        val old = JSONObject(FindLogic.locateReport(fix, FindLogic.Miss.NO_FIX, 50, false))
+        assertEquals("failed", old.getString("state"))
+        assertEquals("no_fix", old.getString("reason"))
+        assertEquals(1000L, old.getJSONObject("location").getLong("at"))
+        val off = JSONObject(FindLogic.locateReport(null, FindLogic.Miss.OFF, null, null))
+        assertEquals("off", off.getString("reason"))
+        assertFalse(off.has("location"))
+        assertEquals("permission", JSONObject(FindLogic.locateReport(null, FindLogic.Miss.PERMISSION, 1, false)).getString("reason"))
+        assertEquals("no_fix", JSONObject(FindLogic.locateReport(null, null, 1, false)).getString("reason"))
+    }
 }

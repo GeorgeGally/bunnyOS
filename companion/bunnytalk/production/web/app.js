@@ -380,7 +380,7 @@ async function showDevices(){try{const devices=await loadDevices();$('devices').
 const scrollAt={home:0,settings:0};
 const friendVoice=initVoice({$,api,json,status});
 const musicPanel=initMusic({$,api,json,status,mk,ico});
-const findPanel=initFind({$,api,json,status,mk,ico,face,ios:/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)});
+const findPanel=initFind({$,api,json,status,mk,face});
 function showView(next,fromPop=false){
   if(!me||next===view)return;
   scrollAt[view]=window.scrollY;view=next;

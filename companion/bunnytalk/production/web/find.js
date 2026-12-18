@@ -1,5 +1,6 @@
-// Find the watch. Parents ring a paired watch, stop it, and see when it was last online, its battery and where it last rang.
-// Nothing here talks to anyone but the family server; "distance from me" is worked out on this phone.
+// Find the watch. Parents locate a paired watch on a map, ring it, stop it, and see when it was last online and its battery.
+// Only map tiles come from outside the family server; the distance to the parent is worked out on this phone and stays there.
+import {mapView} from '/map.js';
 const ago = ms => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
   if (s < 60) return 'just now';
@@ -14,6 +15,16 @@ const at = ms => {
 };
 const who = {'parent-a': 'Dad', 'parent-b': 'Mum', child: 'the watch'};
 const OUTCOME = {found: 'Found', stopped: 'Stopped', timeout: 'No one tapped it', expired: 'The watch did not answer', failed: 'Could not ring'};
+// Why a locate brought nothing: the sentence on the card, and the short form in the list.
+const MISSED = {
+  expired: ['The watch did not answer. It may be off or have no Wi-Fi.', 'No answer'],
+  timeout: ['The watch did not send its position. Try again.', 'No position'],
+  off: ['Location is off on the watch', 'Location off'],
+  permission: ['The watch does not let Bunny use location', 'Not allowed'],
+  no_fix: ['The watch could not find its position. Try again.', 'No position'],
+};
+const missed = f => MISSED[f.state === 'failed' ? f.reason : f.state] || MISSED.no_fix;
+const MISSED_FOR = 10 * 60000;
 const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
 /** Metres and compass direction from (a) to (b). */
@@ -28,60 +39,93 @@ export function distance(a, b) {
 }
 export const far = m => m < 1000 ? 'About ' + Math.max(5, Math.round(m / 5) * 5) + ' m' : 'About ' + (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km';
 
-export function initFind({$, api, json, status, mk, ico, face, ios}) {
-  const box = $('find');
-  let watches = [], timer = 0, busy = false, shown = false, here = new Map();
-  const live = w => w.active && ['sent', 'ringing'].includes(w.active.state);
+/**
+ * Opens the watch's own pin, never "where I am". The web link drops a pin in Google Maps on any phone or computer; on Android
+ * the phone's own map app gets a labelled geo: pin, with the web link behind it for a phone without one.
+ */
+export function mapLink({lat, lon}, android) {
+  const p = lat + ',' + lon, web = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p);
+  return android ? `intent:${p}?q=${p}(Bunny)#Intent;scheme=geo;S.browser_fallback_url=${encodeURIComponent(web)};end` : web;
+}
+
+export function initFind({$, api, json, status, mk, face}) {
+  const box = $('find'), android = /Android/.test(navigator.userAgent);
+  let watches = [], timer = 0, clock = 0, busy = false, shown = false, me = null;
+  const maps = new Map();
+  const ringing = w => w.active && ['sent', 'ringing'].includes(w.active.state);
+  const locating = w => w.locating && ['sent', 'locating'].includes(w.locating.state);
+  const live = w => ringing(w) || locating(w);
+
+  // "2 min ago" keeps itself right between refreshes.
+  const since = (before, ms) => { const e = mk('span', null, before + ago(ms)); e.dataset.before = before; e.dataset.ago = ms; return e; };
+  const tickAgo = () => { for (const e of box.querySelectorAll('[data-ago]')) e.textContent = e.dataset.before + ago(+e.dataset.ago); };
 
   function line(w) {
-    const bits = [];
-    if (w.lastSeen) bits.push('Online ' + ago(w.lastSeen)); else bits.push('Not online yet');
-    if (w.battery != null) bits.push(w.battery + '%' + (w.charging ? ' charging' : ''));
-    return bits.join(' · ');
+    const p = mk('p', 'sub');
+    p.append(w.lastSeen ? since('Online ', w.lastSeen) : 'Not online yet');
+    if (w.battery != null) p.append(' · ' + w.battery + '%' + (w.charging ? ' charging' : ''));
+    return p;
   }
   function stateText(w) {
-    if (live(w)) return w.active.state === 'ringing' ? 'Ringing' : 'Waiting for the watch';
+    if (ringing(w)) return w.active.state === 'ringing' ? 'Ringing' : 'Waiting for the watch';
+    if (locating(w)) return '';
     const last = w.recent?.[0];
     if (!last || !last.ended) return '';
-    const by = last.state === 'found' ? '' : last.state === 'stopped' && last.endedBy ? ' by ' + (who[last.endedBy] || 'a parent') : '';
+    if (last.kind === 'locate') return last.state === 'located' || Date.now() - last.ended > MISSED_FOR ? '' : missed(last)[0];
+    const by = last.state === 'stopped' && last.endedBy ? ' by ' + (who[last.endedBy] || 'a parent') : '';
     return (OUTCOME[last.state] || '') + by + ' · ' + at(last.ended);
+  }
+  function near(l) {
+    if (!me) return '';
+    const {m, dir} = distance(me, l);
+    return m < Math.max(25, l.accuracy) ? 'Very close to you' : far(m) + ' ' + dir + ' of you';
+  }
+  /** The map is kept between refreshes and only drawn again when something on it moved. */
+  function mapOf(w) {
+    const key = JSON.stringify([w.location.lat, w.location.lon, w.location.accuracy, me]);
+    if (maps.get(w.id)?.key !== key) maps.set(w.id, {key, el: mapView({mk, face}, w.location, me)});
+    return maps.get(w.id).el;
+  }
+  function place(w) {
+    const l = w.location, loc = mk('div', 'find-loc'), text = mk('div', 'find-where'), meta = mk('p', 'sub');
+    meta.append(since('Updated ', l.at), ' · within ' + l.accuracy + ' m');
+    const open = mk('a', 'pill', 'Open in Maps');
+    open.href = mapLink(l, android);
+    if (!android) { open.target = '_blank'; open.rel = 'noopener'; }
+    text.append(mk('p', 'find-near', near(l)), meta, open);
+    loc.append(mapOf(w), text);
+    return loc;
+  }
+  function button(w, action, cls, text) {
+    const b = mk('button', cls + ' find-btn', text);
+    b.dataset.key = w.id + (action === 'locate' ? ':locate' : ':ring');
+    b.onclick = () => act(w, action);
+    return b;
   }
 
   function card(w, i) {
     const c = mk('article', 'find-card'), top = mk('div', 'find-top'), g = mk('div', 'grow');
-    g.append(mk('b', null, watches.length > 1 ? 'Watch ' + (i + 1) : 'Watch'), mk('p', 'sub', line(w)));
+    g.append(mk('b', null, watches.length > 1 ? 'Watch ' + (i + 1) : 'Watch'), line(w));
     top.append(face('child', 'lg'), g);
-    const state = mk('p', 'find-state' + (live(w) ? ' on' : ''), stateText(w));
+    c.append(top);
+    const state = mk('p', 'find-state' + (ringing(w) ? ' on' : ''), stateText(w));
     state.setAttribute('role', 'status');
-    const ring = mk('button', live(w) ? 'secondary find-btn' : 'primary find-btn', live(w) ? 'Stop' : 'Ring');
-    ring.dataset.watch = w.id;
-    ring.onclick = () => act(w, live(w) ? 'stop' : 'ring');
-    c.append(top, state, ring);
+    const locate = button(w, 'locate', 'primary', locating(w) ? 'Locating…' : 'Locate');
+    if (locating(w)) locate.setAttribute('aria-disabled', 'true');
+    const acts = mk('div', 'find-acts');
+    acts.append(locate, button(w, ringing(w) ? 'stop' : 'ring', 'secondary', ringing(w) ? 'Stop' : 'Ring'));
+    c.append(acts, state);
+    if (w.location) c.append(place(w));
+    else if (!locating(w)) c.append(mk('p', 'find-none', 'No location yet. Tap Locate.'));
 
-    const loc = mk('div', 'find-loc');
-    if (w.location) {
-      const l = w.location;
-      const coords = mk('p', 'coords', l.lat.toFixed(5) + ', ' + l.lon.toFixed(5));
-      const meta = mk('p', 'sub', 'Within ' + l.accuracy + ' m · ' + at(l.at));
-      const near = mk('p', 'find-near', here.get(w.id) || '');
-      const acts = mk('div', 'find-acts');
-      const d = mk('button', 'pill', 'Distance from me');
-      d.onclick = () => measure(w, near);
-      const map = mk('a', 'pill', 'Open in Maps');
-      map.href = ios ? 'maps:?q=' + l.lat + ',' + l.lon : 'geo:' + l.lat + ',' + l.lon + '?q=' + l.lat + ',' + l.lon;
-      acts.append(d, map);
-      loc.append(coords, meta, near, acts);
-    } else {
-      loc.append(mk('p', 'sub', w.locationOff ? 'Location is off on the watch' : 'Ring the watch to see where it is'));
-    }
-    c.append(loc);
-
-    const past = (w.recent || []).filter(r => r.ended).slice(0, 5);
+    // Every ring and locate, by either parent.
+    const past = (w.recent || []).filter(r => r.ended);
     if (past.length) {
       const list = mk('ul', 'find-log');
       for (const r of past) {
-        const li = mk('li');
-        li.append(mk('span', null, (who[r.by] || 'Parent') + ' · ' + at(r.created)), mk('span', 'sub', OUTCOME[r.state] || r.state));
+        const li = mk('li'), loc = r.kind === 'locate';
+        const end = !loc ? (r.state === 'expired' ? 'No answer' : OUTCOME[r.state] || r.state) : r.state === 'located' ? 'Located' : missed(r)[1];
+        li.append(mk('span', null, (who[r.by] || 'Parent') + (loc ? ' · Locate · ' : ' · Ring · ') + at(r.created)), mk('span', 'sub', end));
         list.append(li);
       }
       c.append(list);
@@ -91,17 +135,19 @@ export function initFind({$, api, json, status, mk, ico, face, ios}) {
 
   function render() {
     if (!watches.length) { box.replaceChildren(mk('p', 'empty-note', 'No watch paired yet')); return; }
+    const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     box.replaceChildren(...watches.map(card));
+    if (focused) [...box.querySelectorAll('button')].find(b => b.dataset.key === focused)?.focus({preventScroll: true});
   }
 
-  function measure(w, out) {
-    if (!('geolocation' in navigator)) { status('This phone cannot share its location'); return; }
-    out.textContent = 'Finding you…';
-    navigator.geolocation.getCurrentPosition(p => {
-      const {m, dir} = distance({lat: p.coords.latitude, lon: p.coords.longitude}, w.location);
-      const text = m < Math.max(25, w.location.accuracy) ? 'Very close to you' : far(m) + ' ' + dir + ' of you';
-      here.set(w.id, text); out.textContent = text;
-    }, () => { out.textContent = ''; status('Location is off on this phone'); }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 10000});
+  /** Where this phone is, for the dot and the distance. Without it the map simply shows the watch. */
+  function findMe() {
+    navigator.geolocation?.getCurrentPosition(p => { me = {lat: p.coords.latitude, lon: p.coords.longitude}; if (shown) render(); },
+      () => {}, {enableHighAccuracy: true, timeout: 15000, maximumAge: 30000});
+  }
+  /** On opening the page: only when the phone already allows it, so nothing is asked before a tap on Locate. */
+  async function findMeQuietly() {
+    try { if ((await navigator.permissions.query({name: 'geolocation'})).state === 'granted') findMe(); } catch {}
   }
 
   async function load() {
@@ -109,25 +155,29 @@ export function initFind({$, api, json, status, mk, ico, face, ios}) {
     catch (e) { if (!watches.length) box.replaceChildren(mk('p', 'empty-note', e.offline ? 'No connection' : 'Could not load the watch')); }
     schedule();
   }
-  // Refresh quickly only while a ring is open and the page is visible; otherwise on open and resume.
+  // Refresh quickly only while a ring or a locate is open and the page is visible; otherwise on open and resume.
   function schedule() {
-    clearTimeout(timer);
-    if (shown && !document.hidden && watches.some(live)) timer = setTimeout(load, 3000);
+    clearTimeout(timer); clearInterval(clock);
+    if (!shown || document.hidden) return;
+    clock = setInterval(tickAgo, 15000);
+    if (watches.some(live)) timer = setTimeout(load, watches.some(locating) ? 2000 : 3000);
   }
 
   async function act(w, action) {
-    if (busy) return; busy = true;
+    if (busy || (action === 'locate' && locating(w))) return;
+    busy = true;
+    if (action === 'locate') findMe();
     try {
       const r = await (await api('find', json('POST', {action, device: w.id}))).json();
-      if (action === 'ring' && r.pushed === false) status('Notifications are off on the watch. It rings when it next comes online.');
+      if (r.pushed === false) status(action === 'ring' ? 'Notifications are off on the watch. It rings when it next comes online.' : 'Notifications are off on the watch, so it may not answer');
       await load();
-    } catch (e) { status(e.message === 'rate_limit' ? 'Too many rings. Try again in a few minutes.' : e.offline ? 'No connection' : 'Could not reach the watch'); }
+    } catch (e) { status(e.message === 'rate_limit' ? 'Too many tries. Try again in a few minutes.' : e.offline ? 'No connection' : 'Could not reach the watch'); }
     busy = false;
   }
 
   document.addEventListener('visibilitychange', () => { if (shown && !document.hidden) void load(); else schedule(); });
   return {
-    show() { shown = true; void load(); },
-    hide() { shown = false; clearTimeout(timer); },
+    show() { shown = true; void load(); void findMeQuietly(); },
+    hide() { shown = false; clearTimeout(timer); clearInterval(clock); },
   };
 }

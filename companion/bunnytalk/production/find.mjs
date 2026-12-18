@@ -1,10 +1,13 @@
 // Find my watch. A parent rings one paired watch; the watch fetches the ring itself with its own token, rings until a tap,
 // a parent's Stop or two minutes, and reports how it ended, its battery and, while its ring screen is up, where it is.
-// Only the latest location is kept, sealed with the database key, for seven days. No third-party service sees any of it.
+// A parent can also locate it: the watch takes one position fix without ringing and reports that.
+// Only the latest location is kept, sealed with the database key, for seven days. This server sends it to nobody but the parents.
 import {randomUUID} from 'node:crypto';
 export const RING_MS=2*60000, EXPIRE_MS=10*60000, LOCATION_MS=7*86400000, KEEP_MS=30*86400000, SEEN_EVERY_MS=30000;
+// A locate is for now: not fetched within two minutes it expires, and once fetched the watch has a minute (its fix takes up to 30 s).
+export const LOCATE_MS=2*60000, FIX_MS=60000;
 const DAY=86400000;
-const ENDED=['found','stopped','timeout','expired','failed'];
+const LIVE="('sent','ringing','locating')", ENDED=['found','located','stopped','timeout','expired','failed'], REASONS=['off','permission','no_fix'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const num=(x,lo,hi)=>typeof x==='number'&&Number.isFinite(x)&&x>=lo&&x<=hi;
 
@@ -20,16 +23,20 @@ export function cleanLocation(l,now){
 
 export function createFind({db,q,tx,seal,open,now,err,limit,deliver,label}){
   db.exec('CREATE TABLE IF NOT EXISTS finds(id TEXT PRIMARY KEY,device TEXT NOT NULL,requested_by TEXT NOT NULL,created INTEGER NOT NULL,ringing INTEGER,state TEXT NOT NULL,ended INTEGER,ended_by TEXT); CREATE INDEX IF NOT EXISTS finds_device ON finds(device,created); CREATE TABLE IF NOT EXISTS watch_status(device TEXT PRIMARY KEY,last_seen INTEGER,battery INTEGER,charging INTEGER,location BLOB,location_at INTEGER,location_off INTEGER);');
+  const columns=new Set(db.prepare('PRAGMA table_info(finds)').all().map(c=>c.name));
+  if(!columns.has('kind'))db.exec("ALTER TABLE finds ADD COLUMN kind TEXT NOT NULL DEFAULT 'ring'");
+  if(!columns.has('reason'))db.exec('ALTER TABLE finds ADD COLUMN reason TEXT');
   const aad=device=>'find-location:'+device;
-  /** Ends rings that nobody answered: never fetched within ten minutes, or ringing past the cap without a report. */
+  /** Ends rings and locates that nobody answered: never fetched in time, or started and never finished. `ringing` is when the watch started. */
   function settle(){
     const t=now();
-    q("UPDATE finds SET state='expired',ended=? WHERE state='sent' AND created<=?").run(t,t-EXPIRE_MS);
+    q("UPDATE finds SET state='expired',ended=? WHERE state='sent' AND created<=CASE kind WHEN 'locate' THEN ? ELSE ? END").run(t,t-LOCATE_MS,t-EXPIRE_MS);
+    q("UPDATE finds SET state='timeout',ended=? WHERE state='locating' AND ringing<=?").run(t,t-FIX_MS);
     q("UPDATE finds SET state='timeout',ended=? WHERE state='ringing' AND ringing<=?").run(t,t-RING_MS-30000);
   }
-  const active=device=>{settle();return q("SELECT * FROM finds WHERE device=? AND state IN ('sent','ringing') ORDER BY created DESC").get(device);};
+  const active=(device,kind='ring')=>{settle();return q('SELECT * FROM finds WHERE device=? AND kind=? AND state IN '+LIVE+' ORDER BY created DESC').get(device,kind);};
   const watches=()=>q("SELECT id,created FROM devices WHERE kind='watch' AND revoked IS NULL AND expires>? ORDER BY created DESC").all(now());
-  const view=f=>!f?null:{id:f.id,by:f.requested_by,byLabel:label(f.requested_by),created:f.created,ringing:f.ringing,state:f.state,ended:f.ended,endedBy:f.ended_by,endedByLabel:f.ended_by?label(f.ended_by):null};
+  const view=f=>!f?null:{id:f.id,kind:f.kind,by:f.requested_by,byLabel:label(f.requested_by),created:f.created,ringing:f.ringing,state:f.state,reason:f.reason,ended:f.ended,endedBy:f.ended_by,endedByLabel:f.ended_by?label(f.ended_by):null};
 
   /** Stamps the watch as seen (at most every 30 s) and keeps the battery it reported. */
   function seen(device,req){
@@ -49,7 +56,7 @@ export function createFind({db,q,tx,seal,open,now,err,limit,deliver,label}){
     const s=q('SELECT * FROM watch_status WHERE device=?').get(device.id);let location=null;
     if(s?.location&&s.location_at>now()-LOCATION_MS){try{location=JSON.parse(open(s.location,aad(device.id)).toString());}catch{location=null;}}
     return {id:device.id,paired:device.created,lastSeen:s?.last_seen??null,battery:s?.battery??null,charging:s?.charging==null?null:!!s.charging,location,locationOff:!!s?.location_off,
-      active:view(active(device.id)),recent:q('SELECT * FROM finds WHERE device=? ORDER BY created DESC LIMIT 10').all(device.id).map(view)};
+      active:view(active(device.id)),locating:view(active(device.id,'locate')),recent:q('SELECT * FROM finds WHERE device=? ORDER BY created DESC LIMIT 10').all(device.id).map(view)};
   }
 
   /** Parent: GET find, POST find {action, device?}. Returns true when it answered. */
@@ -58,14 +65,15 @@ export function createFind({db,q,tx,seal,open,now,err,limit,deliver,label}){
     if(method==='GET')return write(res,200,{watches:watches().map(status)});
     if(method!=='POST')throw err(405,'method_not_allowed');
     const {action,device:want}=await body();
-    if(!['ring','stop'].includes(action)||(want!=null&&(typeof want!=='string'||!uuid.test(want))))throw err(400,'invalid_find');
+    if(!['ring','stop','locate'].includes(action)||(want!=null&&(typeof want!=='string'||!uuid.test(want))))throw err(400,'invalid_find');
     const all=watches(),device=want?all.find(w=>w.id===want):all[0];if(!device)throw err(409,'no_watch');
-    if(action==='ring'){
-      limit('find:'+d.id,10,10*60000);limit('find',30,60*60000);
-      const result=tx(()=>{const live=active(device.id);if(live)return {find:live,fresh:false};
-        const f={id:randomUUID(),device:device.id,requested_by:m,created:now(),ringing:null,state:'sent',ended:null,ended_by:null};
-        q('INSERT INTO finds(id,device,requested_by,created,state) VALUES(?,?,?,?,?)').run(f.id,f.device,m,f.created,'sent');return {find:f,fresh:true};});
-      const sent=await push(device.id,{find:result.find.id});
+    if(action!=='stop'){
+      const kind=action,key=kind==='ring'?'find':'locate';
+      limit(key+':'+d.id,10,10*60000);limit(key,30,60*60000);
+      const result=tx(()=>{const live=active(device.id,kind);if(live)return {find:live,fresh:false};
+        const f={id:randomUUID(),kind,reason:null,device:device.id,requested_by:m,created:now(),ringing:null,state:'sent',ended:null,ended_by:null};
+        q('INSERT INTO finds(id,kind,device,requested_by,created,state) VALUES(?,?,?,?,?,?)').run(f.id,kind,f.device,m,f.created,'sent');return {find:f,fresh:true};});
+      const sent=await push(device.id,kind==='ring'?{find:result.find.id}:{find:result.find.id,ttl:LOCATE_MS});
       return write(res,result.fresh?201:200,{find:view(result.find),pushed:sent});
     }
     limit('find-stop:'+d.id,30,10*60000);
@@ -77,27 +85,39 @@ export function createFind({db,q,tx,seal,open,now,err,limit,deliver,label}){
   /** Watch: GET find/pending, POST find/:id/report. */
   async function watchRoute(method,p,d,body,write,res){
     if(d.kind!=='watch')throw err(403,'watch_only');
-    if(method==='GET'&&p==='/api/v1/find/pending'){const f=active(d.id);return write(res,200,{find:f?{id:f.id,by:f.requested_by,byLabel:label(f.requested_by),created:f.created,state:f.state}:null});}
+    if(method==='GET'&&p==='/api/v1/find/pending'){
+      // A locate has its own field: a watch app from before Locate reads only `find`, so it can never mistake one for a ring.
+      const brief=f=>f?{id:f.id,by:f.requested_by,byLabel:label(f.requested_by),created:f.created,state:f.state}:null;
+      return write(res,200,{find:brief(active(d.id)),locate:brief(active(d.id,'locate'))});
+    }
     const r=/^\/api\/v1\/find\/([0-9a-f-]{36})\/report$/.exec(p);
     if(method!=='POST'||!r)throw err(404,'not_found');
     limit('find-report:'+d.id,120,10*60000);
     const data=await body(),state=data?.state,t=now();
-    if(!['ringing','found','timeout','failed','location'].includes(state))throw err(400,'invalid_report');
+    if(!['ringing','found','timeout','failed','location','locating'].includes(state))throw err(400,'invalid_report');
     const location=data.location==null?null:cleanLocation(data.location,t);if(data.location!=null&&!location)throw err(400,'invalid_location');
     const b=data.battery==null?null:(num(data.battery,0,100)?Math.round(data.battery):undefined);if(b===undefined)throw err(400,'invalid_battery');
+    if(data.reason!=null&&!REASONS.includes(data.reason))throw err(400,'invalid_report');
     const answer=tx(()=>{
       settle();
       const f=q('SELECT * FROM finds WHERE id=? AND device=?').get(r[1],d.id);if(!f)throw err(404,'not_found');
+      const locate=f.kind==='locate',over=ENDED.includes(f.state);
+      if(locate?!['locating','location','failed'].includes(state)||(state==='location'&&!location):state==='locating')throw err(400,'invalid_report');
+      if(locate&&!over){
+        if(state==='locating')q("UPDATE finds SET state='locating',ringing=COALESCE(ringing,?) WHERE id=?").run(t,f.id);
+        else q('UPDATE finds SET state=?,reason=?,ended=? WHERE id=?').run(state==='location'?'located':'failed',state==='failed'?data.reason??'no_fix':null,t,f.id);
+      }
       if(state==='ringing'&&f.state==='sent')q("UPDATE finds SET state='ringing',ringing=? WHERE id=?").run(t,f.id);
-      if(['found','timeout','failed'].includes(state)&&!ENDED.includes(f.state))q('UPDATE finds SET state=?,ended=?,ended_by=? WHERE id=?').run(state,t,state==='found'?'child':null,f.id);
+      if(!locate&&['found','timeout','failed'].includes(state)&&!over)q('UPDATE finds SET state=?,ended=?,ended_by=? WHERE id=?').run(state,t,state==='found'?'child':null,f.id);
       q('INSERT INTO watch_status(device,last_seen) VALUES(?,?) ON CONFLICT(device) DO UPDATE SET last_seen=excluded.last_seen').run(d.id,t);
       if(b!=null)q('UPDATE watch_status SET battery=?,charging=? WHERE device=?').run(b,data.charging===true?1:0,d.id);
-      if(location)q('UPDATE watch_status SET location=?,location_at=?,location_off=0 WHERE device=?').run(seal(Buffer.from(JSON.stringify(location)),aad(d.id)),location.at,d.id);
-      else if(data.locationOff===true)q('UPDATE watch_status SET location_off=1 WHERE device=?').run(d.id);
+      // A locate that already ended stores nothing, and an older fix never replaces a newer one.
+      if(location&&!(locate&&over))q('UPDATE watch_status SET location=?,location_at=?,location_off=0 WHERE device=? AND (location_at IS NULL OR location_at<=?)').run(seal(Buffer.from(JSON.stringify(location)),aad(d.id)),location.at,d.id,location.at);
+      else if(data.locationOff===true||data.reason==='off')q('UPDATE watch_status SET location_off=1 WHERE device=?').run(d.id);
       return q('SELECT state FROM finds WHERE id=?').get(f.id).state;
     });
     // The answer tells the watch whether to keep ringing: anything but sent/ringing means stop.
-    return write(res,200,{state:answer,ring:['sent','ringing'].includes(answer)});
+    return write(res,200,{state:answer,ring:['sent','ringing'].includes(answer)&&q('SELECT kind FROM finds WHERE id=?').get(r[1]).kind==='ring'});
   }
 
   function cleanup(){

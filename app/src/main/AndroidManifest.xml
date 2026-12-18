@@ -11,6 +11,8 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- A parent's Locate works with the screen off. Never requested in the app: granted once over adb, see docs/plans/find-my-watch.md. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Package visibility: see whether YouTube Music is installed and open it. -->
     <queries>
@@ -31,6 +33,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <application
         android:name=".talk.TalkApplication"
@@ -101,11 +104,11 @@
         </activity>
         <activity android:name=".alarms.AlarmRingingActivity" android:exported="false"
             android:excludeFromRecents="true" android:launchMode="singleTop" />
-        <!-- Find the watch: a parent rings it from BunnyTalk. -->
+        <!-- Find the watch: a parent rings or locates it from BunnyTalk. -->
         <activity android:name=".find.FindRingActivity" android:exported="false"
             android:excludeFromRecents="true" android:launchMode="singleTop" android:taskAffinity="com.bunnyos.find" />
         <service android:name=".find.FindRingService" android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback|location" />
         <service android:name="com.bunnyos.alarms.AlarmPlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <receiver android:name=".alarms.AlarmReceiver" android:exported="false">

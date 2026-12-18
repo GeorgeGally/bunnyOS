@@ -18,7 +18,7 @@ const parent=m=>m!=='child';
 const label=m=>({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const web=fileURLToPath(new URL('./web/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/find.js','find.js'],['/music.js','music.js'],['/manifest.webmanifest','manifest.webmanifest']]);
+const assets=new Map([['/','index.html'],['/app/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/sw.js','sw.js'],['/voice.js','voice.js'],['/find.js','find.js'],['/map.js','map.js'],['/music.js','music.js'],['/manifest.webmanifest','manifest.webmanifest']]);
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 export function validateSubscription(s){
   if(!s||typeof s.endpoint!=='string'||s.endpoint.length>2048)throw err(400,'invalid_subscription');
@@ -102,7 +102,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   }
   function revoke(id){tx(()=>{q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(now(),id);find.revoke(id);q('DELETE FROM subscriptions WHERE device=?').run(id);q('DELETE FROM jobs WHERE device=?').run(id);});}
   const cookie=(token,max=7776000)=>'__Host-bunny='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+max;
-  function write(res,status,data,headers={}){const b=Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Strict-Transport-Security':'max-age=31536000','Content-Security-Policy':"default-src 'self'; media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'Content-Length':b.length,...headers});res.end(b);}
+  function write(res,status,data,headers={}){const b=Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Strict-Transport-Security':'max-age=31536000','Content-Security-Policy':"default-src 'self'; media-src 'self' blob:; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'Content-Length':b.length,...headers});res.end(b);}
   async function body(req,limit){if(Number(req.headers['content-length']||0)>limit)throw err(413,'too_large');let n=0;const c=[];for await(const b of req){n+=b.length;if(n>limit)throw err(413,'too_large');c.push(b);}return Buffer.concat(c);}
   async function json(req){try{return JSON.parse((await body(req,8192)).toString());}catch(e){if(e.status)throw e;throw err(400,'invalid_json');}}
   function visible(id,m){const n=q('SELECT * FROM notes WHERE id=? AND expires>? AND audio IS NOT NULL AND deleted IS NULL').get(id,now());if(!n||!(n.sender===m||JSON.parse(n.recipients).includes(m)))throw err(404,'not_found');return n;}

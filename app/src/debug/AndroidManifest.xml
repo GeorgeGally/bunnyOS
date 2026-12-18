@@ -24,7 +24,7 @@
         <!-- Debug-only: stands in for the find push on builds without Firebase; see the class. -->
         <receiver android:name="com.bunnyos.find.FindDebugReceiver" android:exported="true" />
         <service android:name="com.bunnyos.find.FindRingService"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback|location" />
         <!-- Debug-only key probe: off until enabled with adb; see docs/design/hardware-keys.md. -->
         <service
             android:name=".keys.KeyProbeService"

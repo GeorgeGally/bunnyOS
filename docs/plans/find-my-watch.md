@@ -5,10 +5,11 @@
 ## Goal
 A parent who cannot find the child's watch opens BunnyTalk, taps **Ring**, and the watch rings loudly (even on silent), vibrates and flashes its screen until someone taps it or a parent taps **Stop**. The parent sees when the watch was last online, its battery, and where it was when it last rang.
 
+**Update 2026-12-18 (captain's decision):** a quiet **Locate** and a map are now in scope. See [Locate](#locate). Where this section and the older text differ, Locate wins.
+
 ## Non-goals
 - Continuous tracking, location history, geofences, school-zone alerts.
-- A silent "locate only" command (would need `ACCESS_BACKGROUND_LOCATION`, and FCM deprioritises pushes without a visible notification). Can be revisited with the captain.
-- Map tiles, geocoding or any third-party service. Coordinates only.
+- Geocoding, map SDKs or API keys.
 - Lost mode, remote wipe, lock.
 - Reaching the watch with no Wi-Fi and no phone nearby (Wi-Fi watch: impossible).
 
@@ -20,21 +21,21 @@ A parent who cannot find the child's watch opens BunnyTalk, taps **Ring**, and t
 | Short polling (4 s) only while ringing | Lets a parent's Stop reach the watch even when a push is slow; bounded by the 2-minute ring cap. |
 | Ring on the alarm stream, alarm volume at max, restored after | Plays on silent and through ordinary DND; no DND changes. Reuses the alarm player. |
 | 2-minute ring cap; ring requests expire after 10 min | Matches Apple/Google practice; a watch that comes back online hours later does not ring. |
-| Location fix taken by the visible ring screen | While-in-use permission is valid then; no background location permission. |
+| While ringing, the fix is taken by the visible ring screen; for Locate, by a foreground service of type location | The ring works without background location; Locate needs it. |
 | Last seen stamped on any authenticated watch request; battery sent in an `X-Bunny-Battery` header | No new traffic. |
 | Location stored encrypted, latest only, 7 days | Least data; same key as the rest of the database. |
 | Parents only, rate limited, audit trail | Child-safety; both parents see every ring. |
-| Coordinates plus "distance from me" computed in the browser | No third-party maps. |
+| Still map of OpenStreetMap tiles, loaded by the browser; distance computed in the browser | No key, no SDK; the family server never talks to a map service. |
 
 ## Parent flow (BunnyTalk PWA)
 A new **Find** tab (watch icon) in the bottom nav. For each paired watch, one card:
 - Watch face and name; "Online 2 min ago" (last seen) and battery percent.
 - One large **Ring** button. While ringing: "Ringing…" state and the button becomes **Stop**.
 - After a ring: how it ended ("Found on the watch 14:02", "Stopped by Mum", "The watch did not answer").
-- Last location: latitude, longitude, accuracy and time. **Distance from me** asks the phone for its own location once and shows "About 40 m north-east" locally. On Android a **Open in Maps** `geo:` link opens the phone's own map app.
-- Recent rings (who, when, outcome), last 10.
+- **Locate**, and the map it fills: see [Locate](#locate).
+- Recent rings and locates (who, when, outcome), last 10.
 
-The page refreshes every 3 s only while a ring is open and the page is visible; otherwise on open/resume.
+The page refreshes every 2-3 s only while a ring or locate is open and the page is visible; otherwise on open/resume.
 
 ## Watch flow
 1. FCM data `{findId}` arrives → `TalkPushService` validates the id and starts `FindRingService` (foreground, `mediaPlayback`).
@@ -61,7 +62,40 @@ Push payload to the watch: FCM data `{findId}` with `android.priority=high`, TTL
 States of a ring: `sent` → `ringing` → `found` | `stopped` | `timeout` | `expired` (no answer in 10 min). Only one active ring at a time; a new Ring while one is active returns the active one.
 
 ## Permissions (watch)
-Already declared: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `USE_FULL_SCREEN_INTENT`, `VIBRATE`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`. Nothing new. No background location.
+Already declared: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `USE_FULL_SCREEN_INTENT`, `VIBRATE`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`. Nothing new. Locate adds `FOREGROUND_SERVICE_LOCATION` and `ACCESS_BACKGROUND_LOCATION`.
+
+## Locate
+A parent taps **Locate**; the watch takes one position fix without sound, vibration or screen, and the page draws it.
+
+**Flow.** `POST find {action:"locate"}` records it and pushes `{findId}` (TTL 2 min). The watch starts `FindRingService` in the foreground with a quiet, low-importance notification, fetches `find/pending`, and finds the request in the separate `locate` field. It switches to a foreground service of type location, reports `locating`, asks every provider once with high accuracy (30 s at most; the first fix within 25 m wins, otherwise the best), reports `location` and stops.
+
+**Protocol additions**
+- `GET find/pending` → `{find, locate}`. A watch app from before Locate reads only `find`, so it never rings for a locate; the parent sees "did not answer".
+- `POST find/:id/report` for a locate: `{state:"locating"}`, `{state:"location", location}`, or `{state:"failed", reason:"off"|"permission"|"no_fix", location?}`. With `no_fix` the last known position may come along, keeping its own time; it never replaces a newer one.
+- `GET find` adds `locating` per watch, and `kind` and `reason` per entry.
+
+**States.** `sent` → `locating` → `located` | `failed` | `timeout` (a minute after the watch started) | `expired` (not fetched in 2 min). A report after the end stores nothing. A ring and a locate can be open together; Stop ends only the ring.
+
+**Who and how often.** Parents only. 10 per parent per 10 min and 30 per hour overall, counted apart from rings. Every locate is kept 30 days in `finds` with who and when, and is in the recent list both parents see. `finds` gains the columns `kind` and `reason`; an existing database is upgraded at start.
+
+**Map.** `web/map.js` places OpenStreetMap tiles around the watch with a pin, the accuracy circle and, when the phone shares its position and is near, a dot for the parent. Attribution is on the map. Tiles live only in the browser's own cache, never in the service worker. OpenStreetMap sees the phone's address, the site name (its policy requires a referrer) and which tiles were asked for, so roughly the area; it gets no account, name or exact position. The security policy allows images from `tile.openstreetmap.org` only. **Open in Maps** opens the watch's own pin: a Google Maps web link, and on Android a labelled `geo:` intent with that link behind it. There is no link without a stored fix.
+
+**Background location on the watch.** The FCM push may start a foreground service, but Android 14 and later refuse type location to an app in the background unless it holds `ACCESS_BACKGROUND_LOCATION`. The app never asks for it on screen. Grant it once, over adb, after installing a build that declares it:
+
+```sh
+adb shell pm grant com.bunnyos android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant com.bunnyos android.permission.ACCESS_COARSE_LOCATION
+adb shell pm grant com.bunnyos android.permission.ACCESS_BACKGROUND_LOCATION
+adb shell cmd location set-location-enabled true
+# Check: FINE_LOCATION must say "allow", not "foreground".
+adb shell appops get com.bunnyos FINE_LOCATION
+# Only if it still says "foreground":
+adb shell appops set com.bunnyos FINE_LOCATION allow
+```
+
+The grant survives updates with `adb install -r`, not an uninstall. To take it back: `adb shell pm revoke com.bunnyos android.permission.ACCESS_BACKGROUND_LOCATION`. Without it Ring still works and the parent reads "The watch does not let Bunny use location".
+
+**Not certain until tried on the real watch:** delivery of the push in deep sleep, a first fix indoors within 30 s, and whether FCM lowers the priority of pushes whose notification is this quiet (Locate would then be slow or expire).
 
 ## Data stored and retention (server)
 - `finds`: id, requested by (member), created, state, ended, outcome. 30 days, then deleted.

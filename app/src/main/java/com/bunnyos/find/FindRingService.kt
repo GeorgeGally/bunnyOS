@@ -43,6 +43,7 @@ internal object FindBattery {
 }
 
 /**
+ * Finds the watch for a parent: rings it, or quietly looks up where it is (see [locate]: no sound, vibration or screen).
  * Rings the watch for a parent. Started by a find push (or the debug push): it goes to the foreground at once, then asks the
  * family server, with this watch's own token, whether there really is a live ring. Only then it rings: alarm stream at full
  * volume, strong vibration and a bright ring screen, until a tap on the watch, a parent's Stop, or two minutes.
@@ -55,6 +56,9 @@ class FindRingService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var savedVolume = -1
     private var started = 0L
+    private var locating: FindCommand? = null
+    private var locator: FindLocator? = null
+    private var locateLock: PowerManager.WakeLock? = null
     private val vibrator by lazy { getSystemService(Vibrator::class.java) }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
 
@@ -66,26 +70,27 @@ class FindRingService : Service() {
                 // Every start of a foreground service must go to the foreground, even when it is already ringing.
                 goForeground(ringing)
                 val wanted = intent.getStringExtra(EXTRA_ID)
+                if (wanted != null && wanted == locating?.id) return START_NOT_STICKY
                 if (ringing != null && (wanted == null || wanted == ringing?.id)) return START_NOT_STICKY
                 net.post { check(wanted) }
             }
             STOP -> if (ringing == null || ringing?.id == intent.getStringExtra(EXTRA_ID)) finish(null)
             FOUND -> ringing?.let { r -> finish("found", r) }
-            else -> stopSelf()
+            else -> stopIfIdle()
         }
         return START_NOT_STICKY
     }
 
     private fun identity() = TalkStore(this).identity()
 
-    /** Fetches the live ring; rings only when there is one (and, after a push, only that one). */
+    /** Fetches what is open; rings or locates only when there is something (and, after a push, only that one). */
     private fun check(wanted: String?) {
         val token = identity()?.token
         // A push often lands as the network wakes up: a few quick tries before giving up (a 4xx answer is final).
-        var command: FindCommand? = null
+        var open = FindPending(null, null)
         for (attempt in 0 until 3) {
             if (token == null) break
-            try { command = FindLogic.parsePending(String(TalkApi.request("find/pending", token), Charsets.UTF_8)); break }
+            try { open = FindLogic.parseOpen(String(TalkApi.request("find/pending", token), Charsets.UTF_8)); break }
             catch (e: Exception) {
                 Log.i(TAG, "check failed: ${(e as? TalkHttp)?.status ?: e.javaClass.simpleName}")
                 if (e is TalkHttp && e.status in 400..499) break
@@ -93,13 +98,28 @@ class FindRingService : Service() {
             }
         }
         main.post {
-            if (command == null || (wanted != null && command.id != wanted)) { Log.i(TAG, "no live ring"); if (ringing == null) stopSelf(); return@post }
-            if (ringing?.id == command.id) return@post
-            ring(command)
+            val toRing = open.ring?.takeIf { wanted == null || it.id == wanted }
+            val toLocate = open.locate?.takeIf { wanted == null || it.id == wanted }
+            if (toRing == null && toLocate == null) { Log.i(TAG, "nothing open"); stopIfIdle(); return@post }
+            if (toRing != null && ringing?.id != toRing.id) ring(toRing)
+            if (toLocate != null && locating == null) locate(toLocate)
         }
     }
 
+    private fun locationType() = if (locating != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+
+    /** The quiet notification while checking with the server and while locating: never sounds, buzzes or lights the screen. */
+    private fun goQuiet() {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(QUIET, "Where the watch is", NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null); enableVibration(false)
+        })
+        val b = Notification.Builder(this, QUIET).setSmallIcon(R.drawable.alarm_icon).setOngoing(true).setLocalOnly(true)
+            .setContentTitle("BunnyTalk").setContentText(locating?.let { "${it.byLabel} is checking where you are" } ?: "Checking…")
+        startForeground(QUIET_NOTIFICATION, b.build(), if (locating != null) locationType() else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+    }
+
     private fun goForeground(command: FindCommand?) {
+        if (command == null) return goQuiet()
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Find the watch", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null); enableVibration(false); lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -109,17 +129,58 @@ class FindRingService : Service() {
         val found = PendingIntent.getService(this, 1, Intent(this, FindRingService::class.java).setAction(FOUND), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.alarm_icon)
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).setLocalOnly(true)
-        if (command == null) b.setContentTitle("BunnyTalk").setContentText("Checking…")
-        else b.setContentTitle("${command.byLabel} is looking for your watch").setContentText("Tap to stop")
+        b.setContentTitle("${command.byLabel} is looking for your watch").setContentText("Tap to stop")
             .setContentIntent(open).setFullScreenIntent(open, true)
             .addAction(Notification.Action.Builder(null, "Found it", found).build())
-        startForeground(NOTIFICATION, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        if (command != null) runCatching {
+        startForeground(NOTIFICATION, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or locationType())
+        runCatching {
             // The full-screen intent wakes a sleeping screen; when the watch is already awake, bring the ring screen up ourselves.
             val options = ActivityOptions.makeBasic()
             if (Build.VERSION.SDK_INT >= 34) options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
             open.send(this, 0, null, null, null, null, options.toBundle())
         }
+    }
+
+    /**
+     * One position fix, sent to the family server, and done. Android lets a service started from the background use location
+     * only when the app may use it all the time (ACCESS_BACKGROUND_LOCATION); without that the parent is told so.
+     */
+    private fun locate(command: FindCommand) {
+        locating = command
+        try { goForeground(ringing) }
+        catch (e: SecurityException) {
+            // Android refuses the same way when location is switched off for the whole watch.
+            goneLocating(command, null, if (FindLocator.on(this)) FindLogic.Miss.PERMISSION else FindLogic.Miss.OFF); return
+        }
+        locateLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bunnyOS:locate").apply { acquire(FindLogic.FIX_MS + 20_000) }
+        val (b, c) = FindBattery.read(this)
+        send(command.id, FindLogic.report("locating", b, c))
+        locator = FindLocator(this) { fix, miss -> goneLocating(command, fix, miss) }.also { it.start() }
+    }
+
+    private fun goneLocating(command: FindCommand, fix: FindFix?, miss: FindLogic.Miss?) {
+        Log.i(TAG, if (miss == null) "located (±${fix?.accuracy?.toInt()} m)" else "not located: ${miss.wire}")
+        val (b, c) = FindBattery.read(this)
+        send(command.id, FindLogic.locateReport(fix, miss, b, c), tries = 3)
+        locator = null
+        // The wake lock is held until the report is out, then the service goes if nothing is ringing.
+        net.post { main.post {
+            locating = null
+            releaseLocate()
+            if (ringing != null) goForeground(ringing) else stopIfIdle()
+        } }
+    }
+
+    private fun releaseLocate() {
+        locator?.stop(); locator = null
+        locateLock?.let { if (it.isHeld) it.release() }
+        locateLock = null
+    }
+
+    private fun stopIfIdle() {
+        if (ringing != null || locating != null) return
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun ring(command: FindCommand) {
@@ -168,13 +229,20 @@ class FindRingService : Service() {
         }
     }
 
-    private fun send(id: String, body: String) {
+    private fun send(id: String, body: String, tries: Int = 1) {
         val token = identity()?.token ?: return
         net.post {
-            try {
-                val answer = String(TalkApi.request("find/$id/report", token, "POST", body.toByteArray()), Charsets.UTF_8)
-                if (!FindLogic.keepRinging(answer)) main.post { if (ringing?.id == id) finish(null) }
-            } catch (e: Exception) { Log.i(TAG, "report failed: ${(e as? TalkHttp)?.status ?: e.javaClass.simpleName}") }
+            for (attempt in 1..tries) {
+                try {
+                    val answer = String(TalkApi.request("find/$id/report", token, "POST", body.toByteArray()), Charsets.UTF_8)
+                    if (!FindLogic.keepRinging(answer)) main.post { if (ringing?.id == id) finish(null) }
+                    break
+                } catch (e: Exception) {
+                    Log.i(TAG, "report failed: ${(e as? TalkHttp)?.status ?: e.javaClass.simpleName}")
+                    if (attempt == tries || (e is TalkHttp && e.status in 400..499)) break
+                    Thread.sleep(2000L)
+                }
+            }
         }
     }
 
@@ -184,9 +252,10 @@ class FindRingService : Service() {
         main.removeCallbacks(tick)
         releaseAudio()
         ringing = null
+        if (locating != null) { runCatching { goQuiet() }; return }
         stopForeground(STOP_FOREGROUND_REMOVE)
         // Let a last report go out before the thread ends with the service.
-        net.post { main.post { stopSelf() } }
+        net.post { main.post { stopIfIdle() } }
     }
 
     private fun releaseAudio() {
@@ -202,6 +271,8 @@ class FindRingService : Service() {
     override fun onDestroy() {
         main.removeCallbacks(tick)
         releaseAudio()
+        releaseLocate()
+        locating = null
         ringing = null
         io.quitSafely()
         super.onDestroy()
@@ -215,6 +286,8 @@ class FindRingService : Service() {
         internal const val EXTRA_ID = "id"
         private const val CHANNEL = "bunnyos-find"
         private const val NOTIFICATION = 7101
+        private const val QUIET = "bunnyos-find-quiet"
+        private const val QUIET_NOTIFICATION = 7102
         internal var ringing by mutableStateOf<FindCommand?>(null)
             private set
 
@@ -236,15 +309,15 @@ class FindRingService : Service() {
         }
 
         private var lastCheck = 0L
-        /** While the watch is in use: a ring may be waiting that no push brought (push off or lost). At most once a minute. */
+        /** While the watch is in use: a ring or a locate may be waiting that no push brought (push off or lost). At most once a minute. */
         internal fun checkSoon(context: Context) {
             val now = System.currentTimeMillis()
             if (ringing != null || now - lastCheck < 60_000 || !TalkApi.configured() || TalkStore(context).identity() == null) return
             lastCheck = now
             Thread {
                 val token = TalkStore(context).identity()?.token ?: return@Thread
-                val c = runCatching { FindLogic.parsePending(String(TalkApi.request("find/pending", token), Charsets.UTF_8)) }.getOrNull() ?: return@Thread
-                Handler(Looper.getMainLooper()).post { onPush(context, FindLogic.Push.Check(c.id)) }
+                val open = runCatching { FindLogic.parseOpen(String(TalkApi.request("find/pending", token), Charsets.UTF_8)) }.getOrNull() ?: return@Thread
+                Handler(Looper.getMainLooper()).post { listOfNotNull(open.ring, open.locate).forEach { onPush(context, FindLogic.Push.Check(it.id)) } }
             }.start()
         }
     }

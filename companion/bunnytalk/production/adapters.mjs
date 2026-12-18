@@ -87,9 +87,9 @@ export async function pushAdapter(env){
   return async(kind,sub,note)=>{
     if(kind==='web'){if(note.find||note.music!=null)return;try{await webpush.sendNotification(sub,JSON.stringify({id:note.id}),{TTL:86400,urgency:'normal',timeout:10000,topic:note.id.replaceAll('-','').slice(0,32)});}catch(e){if([404,410].includes(e.statusCode))e.permanent=true;throw e;}}
     else if(kind==='fcm'){
-      // A find carries only its id (and a stop flag); the watch fetches the ring itself. It is useless after ten minutes.
+      // A find carries only its id (and a stop flag); the watch fetches the ring itself. A ring is useless after ten minutes, a locate after two.
       // A library change carries only its version; "now" asks the watch to fetch even when it is not charging.
-      const msg=note.music!=null?{data:note.now?{musicVersion:String(note.music),musicNow:'1'}:{musicVersion:String(note.music)},android:{priority:note.now?'high':'normal',ttl:86400000}}:note.find?{data:note.stop?{findId:note.find,findStop:'1'}:{findId:note.find},android:{priority:'high',ttl:600000}}:{data:{messageId:note.id},android:{priority:'high',ttl:86400000}};
+      const msg=note.music!=null?{data:note.now?{musicVersion:String(note.music),musicNow:'1'}:{musicVersion:String(note.music)},android:{priority:note.now?'high':'normal',ttl:86400000}}:note.find?{data:note.stop?{findId:note.find,findStop:'1'}:{findId:note.find},android:{priority:'high',ttl:note.ttl||600000}}:{data:{messageId:note.id},android:{priority:'high',ttl:86400000}};
       try{await fcm.send({token:sub.token,...msg});}catch(e){if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e.code))e.permanent=true;throw e;}}
     else throw Object.assign(Error('invalid_push_kind'),{permanent:true});
   };

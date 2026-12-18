@@ -2,10 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createFamily} from './family.mjs';
-import {parseBattery,cleanLocation} from './find.mjs';
+import {parseBattery,cleanLocation,LOCATE_MS,FIX_MS} from './find.mjs';
+import {plan,project} from './web/map.js';
 
 const PORT=18795,origin='https://127.0.0.1:'+PORT,url='http://127.0.0.1:'+PORT;
 async function family(){
@@ -100,4 +102,92 @@ test('a parent rings the watch, the watch fetches it, reports, and is found; sto
     assert.equal((await call('devices/'+w.id,a.auth,{method:'DELETE'})).status,200);
     assert.deepEqual((await(await call('find',a.auth)).json()).watches,[]);
   }finally{if(f.app?.server.listening)await f.close();rmSync(f.dir,{recursive:true,force:true});}
+});
+
+test('a parent locates the watch quietly: its own field, one fix, reasons, expiry, limits, audit',async()=>{
+  const f=await family();const {call,json}=f;
+  try{
+    const a=await f.enroll('parent-a'),b=await f.enroll('parent-b'),w=await f.pair(a);
+    assert.equal((await call('devices/me/push',w.auth,json('PUT',{token:'t'.repeat(80)}))).status,200);
+    const watch=async()=>(await(await call('find',b.auth)).json()).watches[0];
+    const pending=async()=>(await call('find/pending',w.auth)).json();
+    const locate=async who=>(await(await call('find',who.auth,json('POST',{action:'locate',device:w.id}))).json()).find;
+    const report=(id,data)=>call('find/'+id+'/report',w.auth,json('POST',data));
+    assert.equal((await call('find',w.auth,json('POST',{action:'locate'}))).status,403,'the watch cannot locate');
+    assert.equal((await call('find',{},json('POST',{action:'locate'}))).status,401);
+
+    // The push carries only the id. The watch sees it apart from rings, so an older watch app never rings for it.
+    const one=await locate(a);
+    assert.equal(one.kind,'locate');assert.equal(one.state,'sent');
+    assert.deepEqual(f.pushed.at(-1).note,{find:one.id,ttl:LOCATE_MS});
+    let p=await pending();assert.equal(p.find,null);assert.equal(p.locate.id,one.id);assert.equal(p.locate.byLabel,'Dad');
+    assert.equal((await locate(b)).id,one.id,'a second press joins the open one');
+    let s=await watch();assert.equal(s.active,null);assert.equal(s.locating.id,one.id);
+
+    // Reports that make no sense for a locate are refused; a locate never tells the watch to ring.
+    for(const bad of [{state:'ringing'},{state:'found'},{state:'location'},{state:'failed',reason:'because'}])assert.equal((await report(one.id,bad)).status,400,JSON.stringify(bad));
+    assert.deepEqual(await(await report(one.id,{state:'locating',battery:57})).json(),{state:'locating',ring:false});
+    const loc={lat:12.345678,lon:98.765432,accuracy:9,at:f.t-1000};
+    assert.deepEqual(await(await report(one.id,{state:'location',location:loc})).json(),{state:'located',ring:false});
+    s=await watch();assert.deepEqual(s.location,loc);assert.equal(s.battery,57);assert.equal(s.locating,null);
+    // Both parents see who located, and when.
+    assert.equal(s.recent[0].kind,'locate');assert.equal(s.recent[0].by,'parent-a');assert.equal(s.recent[0].state,'located');assert.equal(s.recent[0].created,one.created);
+    assert.equal((await pending()).locate,null);
+    // It asked for one fix: a later one for the same locate is not kept.
+    f.t+=5000;await report(one.id,{state:'location',location:{...loc,lat:20,at:f.t}});
+    assert.deepEqual((await watch()).location,loc);
+
+    // No fix: says why. A last known position keeps its age and never replaces a newer one.
+    const two=await locate(b);await report(two.id,{state:'failed',reason:'no_fix',location:{...loc,lat:21,at:loc.at-60000}});
+    s=await watch();assert.equal(s.recent[0].state,'failed');assert.equal(s.recent[0].reason,'no_fix');assert.deepEqual(s.location,loc);
+    const three=await locate(b);await report(three.id,{state:'failed',reason:'off'});
+    s=await watch();assert.equal(s.recent[0].reason,'off');assert.equal(s.locationOff,true);
+    const four=await locate(b);await report(four.id,{state:'failed',reason:'permission'});assert.equal((await watch()).recent[0].reason,'permission');
+
+    // Not fetched in two minutes: expired. A watch that comes online later gets nothing to do and stores nothing.
+    const five=await locate(a);f.t+=LOCATE_MS+1;
+    assert.equal((await pending()).locate,null);assert.equal((await watch()).recent[0].state,'expired');
+    assert.deepEqual(await(await report(five.id,{state:'location',location:{...loc,lat:30,at:f.t}})).json(),{state:'expired',ring:false});
+    assert.deepEqual((await watch()).location,loc);
+    // Fetched, then silence: timed out.
+    const six=await locate(a);await report(six.id,{state:'locating'});f.t+=FIX_MS+1;assert.equal((await watch()).recent[0].state,'timeout');
+
+    // A ring and a locate can be open together, and Stop ends only the ring.
+    const ring=(await(await call('find',a.auth,json('POST',{action:'ring'}))).json()).find,both=await locate(a);
+    p=await pending();assert.equal(p.find.id,ring.id);assert.equal(p.locate.id,both.id);
+    assert.equal((await report(ring.id,{state:'locating'})).status,400);
+    await call('find',a.auth,json('POST',{action:'stop'}));p=await pending();assert.equal(p.find,null);assert.equal(p.locate.id,both.id);
+
+    // Ten locates per parent in ten minutes, counted apart from rings.
+    const codes=[];for(let i=0;i<11;i++)codes.push((await call('find',b.auth,json('POST',{action:'locate'}))).status);
+    assert.ok(codes.includes(429));assert.notEqual((await call('find',b.auth,json('POST',{action:'ring'}))).status,429);
+    await f.close();const raw=readFileSync(f.dbPath);assert.ok(!raw.includes('12.345678')&&!raw.includes('98.765432'),'sealed at rest');
+  }finally{if(f.app?.server.listening)await f.close();rmSync(f.dir,{recursive:true,force:true});}
+});
+
+test('a database from before Locate is upgraded in place and keeps its rings',async()=>{
+  const f=await family();
+  try{
+    const a=await f.enroll('parent-a'),w=await f.pair(a);await f.close();
+    const db=new DatabaseSync(f.dbPath);db.exec('ALTER TABLE finds DROP COLUMN kind; ALTER TABLE finds DROP COLUMN reason;');
+    db.prepare("INSERT INTO finds(id,device,requested_by,created,state,ended) VALUES('old',?,'parent-a',?,'found',?)").run(w.id,f.t-1000,f.t);db.close();
+    await f.start();const r=(await(await f.call('find',a.auth)).json()).watches[0].recent;
+    assert.equal(r.length,1);assert.equal(r[0].kind,'ring');assert.equal(r[0].state,'found');
+  }finally{if(f.app?.server.listening)await f.close();rmSync(f.dir,{recursive:true,force:true});}
+});
+
+test('map plan: pin, accuracy circle, the parent only when near, tiles that cover the map',()=>{
+  const watch={lat:12.3456,lon:98.7654,accuracy:15};
+  assert.deepEqual(project({lat:0,lon:0},0),{x:128,y:128});
+  const alone=plan(watch,null);assert.equal(alone.z,17);assert.deepEqual(alone.watch,{x:0,y:0});assert.equal(alone.me,null);
+  assert.ok(Math.abs(alone.radius-13)<=1,'15 m at zoom 17 is about 13 px');
+  for(const [x,y] of [[-240,-120],[239,-120],[-240,119],[239,119]])assert.ok(alone.tiles.some(t=>t.left<=x&&t.left+256>x&&t.top<=y&&t.top+256>y),'covered at '+x+','+y);
+  // The parent 200 m south-west: both on the map, the watch up and to the right.
+  const near=plan(watch,{lat:12.3443,lon:98.7641});assert.ok(near.me&&near.watch.x>near.me.x&&near.watch.y<near.me.y);
+  assert.ok(Math.abs(near.me.x)<=106&&Math.abs(near.me.y)<=51);
+  // Ten kilometres away: the map stays on the watch.
+  const away=plan(watch,{lat:12.44,lon:98.7654});assert.equal(away.me,null);assert.equal(away.z,17);
+  // A vague fix zooms out; the edge of the world does not break it.
+  assert.ok(plan({...watch,accuracy:2000},null).z<13);
+  const edge=plan({lat:0,lon:179.9999,accuracy:10},null);assert.ok(edge.tiles.every(t=>t.x>=0&&t.x<2**t.z));
 });

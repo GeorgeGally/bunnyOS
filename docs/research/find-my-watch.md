@@ -2,6 +2,8 @@
 
 **Date:** 2026-12-18 · **For:** [find-my-watch plan](../plans/find-my-watch.md)
 
+> Since this was written the captain asked for a quiet Locate and a map. Where the text below rules out background location, a silent locate or map tiles, the plan's Locate section replaces it.
+
 bunnyOS runs on the child's Wi-Fi Pixel Watch 2 (no LTE). Google's own Find My Device app has been disabled on the watch, so bunnyOS has to do this itself. Parents already use the BunnyTalk family web app (PWA) and its server (`companion/bunnytalk/production`), which has paired watch devices, FCM push to the watch and Web Push to the phones.
 
 ## 1. How comparable products do it

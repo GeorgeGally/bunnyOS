@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Proves "find the watch" on an emulator: a parent's Ring makes the watch ring loudly (alarm stream at full volume, even
 # with the alarm turned down and Do Not Disturb on), a tap stops it and reports "found", and a parent's Stop stops it.
+# A parent's Locate, with the screen off, sends one position without sound, vibration or screen, and says so when not allowed.
 #   tools/find/e2e-find.sh [--serial emulator-5554] [--no-build]
 # Builds a DEBUG apk under its own id (com.bunnyos.findwatch) against a local https mock BunnyTalk
 # (tools/find/mock-find-talk.mjs) that the debug build trusts for this build only (temporary files, restored afterwards).
@@ -35,7 +36,7 @@ $ADB reverse tcp:$PORT tcp:$PORT > /dev/null
 node tools/find/mock-find-talk.mjs --cert "$OUT/c.pem" --key "$OUT/k.pem" --token $TOKEN --port $PORT > "$OUT/talk.log" 2>&1 &
 TK=$!
 VOL0="$($ADB shell cmd media_session volume --stream 4 --get 2>/dev/null | tr -d '\r' | sed -n 's/.*volume is \([0-9]*\).*/\1/p')"
-restore() { kill $TK 2>/dev/null; $ADB reverse --remove tcp:$PORT > /dev/null 2>&1; $ADB shell cmd notification set_dnd off > /dev/null 2>&1; [[ -n "$VOL0" ]] && $ADB shell cmd audio set-volume 4 "$VOL0" > /dev/null 2>&1; }
+restore() { kill $TK 2>/dev/null; $ADB shell dumpsys battery reset > /dev/null 2>&1; $ADB shell cmd location set-location-enabled true > /dev/null 2>&1; $ADB reverse --remove tcp:$PORT > /dev/null 2>&1; $ADB shell cmd notification set_dnd off > /dev/null 2>&1; [[ -n "$VOL0" ]] && $ADB shell cmd audio set-volume 4 "$VOL0" > /dev/null 2>&1; }
 trap restore EXIT; sleep 1
 mock() { curl -sk "https://localhost:$PORT/$1"; }
 # The emulator is shared: other runs may clear port forwards, so each push re-asserts ours first.
@@ -56,7 +57,7 @@ $ADB shell am start -W -n "$ACT" --es talkid watch-id-find-1 --es talktoken $TOK
 # The watch is turned right down and Do Not Disturb is on, as on a child's watch at school.
 $ADB shell cmd audio set-volume 4 1 > /dev/null; $ADB shell cmd notification set_dnd priority > /dev/null
 note "before: alarm volume $(alarm_vol), DND $($ADB shell settings get global zen_mode | tr -d '\r')"
-$ADB logcat -c; $ADB logcat -s BunnyFind:I > "$OUT/logcat.txt" 2>/dev/null &
+$ADB logcat -c; $ADB logcat -b crash -c; $ADB logcat -s BunnyFind:I > "$OUT/logcat.txt" 2>/dev/null &
 LC=$!
 
 note "1. parent taps Ring"
@@ -92,6 +93,42 @@ mock __stop > /dev/null; push "$ID" stop; sleep 1.5
 note "4. a push for a ring the server does not have never rings"
 push "11111111-2222-4333-8444-555555555555"; sleep 4
 [[ "$(alarm_playing)" -eq 0 ]] || bad "rang for an unknown ring"
+
+last_locate() { mock __state | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).reports.filter(r=>r.kind==="locate").at(-1);console.log(r?[r.state,r.reason||"",r.location?"fix":""].join(","):"")})'; }
+asleep() { local w; w="$($ADB shell "dumpsys power | grep mWakefulness=")"; [[ -n "$w" && "$w" != *Awake* ]]; }
+buzzes() { $ADB shell dumpsys vibrator_manager 2>/dev/null | tr -d '\r' | grep -c "$PKG"; }
+# Sleeps the watch, locates it, and watches the whole time that it stays dark and silent. $1 = seconds to wait at most.
+quiet_locate() {
+  $ADB shell input keyevent KEYCODE_HOME; sleep 1; $ADB shell input keyevent KEYCODE_SLEEP; sleep 3
+  asleep || bad "the screen did not go off before the locate"
+  local before id end; before="$(buzzes)"
+  id="$(mock __locate | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')"; push "$id"; end=$((SECONDS + $1))
+  while ((SECONDS < end)); do
+    asleep || { bad "the locate lit the screen"; break; }
+    [[ "$(alarm_playing)" -eq 0 ]] || { bad "the locate made a sound"; break; }
+    case "$(last_locate)" in location*|failed*) break;; esac; sleep 1
+  done
+  [[ "$(buzzes)" == "$before" ]] || bad "the locate vibrated"
+  note "locate answered: $(last_locate)"
+}
+note "5. parent taps Locate, screen off, location allowed all the time"
+$ADB shell dumpsys battery unplug > /dev/null # on the charger the charging screen keeps the watch awake
+$ADB shell pm grant "$PKG" android.permission.ACCESS_BACKGROUND_LOCATION || bad "could not grant background location"
+( for _ in 1 2 3 4 5; do $ADB emu geo fix -0.1246 51.5012 > /dev/null 2>&1; sleep 2; done ) & GEO=$!
+quiet_locate 40; [[ "$(last_locate)" == location,,fix ]] || bad "no position from a quiet locate"
+wait $GEO; sleep 2
+[[ "$($ADB shell dumpsys activity services "$PKG")" != *FindRingService* ]] || bad "the service is still running after the locate"
+
+note "6. location switched off on the watch"
+$ADB shell cmd location set-location-enabled false > /dev/null; quiet_locate 15
+[[ "$(last_locate)" == failed,off* ]] || bad "did not say that location is off"
+$ADB shell cmd location set-location-enabled true > /dev/null
+
+note "7. only allowed while in use: says so, does not crash"
+$ADB shell pm revoke "$PKG" android.permission.ACCESS_BACKGROUND_LOCATION; sleep 1; quiet_locate 15
+[[ "$(last_locate)" == failed,permission* ]] || bad "did not say that location is not allowed"
+[[ "$($ADB logcat -d -b crash)" != *"$PKG"* ]] || bad "crashed"
+$ADB shell input keyevent KEYCODE_WAKEUP
 
 kill $LC 2>/dev/null; sed 's/^/[find]   /' "$OUT/logcat.txt"
 note "server saw:"; sed 's/^/[find]   /' "$OUT/talk.log"

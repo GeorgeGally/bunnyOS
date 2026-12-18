@@ -250,17 +250,33 @@ body.wide main{max-width:700px}
 .find-card{display:block;padding:24px 20px 26px;border-radius:38px;background:var(--panel)}
 .find-top{display:flex;align-items:center;gap:14px}
 .find-top b{font-size:20px}
-.find-state{min-height:24px;margin:28px 0 0;text-align:center;font-size:17px;font-weight:700;color:var(--muted)}
+.find-state{margin:22px 0 0;text-align:center;font-size:17px;font-weight:700;color:var(--muted)}
+.find-state:empty{margin:0}
 .find-state.on{color:var(--orange-d)}
-.find-btn{margin-top:20px}
+.find-acts{display:grid;grid-template-columns:1.7fr 1fr;gap:12px;margin-top:30px}
+.find-acts .secondary{margin:0}
+.find-btn[aria-disabled=true]{opacity:.75;cursor:default}
 .find-card .secondary{background:var(--bg);color:var(--ink)}
-.find-loc{margin-top:36px;padding:20px;border-radius:28px;background:var(--bg);text-align:center}
-.find-loc>.sub{font-size:15px}
-.coords{margin:0 0 6px;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;user-select:all}
-.find-near{margin:14px 0 0;font-size:17px;font-weight:700}.find-near:empty{display:none}
-.find-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:22px}
-.find-acts .pill{background:var(--panel);color:var(--ink);text-decoration:none}
-.find-acts .pill:active{background:var(--disc2)}
+.find-loc{margin-top:24px;border-radius:28px;background:var(--bg);text-align:center;overflow:hidden}
+.find-none{margin-top:24px;text-align:center;font-size:17px;color:var(--muted)}
+.find-where{display:flex;flex-direction:column;align-items:center;gap:4px;padding:20px 8px 22px}
+.find-where .sub{font-size:15px}
+.find-near{font-size:18px;font-weight:800}.find-near:empty{display:none}
+.find-where .pill{margin-top:18px;background:var(--panel);color:var(--ink);text-decoration:none}
+.find-where .pill:active{background:var(--disc2)}
+/* the map: everything sits at pixels from its middle, so it fits any card width */
+.map{position:relative;height:240px;overflow:hidden;background:var(--disc2)}
+.map-mid{position:absolute;left:50%;top:50%;width:0;height:0}
+.map-mid>*,.map-tiles img{position:absolute}
+.map-tiles img{width:256px;height:256px;max-width:none;user-select:none}
+.map-circle,.map-me{transform:translate(-50%,-50%);border-radius:50%}
+.map-circle{background:rgba(224,122,52,.2);border:2px solid rgba(224,122,52,.75)}
+.map-me{width:22px;height:22px;background:#2f6fde;border:4px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.4)}
+.map-pin{transform:translate(-50%,calc(-100% - 9px));padding:3px;border-radius:50%;background:var(--orange);box-shadow:0 3px 8px rgba(0,0,0,.35)}
+.map-pin::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-8px;border:8px solid transparent;border-top-color:var(--orange);border-bottom:0}
+.map-pin .face{position:relative;z-index:1}
+.map-credit{position:absolute;right:0;bottom:0;padding:4px 10px;border-top-left-radius:10px;background:rgba(255,255,255,.85);color:#333;font-size:12px;text-decoration:none}
+@media (prefers-color-scheme:dark){.map-tiles{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.88)}.map-credit{background:rgba(22,19,17,.8);color:#e9dfd2}}
 .find-log{list-style:none;margin:24px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
 .find-log li{display:flex;justify-content:space-between;gap:12px;padding:10px 6px;font-size:15px;border-top:1px solid var(--line)}
 .find-log li:first-child{border-top:0}

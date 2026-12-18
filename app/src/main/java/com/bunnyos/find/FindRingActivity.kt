@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
@@ -31,12 +30,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bunnyos.talk.TalkApi
 import com.bunnyos.talk.TalkStore
 
@@ -101,9 +99,7 @@ class FindRingActivity : ComponentActivity() {
     }
 
     private fun send(l: Location) {
-        // A remembered fix keeps the time it was taken, so the parent sees how old it is.
-        val age = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
-        val fix = FindFix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 500f, System.currentTimeMillis() - age.coerceAtLeast(0))
+        val fix = l.toFindFix()
         if (!FindLogic.better(fix, last)) return
         last = fix
         if (fix.accuracy <= 20f) { main.removeCallbacks(stopLocation); manager?.removeUpdates(listener) }
@@ -133,20 +129,25 @@ private fun FindRingScreen(by: String, font: FontFamily, onFound: () -> Unit) {
     // One gentle pulse a second: bright enough to spot, never a strobe.
     val k by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
     val press = remember { MutableInteractionSource() }
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(lerp(warm, bright, k))
             .clickable(press, null, role = Role.Button, onClickLabel = "Found it", onClick = onFound),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 28.dp)) {
-            BasicText("$by is looking for me!", style = TextStyle(color = ink, fontSize = 17.sp, fontFamily = font, textAlign = TextAlign.Center, lineHeight = 21.sp))
-            Spacer(Modifier.height(22.dp))
+        // Sized from the screen (a Pixel Watch 2 is 192 dp across), not from the system font size, so the words always stay
+        // inside the round edge: two short lines, the wider one nearer the middle.
+        val unit = minOf(maxWidth, maxHeight) / 192f
+        val text = with(LocalDensity.current) { (unit * 16f).toSp() }
+        val line = with(LocalDensity.current) { (unit * 19f).toSp() }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText("$by is\nlooking for me!", style = TextStyle(color = ink, fontSize = text, fontFamily = font, textAlign = TextAlign.Center, lineHeight = line))
+            Spacer(Modifier.height(unit * 12f))
             Box(
-                Modifier.size(104.dp).scale(1f + 0.06f * k).clip(CircleShape).background(ink)
+                Modifier.size(unit * 84f).scale(1f + 0.06f * k).clip(CircleShape).background(ink)
                     .clickable(press, null, role = Role.Button, onClick = onFound),
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText("Found it", style = TextStyle(color = bright, fontSize = 18.sp, fontFamily = font, textAlign = TextAlign.Center))
+                BasicText("Found it", style = TextStyle(color = bright, fontSize = text, fontFamily = font, textAlign = TextAlign.Center))
             }
         }
     }
