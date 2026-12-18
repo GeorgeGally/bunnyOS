@@ -7,8 +7,13 @@ import android.content.Intent
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,12 +33,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,66 +64,88 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bunnyos.face.ClockScene
 import com.bunnyos.pages.Loop
-import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.Vertical
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 private val cream = Color(0xFFF2ECE1)
 private val orange = Color(0xFFFF5A1F)
-private const val SET_MS = 1600L
 
-/** Which preview is in front. The goal is unbounded, so the reel loops like every other stack. */
+/** The face worn by the clock, and the chooser a long press on it opens. */
 internal object FacesWorld {
-    var goal by mutableIntStateOf(0)
+    /** The chooser covers the analog clock. */
+    var open by mutableStateOf(false)
+        private set
     /** The bunnyOS face is not the one on the watch: ask for it. */
     var asking by mutableStateOf(false)
+        private set
+    var worn by mutableStateOf(FaceChoice.AUTO)
+        private set
+    /** Which preview is in front. Unbounded, so the reel loops like every other stack. */
+    var goal by mutableIntStateOf(0)
+        private set
 
+    fun show() {
+        goal = Loop.nearest(goal, worn.ordinal, FaceChoice.entries.size)
+        open = true
+    }
+
+    fun close() { open = false; asking = false }
     fun scroll(dir: Int) { if (!asking) goal += dir }
     fun vertical() = if (asking) null else Vertical(FaceChoice.entries.size, goal.mod(FaceChoice.entries.size))
+
+    /** Puts the saved look on the clock in the app. Dial is the clock's own, and Auto has no look to show. */
+    suspend fun wear(context: Context, scene: ClockScene) {
+        val face = FaceChoiceStore(context).choice
+        val look = if (face == FaceChoice.AUTO || face == FaceChoice.DIAL) null else withContext(Dispatchers.IO) {
+            try {
+                WornFace.load(context, face)
+            } catch (e: Exception) {
+                Log.e("bunnyOS.faces", "cannot draw ${face.name}", e)
+                null
+            }
+        }
+        scene.look = look
+        worn = face
+    }
+
+    /** Wears [face] in the app and on the watch; when the watch has another maker's face on, asks for ours. */
+    suspend fun choose(context: Context, scene: ClockScene, face: FaceChoice) {
+        val store = FaceChoiceStore(context)
+        store.choice = face
+        FaceChoiceService.send(context)
+        wear(context, scene)
+        if (store.active || !open) close() else asking = true
+    }
 }
 
-/** Big round previews of every watch face, one at a time: turn the crown or swipe, tap to wear it. */
+/** Big round previews of every watch face over the clock, one at a time: turn the crown or swipe, tap to wear it. */
 @Composable
-internal fun FacesPage(ctx: PageContext) {
+internal fun FaceChooser(scene: ClockScene) {
     val context = LocalContext.current
     val view = LocalView.current
-    val store = remember { FaceChoiceStore(context) }
-    var current by remember { mutableStateOf(store.choice) }
-    var sets by remember { mutableIntStateOf(0) }
-    var saying by remember { mutableStateOf(false) }
-
-    LaunchedEffect(ctx.active) {
-        if (ctx.active) FacesWorld.goal = Loop.nearest(FacesWorld.goal, current.ordinal, FaceChoice.entries.size)
-        else { FacesWorld.asking = false; saying = false }
-    }
-    LaunchedEffect(sets) {
-        if (sets == 0) return@LaunchedEffect
-        saying = true
-        delay(SET_MS)
-        saying = false
-    }
-
-    fun choose(face: FaceChoice) {
-        store.choice = face
-        current = face
-        FaceChoiceService.send(context)
-        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-        if (store.active) sets++ else FacesWorld.asking = true
-    }
-
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Reel(current, saying, ::choose)
-        if (FacesWorld.asking) {
-            BackHandler { FacesWorld.asking = false }
-            AskForFace { FacesWorld.asking = false; openFacePicker(context) }
+    val scope = rememberCoroutineScope()
+    AnimatedVisibility(FacesWorld.open, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
+        BackHandler(FacesWorld.open) { FacesWorld.close() }
+        // takes the touches, so none reach the clock beneath
+        Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {}) {
+            Reel(FacesWorld.worn) { face ->
+                if (FacesWorld.open) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    scope.launch { FacesWorld.choose(context, scene, face) }
+                }
+            }
+            if (FacesWorld.asking) AskForFace { FacesWorld.close(); openFacePicker(context) }
         }
     }
 }
 
 @Composable
-private fun Reel(current: FaceChoice, saying: Boolean, choose: (FaceChoice) -> Unit) {
+private fun Reel(current: FaceChoice, choose: (FaceChoice) -> Unit) {
     val n = FaceChoice.entries.size
     val position by animateFloatAsState(FacesWorld.goal.toFloat(), spring(dampingRatio = 0.82f, stiffness = 320f), label = "faces")
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -146,7 +173,7 @@ private fun Reel(current: FaceChoice, saying: Boolean, choose: (FaceChoice) -> U
                     }
                     Spacer(Modifier.height(screen * 0.03f))
                     BasicText(
-                        if (saying && face == current) "Face set" else face.label,
+                        face.label,
                         Modifier.semantics { if (front) liveRegion = LiveRegionMode.Polite },
                         style = TextStyle(color = cream, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
                         maxLines = 1,

@@ -18,6 +18,8 @@ import kotlin.math.sqrt
 class ClockScene {
     val hands = ClockHands()
     private val dial = ClockDial()
+    /** The watch face chosen for the analog clock; null is the moulded dial. */
+    internal var look: com.bunnyos.faces.WornFace? = null
 
     /** Unbounded step count through the stack; it loops, so stopwatch goes on to analog. */
     private var goal = ANALOG
@@ -126,8 +128,12 @@ class ClockScene {
         val wA = weight(ANALOG); val wD = weight(DIGITAL); val wS = weight(STOPWATCH); val wT = weight(TIMER)
         val swMs = Chrono.stopwatchMs(now)
         val ringing = Chrono.finishedAt != 0L
-        dial.drawDial(canvas, size, wA, night)
-        if (wA > 0.01f) dial.drawHands(canvas, size, hands, wA, seconds = true)
+        val look = look
+        dial.drawDial(canvas, size, if (look == null) wA else 0f, night)
+        if (wA > 0.01f) {
+            if (look != null) look.draw(canvas, size, wA, h, m, s, secFrac)
+            else dial.drawHands(canvas, size, hands, wA, seconds = true)
+        }
 
         fun slide(i: Int, block: () -> Unit) {
             val w = weight(i)

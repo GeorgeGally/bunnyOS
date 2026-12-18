@@ -1,5 +1,6 @@
 package com.bunnyos.face
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -12,11 +13,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import com.bunnyos.faces.FaceChooser
+import com.bunnyos.faces.FacesWorld
+import com.bunnyos.friends.detectHold
 import com.bunnyos.pages.PageContext
+import com.bunnyos.pages.Vertical
 import java.time.LocalTime
 
 /** The clock app's state, shared so the crown can reach it from the pager. */
@@ -30,8 +40,18 @@ object ClockWorld {
     /** Crown down / swipe up shows digital; crown up / swipe down returns to the dial. */
     /** Crown or vertical swipe: down (+1) or up (-1) the stack analog → digital → alarms → timer → stopwatch. */
     fun scroll(dir: Int) {
+        if (FacesWorld.open) { FacesWorld.scroll(dir); return }
         if (scene.mode == ClockScene.ALARMS && com.bunnyos.alarms.AlarmNav.take(dir)) return
         scene.scroll(dir, context)
+    }
+
+    fun vertical(): Vertical? = if (FacesWorld.open) FacesWorld.vertical() else Vertical(ClockScene.FACES, scene.mode)
+
+    /** A long press chooses the watch face, on the analog clock only. True when it did. */
+    fun longPress(): Boolean {
+        if (scene.mode != ClockScene.ANALOG || FacesWorld.open) return false
+        FacesWorld.show()
+        return true
     }
 
     fun now(): Triple<Int, Int, Float> {
@@ -47,12 +67,16 @@ object ClockWorld {
 @Composable
 fun ClockPage(ctx: PageContext) {
     val scene = ClockWorld.scene
+    val view = LocalView.current
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(Unit) { FacesWorld.wear(appContext, scene) }
     // the speaking clock warms up while the clock is on screen and falls quiet when it leaves
     DisposableEffect(ctx.active) {
         if (ctx.active) ClockWorld.context?.let { SpeakingClock.warm(it) }
         onDispose { SpeakingClock.cancel("left the clock") }
     }
     // the timer and the stopwatch each open on a splash every time you arrive, unless one is already under way
+    var onAnalog by remember { mutableStateOf(scene.mode == ClockScene.ANALOG) }
     var onTimer by remember { mutableStateOf(false) }
     var onStopwatch by remember { mutableStateOf(false) }
     var timerOpen by remember { mutableStateOf(false) }
@@ -64,6 +88,8 @@ fun ClockPage(ctx: PageContext) {
     val frame = rememberFrames(ctx.active) { dt ->
         val (h, m, s) = ClockWorld.now()
         scene.update(dt, h, m, s.toInt(), s - s.toInt())
+        onAnalog = scene.mode == ClockScene.ANALOG
+        if (!onAnalog && FacesWorld.open) FacesWorld.close()
         onTimer = scene.mode == ClockScene.TIMER
         onStopwatch = scene.mode == ClockScene.STOPWATCH
         if (!onTimer) timerOpen = false
@@ -75,15 +101,21 @@ fun ClockPage(ctx: PageContext) {
         val off = scene.faceOffset(ClockScene.ALARMS)
         if (off != alarmsOffset) alarmsOffset = off
     }
-    LaunchedEffect(ctx.active) { if (!ctx.active) { timerOpen = false; stopwatchOpen = false } }
+    LaunchedEffect(ctx.active) { if (!ctx.active) { timerOpen = false; stopwatchOpen = false; FacesWorld.close() } }
+    fun chooseFace(): Boolean = ClockWorld.longPress().also { if (it) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
     Box {
     Canvas(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures { pos ->
-                    ClockWorld.context?.let { ctx -> scene.tap(pos.x, pos.y, size.width.toFloat(), ctx) }
-                }
+            .semantics { if (onAnalog) onLongClick("Choose watch face", ::chooseFace) }
+            .pointerInput(onAnalog) {
+                fun tap(pos: Offset) { ClockWorld.context?.let { ctx -> scene.tap(pos.x, pos.y, size.width.toFloat(), ctx) } }
+                // only the analog clock listens for a hold (elsewhere a slow press is still a press), timed by the
+                // touches themselves, so a hold on a busy watch does not turn into a tap
+                if (onAnalog) detectHold(
+                    onDown = {}, onHold = { chooseFace() }, onTap = { tap(Offset.Zero) }, onEnd = { _, _ -> },
+                    holdMs = viewConfiguration.longPressTimeoutMillis,
+                ) else detectTapGestures(onTap = ::tap)
             }
     ) {
         @Suppress("UNUSED_EXPRESSION") frame
@@ -120,6 +152,7 @@ fun ClockPage(ctx: PageContext) {
         stopwatchOpen = true
         if (start) Chrono.stopwatchToggle()
     }
+    FaceChooser(scene)
     }
 }
 

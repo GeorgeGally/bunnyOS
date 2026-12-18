@@ -7,9 +7,6 @@ import com.bunnyos.LittleNotes
 import com.bunnyos.LittleNotesDeck
 import com.bunnyos.face.ClockPage
 import com.bunnyos.face.ClockWorld
-import com.bunnyos.face.ClockScene
-import com.bunnyos.faces.FacesPage
-import com.bunnyos.faces.FacesWorld
 import com.bunnyos.friends.FriendHome
 import com.bunnyos.friends.FriendHomePage
 import com.bunnyos.game.GamesSection
@@ -58,7 +55,7 @@ class BunnyPage(
 /**
  * The sections, in side-button order. The friend is home and always first. The side button and
  * sideways swipes move between sections only, wrapping endlessly; inside a section, the crown
- * and vertical swipes move through its own looping stack (clock faces, watch faces, weather days, compass
+ * and vertical swipes move through its own looping stack (clock faces, weather days, compass
  * pages, the music queue, the games).
  */
 object PageRegistry {
@@ -71,9 +68,8 @@ object PageRegistry {
         ) { ctx -> FriendHomePage(ctx) },
         BunnyPage(
             "clock", scroll = { ClockWorld.scroll(it) },
-            vertical = { Vertical(ClockScene.FACES, ClockWorld.scene.mode) },
+            vertical = { ClockWorld.vertical() },
         ) { ctx -> ClockPage(ctx) },
-        BunnyPage("faces", scroll = FacesWorld::scroll, vertical = { FacesWorld.vertical() }) { ctx -> FacesPage(ctx) },
         BunnyPage(
             "weather", vertical = { if (WeatherNav.count > 1 && !WeatherNav.picking) Vertical(WeatherNav.count, WeatherNav.index) else null },
         ) { ctx -> WeatherModule(active = ctx.active) },

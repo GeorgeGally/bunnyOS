@@ -4,6 +4,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val wornFaces = tasks.register<Sync>("wornFaces") {
+    val res = rootProject.file("watchface/src/main/res")
+    into(layout.buildDirectory.dir("generated/wornFaces"))
+    into("watchface") {
+        from(res.resolve("raw/watchface.xml"), res.resolve("drawable-nodpi"))
+        // always-on art, the picker's icons, and a font only the always-on scenes use
+        exclude("amb_*", "icon_*", "preview.png", "line_*")
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(wornFaces) }
+
 android {
     namespace = "com.bunnyos"
     compileSdk = 35
@@ -28,6 +39,9 @@ android {
     }
 
     testOptions { unitTests.isReturnDefaultValues = true }
+
+    // the clock in the app draws the system face's own scenes (faces/WornFace.kt)
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/wornFaces").get().asFile)
 
     buildFeatures {
         compose = true

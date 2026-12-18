@@ -113,12 +113,13 @@ internal suspend fun PointerInputScope.detectHold(
     onTap: () -> Unit,
     /** The hold ended: [cancelled] is true when a clear drag or another handler took the finger. */
     onEnd: (held: Boolean, cancelled: Boolean) -> Unit,
+    holdMs: Long = HoldGesture.HOLD_MS,
 ) {
     val slop = viewConfiguration.touchSlop * HoldGesture.SLOP_FACTOR
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         android.util.Log.d("FriendHold", "touch-down delivered ${android.os.SystemClock.uptimeMillis() - down.uptimeMillis}ms after the screen event")
-        trackHold(down, slop, android.os.SystemClock::uptimeMillis, onDown, onHold, onTap, onEnd)
+        trackHold(down, slop, android.os.SystemClock::uptimeMillis, onDown, onHold, onTap, onEnd, holdMs)
     }
 }
 
@@ -134,8 +135,9 @@ internal suspend fun AwaitPointerEventScope.trackHold(
     onHold: () -> Unit,
     onTap: () -> Unit,
     onEnd: (held: Boolean, cancelled: Boolean) -> Unit,
+    holdMs: Long = HoldGesture.HOLD_MS,
 ) {
-    val gesture = HoldGesture(slopPx = slop)
+    val gesture = HoldGesture(holdMs, slopPx = slop)
     var finger = down.id
     gesture.down(down.uptimeMillis)
     onDown()

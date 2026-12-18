@@ -52,7 +52,7 @@ ondevice() { $ADB shell "ls $MUSIC 2>/dev/null" | tr -d '\r' | grep -c '^bunny-.
 
 $ADB shell am force-stop "$PKG"; $ADB shell pm clear "$PKG" > /dev/null
 $ADB shell input keyevent KEYCODE_WAKEUP
-$ADB shell am start -W -n "$ACT" --ei page 5 --es talkid "$WID" --es talktoken "$WTOKEN" > /dev/null
+$ADB shell am start -W -n "$ACT" --ei page 4 --es talkid "$WID" --es talktoken "$WTOKEN" > /dev/null
 note "parent invitation: $(cat "$OUT/invite")  (open $URL/app/ , Music tab, Add songs)"
 COOKIE=$(cat "$OUT/parent.cookie")
 add() { # a song the way the Music tab adds it
@@ -77,7 +77,7 @@ for _ in $(seq 60); do [[ "$(ondevice)" == "$want" ]] && break; sleep 1; done
 [[ "$(ondevice)" == "$want" ]] || bad "expected $want songs on the watch, found $(ondevice)"
 verify
 $ADB logcat -d -s bunnyOS.songs:I | tr -d '\r' | tail -5 | sed 's/^/[music]   /'
-$ADB shell am start -n "$ACT" --ei page 5 --es music mine > /dev/null; sleep 2; shot 01-new-songs
+$ADB shell am start -n "$ACT" --ei page 4 --es music mine > /dev/null; sleep 2; shot 01-new-songs
 
 note "2b) off the charger again, a parent adds a second song and presses Send now"
 $ADB shell dumpsys battery unplug; $ADB shell dumpsys battery set status 3
@@ -89,7 +89,7 @@ for _ in $(seq 60); do [[ "$(ondevice)" == "$want" ]] && break; sleep 1; done
 [[ "$(ondevice)" == "$want" ]] && note "   $want songs on the watch" || bad "expected $want songs after Send now, found $(ondevice)"
 verify
 note "3) My music plays it"
-$ADB shell am start -n "$ACT" --ei page 5 > /dev/null; sleep 1
+$ADB shell am start -n "$ACT" --ei page 4 > /dev/null; sleep 1
 SIZE=$($ADB shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
 $ADB shell input tap $((W / 2)) $((H * 74 / 100)); sleep 3
 st=$($ADB shell dumpsys media_session | tr -d '\r' | grep -A14 "bunnyOS my music" | grep -m1 -o 'state=PlaybackState {state=[A-Z]*([0-9])')
