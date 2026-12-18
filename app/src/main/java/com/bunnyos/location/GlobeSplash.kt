@@ -20,9 +20,8 @@ import kotlin.math.sqrt
 
 /**
  * The opening of the location page, in the style of a children's picture book: a flat, cel-shaded
- * cartoon globe (solid blue sea, chubby two-green continents, one soft shade band, a thick deep-blue
- * outline, little clouds and sparkles) that spins until the watch has a fix, then bounces in
- * on it and says "You are here". The flat colours are painted per pixel into a small bitmap that
+ * cartoon globe (solid blue sea, chubby two-green continents, one soft shade band, little clouds)
+ * that spins until the watch has a fix, then bounces in on it and says "You are here". The flat colours are painted per pixel into a small bitmap that
  * is scaled up; it is only repainted when something moved.
  */
 class GlobeSplash(context: Context) {
@@ -79,18 +78,10 @@ class GlobeSplash(context: Context) {
         canvas.drawColor(PAPER)
         val ground = 1f - GlobeTimeline.smooth(zk * 1.6f)
         if (ground > 0.01f) drawShadow(canvas, cx, cy + bob, rs, ground)
-        if (zk < 0.6f) drawSparkles(canvas, cx, cy + bob, rs, t, 1f - zk / 0.6f)
         shade(size, cx, cy + bob, rs, lon0, pitch, r)
         dst.set(0f, 0f, size, size)
         canvas.drawBitmap(bmp, null, dst, bitmapPaint)
         drawClouds(canvas, cx, cy + bob, rs, lon0, pitch, t, 1f - GlobeTimeline.smooth(zk * 1.4f))
-        if (rs < r * 2.2f) {
-            fill.style = Paint.Style.STROKE
-            fill.strokeWidth = rs * 0.05f
-            fill.color = OUTLINE
-            canvas.drawCircle(cx, cy + bob, rs, fill)
-            fill.style = Paint.Style.FILL
-        }
 
         if (hasFix) drawMarker(canvas, r, cx, cy + bob, rs, lon0, pitch, lat, lon, ts, t)
 
@@ -111,28 +102,6 @@ class GlobeSplash(context: Context) {
         val back = 1f + (k + 1f) * (x - 1f) * (x - 1f) * (x - 1f) + k * (x - 1f) * (x - 1f)
         val dip = 0.05f * sin(Math.PI.toFloat() * (x / 0.18f).coerceIn(0f, 1f))
         return back - dip
-    }
-
-    /** A few tiny four-point sparkles twinkling around the ball. */
-    private fun drawSparkles(canvas: Canvas, cx: Float, cy: Float, rs: Float, t: Float, alpha: Float) {
-        for (i in 0 until SPARKS) {
-            val ang = Math.toRadians((SPARK_ANGLE[i]).toDouble())
-            val d = rs * SPARK_DIST[i]
-            val x = cx + (cos(ang) * d).toFloat()
-            val y = cy - (sin(ang) * d).toFloat()
-            val tw = 0.5f + 0.5f * sin(t * 2.6f + i * 2.1f)
-            val sz = rs * SPARK_SIZE[i] * (0.5f + 0.5f * tw)
-            shape.rewind()
-            shape.moveTo(x, y - sz); shape.quadTo(x, y, x + sz, y)
-            shape.quadTo(x, y, x, y + sz); shape.quadTo(x, y, x - sz, y)
-            shape.quadTo(x, y, x, y - sz)
-            fill.style = Paint.Style.STROKE; fill.strokeWidth = sz * 0.28f; fill.strokeJoin = Paint.Join.ROUND
-            fill.color = withAlpha(OUTLINE, alpha)
-            canvas.drawPath(shape, fill)
-            fill.style = Paint.Style.FILL
-            fill.color = withAlpha(Color.WHITE, alpha)
-            canvas.drawPath(shape, fill)
-        }
     }
 
     /** White cartoon puffs riding on the sphere; they turn with it and fade as the camera dives in. */
@@ -331,10 +300,6 @@ class GlobeSplash(context: Context) {
         private const val ZOOM_R = 2.35f
         private const val IDLE_Y = -0.08f
         private const val ZOOM_Y = -0.22f
-        private const val SPARKS = 4
-        private val SPARK_ANGLE = floatArrayOf(40f, 150f, 215f, 320f)
-        private val SPARK_DIST = floatArrayOf(1.14f, 1.12f, 1.16f, 1.14f)
-        private val SPARK_SIZE = floatArrayOf(0.14f, 0.1f, 0.12f, 0.09f)
         private val CLOUD_LAT = floatArrayOf(22f, -8f, 42f, -30f, 8f, 55f)
         private val CLOUD_LON = floatArrayOf(-40f, 70f, 110f, -110f, 175f, -75f)
         // light from the upper left, a little in front
