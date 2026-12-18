@@ -170,6 +170,121 @@ internal fun friendHeadBitmap(context: android.content.Context, side: Int = 192)
     return frames.first().asAndroidBitmap()
 }
 
-/** One still picture of an animal in a colour, standing or with its eyes closed, for the exported watch face. Slow: off the main thread. */
-internal fun friendStill(animal: Animal, fur: Int, asleep: Boolean, side: Int): Bitmap =
-    Frames.render(Key(Look(animal, fur and 0xFFFFFF), if (asleep) Figure.ASLEEP else Figure.STILL, side)).first().asAndroidBitmap()
+/** A picture as ARGB pixels, row by row. */
+internal class Layer(val width: Int, val height: Int, val pixels: IntArray)
+
+/**
+ * One animal in one colour as the watch face shows it, standing behind a sign it holds up: the [body] without its arms
+ * (they are behind the sign), its [eyes] closed in a grin to lay over the open ones, the right [arm] raised for a wave,
+ * the two mitts that rest on the sign's edge, and a thin [outline] of it for the always-on screen.
+ */
+internal class SignFriend(val body: Layer, val eyes: Layer, val arm: Layer, val pawLeft: Layer, val pawRight: Layer, val outline: Layer)
+
+/**
+ * Draws [SignFriend]. The smaller pictures are cut from the body's own frame at the boxes below, in model units;
+ * tools/generate-watchface-styles.py places them from the same numbers.
+ */
+internal object SignPose {
+    const val EYES_LEFT = -.62f
+    const val EYES_TOP = -.16f
+    const val EYES_RIGHT = .62f
+    const val EYES_BOTTOM = .3f
+    /** The arm's picture is a square about the shoulder, so the face can turn it there. */
+    const val SHOULDER_X = .38f
+    const val SHOULDER_Y = .74f
+    const val ARM_REACH = .95f
+    const val PAW_CELL = .56f
+    private const val RAISED = -1.8f
+    private const val GREY = 0xFF8C8C8C.toInt()
+
+    /** Slow: off the main thread. Drawn at twice [side] and halved, so every edge is soft. */
+    fun render(animal: Animal, fur: Int, side: Int): SignFriend {
+        val big = side * 2
+        val toy = FriendModel(Look(animal, fur and 0xFFFFFF)).build()
+        val rig = Rig().also { it.fit(animal) }
+        val all = (0 until Part.COUNT).flatMap { toy.surfaces(it) }
+        val rgb = IntArray(big * big)
+        val depth = FloatArray(big * big)
+        val scale = .94f * side / (FRAME_BOTTOM - FRAME_TOP)
+        fun px(x: Float) = (side * .5f + x * scale).roundToInt()
+        fun py(y: Float) = (side * .5f + (y - (FRAME_TOP + FRAME_BOTTOM) * .5f) * scale).roundToInt()
+
+        /** The toy with only the surfaces [keep] picks, at twice the size. */
+        fun shot(keep: (ToyMesh.Surface) -> Boolean): IntArray {
+            val shown = all.map { it.visible }
+            for (s in all) s.visible = s.visible && keep(s)
+            rig.solve()
+            toy.render(rig, big, rgb, depth, FRAME_TOP, FRAME_BOTTOM)
+            all.forEachIndexed { i, s -> s.visible = shown[i] }
+            return rgb
+        }
+        fun mitt(part: Int) = toy.surfaces(part).drop(1).take(if (animal == Animal.SPROUT && part == Part.ARM_R) 2 else 1)
+        fun paw(part: Int): Layer {
+            val own = mitt(part)
+            val whole = halve(shot { it in own }, big)
+            var left = side; var right = 0; var top = side; var bottom = 0
+            for (i in whole.pixels.indices) if (whole.pixels[i] != 0) {
+                left = minOf(left, i % side); right = maxOf(right, i % side); top = minOf(top, i / side); bottom = maxOf(bottom, i / side)
+            }
+            val cell = (PAW_CELL * scale).roundToInt()
+            return whole.cut((left + right + 1 - cell) / 2, (top + bottom + 1 - cell) / 2, cell, cell)
+        }
+
+        val arms = toy.surfaces(Part.ARM_L) + toy.surfaces(Part.ARM_R)
+        toy.face?.pose(Viseme.REST.shape.copyOf(), 0f)
+        val body = halve(shot { it !in arms }, big)
+        val pawLeft = paw(Part.ARM_L)
+        val pawRight = paw(Part.ARM_R)
+        val armRight = toy.surfaces(Part.ARM_R)
+        // Sprout's arm is sculpted half raised already
+        rig[Part.ARM_R, Ch.RZ] = if (animal == Animal.SPROUT) RAISED * .3f else RAISED
+        val reach = px(SHOULDER_X + ARM_REACH) - px(SHOULDER_X - ARM_REACH)
+        val arm = halve(shot { it in armRight }, big).cut(px(SHOULDER_X - ARM_REACH), py(SHOULDER_Y - ARM_REACH), reach, reach)
+        rig[Part.ARM_R, Ch.RZ] = 0f
+        toy.face?.pose(Viseme.REST.shape.copyOf(), 1f)
+        val closed = shot { it !in arms }
+        val eyes = halve(closed, big).cut(px(EYES_LEFT), py(EYES_TOP), px(EYES_RIGHT) - px(EYES_LEFT), py(EYES_BOTTOM) - py(EYES_TOP))
+        return SignFriend(body, eyes, arm, pawLeft, pawRight, halve(outline(closed, big), big))
+    }
+
+    /** The silhouette's edge and the inked lines of the face, in the always-on grey. */
+    private fun outline(rgb: IntArray, big: Int): IntArray {
+        val out = IntArray(rgb.size)
+        val reach = 3
+        for (y in reach until big - reach) for (x in reach until big - reach) {
+            val at = y * big + x
+            val c = rgb[at]
+            if (c == 0) continue
+            val edge = rgb[at - reach] == 0 || rgb[at + reach] == 0 || rgb[at - reach * big] == 0 || rgb[at + reach * big] == 0 ||
+                rgb[at - 2 - 2 * big] == 0 || rgb[at + 2 - 2 * big] == 0 || rgb[at - 2 + 2 * big] == 0 || rgb[at + 2 + 2 * big] == 0
+            val luma = (c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)
+            if (edge || luma < 620) out[at] = GREY
+        }
+        return out
+    }
+
+    /** Half the size, each pixel the mean of four. */
+    private fun halve(rgb: IntArray, big: Int): Layer {
+        val side = big / 2
+        val out = IntArray(side * side)
+        for (y in 0 until side) for (x in 0 until side) {
+            var a = 0; var r = 0; var g = 0; var b = 0
+            for (k in 0..3) {
+                val c = rgb[(y * 2 + k / 2) * big + x * 2 + k % 2]
+                if (c == 0) continue
+                a++; r += c shr 16 and 255; g += c shr 8 and 255; b += c and 255
+            }
+            if (a > 0) out[y * side + x] = (a * 255 / 4 shl 24) or (r / a shl 16) or (g / a shl 8) or b / a
+        }
+        return Layer(side, side, out)
+    }
+
+    private fun Layer.cut(left: Int, top: Int, w: Int, h: Int): Layer {
+        val out = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val sx = left + x; val sy = top + y
+            if (sx in 0 until width && sy in 0 until height) out[y * w + x] = pixels[sy * width + sx]
+        }
+        return Layer(w, h, out)
+    }
+}

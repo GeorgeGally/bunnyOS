@@ -5,7 +5,9 @@ A Watch Face Format face can read a complication's number only inside that compl
 full-size slot, hidden from the system editor, bound to com.bunnyos.faces.FaceChoiceService. Its ranged value is the
 face chosen in the app: 1..N draws that scene over everything else. The system picker's choice shows only while
 the app has not answered. The end of its range carries the app's system colour as 100 + the colour's number, so inside the
-slot every "colour" setting is replaced by that number: a face chosen in the app always wears the app's colour.
+slot every "colour" setting is replaced by that number: a face chosen in the app always wears the app's colour. The start
+of the range carries the Friend chosen in the app, as minus its place in the face's own "friend" options, so the Friend on
+such a face is the app's one.
 
 The scenes are written once, in the "awake" and "ambient" groups of watchface.xml. This script rebuilds the slot
 between "<!-- choice:slot begin -->" and "<!-- choice:slot end -->" from them. Run it after changing any scene
@@ -44,7 +46,25 @@ def app_colour(scene):
     return re.sub(r'([ ]*)<ListConfiguration id="colour">\n(.*?)\n[ ]*</ListConfiguration>', swap, scene, flags=re.S)
 
 
-def scenes(xml, group):
+def app_friend(scene, animals):
+    """The scene with every "friend" setting read from the app's number instead; the first animal is also the fallback."""
+    def swap(m):
+        pad = m.group(1)
+        options = dict(re.findall(r'\n%s    <ListOption id="(\w+)">\n(.*?)\n%s    </ListOption>' % (pad, pad), "\n" + m.group(2), re.S))
+        if list(options) != animals:
+            sys.exit("a friend setting lists %s, not %s" % (list(options), animals))
+        out = ["<Condition>", "    <Expressions>"]
+        out += ['        <Expression name="friend_%s"><![CDATA[[COMPLICATION.RANGED_VALUE_MIN] + %d == 0]]></Expression>' % (a, k)
+                for k, a in enumerate(animals) if k]
+        out.append("    </Expressions>")
+        for a in animals[1:]:
+            out += ['    <Compare expression="friend_%s">' % a, options[a], "    </Compare>"]
+        out += ["    <Default>", options[animals[0]], "    </Default>", "</Condition>"]
+        return "\n".join(l if l.startswith(pad) else pad + l for l in out)
+    return re.sub(r'([ ]*)<ListConfiguration id="friend">\n(.*?)\n\1</ListConfiguration>', swap, scene, flags=re.S)
+
+
+def scenes(xml, group, animals):
     """The {mode: scene lines} of one top-level group, with the parts the slot does not need taken out."""
     start = xml.index('        <Group name="%s"' % group)
     body = xml[start:xml.index("\n        </Group>", start)]
@@ -53,7 +73,7 @@ def scenes(xml, group):
     for mode, scene in found:
         # the slot's own tap action opens bunnyOS
         scene = re.sub(r'\n[ ]*<Group name="open_app"[^>]*>\s*<Launch [^>]*/>\s*</Group>', "", scene)
-        scene = app_colour(re.sub(r"\n?[ ]*<!--.*?-->", "", scene, flags=re.S))
+        scene = app_friend(app_colour(re.sub(r"\n?[ ]*<!--.*?-->", "", scene, flags=re.S)), animals)
         lines = scene.strip("\n").split("\n")
         margin = min(len(l) - len(l.lstrip()) for l in lines if l.strip())
         out[mode] = [l[margin:] for l in lines]
@@ -75,7 +95,9 @@ def condition(modes, parts):
 
 def slot(xml):
     modes = re.findall(r'<ListOption id="(\w+)"', xml[xml.index('<ListConfiguration id="mode"'):xml.index("</ListConfiguration>")])
-    awake, ambient = scenes(xml, "awake"), scenes(xml, "ambient")
+    friends = xml.index('<ListConfiguration id="friend"')
+    animals = re.findall(r'<ListOption id="(\w+)"', xml[friends:xml.index("</ListConfiguration>", friends)])
+    awake, ambient = scenes(xml, "awake", animals), scenes(xml, "ambient", animals)
     for name, found in (("awake", awake), ("ambient", ambient)):
         if list(found) != modes:
             sys.exit("the %s scenes %s do not match the modes %s" % (name, list(found), modes))

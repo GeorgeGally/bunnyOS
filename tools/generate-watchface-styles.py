@@ -59,14 +59,15 @@ def run(*cmd):
     subprocess.run(cmd, check=True)
 
 
-def save_svg(svg, name, px=PX):
-    """Render an SVG string to lossless WebP res/drawable-nodpi/<name>.webp."""
+def save_svg(svg, name, px=PX, size=None):
+    """Render an SVG string to lossless WebP res/drawable-nodpi/<name>.webp; size is its box in face units when it is not the whole face."""
+    w, h = (px, px) if size is None else (round(size[0] * PX / 450), round(size[1] * PX / 450))
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "a.svg")
         png = os.path.join(tmp, "a.png")
         with open(src, "w") as f:
             f.write(svg)
-        run("rsvg-convert", "-w", str(px), "-h", str(px), "-o", png, src)
+        run("rsvg-convert", "-w", str(w), "-h", str(h), "-o", png, src)
         run("magick", png, "-define", "webp:lossless=true", "-define", "webp:method=6",
             os.path.join(DRAW, name + ".webp"))
 
@@ -723,15 +724,143 @@ def orbit_ambient():
 # ---------------------------------------------------------------------------------------------------------------
 # The parts of the Friend, Dial and Numbers scenes that carry the colour; the rest of those scenes is written by hand.
 # ---------------------------------------------------------------------------------------------------------------
-def friend_awake():
-    def still(animal, i):
-        return ('<Condition><Expressions><Expression name="blink"><![CDATA[%s]]></Expression></Expressions>'
-                '<Compare expression="blink">%s</Compare><Default>%s</Default></Condition>'
-                % (BLINK, img("f_%s_%d_s" % (animal, i), 0, 0, 300, 300), img("f_%s_%d_a" % (animal, i), 0, 0, 300, 300)))
-    out = ['<ListConfiguration id="friend">']
+# The Friend stands behind a sign it holds up, with the time on it. Its pictures come from the app (SignPose in
+# FriendArt.kt, exported by WatchFaceAssets): one face unit is one pixel of the body's frame, and the smaller pictures
+# are cut from that frame at SignPose's boxes, which are repeated here.
+FRAME, FRAME_X, FRAME_Y = 416, 17, 16
+MODEL_TOP, MODEL_BOTTOM = -1.48, 2.083      # FRAME_TOP and FRAME_BOTTOM of FriendArt.kt
+MODEL = .94 * FRAME / (MODEL_BOTTOM - MODEL_TOP)
+EYES = (-.62, -.16, .62, .3)
+SHOULDER, ARM_REACH, PAW_CELL = (.38, .74), .95, .56
+SIGN_W, SIGN_H, SIGN_X, SIGN_Y = 290, 122, 80, 262
+SIGN_PAD = (10, 40, 22)                     # room in the sign's group at the sides, above (the mitts) and below (its shadow)
+GRIP = 98                                   # each mitt's distance from the middle of the sign
+DIGITS = 100
+COLON_W = 45                                # the sign's colon: the moulded one without the room it keeps for seconds
+T6 = "(([SECOND] % 6) * 1000 + [SECOND_MILLISECOND])"
+HOP = "0 - 9 * sin(clamp(%s, 0, 450) * 0.0069813)" % T6                                   # a little jump every six seconds
+SWAY = "1.5 * sin((([SECOND] % 4) * 1000 + [SECOND_MILLISECOND]) * 0.0015708)"           # the sign rocks, four seconds a turn
+NOW_M = "([SECOND] + [SECOND_MILLISECOND] * 0.001)"
+UP = "(clamp(%s / 0.35, 0, 1) * clamp((3.2 - %s) / 0.35, 0, 1))" % (NOW_M, NOW_M)        # the wave as each minute starts
+ARM_DOWN, ARM_SWING = 118, 12
+WAVE = "(1 - %s) * %d + %s * %d * sin(%s * 11)" % (UP, ARM_DOWN, UP, ARM_SWING, NOW_M)
+GRIN = "%s || (%s > 0.3 && %s < 2.9)" % (BLINK, NOW_M, NOW_M)                             # a blink, and a grin while it waves
+
+
+def model_x(x):
+    return int(math.floor(FRAME * .5 + x * MODEL + .5))
+
+
+def model_y(y):
+    return int(math.floor(FRAME * .5 + (y - (MODEL_TOP + MODEL_BOTTOM) * .5) * MODEL + .5))
+
+
+def by_friend(fn, indent=0):
+    """A friend ListConfiguration holding a colour one; fn(animal, i) returns the content for that animal in that colour."""
+    pad = " " * indent
+    out = [pad + '<ListConfiguration id="friend">']
     for animal in ANIMALS:
-        out += ['    <ListOption id="%s">' % animal, by_colour(lambda i: still(animal, i), 8), "    </ListOption>"]
-    return "\n".join(out + ["</ListConfiguration>"])
+        out += [pad + '    <ListOption id="%s">' % animal, by_colour(lambda i: fn(animal, i), indent + 8), pad + "    </ListOption>"]
+    return "\n".join(out + [pad + "</ListConfiguration>"])
+
+
+def sign_box():
+    """The sign's group: x, y, width, height, and where the sign sits inside it."""
+    side, above, below = SIGN_PAD
+    return SIGN_X - side, SIGN_Y - above, SIGN_W + 2 * side, SIGN_H + above + below, side, above
+
+
+def sign_svg(i):
+    """A chunky moulded board in system colour i with a dark panel, on which every system colour reads, lit from above."""
+    c = COLOURS[i]
+    gx, gy, gw, gh, ox, oy = sign_box()
+    w, h, deep = SIGN_W, SIGN_H - 7, 7
+    defs = ('<linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#%s"/><stop offset=".55" stop-color="%s"/>'
+            '<stop offset="1" stop-color="%s"/></linearGradient>'
+            '<linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1626"/><stop offset=".2" stop-color="#2f2338"/>'
+            '<stop offset="1" stop-color="#3a2b42"/></linearGradient>'
+            '<filter id="soft" x="-20%%" y="-30%%" width="140%%" height="170%%"><feGaussianBlur stdDeviation="5"/></filter>'
+            % (lit(i)[3:], c, dim(c, .9)))
+    body = ('<g transform="translate(%d %d)">' % (ox, oy)
+            + '<rect x="8" y="12" width="%d" height="%d" rx="30" fill="#4a2038" opacity=".3" filter="url(#soft)"/>' % (w - 16, h)
+            + '<rect x="0" y="%d" width="%d" height="%d" rx="30" fill="%s"/>' % (deep, w, h, dim(c, .68))
+            + '<rect x="0" y="0" width="%d" height="%d" rx="30" fill="url(#face)"/>' % (w, h)
+            + '<path d="M 30 5.5 H %d" stroke="#fff" stroke-opacity=".5" stroke-width="3" stroke-linecap="round" fill="none"/>' % (w - 30)
+            + '<rect x="12" y="12" width="%d" height="%d" rx="20" fill="%s"/>' % (w - 24, h - 23, dim(c, .7))
+            + '<rect x="13.5" y="13.5" width="%d" height="%d" rx="18.5" fill="url(#panel)"/>' % (w - 27, h - 26)
+            + "</g>")
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><defs>%s</defs>%s</svg>' % (gw, gh, defs, body)
+
+
+def friend_assets():
+    gx, gy, gw, gh, ox, oy = sign_box()
+    for i in range(len(COLOURS)):
+        save_svg(sign_svg(i), "friend_sign_%d" % i, size=(gw, gh))
+        run("magick", os.path.join(DRAW, "font_colon_%d.webp" % i), "-gravity", "center", "-crop", "%dx+0+0" % COLON_W, "+repage",
+            "-define", "webp:lossless=true", "-define", "webp:method=6", os.path.join(DRAW, "sign_colon_%d.webp" % i))
+    save_svg(svg450('<ellipse cx="%d" cy="412" rx="96" ry="9" fill="#5a2a3a" opacity=".26" filter="url(#b)"/>' % C,
+                    '<filter id="b" x="-30%" y="-100%" width="160%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>'), "friend_shadow")
+
+
+def friend_awake():
+    gx, gy, gw, gh, ox, oy = sign_box()
+    ex, ey = model_x(EYES[0]), model_y(EYES[1])
+    ew, eh = model_x(EYES[2]) - ex, model_y(EYES[3]) - ey
+    ax, ay = model_x(SHOULDER[0] - ARM_REACH), model_y(SHOULDER[1] - ARM_REACH)
+    arm = model_x(SHOULDER[0] + ARM_REACH) - ax
+    paw = int(math.floor(PAW_CELL * MODEL + .5))
+
+    def body(animal, i):
+        f = "f_%s_%d_" % (animal, i)
+        return (img(f + "a", FRAME_X, FRAME_Y, FRAME, FRAME)
+                + '<Condition><Expressions><Expression name="grin"><![CDATA[%s]]></Expression></Expressions>'
+                  '<Compare expression="grin">%s</Compare></Condition>' % (GRIN, img(f + "b", FRAME_X + ex, FRAME_Y + ey, ew, eh))
+                + '<Group name="wave" x="%d" y="%d" width="%d" height="%d" pivotX="0.5" pivotY="0.5" angle="%d">'
+                  '<Transform target="angle" value="%s" />%s</Group>' % (FRAME_X + ax, FRAME_Y + ay, arm, arm, ARM_DOWN, WAVE, img(f + "w", 0, 0, arm, arm)))
+
+    def paws(animal, i):
+        f = "f_%s_%d_" % (animal, i)
+        y = oy + 5 - paw // 2
+        left, right = ox + SIGN_W // 2 - GRIP - paw // 2, ox + SIGN_W // 2 + GRIP - paw // 2
+        return (img(f + "l", left, y, paw, paw)
+                + '<Group name="grip" x="%d" y="%d" width="%d" height="%d"><Transform target="alpha" value="255 * (1 - clamp(%s * 3, 0, 1))" />%s</Group>'
+                % (right, y, paw, paw, UP, img(f + "r", 0, 0, paw, paw)))
+
+    def board(i):
+        return (img("friend_sign_%d" % i, 0, 0, gw, gh)
+                + clock("h:mm", ox, oy + 59 - DIGITS // 2, SIGN_W, DIGITS, DIGITS, "sign_%d" % i))
+
+    return "\n".join([
+        img("friend_shadow"),
+        '<Group name="friend_hop" x="0" y="0" width="450" height="450">',
+        '    <Transform target="y" value="%s" />' % HOP,
+        by_friend(body, 4),
+        '    <Group name="friend_sign" x="%d" y="%d" width="%d" height="%d" pivotX="0.5" pivotY="0.5" angle="0">' % (gx, gy, gw, gh),
+        '        <Transform target="angle" value="%s" />' % SWAY,
+        by_colour(board, 8),
+        by_friend(paws, 8),
+        "    </Group>",
+        "</Group>",
+    ])
+
+
+def friend_ambient():
+    """The Friend asleep as a thin outline behind the outline of its sign: few lit pixels, and only the time."""
+    grey = "#ff8a8a8a"
+    paw = 34
+    def mitt(x):
+        return ('<Ellipse x="%d" y="%d" width="%d" height="%d"><Fill color="#ff000000" /><Stroke color="%s" thickness="2" /></Ellipse>'
+                % (x - paw // 2, 5 - paw // 2 + 20, paw, paw, grey))
+    return "\n".join([
+        '<ListConfiguration id="friend">',
+        "\n".join('    <ListOption id="%s">\n        %s\n    </ListOption>' % (a, img("amb_" + a, FRAME_X, FRAME_Y, FRAME, FRAME)) for a in ANIMALS),
+        "</ListConfiguration>",
+        '<PartDraw x="%d" y="%d" width="%d" height="%d">' % (SIGN_X, SIGN_Y - 20, SIGN_W, SIGN_H + 20)
+        + '<RoundRectangle x="1" y="21" width="%d" height="%d" cornerRadiusX="30" cornerRadiusY="30"><Fill color="#ff000000" /><Stroke color="%s" thickness="2" /></RoundRectangle>'
+        % (SIGN_W - 2, SIGN_H - 2, grey)
+        + mitt(SIGN_W // 2 - GRIP) + mitt(SIGN_W // 2 + GRIP) + "</PartDraw>",
+        clock("h:mm", SIGN_X, SIGN_Y + 61 - DIGITS // 2, SIGN_W, DIGITS, DIGITS, "line"),
+    ])
 
 
 def puffy_clock(y, size):
@@ -776,13 +905,17 @@ def dial_second():
 
 
 def puffy_fonts(xml):
-    """The app's moulded digits once per colour."""
+    """The app's moulded digits once per colour, and again for the Friend's sign with a narrow colon."""
     cells = re.search(r'<BitmapFont name="puffy_0">(.*?)</BitmapFont>', xml, re.S).group(1)
     digits = re.findall(r'<Character name="[^"]*" resource="\w+" width="\d+" height="\d+" />', cells)
     out = []
     for i in range(len(COLOURS)):
+        own = [re.sub(r'(resource="font_\w+)_0"', r'\g<1>_%d"' % i, d) for d in digits]
         out.append('<BitmapFont name="puffy_%d">' % i)
-        out += ["    " + re.sub(r'(resource="font_\w+)_0"', r'\g<1>_%d"' % i, d) for d in digits]
+        out += ["    " + d for d in own]
+        out.append("</BitmapFont>")
+        out.append('<BitmapFont name="sign_%d">' % i)
+        out += ["    " + re.sub(r'resource="font_colon_(\d+)" width="\d+"', r'resource="sign_colon_\1" width="%d"' % COLON_W, d) for d in own]
         out.append("</BitmapFont>")
     return "\n".join(out)
 
@@ -821,9 +954,10 @@ def main():
     save_svg(moon_svg(None, ambient=True), "amb_night_moon")
     block_fonts()
     grad_assets()
+    friend_assets()
     patch_fonts()
     patch_xml({
-        "friend awake": friend_awake(), "friend clock": puffy_clock(55, 66),
+        "friend awake": friend_awake(), "friend ambient": friend_ambient(),
         "dial second": dial_second(), "digital clock": numbers_awake(),
         "hands awake": hands_awake(), "hands ambient": hands_ambient(),
         "big awake": big_awake(), "big ambient": big_ambient(),
