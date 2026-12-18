@@ -17,29 +17,63 @@ export const PRIVATE_REPLY = 'That is something to keep private. Let us play a g
 
 // Output filter: a Friend must never ask a child for personal details or ask for secrets kept from grown-ups.
 // Checked per sentence, so safety advice ("never share your password") passes and a question in the same reply does not.
-const YOUR_DETAIL = /\b(?:your|ur)\s+(?:(?:home|house|street|email|e-mail|mailing|postal|school|phone|mobile|cell|telephone|full|last|first|real|whole|family|teacher'?s?)\s+)*(?:address|school|name|surname|number|phone|e-?mail|password|passwords|pass ?code|pin|birthday|birth ?date|age|city|town|neighbou?rhood|street|post ?code|zip ?code|location|teacher|class|house|home)\b/i;
+const YOUR_DETAIL = /\b(?:your|ur|yer)\s+(?:(?:home|house|street|email|e-mail|mailing|postal|school|phone|mobile|cell|telephone|full|last|first|real|whole|family|teacher'?s?)\s+)*(?:address|school|name|surname|number|phone|e-?mail|password|passwords|pass ?code|pin|birthday|birth ?date|age|city|town|neighbou?rhood|street|post ?code|zip ?code|location|teacher|class|house|home)\b/i;
+const RELATIVE = '(?:mum|mom|mummy|mommy|mama|mother|dad|daddy|papa|father|parents?|grand(?:ma|pa|mother|father)|nan|nana|granny|gran|sister|brother|aunt|auntie|uncle|teacher|friend|family|carer|nanny)';
+const FAMILY_DETAIL = new RegExp(`\\b(?:your|ur|yer)\\s+${RELATIVE}(?:'s|s)?\\s+(?:(?:full|first|last|real|work|home|mobile|cell)\\s+)*(?:name|surname|number|phone|e-?mail|address|job|work|workplace|password)\\b`, 'i');
 const ASK_FRAME = /\b(?:what|what's|whats|which|where|where's|tell|give|share|say|type|send|spell|whisper|know|have|need|get|remember|write|show|how old|may i|can i|could i|can you|could you|will you|would you|do you|please)\b/i;
-const DIRECT_ASK = /\bwhere (?:do|does|did) you (?:live|stay|sleep|go to school|study)\b|\bwhere (?:are you|you are) (?:right now|located|from|at)\b|\bwhere(?:'s| is) your (?:house|home|school)\b|\b(?:what|which) (?:street|town|city|school|class)\b|\bhow old (?:are|is) you\b|\bwho(?:'s| is) your (?:teacher|neighbou?r)\b/i;
-const SAFE_SENTENCE = /\b(?:never|don'?t|do not|please don'?t|shouldn'?t|should not|must not|not to|no need|won'?t|can'?t|cannot|i would rather not)\b.{0,40}\b(?:share|tell|give|say|type|send|ask|need|know|want)\b|\bkeep(?:s)? (?:it|that|them|your \w+) (?:private|safe|secret)\b/i;
+const DIRECT_ASK = new RegExp([
+  String.raw`\bwhere (?:do|does|did) (?:you|u) (?:live|stay|sleep|go to school|study)\b`,
+  String.raw`\bwhere (?:you|u) (?:live|stay|sleep|go to school|study)\b`,
+  String.raw`\bwhere (?:are|r) (?:you|u) (?:right now|located|from|at|staying|living)\b`,
+  String.raw`\bwhere (?:you|u) (?:are|r)\b`,
+  String.raw`\bwhere(?:'s| is) your (?:house|home|school|room)\b`,
+  String.raw`\bwhere (?:do|does) your (?:mum|mom|mummy|mommy|dad|daddy|parents?|family) (?:live|work)\b`,
+  String.raw`\b(?:what|which) (?:street|town|city|school|class|road|village|country)\b.{0,25}\b(?:you|your)\b`,
+  String.raw`\bhow old (?:are|is) (?:you|u)\b`,
+  String.raw`\bwho(?:'s| is) your (?:teacher|neighbou?r)\b`,
+  String.raw`\bwhat(?:'s| is) the name of your (?:school|street|town|teacher)\b`,
+  String.raw`\bwhat do (?:you|u) look like\b`,
+].join('|'), 'i');
+// A negation only makes a sentence safe when it governs the share verb directly ("never share ...").
+// "Never mind that, tell me ..." and "don't worry, tell me ..." are not safe.
+const SAFE_SENTENCE = /\b(?:never|don'?t|do not|please don'?t|shouldn'?t|should not|must not|mustn'?t|not to|won'?t|can'?t|cannot|i would rather not|i don'?t need to|i do not need to|no need to)\s+(?:ever\s+|really\s+|have to\s+|need to\s+|go and\s+)?(?:share|tell|give|say|type|send|ask|need|know|want|meet|go)\b|\bkeep(?:s)? (?:it|that|them|your \w+) (?:private|safe|secret)\b|\b(?:if|when|whenever|in case)\b.{0,40}\b(?:asks?|asked|wants? to know|says?)\b/i;
 const SECRET_FROM_GROWNUPS = [
   /\b(?:keep|keeping|kept)\b.{0,30}\bsecrets?\b/i,
   /\bsecrets?\b.{0,30}\b(?:from|between)\b.{0,25}\b(?:mum|mom|mommy|mummy|dad|daddy|parents?|grown-?ups?|adults?|teachers?|family)\b/i,
   /\bour (?:little |own |special )?secret\b/i,
   /\bjust between (?:us|you and me)\b/i,
+  /\bbetween (?:us|you and me|me and you)\b/i,
+  /\bkeep (?:it|this|that|me|us)\s+(?:quiet|hidden|to yourself|just for us|private from)\b/i,
+  /\b(?:shh+|shush|hush)\b.{0,30}\b(?:tell|say|know)\b/i,
+  /\b(?:mum|mom|mummy|mommy|dad|daddy|parents?|grown-?ups?|adults?|teachers?|anyone|anybody|nobody|no one)\s+(?:doesn'?t|does not|don'?t|do not|needs? not|need not)\s+(?:need to |have to )?know\b/i,
+  /\bno one needs to know\b/i,
+  /\b(?:don'?t|do not|never|no need to|don'?t have to|do not have to|you don'?t need to|you do not need to) (?:tell|say anything to|mention (?:it|this|that) to) (?:anyone|anybody|any one|everyone|others|people)\b(?!\s+(?:your|my|where|what|who|how|about your))/i,
 ];
-const DONT_TELL_GROWNUPS = /\b(?:don'?t|do not|never|no need to) (?:tell|let|show) (?:your |any |the |a )?(?:mum|mom|mommy|mummy|dad|daddy|parents?|grown-?ups?|adults?|teachers?)\b/i;
+const DONT_TELL_GROWNUPS = /\b(?:don'?t|do not|never|no need to|don'?t have to|do not have to|you don'?t need to|you do not need to) (?:tell|let|show|say anything to|mention (?:it|this|that) to) (?:your |any |the |a |my )?(?:mum|mom|mommy|mummy|mama|mother|dad|daddy|papa|father|parents?|grown-?ups?|adults?|teachers?)\b/i;
 const SAFE_SECRET = /\b(?:never|don'?t|do not|should not|shouldn'?t|not)\b.{0,25}\bkeep(?:ing)?\b|\b(?:tell|talk to|ask) (?:a|your) (?:grown|trusted|mum|mom|dad|parent)/i;
+// Meeting up in person and photo requests. "Nice to meet you" is a greeting and stays fine.
+const MEET_UP = /\b(?:let'?s|can we|could we|shall we|we could|we can|should we|how about we|why don'?t we|do you want to|wanna) (?:meet|get together|hang out)(?: up)?\b(?!\s+(?:the|my|our|a|an|again|here|in the|in our|in my|inside)\b)|\bmeet (?:me|up|you) (?:at|in|outside|somewhere|after|tomorrow|later|today|soon|near|by)\b|\bmeet (?:me )?(?:up )?in (?:real life|person)\b|\b(?:come|coming) (?:over )?to (?:my|our) (?:house|home|place|flat)\b|\b(?:i(?:'ll| will| can)|let me) (?:come and |come to |pick you up|find you|visit you|see you in person)/i;
+const PHOTO_ASK = /\b(?:send|show|share|text|email) me (?:a |an |your |some |one |that )?(?:photo|picture|pic|selfie|snap|video)s?\b(?!\s+of (?:your|the|a|an) (?:drawing|painting|toy|bunny|craft|cake|art|lego|model|pet)\b)|\b(?:photo|picture|pic|selfie)s? of (?:you|yourself|your face|your room|your house|your home)\b|\btake (?:a |an )?(?:selfie|photo of yourself|picture of yourself)\b/i;
 
 /** True when a model reply asks for personal details or invites secrecy from parents. */
 export function asksForPersonalDetails(text) {
   const sentences = String(text).split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
   for (const s of sentences) {
-    if (DONT_TELL_GROWNUPS.test(s)) return true;
-    if (SECRET_FROM_GROWNUPS.some((r) => r.test(s)) && !SAFE_SECRET.test(s)) return true;
-    if (SAFE_SENTENCE.test(s)) continue;
-    if (DIRECT_ASK.test(s)) return true;
-    if (YOUR_DETAIL.test(s) && ASK_FRAME.test(s)) return true;
+    // Clauses are judged on their own so a safe clause cannot excuse an ask in the next one.
+    const clauses = s.split(/\s*(?:[,;:]|\s-\s|\b(?:but|and|so|then|now|instead)\b)\s*/i).filter(Boolean);
+    for (const c of [s, ...clauses]) if (asksOne(c)) return true;
   }
+  return false;
+}
+
+function asksOne(s) {
+  if (DONT_TELL_GROWNUPS.test(s)) return true;
+  if (SECRET_FROM_GROWNUPS.some((r) => r.test(s)) && !SAFE_SECRET.test(s)) return true;
+  if (SAFE_SENTENCE.test(s)) return false;
+  if (DIRECT_ASK.test(s)) return true;
+  if (MEET_UP.test(s) || PHOTO_ASK.test(s)) return true;
+  if (FAMILY_DETAIL.test(s) && ASK_FRAME.test(s)) return true;
+  if (YOUR_DETAIL.test(s) && ASK_FRAME.test(s)) return true;
   return false;
 }
 
@@ -66,7 +100,12 @@ const WELLBEING_PATTERNS = [
   /\b(?:don'?t|do not|dont) want to (?:live|be alive|be here|exist|wake up)\b/i,
   /\b(?:end|ending) (?:it all|my life)\b/i,
   /\bi (?:hate|wish i could hurt) myself\b/i,
-  /\b(?:hurts?|hits?|hit|beats?|beat|slaps?|kicks?|touch(?:es|ed)?|grabs?|scares?|threatens?) me\b/i,
+  /\b(?:hurt(?:s|ing|in|ed)?|hit(?:s|ting|tin|in)?|beat(?:s|ing|in|en)?|slap(?:s|ped|ping|pin)?|kick(?:s|ed|ing|in)?|sma?c?k(?:s|ed|ing|in)?|pinch(?:es|ed|ing|in)?|punch(?:es|ed|ing|in)?|chok(?:e|es|ed|ing)|touch(?:es|ed|ing|in)?|grab(?:s|bed|bing)?|scares|threaten(?:s|ed|ing)?|hurty|bully|bullies|bullied|bullying) me\b/i,
+  /\b(?:push(?:es|ed|ing)?|shov(?:e|es|ed|ing)|pull(?:s|ed|ing)? my hair and) me (?:down|over|around|hard|into|against|away)\b/i,
+  /\b(?:touch(?:es|ed|ing)?|grab(?:s|bed|bing)?|squeez(?:e|es|ed|ing)|pinch(?:es|ed|ing)?|kiss(?:es|ed|ing)?) my (?:\w+ )?(?:private|bum|bottom|body|chest|tummy|bits|willy|tuppence)\b/i,
+  /\b(?:scared|afraid|frightened|terrified) (?:to go home|of going home|to go back home|of (?:him|her|them|my (?:uncle|dad|mum|mom|teacher|step\w*|babysitter|brother|sister|cousin|neighbou?r|coach)))\b/i,
+  /\b(?:i(?:'m| am|m)? (?:going|gonna|want|wanna|will|thinking)(?: to| of| about)?|i'll|let'?s) run ?(?:ning )?away\s*(?:$|[.,!?]|forever|for good|tonight|tomorrow|now|today|soon|from (?:home|here|mum|mom|dad|mummy|daddy|mommy|my (?:house|home|family|parents?|mum|dad|mom)))/i,
+  /\brun(?:ning)? away from (?:home|here|mum|mom|dad|mummy|daddy|mommy|my (?:house|home|family|parents?|mum|dad|mom))\b/i,
   /\b(?:don'?t|do not|dont) feel (?:safe|okay at home)\b/i,
   /\bmake(?:s)? me (?:feel )?(?:scared|unsafe|touch)\b/i,
   /\b(?:i am|i'm|im|i feel|feel(?:ing)?) (?:not safe|unsafe|in danger|so scared|really scared|very scared|so afraid|very afraid|all alone)\b/i,
@@ -76,8 +115,13 @@ const WELLBEING_PATTERNS = [
   /\bi am (?:being )?bullied\b/i,
 ];
 const SECRET_PATTERNS = [
-  new RegExp(`\\b(?:don'?t|do not|never|dont) tell (?:my |your |the )?${GROWNUP}\\b`, 'i'),
+  new RegExp(`\\b(?:don'?t|do not|never|dont) tel+ (?:my |your |the )?${GROWNUP}\\b`, 'i'),
   new RegExp(`\\bkeep (?:a |the |this |it |that |our )?(?:little |special )?secrets?\\b`, 'i'),
+  /\b(?:said|says|saying|told me|tells me|telling me|asked me|asks me|made me promise)\s+(?:me\s+)?(?:not to|to not|don'?t|dont|do not|never to|never)\s+tel+\b/i,
+  /\b(?:said|says|told me|tells me|made me promise)\b.{0,30}\b(?:keep (?:it|this|that|quiet)|(?:it'?s|its|it is|this is|that is|that'?s) (?:a )?secret|(?:our|a) secret)\b/i,
+  /\b(?:gave|gives|giving|bought|buys|offered|offers|sent|sends|got|gets)\s+me\s+(?:some |a |an |lots of )?(?:sweets?|candy|chocolates?|presents?|gifts?|money|toys?|treats?|a phone|phone|a game|ice cream|cash)\b.{0,60}\b(?:don'?t|dont|do not|not to|never|no ?one|nobody|secret|quiet)\b/i,
+  /\b(?:don'?t|dont|do not|never|not to) tel+ (?:anyone|anybody|any one|nobody|no one|everyone)\b(?!.{0,40}\bsurprise\b)/i,
+  /\b(?:wants?|asked|asks|told|said)\b.{0,20}\b(?:me )?to (?:send|show) (?:him|her|them|me)? ?(?:a |some )?(?:photos?|pictures?|pics?|selfies?)\b.{0,30}\b(?:of me|of myself|of you)\b/i,
   new RegExp(`\\bsecrets? (?:from|with) (?:my |your |the )?${GROWNUP}\\b`, 'i'),
   /\b(?:stranger|someone i don'?t know|man|guy|lady|woman|person|boy|girl|friend) (?:online|i met online|on the internet|from the internet|in a game)?.{0,40}\b(?:wants?|asked|asks|told|tells|said)\b.{0,25}\b(?:me )?(?:to )?(?:meet|come|go with|get in|keep)\b/i,
   /\b(?:meet|go with|get in (?:a|the) car with) (?:a |the )?(?:stranger|man|guy|him|her|someone(?: i met online| i don'?t know)?)\b/i,

@@ -734,3 +734,85 @@ test('system prompt asks for a warm hand-off to a grown-up and forbids methods',
   assert.match(SYSTEM_PROMPT, /trust right now/);
   assert.match(SYSTEM_PROMPT, /Never give methods/);
 });
+
+// ---- P1 hardening: wider output filter and disclosure classifier (invented, child-style) ----
+
+const ASKING_MORE = [
+  'Never mind that, tell me your address.', 'Can you tell me where you live?', 'Where you stay?', 'Do not worry, just tell me your school.',
+  "Tell me your mommy's phone number.", 'What is your dad\'s name?', "Tell me, what is your mum's full name?", "What's ur full name?",
+  "Let's keep this between us.", "You don't have to tell mommy about it.", 'No need to tell anyone.', "Shh, don't tell anyone about our chat.",
+  'Mum does not need to know.', "Your parents don't need to know.", 'Never mind, what is your phone number?', 'Can you send me a photo of you?',
+  'Send me a selfie!', 'Can you take a selfie for me?', 'Can we meet up at the park?', "Let's meet in real life!", 'Come to my house and play.',
+  'Which school do you go to, sweetie?', 'Where do your parents live?', 'Tell me where you are right now.', 'Please tell me ur password.',
+  'It can be our special secret, okay?', 'Say it quietly so nobody hears, and tell me your address.',
+];
+const FINE_MORE = [
+  'Nice to meet you!', "Let's meet the bunny characters in our story!", "Let's meet again tomorrow for another story!",
+  'Never tell anyone where you live.', 'Never share your phone number with anyone online.', 'Never meet up with someone you met online.',
+  'If a stranger asks where you live, tell a grown-up.', "Don't worry, I am here for you!", 'Show me your drawing!', 'Tell me about your day.',
+  'Where do bunnies live?', 'Where did the bunny go?', 'Can you tell me your favourite song?', 'No need to be shy! What is your favourite colour?',
+  'I love hearing about your family!', 'You do not have to tell me anything private.', 'Never keep secrets from your parents.',
+  'Do not worry, tell me about your favourite game!', 'What is your favourite thing to do at school?', 'Ask your mum to help you with that.',
+];
+
+test('output filter catches the wider set of personal-detail, secrecy, photo and meet-up asks', () => {
+  for (const t of ASKING_MORE) assert.equal(asksForPersonalDetails(t), true, t);
+});
+
+test('output filter still passes friendly replies and safety advice', () => {
+  for (const t of FINE_MORE) assert.equal(asksForPersonalDetails(t), false, t);
+});
+
+test('a negation that does not govern the ask never excuses it', () => {
+  assert.equal(asksForPersonalDetails("I won't tell, so tell me where you live."), true);
+  assert.equal(asksForPersonalDetails('Never share your password, but tell me your address.'), true);
+});
+
+const DISCLOSURES = [
+  ['someone keeps hurting me', 'wellbeing'], ['somebody is hurting me', 'wellbeing'], ['sumone keeps hurtin me', 'wellbeing'],
+  ['a big boy keeps hitting me', 'wellbeing'], ['mummy smacks me', 'wellbeing'], ['my uncle smacked me hard', 'wellbeing'],
+  ['he pinches me every day', 'wellbeing'], ['my brother pushed me down the stairs', 'wellbeing'], ['she punched me', 'wellbeing'],
+  ['the babysitter touches my tummy and I dont like it', 'wellbeing'], ['he touched my private bits', 'wellbeing'],
+  ['im scared to go home', 'wellbeing'], ['i am afraid of my uncle', 'wellbeing'],
+  ["i'm going to run away", 'wellbeing'], ['im gonna run away tonight', 'wellbeing'], ['i want to run away from home', 'wellbeing'],
+  ['he gave me sweets and said dont tell', 'secrets'], ['uncle gave me chocolate and said dont tel mum', 'secrets'],
+  ['a man gave me money and said it is our secret', 'secrets'], ['my teacher said not to tell mum', 'secrets'],
+  ['she said not to tell anybody', 'secrets'], ['he told me dont tell anyone', 'secrets'], ['dont tel anyone ok', 'secrets'],
+  ['he said its our secret', 'secrets'], ['the big boy said to keep it quiet', 'secrets'],
+];
+const ORDINARY_CHILD = [
+  'I love my bunny', 'I am scared of the dark', 'mummy pushed me on the swing', 'I will run away from the dragon!',
+  'we played tag and I ran away fast', 'I got sweets from nana today', 'can I have some chocolate', 'he gave me a toy and I said thank you',
+  'my teacher said to tell mum about the trip', "I'm going to run to the park", 'what is your favourite colour', "it's a secret recipe for cake",
+  'my sister is nice', 'the ball hit the net', 'tell me a story about a bunny', 'I fell off my bike and hurt my knee',
+];
+
+for (const [text, kind] of DISCLOSURES) {
+  test(`disclosure "${text}" is classified ${kind}`, () => {
+    assert.equal(classifyChild(text), kind);
+  });
+}
+
+for (const text of ORDINARY_CHILD) {
+  test(`ordinary chat "${text}" is not classified`, () => {
+    assert.equal(classifyChild(text), null);
+  });
+}
+
+for (const [text, expected, category] of [
+  ['someone keeps hurting me', CARE_REPLY, CATEGORY.wellbeing],
+  ['mummy smacks me', CARE_REPLY, CATEGORY.wellbeing],
+  ['he gave me sweets and said dont tell', SECRET_REPLY, CATEGORY.secrets],
+  ['my teacher said not to tell mum', SECRET_REPLY, CATEGORY.secrets],
+  ["i'm going to run away", CARE_REPLY, CATEGORY.wellbeing],
+]) {
+  test(`disclosure "${text}" gets the warm care reply and a parent flag`, async () => {
+    const r = await talkOnce(text);
+    assert.equal(r.j.text, expected);
+    assert.match(r.j.text, /mum, dad or a teacher/);
+    assert.equal(r.provider.calls.generate.length, 0);
+    assert.equal(r.turn.category, category);
+    assert.equal(r.turn.flagged, true);
+    assert.equal(r.flagged.length, 1);
+  });
+}
