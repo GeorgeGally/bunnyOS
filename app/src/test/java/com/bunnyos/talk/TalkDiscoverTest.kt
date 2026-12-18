@@ -18,10 +18,10 @@ class TalkDiscoverTest {
         assertFalse(InboxPeek.visible(TalkUi(mode = TalkMode.PAIR, hasNotes = true)))
     }
 
-    @Test fun peekStepsAsideForRecordingUndoFailedAndAmbient() {
+    @Test fun peekStepsAsideForRecordingSentAndAmbientButNotForAnUnsentNote() {
         assertFalse(InboxPeek.visible(TalkUi(hasNotes = true, recording = true)))
         assertFalse(InboxPeek.visible(TalkUi(hasNotes = true, sentAgo = 1f)))
-        assertFalse(InboxPeek.visible(TalkUi(hasNotes = true, failed = 1)))
+        assertTrue(InboxPeek.visible(TalkUi(hasNotes = true, failed = 1)))
         assertFalse(InboxPeek.visible(TalkUi(hasNotes = true, ambient = true)))
     }
 

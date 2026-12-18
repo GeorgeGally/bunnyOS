@@ -96,13 +96,13 @@ internal object TalkSync {
     const val POLL_MS = 30_000L
 }
 
-/** The message button under the grille when any message exists. */
+/** The message button under the grille when any message exists; an unsent note never takes its place. */
 internal object InboxPeek {
     /** How far the button's centre sits below the disc centre, as a fraction of the disc. */
     const val CENTRE_DROP = .372f
 
     fun visible(ui: TalkUi): Boolean =
-        ui.mode == TalkMode.HOME && ui.hasNotes && !ui.recording && ui.sentAgo < 0f && ui.failed == 0 && !ui.ambient && ui.progress < 0f
+        ui.mode == TalkMode.HOME && ui.hasNotes && !ui.recording && ui.sentAgo < 0f && !ui.ambient && ui.progress < 0f
 }
 
 /** How long ago, in words a child can read: just now, 5 minutes ago, 1 hour ago, yesterday, 2 days ago. */

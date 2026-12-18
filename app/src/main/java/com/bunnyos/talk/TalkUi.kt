@@ -199,6 +199,12 @@ private fun DrawScope.playGlyph() {
     val p = androidx.compose.ui.graphics.Path().apply { moveTo(-.2f, -.34f); lineTo(.38f, 0f); lineTo(-.2f, .34f); close() }
     drawPath(p, plum)
 }
+/** An orange disc with a white "!", drawn around the origin: [ToyButton] art has no usable default centre. */
+internal fun DrawScope.failedGlyph() {
+    drawCircle(toyOrange, .5f, Offset.Zero)
+    drawLine(Color.White, Offset(0f, -.24f), Offset(0f, .06f), .14f, StrokeCap.Round)
+    drawCircle(Color.White, .08f, Offset(0f, .27f))
+}
 private fun DrawScope.trashGlyph() {
     drawRoundRect(plum, Offset(-.26f, -.14f), Size(.52f, .5f), androidx.compose.ui.geometry.CornerRadius(.08f))
     drawLine(plum, Offset(-.34f, -.22f), Offset(.34f, -.22f), .11f, StrokeCap.Round)
@@ -244,10 +250,11 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
                 }
                 val area = s * .72f
                 Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
-                val slot = maxOf(48.dp, s * .14f)
-                val bottom = place(.5f, .87f, slot)
-                if (ui.sentAgo < 0f && !ui.recording) {
-                    if (ui.failed > 0) ToyButton(bottom.size(slot), "Discard unsent notes", a.discardFailed) { drawCircle(toyOrange, .36f); drawLine(Color.White, Offset(0f, -.18f), Offset(0f, .05f), .12f, StrokeCap.Round); drawCircle(Color.White, .065f, Offset(0f, .2f)) }
+                if (ui.failed > 0 && ui.sentAgo < 0f && !ui.recording) {
+                    val slot = maxOf(48.dp, s * .14f)
+                    // beside the message icon, never in its place
+                    val spot = if (ui.hasNotes) place(.75f, .8f, slot) else place(.5f, .87f, slot)
+                    ToyButton(spot.size(slot), "Discard unsent notes", a.discardFailed) { failedGlyph() }
                 }
             }
         }
@@ -274,6 +281,8 @@ internal fun demoUi(name: String, t: Float): TalkUi {
         "setup" -> TalkUi(mode = TalkMode.SETUP_NEEDED)
         "error" -> TalkUi(status = "Offline", error = true, pending = 1)
         "failed" -> TalkUi(failed = 1, status = "Some notes not sent", error = true)
+        "failed-read" -> TalkUi(failed = 1, error = true, hasNotes = true)
+        "failed-unread" -> TalkUi(failed = 1, error = true, unread = inboxDemo[0], unreadCount = 2, hasNotes = true)
         else -> TalkUi()
     }
 }
