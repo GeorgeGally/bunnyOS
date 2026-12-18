@@ -16,9 +16,22 @@ internal object ChargingPolicy {
     const val GOOGLE_CHARGING =
         "com.google.android.clockwork.sysui.experiences.charging.ui.composable.ChargingComposeActivity"
 
-    /** Brightness requested while showing the clock: the dimmest the window can ask for. */
-    const val NIGHT_BRIGHTNESS = 0.01f
-    const val TORCH_BRIGHTNESS = 1f
+    /**
+     * How bright the clock is drawn: [window] is the screen brightness the window asks for (negative
+     * means the watch's own setting), the rest scale the colours of the time and the small text.
+     */
+    enum class Glow(val window: Float, val time: Float, val detail: Float) {
+        /** Untouched on the charger: the dimmest the window can ask for. */
+        NIGHT(0.01f, .62f, .36f),
+
+        /** After a tap: the same clock, easy to read. */
+        LIT(-1f, 1f, .75f),
+    }
+
+    /** How long the clock stays lit after the last tap. */
+    const val LIT_MILLIS = 10_000L
+
+    fun glow(awake: Boolean, tapped: Boolean): Glow = if (awake && tapped) Glow.LIT else Glow.NIGHT
 
     /** How often the clock, battery and drift are redrawn. A once-a-second tick would be wasted work. */
     const val REDRAW_MILLIS = 1000L

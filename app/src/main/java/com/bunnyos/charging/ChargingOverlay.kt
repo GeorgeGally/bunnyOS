@@ -30,10 +30,11 @@ internal class ChargingOverlay(
     private val windows = context.getSystemService(WindowManager::class.java)
     private val view = ComposeView(context)
 
-    /** With the watch screen off the light goes out, the Friend holds still and the clock moves once a minute. */
+    /** With the watch screen off the clock dims, the Friend holds still and the clock moves once a minute. */
     var awake by mutableStateOf(context.getSystemService(PowerManager::class.java).isInteractive)
         private set
-    private var torch by mutableStateOf(false)
+    private var glow by mutableStateOf(ChargingPolicy.Glow.NIGHT)
+    private val dim = Runnable { setGlow(tapped = false) }
 
     // The window flags for "over the lock screen" and "turn the screen on" are deprecated only for
     // activities; a plain window has no other way to ask.
@@ -47,7 +48,7 @@ internal class ChargingOverlay(
         PixelFormat.OPAQUE,
     ).apply {
         title = "bunnyOS charging"
-        screenBrightness = ChargingPolicy.NIGHT_BRIGHTNESS
+        screenBrightness = glow.window
     }
 
     fun show() {
@@ -57,8 +58,8 @@ internal class ChargingOverlay(
         view.setContent {
             ChargingScreen(
                 awake = awake,
-                torch = torch,
-                onTorch = { light(!torch) },
+                glow = glow,
+                onTap = { setGlow(tapped = true) },
                 // After the gesture: closing the window from inside its own touch handling crashes Compose.
                 onExit = { view.post(onExit) },
             )
@@ -69,16 +70,21 @@ internal class ChargingOverlay(
 
     fun setScreenOn(on: Boolean) {
         awake = on
-        if (!on && torch) light(false)
+        if (!on) setGlow(tapped = false)
     }
 
-    private fun light(on: Boolean) {
-        torch = on
-        params.screenBrightness = if (on) ChargingPolicy.TORCH_BRIGHTNESS else ChargingPolicy.NIGHT_BRIGHTNESS
+    private fun setGlow(tapped: Boolean) {
+        val next = ChargingPolicy.glow(awake, tapped)
+        view.removeCallbacks(dim)
+        if (next == ChargingPolicy.Glow.LIT) view.postDelayed(dim, ChargingPolicy.LIT_MILLIS)
+        if (next == glow) return
+        glow = next
+        params.screenBrightness = next.window
         windows.updateViewLayout(view, params)
     }
 
     fun hide() {
+        view.removeCallbacks(dim)
         registry.currentState = Lifecycle.State.DESTROYED
         windows.removeViewImmediate(view)
     }

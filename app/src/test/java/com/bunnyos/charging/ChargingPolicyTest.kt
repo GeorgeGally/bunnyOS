@@ -20,6 +20,17 @@ class ChargingPolicyTest {
         assertFalse(ChargingPolicy.shouldShow(plugged = true, dismissedThisCharge = false, ringing = true))
     }
 
+    @Test fun aTapLightsTheClockInsteadOfReplacingIt() {
+        val night = ChargingPolicy.glow(awake = true, tapped = false)
+        val lit = ChargingPolicy.glow(awake = true, tapped = true)
+        assertEquals(ChargingPolicy.Glow.NIGHT, night)
+        // Every part of the clock is still there after the tap, and brighter than before it.
+        assertTrue(lit.time > night.time && lit.detail > night.detail)
+        // The watch's own brightness, never forced to full.
+        assertTrue(lit.window < 0f)
+        assertEquals(ChargingPolicy.Glow.NIGHT, ChargingPolicy.glow(awake = false, tapped = true))
+    }
+
     @Test fun alarmsAndCallsRingButMusicDoesNot() {
         val normal = AudioManager.MODE_NORMAL
         assertTrue(ChargingPolicy.isRinging(listOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_ALARM), normal))

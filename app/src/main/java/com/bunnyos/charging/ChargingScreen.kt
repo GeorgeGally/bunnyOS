@@ -58,10 +58,10 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Dim night clock shown on the charger, hosted by [ChargingOverlay]. */
+/** Night clock shown on the charger, hosted by [ChargingOverlay]. A tap lights it up; it never shows anything else. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ChargingScreen(awake: Boolean, torch: Boolean, onTorch: () -> Unit, onExit: () -> Unit) {
+internal fun ChargingScreen(awake: Boolean, glow: ChargingPolicy.Glow, onTap: () -> Unit, onExit: () -> Unit) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // With the watch screen off this window can still be visible on the always-on display.
@@ -81,15 +81,15 @@ internal fun ChargingScreen(awake: Boolean, torch: Boolean, onTorch: () -> Unit,
 
     Box(
         Modifier.fillMaxSize()
-            .background(if (torch) Color.White else Color.Black)
+            .background(Color.Black)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null,
-                onClick = onTorch,
+                onClick = onTap,
                 onLongClick = onExit,
             )
-            .semantics { contentDescription = if (torch) "Light on. Tap to turn off. Long press to leave" else "Tap for light. Long press to leave" },
+            .semantics { contentDescription = "Tap to light up. Long press to leave" },
     ) {
-        if (!torch) NightClock(awake, now, is24, accent, battery, alarmAt)
+        NightClock(awake, glow, now, is24, accent, battery, alarmAt)
     }
 }
 
@@ -108,18 +108,18 @@ private fun systemAccent(context: Context): Int =
     if (android.os.Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_200) else 0xffffd79a.toInt()
 
 @Composable
-private fun NightClock(awake: Boolean, now: Long, is24: Boolean, accent: Int, battery: Battery, alarmAt: Long) {
+private fun NightClock(awake: Boolean, glow: ChargingPolicy.Glow, now: Long, is24: Boolean, accent: Int, battery: Battery, alarmAt: Long) {
     val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
     val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault())
-    val bright = Color(ChargingPolicy.dim(accent, .62f))
-    val soft = Color(ChargingPolicy.dim(accent, .36f))
+    val bright = Color(ChargingPolicy.dim(accent, glow.time))
+    val soft = Color(ChargingPolicy.dim(accent, glow.detail))
     val alarm = ChargingPolicy.alarmText(alarmAt, Instant.ofEpochMilli(now), ZoneId.systemDefault(), is24)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
         val (dx, dy) = ChargingPolicy.drift(now / 1000.0)
         val range = w * .045f
         Box(Modifier.fillMaxSize().offset(range * dx, range * dy)) {
-            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .075f)) { SleepingFriend(w * .31f, awake) }
+            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .075f)) { SleepingFriend(w * .31f, awake, glow) }
             Box(Modifier.align(Alignment.Center).offset(y = w * .02f)) {
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Bottom) {
@@ -189,7 +189,7 @@ private fun Bell(size: androidx.compose.ui.unit.Dp, color: Color) {
 }
 
 @Composable
-private fun SleepingFriend(size: androidx.compose.ui.unit.Dp, awake: Boolean) {
+private fun SleepingFriend(size: androidx.compose.ui.unit.Dp, awake: Boolean, glow: ChargingPolicy.Glow) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
     val art = remember { mutableStateOf<Bitmap?>(null) }
@@ -208,7 +208,7 @@ private fun SleepingFriend(size: androidx.compose.ui.unit.Dp, awake: Boolean) {
             delay(ChargingPolicy.BREATH_FRAME_MILLIS)
         }
     }
-    // Friend only ever shown at about a third of full brightness.
+    // Until the clock is lit, the Friend is shown at about a third of full brightness.
     val night = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(.34f, .32f, .3f, 1f) }) }
     // Breathing moves the finished layer, so the picture itself is drawn once.
     Canvas(Modifier.size(size).graphicsLayer {
@@ -218,6 +218,6 @@ private fun SleepingFriend(size: androidx.compose.ui.unit.Dp, awake: Boolean) {
         compositingStrategy = CompositingStrategy.Offscreen
     }) {
         val image = art.value?.asImageBitmap() ?: return@Canvas
-        drawImage(image, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()), colorFilter = night)
+        drawImage(image, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()), colorFilter = if (glow == ChargingPolicy.Glow.NIGHT) night else null)
     }
 }
