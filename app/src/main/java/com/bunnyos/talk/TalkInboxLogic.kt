@@ -1,6 +1,8 @@
 package com.bunnyos.talk
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 
 /** The vertical swipes of the Talk page: up on the grille opens old messages, down on the list closes it. */
 internal object InboxSwipe {
@@ -113,6 +115,18 @@ internal object InboxPeek {
 
     private fun idle(ui: TalkUi) =
         ui.mode == TalkMode.HOME && !ui.recording && ui.sentAgo < 0f && !ui.ambient && ui.progress < 0f
+}
+
+/** The message button lights up while a family note is unplayed and goes calm once the last one has been heard. */
+internal object MessageGlow {
+    /** Seconds from calm to brightest and back. */
+    const val PERIOD = 2f
+
+    fun lit(ui: TalkUi): Boolean = ui.unreadCount > 0
+
+    /** 0..1 through the swell at [t] seconds; 0 when nothing is new or motion is [reduced], which still leaves the icon lit. */
+    fun pulse(ui: TalkUi, t: Float, reduced: Boolean): Float =
+        if (reduced || !lit(ui)) 0f else .5f - .5f * cos(2f * PI.toFloat() * t / PERIOD)
 }
 
 /** How long ago, in words a child can read: just now, 5 minutes ago, 1 hour ago, yesterday, 2 days ago. */

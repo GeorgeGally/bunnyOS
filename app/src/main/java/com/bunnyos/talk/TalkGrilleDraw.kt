@@ -114,7 +114,7 @@ private fun DrawScope.smileBubbleGlyph(c: Offset, r: Float, color: Color, smile:
     val k = r * .075f
     withTransform({ translate(c.x - 16f * k, c.y - 15f * k + r * .04f); scale(k, k, Offset.Zero) }) {
         drawPath(msgBubble, color)
-        drawArc(smile, 25f, 130f, false, Offset(10.6f, 7.6f), Size(10.8f, 10.8f), style = Stroke(2.1f, cap = StrokeCap.Round))
+        msgSmile(smile)
     }
 }
 

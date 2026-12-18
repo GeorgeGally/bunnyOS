@@ -359,7 +359,7 @@ internal fun TalkPage(ctx:PageContext){
         playQueue(if(own)listOf(note) else TalkQueue.from(notes,note.id))
     }
     val unread=oldestUnread(notes)
-    val unreadCount=notes.count{it.sender!="child"&&!it.listened}
+    val unreadCount=TalkQueue.unread(notes).size
     val demo by produceState<String?>(null){if(BuildConfig.DEBUG)while(true){value=runCatching{File(context.filesDir,"talk-demo").readText().trim()}.getOrNull();delay(400)}}
     val animate=available&&(recording||sentId!=null||unread!=null||playingId!=null)||demo!=null
     LaunchedEffect(animate){while(animate){withFrameNanos{t=it/1e9f}}}

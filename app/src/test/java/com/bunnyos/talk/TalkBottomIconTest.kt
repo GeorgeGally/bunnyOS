@@ -25,11 +25,12 @@ class TalkBottomIconTest {
         return calls
     }
 
-    @Test fun messageIconIsTheSpeechBubbleReadAndUnread() {
-        for (unheard in listOf(false, true)) {
-            val calls = record { peekBubble(center, 384f, unheard, 0f) }
-            assertTrue("bubble, unheard=$unheard", calls.any { it.first == "drawPath" && it.second[0] === msgBubble })
-            assertEquals("three dots", 3, calls.count { it.first == "drawCircle" })
+    @Test fun messageIconIsTheSmilingBubbleAndOnlyGetsADotWhenLit() {
+        for (lit in listOf(false, true)) {
+            val calls = record { messageIcon(center, 384f, lit, 0f) }
+            assertTrue("bubble, lit=$lit", calls.any { it.first == "drawPath" && it.second[0] === msgBubble })
+            assertEquals("smile, lit=$lit", 1, calls.count { it.first == "drawArc" })
+            assertEquals("glow, dot and its edge, lit=$lit", if (lit) 3 else 0, calls.count { it.first == "drawCircle" })
         }
     }
 

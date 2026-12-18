@@ -183,7 +183,7 @@ private fun DrawScope.person(mum: Boolean, c: Offset, r: Float) {
     drawArc(Color(0xFF8A3E4A), 25f, 130f, false, c + Offset(-r * .19f, my - r * .13f), Size(r * .38f, r * .28f), style = Stroke(r * .065f, cap = StrokeCap.Round))
 }
 
-/** The child who wears the watch, from the same clay as [person]: a rounder face, big eyes and a mop of hair with a tuft. */
+/** The child who wears the watch, from the same clay as [person]: a rounder face, big eyes and a mop of hair with one curl swept to the side. */
 private fun DrawScope.child(c: Offset, r: Float) {
     val skin = Color(0xFFF4BC93)
     val skinRim = Color(0xFFCF9068)
@@ -192,7 +192,9 @@ private fun DrawScope.child(c: Offset, r: Float) {
     val hairRim = Color(0xFF573222)
     val face = Color(0xFF3A2630)
     for (s in listOf(-1f, 1f)) drawCircle(skin, r * .19f, c + Offset(s * r * .98f, r * .2f))
-    for ((x, y) in listOf(.2f to -1.3f, -.14f to -1.24f)) drawLine(hairRim, c + Offset(0f, -r * .85f), c + Offset(x * r, y * r), r * .24f, StrokeCap.Round)
+    // one curl, never two upright tufts: at button size those read as animal ears
+    val curl = Path().apply { moveTo(c.x - r * .2f, c.y - r * .92f); quadraticTo(c.x - r * .02f, c.y - r * 1.3f, c.x + r * .36f, c.y - r * 1.12f) }
+    drawPath(curl, hairRim, style = Stroke(r * .2f, cap = StrokeCap.Round))
     ball(c, r, Color(0xFFFFDDBF), skin, skinRim)
     clipPath(Path().apply { addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
         val cap = c + Offset(0f, -r * 1.3f)
@@ -275,11 +277,10 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
             TalkMode.INBOX -> Inbox(ui, a, s)
             TalkMode.HOME -> {
                 val peek = InboxPeek.visible(ui)
-                val blink = if (reduced || ui.unreadCount == 0) 0f else .5f - .5f * cos(2f * PI.toFloat() * t)
-                GrilleFace(ui, t, centred, extras = if (peek) { c, d -> peekBubble(c, d, ui.unreadCount > 0, blink) } else { _, _ -> })
+                GrilleFace(ui, t, centred, extras = if (peek) { c, d -> messageIcon(c, d, MessageGlow.lit(ui), MessageGlow.pulse(ui, t, reduced)) } else { _, _ -> })
                 if (peek) {
                     val hit = maxOf(48.dp, s * .2f)
-                    Box(place(.5f, .5f + InboxPeek.CENTRE_DROP, hit).size(hit).semantics { contentDescription = "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
+                    Box(place(.5f, .5f + InboxPeek.CENTRE_DROP, hit).size(hit).semantics { contentDescription = if (MessageGlow.lit(ui)) "New message. Open messages" else "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
                 }
                 val ownButton = InboxPeek.ownVisible(ui)
                 val area = s * .72f
@@ -522,24 +523,28 @@ private fun DrawScope.bubble(
 }
 
 /**
- * The message button under the grille: a quiet outline speech bubble with three dots, or a solid orange one with a few rays
- * when a note is unheard. [blink] 0..1 is the gentle pulse of the unheard state; 0 holds it still.
+ * The message button under the grille: the smiling speech bubble. A calm outline when there is nothing new; filled with the
+ * system colour, glowing and with a small dot while a note is unplayed. [pulse] 0..1 is the gentle swell of the glow.
  */
-internal fun DrawScope.peekBubble(c: Offset, d: Float, unheard: Boolean, blink: Float) {
+internal fun DrawScope.messageIcon(c: Offset, d: Float, lit: Boolean, pulse: Float) {
     val k = d * .0053f
     withTransform({ translate(c.x - 16f * k, c.y + d * InboxPeek.CENTRE_DROP - 15f * k); scale(k, k, Offset.Zero) }) {
-        if (unheard) {
-            withTransform({ scale(1f + .08f * blink, 1f + .08f * blink, Offset(16f, 15f)) }) {
-                drawPath(msgBubble, toyOrange)
-                msgDots(Color.White)
-            }
-            for (deg in floatArrayOf(-165f, -120f, -60f, -15f)) {
-                val a = Math.toRadians(deg.toDouble()); val x = cos(a).toFloat(); val y = sin(a).toFloat()
-                drawLine(toyOrange, Offset(16f + x * 12.8f, 15f + y * 11.3f), Offset(16f + x * 15.4f, 15f + y * 14f), 1.7f, StrokeCap.Round, alpha = 1f - .55f * blink)
-            }
-        } else {
+        if (!lit) {
             drawPath(msgBubble, soft, style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            msgDots(soft)
+            msgSmile(soft)
+            return@withTransform
+        }
+        val mid = Offset(16f, 15.5f)
+        val reach = 16f + 3f * pulse
+        val glow = toyOrange.copy(alpha = .3f + .25f * pulse)
+        drawCircle(Brush.radialGradient(0f to glow, .5f to glow, 1f to toyOrange.copy(alpha = 0f), center = mid, radius = reach), reach, mid)
+        withTransform({ scale(1f + .06f * pulse, 1f + .06f * pulse, mid) }) {
+            drawPath(msgBubble, toyOrange)
+            // keeps its edge on the cream disc in the pale system colours
+            drawPath(msgBubble, Color(com.bunnyos.Accent.shade), style = Stroke(1.1f, join = StrokeJoin.Round))
+            msgSmile(Color(com.bunnyos.Accent.onBase))
+            drawCircle(cream, 4f, Offset(25.5f, 8.5f))
+            drawCircle(Color(com.bunnyos.Accent.shade), 2.7f, Offset(25.5f, 8.5f))
         }
     }
 }
@@ -551,9 +556,9 @@ internal val msgBubble: Path = Path().apply {
     op(body, tail, PathOperation.Union)
 }
 
-private fun DrawScope.msgDots(color: Color) {
-    for (x in floatArrayOf(11.5f, 16f, 20.5f)) drawCircle(color, 1.35f, Offset(x, 15f))
-}
+/** The smile inside [msgBubble], on the same grid. */
+internal fun DrawScope.msgSmile(color: Color) =
+    drawArc(color, 25f, 130f, false, Offset(10.6f, 7.6f), Size(10.8f, 10.8f), style = Stroke(2.1f, cap = StrokeCap.Round))
 
 /**
  * A voice-memo waveform: thin solid rounded bars mirrored about [mid], [barW] wide with [gap] between,
