@@ -1,0 +1,172 @@
+package com.bunnyos.location
+
+import kotlin.math.abs
+import kotlin.math.exp
+
+/**
+ * How the globe moves, apart from any drawing. It drifts round by itself when left alone, turns
+ * under a finger and coasts when let go, and faces the watch's position when that is first known.
+ * A [tap] dives in to the position, and the next one comes back out; it never zooms by itself.
+ * Angles are degrees: [lat] and [lon] are the place facing the viewer.
+ */
+class GlobeMotion {
+    var lat = START_LAT; private set
+    var lon = START_LON; private set
+    /** 0 is the whole globe, 1 is right in on the position (linear; see [depth]). */
+    var zoom = 0f; private set
+    var zoomedIn = false; private set
+    var placed = false; private set
+    var placeLat = 0.0; private set
+    var placeLon = 0.0; private set
+
+    private var held = false
+    private var touched = false
+    private var spinLon = 0f
+    private var spinLat = 0f
+    /** Seconds until it starts drifting again. */
+    private var rest = 0f
+    private var age = 0f
+
+    /** Progress of a turn to face somewhere, 1 when there is none. */
+    private var turn = 1f
+    private var turnTime = 1f
+    private var fromLat = 0f
+    private var fromLon = 0f
+    private var toLat = 0f
+    private var byLon = 0f
+
+    /** The zoom with its ease applied. */
+    val depth get() = smooth(zoom)
+
+    /** The finger can turn the globe: not while it is zoomed in, or on its way. */
+    val turnable get() = !zoomedIn && zoom == 0f
+
+    /** Only drifting, resting or zoomed right in: nothing quick enough to need every frame. */
+    val settled get() = !held && turn >= 1f && zoom == (if (zoomedIn) 1f else 0f) && abs(spinLon) <= STILL && abs(spinLat) <= STILL
+
+    /** The watch is here. The first time, or when that is suddenly far away, the globe comes round to it unless a finger got there first. */
+    fun place(lat: Double, lon: Double) {
+        // an old remembered position can be followed by a real one somewhere else entirely
+        val moved = !placed || abs(lat - placeLat) > FAR || abs(wrap((lon - placeLon).toFloat())) > FAR
+        placeLat = lat
+        placeLon = lon
+        if (zoomedIn) { if (turn < 1f) aim(lat.toFloat()) else { this.lat = lat.toFloat(); this.lon = wrap(lon.toFloat()) } }
+        placed = true
+        if (!moved || touched || !turnable) return
+        rest = FACE_REST
+        if (age < ALREADY_KNOWN) {
+            this.lat = level(lat.toFloat())
+            this.lon = wrap(lon.toFloat())
+        } else face(level(lat.toFloat()), FACE_TIME)
+    }
+
+    /** In to the position, or back out. Does nothing until there is a position to show. */
+    fun tap(): Boolean {
+        if (!placed) return false
+        zoomedIn = !zoomedIn
+        held = false
+        spinLon = 0f
+        spinLat = 0f
+        rest = FACE_REST
+        face(if (zoomedIn) placeLat.toFloat() else level(placeLat.toFloat()), ZOOM_TIME)
+        return true
+    }
+
+    /** A finger landed on the globe and started to move. */
+    fun grab() {
+        if (!turnable) return
+        held = true
+        touched = true
+        turn = 1f
+        spinLon = 0f
+        spinLat = 0f
+    }
+
+    /** The finger moved by this many globe radii, right and down. */
+    fun drag(dx: Float, dy: Float) {
+        if (!held) return
+        lon = wrap(lon - dx * DEG)
+        lat = level(lat + dy * DEG)
+    }
+
+    /** The finger let go, moving at this many globe radii a second. */
+    fun release(vx: Float, vy: Float) {
+        if (!held) return
+        held = false
+        spinLon = (-vx * DEG).coerceIn(-MAX_SPIN, MAX_SPIN)
+        spinLat = (vy * DEG).coerceIn(-MAX_SPIN, MAX_SPIN)
+        rest = DRAG_REST
+    }
+
+    /** Moves on by [dt] seconds. [calm] keeps it still unless touched, and skips the zoom's travel. */
+    fun step(dt: Float, calm: Boolean = false) {
+        age += dt
+        val goal = if (zoomedIn) 1f else 0f
+        val by = if (calm) 1f else dt / ZOOM_TIME
+        zoom = if (zoom < goal) (zoom + by).coerceAtMost(goal) else (zoom - by).coerceAtLeast(goal)
+
+        if (turn < 1f) {
+            turn = if (calm) 1f else (turn + dt / turnTime).coerceAtMost(1f)
+            val k = smooth(turn)
+            lat = fromLat + (toLat - fromLat) * k
+            lon = wrap(fromLon + byLon * k)
+            return
+        }
+        if (held || zoomedIn || zoom > 0f) return
+        if (abs(spinLon) > STILL || abs(spinLat) > STILL) {
+            lon = wrap(lon + spinLon * dt)
+            lat = level(lat + spinLat * dt)
+            val slow = exp(-dt * FRICTION)
+            spinLon *= slow
+            spinLat *= slow
+            return
+        }
+        if (calm) return
+        if (rest > 0f) { rest -= dt; return }
+        lon = wrap(lon - DRIFT * dt)
+    }
+
+    private fun face(lat: Float, seconds: Float) {
+        turn = 0f
+        turnTime = seconds
+        fromLat = this.lat
+        fromLon = lon
+        aim(lat)
+    }
+
+    private fun aim(lat: Float) {
+        toLat = lat
+        byLon = wrap(placeLon.toFloat() - fromLon)
+    }
+
+    companion object {
+        const val ZOOM_TIME = 0.4f
+        const val MAX_TILT = 55f
+        /** Degrees a second when left alone: once round in about a minute. */
+        const val DRIFT = 6f
+        private const val START_LAT = 15f
+        private const val START_LON = 20f
+        private const val FACE_TIME = 1.2f
+        /** A position that arrives this soon was already known, so the globe opens on it. */
+        private const val ALREADY_KNOWN = 0.4f
+        /** Stays on the position this long before drifting on. */
+        private const val FACE_REST = 4f
+        /** Degrees of latitude or longitude that count as somewhere else. */
+        private const val FAR = 2.0
+        private const val DRAG_REST = 1.5f
+        private const val MAX_SPIN = 540f
+        private const val FRICTION = 1.9f
+        private const val STILL = 4f
+        private const val DEG = 57.29578f
+
+        fun smooth(x: Float): Float { val s = x.coerceIn(0f, 1f); return s * s * (3f - 2f * s) }
+
+        private fun level(lat: Float) = lat.coerceIn(-MAX_TILT, MAX_TILT)
+
+        fun wrap(lon: Float): Float {
+            var l = (lon + 180f) % 360f
+            if (l < 0f) l += 360f
+            return l - 180f
+        }
+    }
+}

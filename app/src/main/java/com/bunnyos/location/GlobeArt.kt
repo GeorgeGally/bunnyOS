@@ -1,0 +1,246 @@
+package com.bunnyos.location
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * A flat cartoon Earth in space: bright sea, lime land with a sunlit rim, a soft shade on the far
+ * side, small drifting clouds and a pin where the watch is. Zoomed in, the coordinates sit below
+ * the pin. Everything is a filled shape drawn straight to the canvas, so it is sharp at any zoom,
+ * and nothing is allocated from one frame to the next.
+ */
+class GlobeArt(context: Context) {
+    private val camera = Globe()
+    private val trace = Trace()
+    private val land = Path()
+    private val ice = Path()
+    private val disc = Path()
+    private val unitDisc = Path().apply { addCircle(0f, 0f, 1f, Path.Direction.CW) }
+    /** The part of the disc the light does not reach. */
+    private val shade = Path().apply {
+        op(unitDisc, Path().apply { addCircle(-0.34f, -0.36f, 1.12f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+    }
+    private val cloud = Path().apply {
+        addRoundRect(-1.5f, -0.5f, 1.5f, 0f, floatArrayOf(0.25f, 0.25f, 0.25f, 0.25f, 0.12f, 0.12f, 0.12f, 0.12f), Path.Direction.CW)
+        for (b in floatArrayOf(-0.75f, -0.42f, 0.42f, 0.05f, -0.62f, 0.62f, 0.85f, -0.36f, 0.36f).toList().chunked(3)) {
+            op(Path().apply { addCircle(b[0], b[1], b[2], Path.Direction.CW) }, Path.Op.UNION)
+        }
+    }
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sea = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(-0.1f, -0.35f, 1.3f, intArrayOf(0xFF4FCBFB.toInt(), 0xFF2E9FE6.toInt()), null, Shader.TileMode.CLAMP)
+    }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            0f, 0f, GLOW, intArrayOf(0x8C2C9BE8.toInt(), 0x8C2C9BE8.toInt(), 0x331F6FC4, 0x001F6FC4),
+            floatArrayOf(0f, 1f / GLOW, 1.13f / GLOW, 1f), Shader.TileMode.CLAMP,
+        )
+    }
+    private val puff = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, -1.1f, 0f, 0f, 0xFFFFFFFF.toInt(), 0xFFCDEBFB.toInt(), Shader.TileMode.CLAMP)
+    }
+    /** Night rising behind the coordinates. Unit square. */
+    private val dusk = Paint().apply {
+        shader = LinearGradient(0f, 0.44f, 0f, 0.66f, SPACE and 0xFFFFFF, (SPACE and 0xFFFFFF) or (0xE6 shl 24), Shader.TileMode.CLAMP)
+    }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = runCatching {
+            Typeface.Builder(context.assets, "fonts/Fredoka.ttf").setFontVariationSettings("'wght' 600, 'wdth' 100").build()
+        }.getOrNull() ?: Typeface.DEFAULT_BOLD
+    }
+
+    /** 1 while there is no position yet, easing to 0 once there is. */
+    private var looking = 1f
+
+    /** The words for the last position, remade only when it changes. */
+    private var words: Words? = null
+
+    /** The radius of the whole globe, for a screen this size. */
+    fun radius(size: Float) = size / 2f * GLOBE_R
+
+    fun draw(canvas: Canvas, size: Float, motion: GlobeMotion, t: Float, dt: Float, accuracy: Float, fontScale: Float) {
+        val r = size / 2f
+        looking = if (motion.placed) (looking - dt / 0.5f).coerceAtLeast(0f) else 1f
+        val depth = motion.depth
+        val rs = radius(size) * exp(ln(ZOOM_IN) * depth)
+        val cx = r
+        val cy = r - r * (0.1f * GlobeMotion.smooth(looking) + PIN_UP * depth)
+        camera.look(motion.lat, motion.lon)
+
+        canvas.drawColor(SPACE)
+        val whole = canvas.save()
+        canvas.translate(cx, cy)
+
+        unit(canvas, rs) { canvas.drawCircle(0f, 0f, GLOW, glow) }
+        disc.rewind()
+        disc.addCircle(0f, 0f, rs, Path.Direction.CW)
+        val inside = canvas.save()
+        canvas.clipPath(disc)
+        unit(canvas, rs) { canvas.drawCircle(0f, 0f, 1.02f, sea) }
+        trace(WorldShapes.lands, land, rs)
+        trace(WorldShapes.ice, ice, rs)
+        // a shallow below, a lit edge above, then the land itself
+        val lift = r * 0.016f * (1f + 0.6f * depth)
+        layer(canvas, land, -lift * 0.7f, lift, SHALLOW)
+        layer(canvas, land, lift * 0.55f, -lift, LAND_LIT)
+        layer(canvas, land, 0f, 0f, LAND)
+        layer(canvas, ice, 0f, 0f, ICE)
+        // the shade is the size of the whole globe's, and gone once zoomed in
+        if (depth < 1f) unit(canvas, rs) {
+            fill.color = alpha(SHADE, 0.2f * (1f - depth))
+            canvas.drawPath(shade, fill)
+        }
+        canvas.restoreToCount(inside)
+
+        clouds(canvas, rs, t, 1f - GlobeMotion.smooth(depth * 1.5f))
+        if (motion.placed) pin(canvas, r, rs, motion, t)
+        canvas.restoreToCount(whole)
+
+        if (looking > 0f) {
+            line(canvas, "Finding you", r, r * 1.84f, size * 0.078f * min(fontScale, 1.1f), GlobeMotion.smooth(looking))
+        }
+        if (depth > 0f && motion.placed) details(canvas, size, motion, accuracy, fontScale, depth)
+    }
+
+    private inline fun unit(canvas: Canvas, rs: Float, draw: () -> Unit) {
+        val c = canvas.save()
+        canvas.scale(rs, rs)
+        draw()
+        canvas.restoreToCount(c)
+    }
+
+    private fun layer(canvas: Canvas, shape: Path, dx: Float, dy: Float, color: Int) {
+        fill.color = color
+        val c = canvas.save()
+        canvas.translate(dx, dy)
+        canvas.drawPath(shape, fill)
+        canvas.restoreToCount(c)
+    }
+
+    private fun trace(shapes: List<List<Outline>>, into: Path, rs: Float) {
+        into.rewind()
+        into.fillType = Path.FillType.EVEN_ODD
+        for (i in shapes.indices) for (j in shapes[i].indices) {
+            val n = shapes[i][j].project(camera, trace)
+            if (n == 0) continue
+            val xy = trace.xy
+            into.moveTo(xy[0] * rs, -xy[1] * rs)
+            for (k in 1 until n) into.lineTo(xy[k * 2] * rs, -xy[k * 2 + 1] * rs)
+            into.close()
+            if (trace.inverted) into.addCircle(0f, 0f, rs * Outline.RIM, Path.Direction.CW)
+        }
+    }
+
+    /** They ride a little above the ground, so they lean out over the edge as they go round. */
+    private fun clouds(canvas: Canvas, rs: Float, t: Float, shown: Float) {
+        if (shown <= 0f) return
+        for (i in CLOUD_LAT.indices) {
+            camera.place(CLOUD_LAT[i].toDouble(), (CLOUD_LON[i] + t * (1.2f + 0.5f * (i % 3))).toDouble())
+            val a = shown * ((camera.z - 0.02f) / 0.2f).coerceIn(0f, 1f)
+            if (a <= 0f) continue
+            val u = rs * CLOUD_SIZE[i] * (0.8f + 0.2f * camera.z)
+            val c = canvas.save()
+            canvas.translate(camera.x * rs * 1.05f, -camera.y * rs * 1.05f)
+            canvas.scale(if (i % 2 == 0) u else -u, u)
+            puff.alpha = (a * 255).toInt()
+            canvas.drawPath(cloud, puff)
+            canvas.restoreToCount(c)
+        }
+    }
+
+    private fun pin(canvas: Canvas, r: Float, rs: Float, motion: GlobeMotion, t: Float) {
+        camera.place(motion.placeLat, motion.placeLon)
+        val shown = ((camera.z - 0.04f) / 0.16f).coerceIn(0f, 1f)
+        if (shown <= 0f) return
+        val x = camera.x * rs
+        val y = -camera.y * rs
+        val b = r * (0.06f + 0.02f * motion.depth) * (0.7f + 0.3f * camera.z) * (1f - looking * looking)
+        val beat = t / 2.2f % 1f
+        fill.color = alpha(WHITE, 0.55f * (1f - beat) * shown)
+        canvas.drawCircle(x, y, b * (1f + 1.7f * GlobeMotion.smooth(beat)), fill)
+        fill.color = alpha(WHITE, shown)
+        canvas.drawCircle(x, y, b, fill)
+        fill.color = alpha(PIN, shown)
+        canvas.drawCircle(x, y, b * 0.68f, fill)
+    }
+
+    private fun details(canvas: Canvas, size: Float, motion: GlobeMotion, accuracy: Float, fontScale: Float, depth: Float) {
+        val w = words?.takeIf { it.lat == motion.placeLat && it.lon == motion.placeLon && it.accuracy == accuracy }
+            ?: Words(motion.placeLat, motion.placeLon, accuracy).also { words = it }
+        val a = GlobeMotion.smooth((depth - 0.4f) / 0.6f)
+        if (a <= 0f) return
+        val c = canvas.save()
+        canvas.scale(size, size)
+        dusk.alpha = (a * 255).toInt()
+        canvas.drawRect(0f, 0f, 1f, 1f, dusk)
+        canvas.restoreToCount(c)
+        // larger text grows about the middle line, and stops where the round edge would cut it
+        val k = fontScale.coerceIn(0.9f, 1.25f)
+        val r = size / 2f
+        line(canvas, w.north, r, size * (0.665f - 0.02f * (k - 1f)), size * 0.1f * k, a)
+        line(canvas, w.east, r, size * (0.785f + 0.04f * (k - 1f)), size * 0.1f * k, a)
+        w.near?.let { line(canvas, it, r, size * (0.885f + 0.05f * (k - 1f)), size * 0.056f * k, a * 0.85f) }
+    }
+
+    private fun line(canvas: Canvas, s: String, x: Float, y: Float, px: Float, a: Float) {
+        text.textSize = px
+        text.color = alpha(WHITE, a)
+        canvas.drawText(s, x, y, text)
+    }
+
+    private class Words(val lat: Double, val lon: Double, val accuracy: Float) {
+        val north = GlobeWords.latitude(lat)
+        val east = GlobeWords.longitude(lon)
+        val near = GlobeWords.within(accuracy)
+    }
+
+    private fun alpha(color: Int, a: Float): Int = (color and 0xFFFFFF) or ((a.coerceIn(0f, 1f) * 255f).toInt() shl 24)
+
+    private companion object {
+        const val GLOBE_R = 0.74f
+        const val ZOOM_IN = 3.2f
+        /** How far above the middle the pin sits once zoomed in, to leave room for the words. */
+        const val PIN_UP = 0.36f
+        const val GLOW = 1.34f
+        const val WHITE = 0xFFFFFFFF.toInt()
+        const val SPACE = 0xFF07163F.toInt()
+        const val SHADE = 0xFF06307A.toInt()
+        const val SHALLOW = 0xFF2488D2.toInt()
+        const val ICE = 0xFFEAF7FF.toInt()
+        const val LAND = 0xFF8EDB2A.toInt()
+        const val LAND_LIT = 0xFFEBF03C.toInt()
+        const val PIN = 0xFFFF4D5E.toInt()
+        val CLOUD_LAT = floatArrayOf(34f, -6f, 52f, -34f, 12f, -22f, 40f, -48f, 2f)
+        val CLOUD_LON = floatArrayOf(-48f, -22f, 28f, 62f, 84f, 128f, 160f, -120f, -150f)
+        val CLOUD_SIZE = floatArrayOf(0.13f, 0.075f, 0.11f, 0.13f, 0.085f, 0.12f, 0.1f, 0.12f, 0.09f)
+    }
+}
+
+/** A position in words. */
+object GlobeWords {
+    fun latitude(v: Double) = degrees(v) + if (v >= 0) " N" else " S"
+    fun longitude(v: Double) = degrees(v) + if (v >= 0) " E" else " W"
+
+    /** How close the fix is, or null when the watch does not say. */
+    fun within(metres: Float): String? = when {
+        !(metres > 0f) -> null
+        metres < 1000f -> "Within ${metres.roundToInt().coerceAtLeast(1)} m"
+        else -> "Within ${(metres / 1000f).roundToInt()} km"
+    }
+
+    private fun degrees(v: Double) = String.format(Locale.US, "%.4f°", abs(v))
+}
