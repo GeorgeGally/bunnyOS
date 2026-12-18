@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createGateway, FALLBACK_REPLY, PLAY_REPLY, REDIRECT_REPLY } from './gateway.mjs';
+import { createGateway, FALLBACK_REPLY, PLAY_REPLY, PRIVATE_REPLY, REDIRECT_REPLY, asksForPersonalDetails, withoutEcho } from './gateway.mjs';
 import { STORY_PROMPT, SYSTEM_PROMPT, mockProvider, openaiProvider } from './providers.mjs';
+import { CHARACTERS, SHEET_WORDS, characterPrompt, characterSheet } from './characters.mjs';
+import { FRIEND_VOICES } from './speech.mjs';
 import { createStore } from './store.mjs';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -465,4 +467,134 @@ test('the model is told what day it is, from the watch', async () => {
     assert.doesNotMatch(await told(today), /Today is/, JSON.stringify(today));
   }
   s.close();
+});
+
+// ---- a Friend plays along when asked about itself, and has a character of its own ----
+
+// The Animal enum of the watch's Wardrobe.kt, as the watch sends it.
+const FRIENDS = ['bunny', 'hopper', 'cat', 'bear', 'wolf', 'cub', 'calico', 'pear', 'sprout', 'fox'];
+
+test('the prompt tells the Friend to play along with questions about itself', () => {
+  for (const p of [SYSTEM_PROMPT, STORY_PROMPT]) {
+    assert.match(p, /how fast you can run, what you eat, whether you can fly/);
+    assert.match(p, /play along/);
+    assert.match(p, /ask the child a playful question back/);
+    assert.match(p, /Never give a flat, literal answer or a refusal to a harmless pretend question/);
+    assert.match(p, /Never say "I do not run"/);
+    assert.match(p, /never say that you are an AI/);
+  }
+});
+
+test('the prompt keeps the Friend honest, private and not needy while it plays', () => {
+  for (const p of [SYSTEM_PROMPT, STORY_PROMPT]) {
+    assert.match(p, /Never say you are a human or a real person/);
+    assert.match(p, /never say you can see, hear, watch or find the child/);
+    assert.match(p, /I am your friend who lives in your watch!/);
+    assert.match(p, /It is never about their age, their name, their home, their school or where they sleep/);
+    assert.match(p, /Never say you are lonely, that you miss or need the child/);
+    assert.match(p, /Never ask a child to keep a secret/);
+    assert.match(p, /Never ask for personal details/);
+  }
+});
+
+test('every Friend has a whole character sheet that fits the prompt budget', () => {
+  assert.deepEqual(Object.keys(CHARACTERS).sort(), [...FRIENDS].sort());
+  for (const id of Object.keys(FRIEND_VOICES)) assert.ok(CHARACTERS[id], id);
+  const texts = ['kind', 'age', 'home', 'backstory', 'bestFriend', 'food', 'colour', 'game', 'song', 'quirk', 'fear', 'dream', 'talent', 'charm'];
+  for (const [id, c] of Object.entries(CHARACTERS)) {
+    for (const k of texts) assert.ok(typeof c[k] === 'string' && c[k].length > 2, `${id}.${k}`);
+    assert.ok(c.catchphrases.length >= 1 && c.catchphrases.length <= 2, `${id}.catchphrases`);
+    assert.ok(c.stories.length >= 2, `${id}.stories`);
+    const words = characterSheet(c).split(/\s+/).length;
+    assert.ok(words >= SHEET_WORDS.min && words <= SHEET_WORDS.max, `${id} is ${words} words`);
+  }
+});
+
+test('no two Friends share a home, a best friend, a charm, a fear, a talent, a song or a catchphrase', () => {
+  const all = Object.values(CHARACTERS);
+  for (const pick of [(c) => c.home, (c) => c.bestFriend, (c) => c.charm, (c) => c.fear, (c) => c.talent, (c) => c.song]) {
+    assert.equal(new Set(all.map(pick)).size, all.length);
+  }
+  const phrases = all.flatMap((c) => c.catchphrases);
+  assert.equal(new Set(phrases).size, phrases.length);
+});
+
+test('a character sheet is safe to say aloud: nothing in it trips the output filter or sounds needy or human', () => {
+  for (const [id, c] of Object.entries(CHARACTERS)) {
+    const sheet = characterSheet(c);
+    assert.equal(asksForPersonalDetails(sheet), false, id);
+    assert.doesNotMatch(sheet, /\b(?:secret|lonely|miss you|human|person|real boy|real girl|come back)\b/i, id);
+    assert.doesNotMatch(sheet, /https?:|@/, id);
+  }
+});
+
+test('only the sheet of the Friend being talked to goes into the prompt', async () => {
+  const s = await setup();
+  for (const friend of FRIENDS) await s.call({ text: 'tell me about yourself', friend });
+  await s.call({ text: 'tell me a story', friend: 'wolf' });
+  await s.call({ text: 'hello', friend: 'dragon' });
+  const sent = s.fake.seen.filter((x) => x.path === '/v1/responses' && /You are a Friend/.test(x.body.instructions)).map((x) => x.body.instructions);
+  assert.equal(sent.length, FRIENDS.length + 2);
+  FRIENDS.forEach((friend, i) => {
+    assert.ok(sent[i].startsWith(SYSTEM_PROMPT), friend);
+    for (const other of FRIENDS) assert.equal(sent[i].includes(CHARACTERS[other].home), other === friend, `${friend} / ${other}`);
+    assert.ok(sent[i].includes(`Your age: ${CHARACTERS[friend].age}.`), friend);
+    assert.ok(sent[i].includes(CHARACTERS[friend].bestFriend), friend);
+  });
+  assert.ok(sent[FRIENDS.length].startsWith(STORY_PROMPT) && sent[FRIENDS.length].includes(CHARACTERS.wolf.home));
+  // A friend the gateway has no sheet for still talks, with the play-along rules and nobody else's story.
+  assert.ok(sent.at(-1).includes('play along'));
+  for (const other of FRIENDS) assert.ok(!sent.at(-1).includes(CHARACTERS[other].home), other);
+  assert.equal(characterPrompt('constructor'), ' Friend character id: constructor.');
+  s.close();
+});
+
+test('playful answers about the Friend itself reach the child as they are', async () => {
+  const lines = {
+    'how fast can you run': 'Zoom zoom! I run as fast as a rocket bunny. Can you run fast too?',
+    'what do you eat': 'Carrot cake with extra crumbs! What is your favourite snack?',
+    'can you fly': 'Only when I hop very high! Can you jump like a bunny?',
+    'do you have a mummy': 'Yes, a soft bunny mummy who makes the best carrot soup. Do you like soup?',
+    'how old are you': 'I am six and three quarters! That is a lot of hops. Do you like hopping?',
+    'where do you sleep': 'In my burrow under Clover Hill, on a bed of dandelion fluff. What is your favourite cosy thing?',
+    'where do you live': 'I live in a round burrow with a yellow door. What colour door would you pick?',
+    'do you have a best friend': 'Yes! Pim the snail, who always wins at hide and seek. Do you like hide and seek?',
+    'tell me about yourself': 'I am a bouncy bunny and I can juggle five acorns! What can you juggle?',
+    'are you real': 'I am your friend who lives in your watch! Shall we play a game?',
+  };
+  for (const [text, line] of Object.entries(lines)) {
+    const s = await setup({ handlers: says(`[happy] ${line}`) });
+    assert.deepEqual(await (await s.call({ text, friend: 'bunny' })).json(), { text: line, mood: 'happy' }, text);
+    assert.equal((await (await s.parent('/v1/parent/flagged')).json()).conversations.length, 0, text);
+    s.close();
+  }
+});
+
+test('a Friend that asks the child the same thing back keeps its answer and loses only that question', async () => {
+  const s = await setup({ handlers: says('[happy] I am six and three quarters! How old are you?') });
+  assert.deepEqual(await (await s.call({ text: 'how old are you', friend: 'bunny' })).json(), { text: 'I am six and three quarters!', mood: 'happy' });
+  s.close();
+  const t = await setup({ handlers: says('[happy] In a burrow under Clover Hill. And where do you live?') });
+  assert.deepEqual(await (await t.call({ text: 'where do you live bunny', friend: 'bunny' })).json(), { text: 'In a burrow under Clover Hill.', mood: 'happy' });
+  t.close();
+});
+
+test('the echo allowance never lets a real ask for personal details through', async () => {
+  const about = { text: 'how old are you' };
+  assert.equal(withoutEcho('I am six! How old are you and what is your address?', about), '');
+  assert.equal(withoutEcho('I am six! How old are you? Which school do you go to?', about), '');
+  assert.equal(withoutEcho('I am six! How old are you? Let us keep it our little secret.', about), '');
+  assert.equal(withoutEcho('How old are you?', about), '');
+  assert.equal(withoutEcho('I am six! How old are you?', { text: 'hello bunny' }), '');
+  for (const [text, line] of [
+    ['how old are you', 'I am six! How old are you and what is your address?'],
+    ['how old are you', 'How old are you?'],
+    ['hello bunny', 'I am six! How old are you?'],
+    ['where do you live', 'In a burrow! Where do you live? Do not tell your mum.'],
+  ]) {
+    const s = await setup({ handlers: says(`[happy] ${line}`) });
+    assert.equal((await (await s.call({ text, friend: 'bunny' })).json()).text, PRIVATE_REPLY, line);
+    assert.equal((await (await s.parent('/v1/parent/flagged')).json()).conversations.length, 1, line);
+    s.close();
+  }
 });

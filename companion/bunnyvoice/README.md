@@ -63,6 +63,14 @@ A turn is `{id,created,friend,child,reply,mood,flagged,replaced,fallback,categor
 
 Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/talk` and `/healthz`.
 
+## Who each Friend is
+
+`characters.mjs` holds one fixed character sheet for each of the ten Friends the watch can send as `friend` (`bunny`, `hopper`, `cat`, `bear`, `wolf`, `cub`, `calico`, `pear`, `sprout`, `fox`): an age, a home, a short backstory, a best friend, a favourite food, colour, game and song, a funny quirk, a silly fear, a dream, a talent, a lucky charm, one or two catchphrases and a few little stories. Each is 120 to 250 words, and only the sheet of the Friend being talked to goes into the system prompt. It is all fiction about the character, with invented names only, and none of it is the child's data.
+
+The system prompt (`PLAY_RULES` in `providers.mjs`) tells the Friend to play along when a child asks about it ("how fast can you run", "how old are you", "where do you sleep"), to answer in a cheerful child-sized way and to ask a playful question back. It never answers "I do not run" or says it is an AI. It also never says it is a human or a real person, never says it can see or find the child, never says it is lonely or asks the child to come back, and when sincerely asked whether it is real it says "I am your friend who lives in your watch!".
+
+The question back is never the child's age, name, home or school. If the model asks the child's own question back anyway ("I am six! How old are you?"), the gateway drops that one sentence and keeps the answer. Any other ask for personal details still replaces the whole reply.
+
 ## What Friend knows
 
 Asked for by the owner on 2026-12-18 (the plan's BV5 "optional preference memory"). After a child has the answer, the turn goes to one small extraction call to the chat model, which returns a short list of facts. What passes the checks in `memory.mjs` and then moderation is kept, and the facts that matter go into the system prompt of later conversations.
@@ -128,7 +136,7 @@ curl -s -X POST 127.0.0.1:8789/v1/talk -H 'authorization: Bearer smoke-token' -d
 ## Deploy runbook (owner)
 
 1. `useradd --system --no-create-home --shell /usr/sbin/nologin bunnyvoice`
-2. Copy `main.mjs gateway.mjs providers.mjs memory.mjs speech.mjs store.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
+2. Copy `main.mjs gateway.mjs providers.mjs characters.mjs memory.mjs speech.mjs store.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
 3. `install -d -m 0750 -o root -g bunnyvoice /etc/bunnyvoice`
 4. Copy the OpenAI key root-only:
    `install -m 0640 -o root -g bunnyvoice /path/to/openai-key /etc/bunnyvoice/openai-key`

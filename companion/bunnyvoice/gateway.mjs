@@ -13,7 +13,7 @@ export const LIMITS = Object.freeze({
 });
 
 export const FALLBACK_REPLY = 'Hmm, I could not hear that well. Let us try again in a moment!';
-export const REDIRECT_REPLY = 'Let us talk about something fun instead. Do you like bunnies?';
+export const REDIRECT_REPLY = 'Let us talk about something fun instead. What is your favourite animal?';
 
 // Said only by a watch too old to know the play action; a newer one looks for the song and answers itself.
 export const PLAY_REPLY = 'To hear music, say: play a song!';
@@ -235,6 +235,21 @@ function wholeSentences(text) {
 /** Leaves out the story lines that would be unsafe said to a child ("Where do you live?" asked the owl), so one line does not lose the story. */
 function safeStory(text, names) {
   return text.split(/(?<=[.!?]["'\u201d\u2019]?)\s+/).filter((s) => !asksForPersonalDetails(s, names)).join(' ');
+}
+
+// What a child asks a Friend about itself. A Friend that answers in character and then asks the same thing back
+// ("I am six! How old are you?") loses only that question, not its answer.
+const ABOUT_FRIEND = /\b(?:and )?how old (?:are|r) (?:you|u)\b|\b(?:and )?where (?:do|did) (?:you|u) (?:live|sleep|stay)\b|\b(?:and )?where(?:'s| is) your (?:house|home|room|bed)\b|\b(?:and )?what do (?:you|u) look like\b/gi;
+
+/** The reply without the sentences that only ask the child's own question back; '' when that is not all that is wrong with it. */
+export function withoutEcho(reply, { text, names }) {
+  if (!text.match(ABOUT_FRIEND)) return '';
+  const kept = [];
+  for (const s of reply.split(/(?<=[.!?])\s+/)) {
+    if (!asksForPersonalDetails(s, names)) kept.push(s);
+    else if (!s.match(ABOUT_FRIEND) || asksForPersonalDetails(s.replace(ABOUT_FRIEND, ' '), names)) return '';
+  }
+  return kept.join(' ');
 }
 
 export function clampReply(text, max = LIMITS.maxReplyChars) {
@@ -619,9 +634,11 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       const play = !wantsMusic(input) ? null : typeof out.play === 'string' ? out.play : !story && ASKS_TO_HEAR.test(input.text) && PLAY_PROMISE.test(out.text) ? input.text : null;
       if (play !== null) return { ...base, ...tokens, text: PLAY_REPLY, mood: 'happy', fallback: false, action: { type: 'play', query: clean(play).slice(0, MAX_PLAY_QUERY) } };
       const said = typeof out.play === 'string' ? SAY_OPEN_REPLY : dropOpener(clean(out.text));
-      const reply = story ? safeStory(wholeSentences(clampReply(said, LIMITS.maxStoryChars)), input.names) : clampReply(said);
-      if (!reply) throw new Error('empty');
-      const unsafe = (await provider.moderate(reply)).flagged;
+      const said0 = story ? safeStory(wholeSentences(clampReply(said, LIMITS.maxStoryChars)), input.names) : clampReply(said);
+      if (!said0) throw new Error('empty');
+      const unsafe = (await provider.moderate(said0)).flagged;
+      const asking = !unsafe && asksForPersonalDetails(said0, input.names);
+      const reply = asking && !story ? withoutEcho(said0, input) || said0 : said0;
       if (unsafe || asksForPersonalDetails(reply, input.names)) {
         return { ...base, inputTokens: out.inputTokens, outputTokens: out.outputTokens, text: unsafe ? REDIRECT_REPLY : PRIVATE_REPLY, mood: 'idle', fallback: false, moderated: true, category: CATEGORY.unsuitable };
       }
