@@ -1,6 +1,9 @@
 package com.bunnyos
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -92,6 +95,11 @@ class MainActivity : ComponentActivity() {
     /** Crown rotation in pixels, positive = forward (scroll down). */
     private val crown = MutableSharedFlow<Float>(extraBufferCapacity = 64)
 
+    /** The screen went off with bunnyOS in front: the next look at the watch starts on home. Ambient is not entered on a quick off and on. */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = PageNav.start()
+    }
+
     private val ambientObserver = AmbientLifecycleObserver(
         this,
         object : AmbientLifecycleObserver.AmbientLifecycleCallback {
@@ -145,6 +153,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+    }
+
     override fun onResume() {
         super.onResume()
         foreground = true
@@ -172,7 +185,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         foreground = false
-        // the same when the watch has no always-on screen and simply goes dark
+        unregisterReceiver(screenOff)
+        // stopped by the screen going dark, perhaps before the broadcast came
         if (!getSystemService(PowerManager::class.java).isInteractive) PageNav.start()
         com.bunnyos.face.SpeakingClock.cancel("app stopped")
     }
