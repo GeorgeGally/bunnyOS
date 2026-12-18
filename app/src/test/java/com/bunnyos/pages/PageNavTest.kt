@@ -21,4 +21,11 @@ class PageNavTest {
         assertTrue(PageNav.take(PageNav.request))
         assertFalse(PageNav.take(stale))
     }
+
+    /** The screen slept during a Walk and Draw walk: the next look shows the drawing, not home. */
+    @Test fun aWalkUnderWayComesBackToItsDrawing() {
+        PageNav.start(walking = true)
+        assertEquals("compass", PageRegistry.pages[PageNav.request.app].id)
+        assertTrue(PageNav.request.jump)
+    }
 }

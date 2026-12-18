@@ -34,8 +34,14 @@ internal object PageNav {
 
     fun open(id: String) = open(PageRegistry.pages.indexOfFirst { it.id == id })
 
-    /** The app is being started: it opens on home, whatever was showing or asked for before. */
-    fun start() { request = PageRequest(request.seq + 1, PageRegistry.HOME, jump = true) }
+    /**
+     * The app is being started: it opens on home, whatever was showing or asked for before. Only a
+     * walk still being drawn comes back to its drawing.
+     */
+    fun start(walking: Boolean = false) {
+        val app = if (walking) PageRegistry.pages.indexOfFirst { it.id == "compass" } else PageRegistry.HOME
+        request = PageRequest(request.seq + 1, app, jump = true)
+    }
 
     /** True the first time only: whoever gets it makes the move. */
     fun take(r: PageRequest): Boolean = once.take(r.seq)

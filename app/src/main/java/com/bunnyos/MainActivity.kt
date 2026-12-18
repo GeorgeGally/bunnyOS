@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
 
     /** The screen went off with bunnyOS in front: the next look at the watch starts on home. Ambient is not entered on a quick off and on. */
     private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = PageNav.start()
+        override fun onReceive(context: Context, intent: Intent) = PageNav.start(com.bunnyos.location.WalkService.walking)
     }
 
     private val ambientObserver = AmbientLifecycleObserver(
@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
                 ambient = true
                 ambientTick++
                 // the next look at the watch starts on home
-                PageNav.start()
+                PageNav.start(com.bunnyos.location.WalkService.walking)
             }
 
             override fun onUpdateAmbient() { ambientTick++ }
@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { goHome() }
         })
-        PageNav.start()
+        PageNav.start(com.bunnyos.location.WalkService.walking)
         // an activity built again, or reopened from recents, carries the intent of an older start
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             applyDemoExtras(intent)
@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
         foreground = false
         unregisterReceiver(screenOff)
         // stopped by the screen going dark, perhaps before the broadcast came
-        if (!getSystemService(PowerManager::class.java).isInteractive) PageNav.start()
+        if (!getSystemService(PowerManager::class.java).isInteractive) PageNav.start(com.bunnyos.location.WalkService.walking)
         com.bunnyos.face.SpeakingClock.cancel("app stopped")
     }
 
@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity() {
         // started again from the watch face or the app list; an extra or action below may still name a page
         // (already in front, the system pauses us only for a moment to hand this over; onStop can come late)
         val inFront = foreground && SystemClock.uptimeMillis() - lastInFrontAt < HANDOVER_MS
-        if (!inFront) PageNav.start()
+        if (!inFront) PageNav.start(com.bunnyos.location.WalkService.walking)
         val isHome = intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
         if (isHome && inFront && SystemClock.uptimeMillis() - lastHomeAt > 250) {
             lastHomeAt = SystemClock.uptimeMillis()

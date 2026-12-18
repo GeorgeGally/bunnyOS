@@ -7,8 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
 import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,51 +42,43 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.max
 import kotlin.math.sin
 
 /**
  * The walk being drawn. Lives outside the page so the drawing survives switching apps; it is
- * kept in memory only (never stored or sent). Fixes are cleaned before they reach the line:
- * poor-accuracy fixes are dropped, each axis is smoothed by a tiny Kalman filter, and a new point
- * is only added once you have moved a few metres, so standing still does not scribble.
+ * kept in memory only (never stored or sent). [WalkTrack] cleans the fixes into a line.
  */
 object DrawWorld {
+    private val track = WalkTrack()
     /** Path points in metres east / north of the first fix. */
-    val points = mutableListOf<FloatArray>()
+    val points: List<FloatArray> get() = track.points
+    /** Where the walker is now, up to a step ahead of the last point. */
+    internal val here get() = track.here
     var metres by mutableFloatStateOf(0f)
     /** Bumped on every change so the canvas redraws. */
     var version by mutableIntStateOf(0)
-
-    private var originLat = Double.NaN
-    private var originLon = 0.0
-    private val est = FloatArray(2)
-    private var variance = -1f
+    /** When the line last grew, in elapsed real time. */
+    internal var movedAt = 0L
+        private set
 
     /** Reset: wipe the line and start a fresh drawing from the next fix. */
     fun clear() {
-        points.clear(); metres = 0f; originLat = Double.NaN; variance = -1f; version++
+        track.clear(); metres = 0f; version++
     }
 
-    fun onFix(fix: Location) {
-        val acc = if (fix.hasAccuracy()) fix.accuracy else 50f
-        if (acc > MAX_ACCURACY_M) return
-        if (originLat.isNaN()) { originLat = fix.latitude; originLon = fix.longitude }
-        val x = ((fix.longitude - originLon) * METRES_PER_DEGREE * cos(Math.toRadians(originLat))).toFloat()
-        val y = ((fix.latitude - originLat) * METRES_PER_DEGREE).toFloat()
-        // Kalman: the estimate drifts (walking pace) between fixes; each fix pulls it in by how sure it is
-        if (variance < 0f) { est[0] = x; est[1] = y; variance = acc * acc }
-        else {
-            variance += PROCESS_NOISE
-            val k = variance / (variance + acc * acc)
-            est[0] += k * (x - est[0]); est[1] += k * (y - est[1])
-            variance *= (1f - k)
-        }
-        val last = points.lastOrNull()
-        if (last == null) { points.add(floatArrayOf(est[0], est[1])); version++; return }
-        val step = hypot(est[0] - last[0], est[1] - last[1])
-        if (step >= MIN_STEP_M) { points.add(floatArrayOf(est[0], est[1])); metres += step; version++ }
+    fun onFix(fix: Location) = add(fix.latitude, fix.longitude, if (fix.hasAccuracy()) fix.accuracy else 50f,
+        fix.elapsedRealtimeNanos / 1_000_000, SystemClock.elapsedRealtime())
+
+    private fun add(lat: Double, lon: Double, accuracy: Float, at: Long, now: Long) {
+        val before = points.size
+        if (!track.onFix(lat, lon, accuracy, at, now)) return
+        if (points.size != before) movedAt = now
+        metres = track.metres
+        version++
     }
+
+    /** True while good fixes are coming in. */
+    internal fun located(): Boolean = track.heardAt.let { it != null && SystemClock.elapsedRealtime() - it < SIGNAL_MS }
 
     /**
      * Save: keep this drawing on the watch (app-private files, never sent anywhere). Up to
@@ -109,29 +100,24 @@ object DrawWorld {
     fun demoHeart() {
         clear()
         val lat0 = 51.5074; val lon0 = -0.1278
+        val start = SystemClock.elapsedRealtime()
         for (i in 0..90) {
             val t = i / 90.0 * 2 * PI
             val hx = 16 * sin(t) * sin(t) * sin(t)
             val hy = 13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)
-            val fix = Location(LocationManager.GPS_PROVIDER).apply {
-                latitude = lat0 + hy * 6.0 / METRES_PER_DEGREE
-                longitude = lon0 + hx * 6.0 / (METRES_PER_DEGREE * cos(Math.toRadians(lat0)))
-                accuracy = 5f
-            }
-            onFix(fix)
+            val at = start + i * 5_000L
+            add(lat0 + hy * 6.0 / WalkTrack.METRES_PER_DEGREE,
+                lon0 + hx * 6.0 / (WalkTrack.METRES_PER_DEGREE * cos(Math.toRadians(lat0))), 5f, at, at)
         }
     }
 
-    private const val METRES_PER_DEGREE = 111_320.0
-    private const val MAX_ACCURACY_M = 25f
-    private const val MIN_STEP_M = 3f
-    private const val PROCESS_NOISE = 4f
+    private const val SIGNAL_MS = 10_000L
     private const val MAX_SAVED = 10
 }
 
 /**
- * Draws where you walk. Drawing starts by itself when the page is open and a fix arrives, and
- * pauses when the page is left. Two buttons: reset (start a fresh drawing) and save (keep it).
+ * Draws where you walk. Drawing starts by itself when the page is open and a fix arrives, goes on
+ * while the screen sleeps ([WalkService]), and pauses when the page is left. Two buttons: reset (start a fresh drawing) and save (keep it).
  */
 @Composable
 fun DrawScreen(active: Boolean) {
@@ -139,7 +125,9 @@ fun DrawScreen(active: Boolean) {
     var granted by remember { mutableStateOf(hasPermission(context)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = hasPermission(context) }
     var t by remember { mutableFloatStateOf(0f) }
-    var introAge by remember { mutableFloatStateOf(0f) }
+    // a look back at a walk already under way goes straight to the drawing
+    var introAge by remember { mutableFloatStateOf(if (WalkService.walking) DrawIntro.DURATION else 0f) }
+    var resuming by remember { mutableStateOf(WalkService.walking) }
     val showingIntro by remember { derivedStateOf { introAge < DrawIntro.DURATION } }
     val dial = remember { ClockDial() }
     val intro = remember { DrawIntro(dial) }
@@ -147,17 +135,17 @@ fun DrawScreen(active: Boolean) {
     val resumed = rememberResumed()
     val on = locationOn(context)
 
-    // location (every second) only while this page is on screen and the app is in front
+    // back from the permission dialog or the settings
+    LaunchedEffect(resumed) { if (resumed) granted = hasPermission(context) }
     DisposableEffect(active, resumed, granted, on) {
-        val manager = context.getSystemService(LocationManager::class.java)
-        val listener = LocationListener { DrawWorld.onFix(it) }
-        val listening = active && resumed && granted && on && manager != null
-        if (listening) startUpdates(manager, listener)
-        onDispose { if (listening) manager.removeUpdates(listener) }
+        val listening = active && resumed && granted && on
+        if (listening) WalkService.show(context)
+        onDispose { if (listening) WalkService.leave() }
     }
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
-        introAge = 0f
+        introAge = if (resuming) DrawIntro.DURATION else 0f
+        resuming = false
         val entered = withFrameNanos { it }
         var last = entered
         while (true) withFrameNanos { now ->
@@ -270,11 +258,16 @@ private class DrawScene(private val dial: ClockDial) {
     private val joy = Bouncy(240f, 0.22f)       // ...and swells a little
     private var pressed = -1
     private var lastMetres = -1
+    private val camera = WalkCamera()
+    private var searching = 0f
     var asked = false
 
     fun step(dt: Float) {
         val m = DrawWorld.metres.toInt()
         if (m != lastMetres) { if (lastMetres >= 0) pop.kick(0.04f); lastMetres = m }
+        if (DrawWorld.points.isEmpty()) camera.reset()
+        camera.step(dt, WalkCamera.fit(DrawWorld.points, DrawWorld.here))
+        searching = if (DrawWorld.located()) 0f else searching + dt
         squash.step(dt); pop.step(dt); jiggle.step(dt); joy.step(dt)
     }
 
@@ -296,6 +289,7 @@ private class DrawScene(private val dial: ClockDial) {
         val c = size / 2f
         dial.drawDial(canvas, size, analog = 0f, night = 0f)
         val pts = DrawWorld.points
+        if (ready && pts.isEmpty() && searching > 0f) { finding(canvas, size, t); return }
 
         // the distance, in fat numerals: metres, then kilometres
         val m = DrawWorld.metres
@@ -311,42 +305,36 @@ private class DrawScene(private val dial: ClockDial) {
         dial.drawPuffyText(canvas, size, unit, x0 + wNum + gap + wUnit / 2f, cy, DIST_S, 1f, orange = true, tabular = false)
         canvas.restore()
 
-        // the line, auto-scaled and centred so the whole walk always fits the drawing area
-        val area = r * AREA_R
+        // the line, kept whole between the distance and the buttons as it grows
         val acx = c; val acy = c + r * AREA_Y
         canvas.save()
         canvas.rotate(jiggle.x, acx, acy)
         canvas.scale(1f + joy.x, 1f + joy.x, acx, acy)
-        if (pts.isNotEmpty()) {
-            var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-            for (p in pts) { minX = minOf(minX, p[0]); maxX = maxOf(maxX, p[0]); minY = minOf(minY, p[1]); maxY = maxOf(maxY, p[1]) }
-            val span = max(max(maxX - minX, maxY - minY), MIN_SPAN_M)
-            val k = area * 2f / span
-            val mx = (minX + maxX) / 2f; val my = (minY + maxY) / 2f
-            fun sx(p: FloatArray) = acx + (p[0] - mx) * k
-            fun sy(p: FloatArray) = acy - (p[1] - my) * k
+        val here = DrawWorld.here
+        if (here != null && camera.metresPerRadius > 0f) {
+            val k = r / camera.metresPerRadius
+            fun sx(p: FloatArray) = acx + (p[0] - camera.x) * k
+            fun sy(p: FloatArray) = acy - (p[1] - camera.y) * k
             path.reset()
-            path.moveTo(sx(pts[0]), sy(pts[0]))
-            // a quadratic through midpoints keeps the line soft at the corners
+            var ax = sx(pts[0]); var ay = sy(pts[0])
+            path.moveTo(ax, ay)
+            // a quadratic through midpoints keeps the line soft at the corners; on a long walk
+            // steps too small to see are skipped
             for (i in 1 until pts.size) {
-                val a = pts[i - 1]; val b = pts[i]
-                path.quadTo(sx(a), sy(a), (sx(a) + sx(b)) / 2f, (sy(a) + sy(b)) / 2f)
+                val bx = sx(pts[i]); val by = sy(pts[i])
+                if (hypot(bx - ax, by - ay) < r * MIN_SEGMENT) continue
+                path.quadTo(ax, ay, (ax + bx) / 2f, (ay + by) / 2f)
+                ax = bx; ay = by
             }
-            path.lineTo(sx(pts.last()), sy(pts.last()))
-            dial.drawTrail(canvas, size, path, r * LINE_W)
-            val bead = r * BEAD_R * (1f + 0.08f * sin(t * 4f))
-            dial.drawBead(canvas, size, sx(pts.last()), sy(pts.last()), bead)
+            path.quadTo(ax, ay, sx(here), sy(here))
+            dial.drawTrail(canvas, size, path, r * WalkCamera.lineWidth(camera.metresPerRadius))
+            dial.drawBead(canvas, size, sx(here), sy(here), r * BEAD_R * (1f + 0.08f * sin(t * 4f)))
         } else if (ready) {
-            // waiting for the first good fix: a bead breathing in the middle
             dial.drawBead(canvas, size, acx, acy, r * BEAD_R * (1f + 0.15f * sin(t * 3f)))
         }
         canvas.restore()
-        if (ready && pts.isEmpty()) {
-            // ...and an arc chasing round the edge
-            canvas.save(); canvas.rotate(t * 140f, c, c)
-            dial.drawRing(canvas, size, 0.18f, 1f, 0f)
-            canvas.restore()
-        }
+        // the signal went away in the middle of a walk
+        if (ready && searching > 0f) chase(canvas, size, t)
 
         if (!ready) {
             // no permission or location off: one friendly button that asks (or opens settings)
@@ -356,6 +344,30 @@ private class DrawScene(private val dial: ClockDial) {
         button(canvas, size, RESET, c - r * BTN_X, c + r * BTN_Y, r * BTN_R, false, ClockDial.ICON_RESET)
         button(canvas, size, SAVE, c + r * BTN_X, c + r * BTN_Y, r * BTN_R, true, ClockDial.ICON_CHECK)
     }
+
+    /** No position yet: rings spread from the bead like a call going out, until a satellite answers. */
+    private fun finding(canvas: Canvas, size: Float, t: Float) {
+        val r = size / 2f
+        val cy = r - r * 0.14f
+        for (i in 0 until 3) {
+            val p = (t * 0.45f + i / 3f) % 1f
+            ripple.strokeWidth = r * 0.035f * (1f - 0.5f * p)
+            ripple.alpha = (200 * (1f - p) * (p * 6f).coerceAtMost(1f)).toInt()
+            canvas.drawCircle(r, cy, r * (0.12f + 0.3f * p), ripple)
+        }
+        dial.drawBead(canvas, size, r, cy, r * 0.12f * (1f + 0.08f * sin(t * 4f)))
+        MusicType.draw(canvas, if (searching < OUTSIDE_S) "Finding your GPS" else "Try going outside", r, r + r * 0.46f, size * 0.085f, MusicType.Tone.INK, 1f)
+        chase(canvas, size, t)
+    }
+
+    /** An arc chasing round the edge. */
+    private fun chase(canvas: Canvas, size: Float, t: Float) {
+        canvas.save(); canvas.rotate(t * 140f, size / 2f, size / 2f)
+        dial.drawRing(canvas, size, 0.18f, 1f, 0f)
+        canvas.restore()
+    }
+
+    private val ripple = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = ClockPalette.ORANGE }
 
     private fun button(canvas: Canvas, size: Float, id: Int, cx: Float, cy: Float, radius: Float, primary: Boolean, icon: Int) {
         val q = if (pressed == id) squash.x * 0.16f else 0f
@@ -371,10 +383,10 @@ private class DrawScene(private val dial: ClockDial) {
         const val SAVE = 3
         private const val DIST_S = 0.5f
         private const val DIST_Y = 0.58f
-        private const val AREA_R = 0.36f
-        private const val AREA_Y = -0.04f
-        private const val MIN_SPAN_M = 40f
-        private const val LINE_W = 0.055f
+        private const val AREA_Y = -0.01f
+        private const val MIN_SEGMENT = 0.012f
+        /** Searching this long usually means a roof overhead. */
+        private const val OUTSIDE_S = 20f
         private const val BEAD_R = 0.06f
         private const val BTN_Y = 0.6f
         private const val BTN_R = 0.13f
