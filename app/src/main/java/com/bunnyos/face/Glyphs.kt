@@ -79,18 +79,18 @@ object Glyphs {
     private val oval = RectF()
 
     /** Space between characters; a colon gets more air so its dots never touch the digits. */
-    private fun gapAfter(text: String, i: Int, gap: Float) =
-        if (text[i] == ':' || text.getOrNull(i + 1) == ':') gap * COLON_GAP else gap
+    private fun gapAfter(text: String, i: Int, gap: Float, colonGap: Float) =
+        if (text[i] == ':' || text.getOrNull(i + 1) == ':') gap * colonGap else gap
 
     /** Extra air either side of a colon, as a multiple of the normal gap. */
     const val COLON_GAP = 1.7f
 
     /** Width in glyph units of a string of digits and ':' with `gap` between characters. */
-    fun width(text: String, gap: Float, tabular: Boolean = false): Float {
+    fun width(text: String, gap: Float, tabular: Boolean = false, colonGap: Float = COLON_GAP): Float {
         var w = 0f
         text.forEachIndexed { i, ch ->
             w += if (ch == ':') COLON_W else adv(ch, tabular)
-            if (i < text.length - 1) w += gapAfter(text, i, gap)
+            if (i < text.length - 1) w += gapAfter(text, i, gap, colonGap)
         }
         return w
     }
@@ -100,10 +100,10 @@ object Glyphs {
      * Colons are left out; each one's centre is written to `colonOut` as (x, yTop, yBottom),
      * three floats per colon for as many as fit. Unused slots are set to NaN.
      */
-    fun path(out: Path, text: String, cx: Float, cy: Float, h: Float, gap: Float, colonOut: FloatArray? = null, tabular: Boolean = false) {
+    fun path(out: Path, text: String, cx: Float, cy: Float, h: Float, gap: Float, colonOut: FloatArray? = null, tabular: Boolean = false, colonGap: Float = COLON_GAP) {
         out.reset()
         val k = h / 10f
-        var x = cx - width(text, gap, tabular) * k / 2f
+        var x = cx - width(text, gap, tabular, colonGap) * k / 2f
         val top = cy - h / 2f
         colonOut?.fill(Float.NaN)
         var slot = 0
@@ -131,7 +131,7 @@ object Glyphs {
                 }
                 x += adv(ch, tabular) * k
             }
-            if (i < text.length - 1) x += gapAfter(text, i, gap) * k
+            if (i < text.length - 1) x += gapAfter(text, i, gap, colonGap) * k
         }
     }
 }

@@ -39,6 +39,7 @@ class ClockScene {
     private val ring = Bouncy(70f, 0.55f, 1f)      // the timer ring fills and drains with a springy ease
     private val jiggle = Bouncy(300f, 0.16f)       // the whole dial jiggles when the timer finishes
     private val chips = Array(Chrono.presets.size) { Bouncy(380f, 0.2f) }
+    private val lift = Bouncy(150f, 0.75f, 1f)     // the timer's time sits high over the presets (1), lower and wider without them (0)
     private var lastTick = -1L
     private val signal = Bouncy(320f, 0.22f)        // the speaking clock's bead: a nudge each second, a burst on the signal
     private var signalSec = Long.MIN_VALUE
@@ -91,6 +92,7 @@ class ClockScene {
         if (tick != lastTick) { if (lastTick >= 0 && tick >= 0) pop.kick(TICK_POP); lastTick = tick }
         // the ring follows the time left; finishing fills it right back up
         ring.target = if (Chrono.finishedAt != 0L) 1f else Chrono.timerLeftMs(now) / Chrono.timerTotalMs().toFloat()
+        lift.target = if (Chrono.timerIdle) 1f else 0f
         if (Chrono.finishedAt != 0L && now - lastJiggle > JIGGLE_EVERY_MS) { jiggle.kick(JIGGLE_DEG); pop.kick(0.09f); lastJiggle = now }
         if (Chrono.finishedAt == 0L) lastJiggle = 0L
         // the speaking clock's cue nudges once a second while it counts down and bursts on the signal
@@ -104,7 +106,7 @@ class ClockScene {
         signalPhase = phase
         // a stopped stopwatch holds its digits perfectly still
         if (mode == STOPWATCH && !Chrono.swRunning) pop.rest()
-        squash.step(dt); pop.step(dt); ring.step(dt); jiggle.step(dt); signal.step(dt)
+        squash.step(dt); pop.step(dt); ring.step(dt); jiggle.step(dt); signal.step(dt); lift.step(dt)
         chips.forEach { it.step(dt) }
     }
 
@@ -179,14 +181,16 @@ class ClockScene {
             val secs = if (ringing) 0L else (left + 999) / 1000
             val text = "${secs / 60}:" + (secs % 60).toString().padStart(2, '0')
             val bounce = if (ringing) -abs(sin((now - Chrono.finishedAt) / 140f)) * r * 0.05f else 0f
-            popped(canvas, c, c - r * 0.14f) {
-                dial.drawPuffyText(canvas, size, text, c, c - r * 0.14f + bounce, 0.8f, wT, 1f, orange = Chrono.editing || ringing)
+            val cyTime = c + r * timeY(lift.x)
+            popped(canvas, c, cyTime) {
+                dial.drawPuffyText(canvas, size, text, c, cyTime + bounce, timeScale(text, lift.x), wT, 1f, orange = Chrono.editing || ringing, colonGap = TIME_COLON_GAP)
             }
             val idle = !Chrono.timerRunning && Chrono.timerLeftMs(now) == Chrono.timerTotalMs() && !ringing
+            val playY = if (idle) RIM_R else TIMER_BTN_Y
             if (idle) {
                 Chrono.presets.forEachIndexed { i, mins ->
-                    val x = c + (i - 1.5f) * r * CHIP_STEP
-                    val cy = c + r * CHIP_Y
+                    val x = c + r * chipX(i)
+                    val cy = c + r * chipY(i)
                     canvas.save()
                     canvas.rotate(chips[i].x, x, cy)
                     val sc = 1f + chips[i].x / 120f
@@ -202,7 +206,7 @@ class ClockScene {
             }
             if (!ringing) {
                 val x = if (idle) c else c + r * BTN_SIDE_X
-                button(canvas, size, 21, x, c + r * TIMER_BTN_Y, r * BTN_BIG, true,
+                button(canvas, size, 21, x, c + r * playY, r * BTN_BIG, true,
                     if (Chrono.timerRunning) ClockDial.ICON_PAUSE else ClockDial.ICON_PLAY, wT)
             }
         }
@@ -285,15 +289,15 @@ class ClockScene {
                 val idle = !Chrono.timerRunning && Chrono.timerLeftMs(now) == Chrono.timerTotalMs()
                 if (idle) {
                     Chrono.presets.forEachIndexed { i, mins ->
-                        if (hit(c + (i - 1.5f) * r * CHIP_STEP, c + r * CHIP_Y, r * CHIP_R)) {
+                        if (hypot(x - c - r * chipX(i), y - c - r * chipY(i)) <= r * CHIP_HIT) {
                             Chrono.setMinutes(context, mins); chips[i].kick(CHIP_WOBBLE_DEG); pop.kick(0.1f); return true
                         }
                     }
-                    if (hit(c, c + r * TIMER_BTN_Y, r * BTN_BIG)) { pop.kick(START_CROUCH); Chrono.timerToggle(context); press(21); return true }
-                    if (hit(c, c - r * 0.14f, r * 0.3f)) { Chrono.editing = !Chrono.editing; return true }
+                    if (hit(c, c + r * RIM_R, r * BTN_BIG)) { pop.kick(START_CROUCH); Chrono.timerToggle(context); press(21); return true }
+                    if (hit(c, c + r * timeY(lift.target), r * 0.3f)) { Chrono.editing = !Chrono.editing; return true }
                 } else {
                     if (hit(c - r * BTN_SIDE_X, c + r * TIMER_BTN_Y, r * BTN_SMALL)) { Chrono.resetTimer(context); press(20); pop.kick(0.08f); return true }
-                    if (hit(c + r * BTN_SIDE_X, c + r * TIMER_BTN_Y, r * BTN_BIG) || hit(c, c - r * 0.14f, r * 0.3f)) {
+                    if (hit(c + r * BTN_SIDE_X, c + r * TIMER_BTN_Y, r * BTN_BIG) || hit(c, c + r * timeY(lift.target), r * 0.3f)) {
                         pop.kick(if (Chrono.timerRunning) 0.07f else START_CROUCH)
                         Chrono.timerToggle(context); press(21); return true
                     }
@@ -327,9 +331,24 @@ class ClockScene {
         private const val BTN_SIDE_X = 0.27f
         private const val BTN_BIG = 0.16f
         private const val BTN_SMALL = 0.11f
-        private const val CHIP_Y = 0.2f
-        private const val CHIP_R = 0.095f
-        private const val CHIP_STEP = 0.25f
+
+        /** The waiting timer: start at the bottom of the rim, the presets on either side of it, in radii. */
+        internal const val RIM_R = 0.665f
+        internal const val CHIP_R = 0.2f
+        /** A preset's touch radius: 44 dp across on the smallest (192 dp) dial. */
+        internal const val CHIP_HIT = 0.23f
+        private val CHIP_DEG = floatArrayOf(171f, 130f, 50f, 9f)
+        internal fun chipX(i: Int) = RIM_R * cos(Math.toRadians(CHIP_DEG[i].toDouble())).toFloat()
+        internal fun chipY(i: Int) = RIM_R * sin(Math.toRadians(CHIP_DEG[i].toDouble())).toFloat()
+
+        /** The timer's numerals: their scale, and the widest they may get (radii) over the presets and without them. */
+        private const val TIME_S = 1.12f
+        private const val TIME_COLON_GAP = 1.1f
+        internal fun timeY(lift: Float) = -0.14f - 0.25f * lift
+        internal fun timeWidth(text: String, s: Float) =
+            Glyphs.width(text, ClockDial.DIGIT_GAP, tabular = true, colonGap = TIME_COLON_GAP) * ClockDial.DIGIT_H / 10f * s
+        internal fun timeScale(text: String, lift: Float) =
+            minOf(TIME_S, (1.5f - 0.19f * lift) / timeWidth(text, 1f))
 
         private const val TICK_POP = 0.035f
         private const val START_CROUCH = -0.12f

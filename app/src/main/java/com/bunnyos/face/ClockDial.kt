@@ -323,12 +323,12 @@ class ClockDial {
     }
 
     /** Fat inflated numerals at any size (`s` scales [DIGIT_H]). */
-    fun drawPuffyText(canvas: Canvas, size: Float, text: String, cx: Float, cy: Float, s: Float, alpha: Float, colonGlow: Float = 1f, orange: Boolean = false, tabular: Boolean = true, vertical: Boolean = false) {
+    fun drawPuffyText(canvas: Canvas, size: Float, text: String, cx: Float, cy: Float, s: Float, alpha: Float, colonGlow: Float = 1f, orange: Boolean = false, tabular: Boolean = true, vertical: Boolean = false, colonGap: Float = Glyphs.COLON_GAP) {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (a < 3 || text.isEmpty()) return
         ensure(size)
         val r = size / 2f
-        Glyphs.path(path, text, cx, cy, r * DIGIT_H * s, DIGIT_GAP, colon, tabular)
+        Glyphs.path(path, text, cx, cy, r * DIGIT_H * s, DIGIT_GAP, colon, tabular, colonGap)
         if (!text.contains(':')) colon[0] = Float.NaN
         puffy(canvas, cx, cy, r, a, colonGlow, s, orange, vertical)
     }
