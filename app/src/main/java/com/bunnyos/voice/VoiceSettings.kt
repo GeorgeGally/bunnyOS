@@ -119,9 +119,6 @@ object VoiceSettings {
 
     fun gatewayToken(ctx: Context): String? = config(ctx).gatewayToken
 
-    /** What a parent calls the child, or empty while none is set. */
-    fun names(ctx: Context): List<String> = config(ctx).names
-
     fun gatewayUrl(ctx: Context): String = config(ctx).gatewayUrl ?: VoiceConfig.DEFAULT_URL
 
     /**
