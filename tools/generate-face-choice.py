@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Let the bunnyOS app choose the watch face: copy the face's own scenes into the app-choice complication slot.
+
+A Watch Face Format face can read a complication's number only inside that complication's slot. So the face carries a
+full-size slot, hidden from the system editor, bound to com.bunnyos.faces.FaceChoiceService. Its ranged value is the
+face chosen in the app: 1..N draws that scene over everything else, 0 (Auto) draws nothing and leaves the system
+picker's choice showing.
+
+The scenes are written once, in the "awake" and "ambient" groups of watchface.xml. This script rebuilds the slot
+between "<!-- choice:slot begin -->" and "<!-- choice:slot end -->" from them. Run it after changing any scene
+(generate-watchface-styles.py runs it too). The numbers follow the order of the "mode" options, which must match
+FaceChoice in the app; FaceChoiceTest checks both.
+
+Usage: tools/generate-face-choice.py
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+XML = os.path.join(ROOT, "watchface/src/main/res/raw/watchface.xml")
+BEGIN, END = "<!-- choice:slot begin -->", "<!-- choice:slot end -->"
+FULL = 'x="0" y="0" width="450" height="450"'
+PROVIDER = "com.bunnyos/com.bunnyos.faces.FaceChoiceService"
+
+
+def scenes(xml, group):
+    """The {mode: scene lines} of one top-level group, with the parts the slot does not need taken out."""
+    start = xml.index('        <Group name="%s"' % group)
+    body = xml[start:xml.index("\n        </Group>", start)]
+    found = re.findall(r'\n {16}<ListOption id="(\w+)">\n(.*?)\n {16}</ListOption>', body, re.S)
+    out = {}
+    for mode, scene in found:
+        # the slot's own tap action opens bunnyOS
+        scene = re.sub(r'\n[ ]*<Group name="open_app"[^>]*>\s*<Launch [^>]*/>\s*</Group>', "", scene)
+        lines = re.sub(r"\n?[ ]*<!--.*?-->", "", scene, flags=re.S).strip("\n").split("\n")
+        margin = min(len(l) - len(l.lstrip()) for l in lines if l.strip())
+        out[mode] = [l[margin:] for l in lines]
+    return out
+
+
+def condition(modes, parts):
+    lines = ["<Condition>", "    <Expressions>"]
+    for i, mode in enumerate(modes, 1):
+        lines.append('        <Expression name="app_%s"><![CDATA[[COMPLICATION.RANGED_VALUE_VALUE] == %d]]></Expression>' % (mode, i))
+    lines.append("    </Expressions>")
+    for mode in modes:
+        lines += ['    <Compare expression="app_%s">' % mode,
+                  # covers the picker's scene underneath
+                  '        <PartDraw %s><Rectangle %s><Fill color="#ff000000" /></Rectangle></PartDraw>' % (FULL, FULL)] + ["        " + l for l in parts[mode]] + ["    </Compare>"]
+    return lines + ["</Condition>"]
+
+
+def slot(xml):
+    modes = re.findall(r'<ListOption id="(\w+)"', xml[xml.index('<ListConfiguration id="mode"'):xml.index("</ListConfiguration>")])
+    awake, ambient = scenes(xml, "awake"), scenes(xml, "ambient")
+    for name, found in (("awake", awake), ("ambient", ambient)):
+        if list(found) != modes:
+            sys.exit("the %s scenes %s do not match the modes %s" % (name, list(found), modes))
+    out = ['<ComplicationSlot slotId="2" supportedTypes="RANGED_VALUE EMPTY" isCustomizable="FALSE" %s>' % FULL,
+           '    <BoundingBox %s />' % FULL,
+           '    <DefaultProviderPolicy primaryProvider="%s"' % PROVIDER,
+           '        primaryProviderType="RANGED_VALUE" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY" />',
+           '    <Complication type="RANGED_VALUE">',
+           '        <Group name="app_awake" %s>' % FULL,
+           '            <Variant mode="AMBIENT" target="alpha" value="0" />']
+    out += ["            " + l for l in condition(modes, awake)]
+    out += ['        </Group>',
+            '        <Group name="app_ambient" %s alpha="0">' % FULL,
+            '            <Variant mode="AMBIENT" target="alpha" value="255" />']
+    out += ["            " + l for l in condition(modes, ambient)]
+    return out + ['        </Group>', '    </Complication>', '</ComplicationSlot>']
+
+
+def main():
+    xml = open(XML).read()
+    head, rest = xml.split(BEGIN)
+    tail = rest.split(END)[1]
+    body = "\n".join("        " + l for l in slot(xml))
+    open(XML, "w").write(head + BEGIN + "\n" + body + "\n        " + END + tail)
+    print("app-choice slot written")
+
+
+if __name__ == "__main__":
+    main()

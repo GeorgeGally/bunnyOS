@@ -143,6 +143,25 @@
                 android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
                 android:value="3600" />
         </service>
+        <!-- Carries the face chosen in the app to the bunnyOS watch face; sent on change, never on a timer. -->
+        <service
+            android:name=".faces.FaceChoiceService"
+            android:exported="true"
+            android:label="bunnyOS face"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+            <meta-data
+                android:name="android.support.wearable.complications.SAFE_WATCH_FACES"
+                android:value="com.bunnyos.watchface" />
+        </service>
         <!-- Only lets bunnyOS read the YouTube Music media session; notifications are ignored. -->
         <service
             android:name=".music.MusicListenerService"

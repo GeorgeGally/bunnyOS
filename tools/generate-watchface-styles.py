@@ -698,6 +698,7 @@ def main():
         "orbit awake": orbit_awake(), "orbit ambient": orbit_ambient(),
     })
     print("watch face styles written")
+    run(sys.executable, os.path.join(ROOT, "tools/generate-face-choice.py"))
 
 
 if __name__ == "__main__":
