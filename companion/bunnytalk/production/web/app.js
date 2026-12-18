@@ -1,6 +1,6 @@
 import {initVoice} from '/voice.js';
 const $=id=>document.getElementById(id), apiBase='/api/v1/';
-let lastNotes='',playingId=null,view='home',held=new Set(),sentNote=null,away=false,again=false,pollTimer=null,pendingTarget=null,freshIds=new Set(),pushOn=false,testSent=false,setupWarn='',watchCode='',me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
+let lastNotes='',playingId=null,view='home',held=new Set(),sentNote=null,away=false,again=false,pollTimer=null,pendingTarget=null,freshIds=new Set(),pushOn=false,testSent=false,setupWarn='',watchCode='',watchPaired=false,me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
 let toastTimer=0;
 const status=(s,quiet=false)=>{const t=$('status');if(quiet&&t.classList.contains('show'))return;t.textContent=s;if(quiet)t.dataset.quiet='1';else delete t.dataset.quiet;t.classList.toggle('show',!!s&&!quiet);clearTimeout(toastTimer);if(s&&!quiet)toastTimer=setTimeout(()=>t.classList.remove('show'),4500);};
 const NS='http://www.w3.org/2000/svg';
@@ -13,9 +13,13 @@ const clock=ms=>{const s=Math.max(0,Math.round(ms/1000));return Math.floor(s/60)
 const lenOf=ms=>clock(Math.max(1000,Math.ceil(ms/1000)*1000));
 function stamp(ms){const d=new Date(ms),n=new Date();if(d.toDateString()===n.toDateString())return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return n-d<6*864e5?d.toLocaleDateString([],{weekday:'short'}):d.toLocaleDateString([],{day:'numeric',month:'short'});}
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+// A request that cannot reach the server is offline, never signed out: only a real 401 ends the session.
+const OFFLINE_HTTP=[502,503,504];
 const api=async(path,opts={})=>{
-  const r=await fetch(apiBase+path,{credentials:'same-origin',cache:'no-store',...opts});
-  if(!r.ok){let code='http_'+r.status;try{code=(await r.json()).error||code;}catch{}throw Object.assign(Error(code),{status:r.status});}
+  let r;
+  try{r=await fetch(apiBase+path,{credentials:'same-origin',cache:'no-store',...(!opts.method||opts.method==='GET'?{signal:AbortSignal.timeout(15000)}:{}),...opts});}
+  catch{throw Object.assign(Error('offline'),{offline:true});}
+  if(!r.ok){let code='http_'+r.status;try{code=(await r.json()).error||code;}catch{}throw Object.assign(Error(code),{status:r.status,offline:OFFLINE_HTTP.includes(r.status)});}
   return r;
 };
 const json=(method,body)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -28,6 +32,16 @@ async function protect(blob,device,id){const key=await draftKey(device),iv=crypt
 async function unprotect(item){const row=await get('keys',item.device);if(!row)throw Error('Draft key missing');return new Blob([await crypto.subtle.decrypt({name:'AES-GCM',iv:item.iv,additionalData:new TextEncoder().encode(item.device+':'+item.id)},row.key,item.encrypted)],{type:item.type});}
 async function purgeDevice(device){for(const s of ['outbox','received'])for(const x of await all(s))if(x.device===device)await del(s,x.id);await del('keys',device);}
 async function purgeOld(active){for(const x of await all('outbox'))if(x.device!==active||Date.now()-x.created>86400000)await del('outbox',x.id);for(const x of await all('received'))if(x.device!==active||x.expires<Date.now())await del('received',x.id);for(const x of await all('keys'))if(x.id!==active)await del('keys',x.id);}
+// Enough to reopen the family screen without a connection: device id and role, and the note list last shown. No token.
+const SESSION='bunnytalk-session',notesKey=id=>'bunnytalk-notes-'+id;
+const keep=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v));}catch{}};
+const kept=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch{return null;}};
+function forget(){const s=kept(SESSION);if(s?.id)keep(notesKey(s.id),null);keep(SESSION,null);}
+let offline=false,retryTimer=0;
+function setOffline(on){
+  offline=on;$('offline').hidden=!on;document.body.classList.toggle('offline',on);
+  clearInterval(retryTimer);retryTimer=on?setInterval(()=>{if(!document.hidden)void resumeSession();},15000):0;
+}
 function stopPlayer(){if(player){player.pause();player.src='';player=null;}if(playerUrl){URL.revokeObjectURL(playerUrl);playerUrl=null;}setPlaying(null);}
 function stopRecord(cancel=false){const r=recording;if(!r)return;r.cancel=r.cancel||cancel;clearInterval(r.timer);clearTimeout(r.limit);if(r.rec?.state==='recording'){try{r.rec.stop();}catch{r.cancel=true;r.stream?.getTracks().forEach(t=>t.stop());recording=null;}}else{r.cancel=true;r.stream?.getTracks().forEach(t=>t.stop());recording=null;}renderRecorder();}
 const disc=$('disc'),ARC=$('arc'),PULSE=$('pulse');
@@ -72,13 +86,30 @@ function liveWake(){
   }
   if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
 }
-function signedOut(){epoch++;me=null;view='home';$('chats-panel').hidden=true;away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='BunnyTalk';pushOn=false;testSent=false;setupWarn='';watchCode='';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
+function signedOut(){forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.title='BunnyTalk';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
 function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
-  const info=await(await api('me')).json();if(info.member==='child')throw Error('Parent device only');
+  let info;
+  try{info=await(await api('me')).json();}
+  catch(e){if(!e.offline)throw e;offlineStart();return;}
+  if(info.member==='child')throw Object.assign(Error('Parent device only'),{status:401});
+  setOffline(false);keep(SESSION,{id:info.id,member:info.member});
+  if(!config)api('config').then(r=>r.json()).then(x=>config=x).catch(()=>{});
+  showFamily(info);
+  await purgeOld(info.id).catch(()=>{});startPolling();void loadDevices().catch(()=>{});await sync();void reconcilePush();
+}
+// No connection at start: the last family screen and notes if this phone was connected, otherwise only the offline note.
+function offlineStart(){
+  setOffline(true);$('enroll').hidden=true;
+  const s=kept(SESSION);if(!s?.id||me)return;
+  showFamily({...s,offline:true});
+  const notes=(kept(notesKey(s.id))||[]).filter(n=>!(n.expires<Date.now()));
+  if(notes.length)showNotes(notes,epoch);
+  void showOutbox();
+}
+function showFamily(info){
   epoch++;me=info;$('identity').textContent=displayName(info.member);setIco($('me-face').firstChild,faceOf(info.member));$('code-error').hidden=true;$('enroll-form').querySelector('input').removeAttribute('aria-invalid');$('enroll').hidden=true;$('family').hidden=false;$('nav').hidden=false;renderTabs();renderRecorder();renderSetup();
-  await purgeOld(info.id).catch(()=>{});startPolling();await sync();void reconcilePush();
 }
 async function startRecording(){
   if(!me||recording)return;stopPlayer();finalizeSent();away=false;const e=epoch,r={cancel:false,stream:null,rec:null,parts:[],started:0};recording=r;renderRecorder();
@@ -210,8 +241,9 @@ function setPlaying(id){
   if(id){const a=[...$('notes').children].find(x=>x.dataset.note===id);if(a){a.classList.add('playing');a.querySelector('.bubble').setAttribute('aria-pressed','true');setIco(a.querySelector('.play svg'),'i-pause');}}
   liveWake();
 }
+async function showOutbox(){if(!me)return;try{showQueue((await all('outbox')).filter(x=>x.member===me.member&&x.device===me.id));}catch{status('Local storage unavailable');}}
 async function sync(){
-  if(!me)return;if(busy){again=true;return;}const m=me.member,device=me.id,e=epoch;busy=true;$('logout').disabled=true;
+  if(!me)return;if(me.offline){void showOutbox();void resumeSession();return;}if(busy){again=true;return;}const m=me.member,device=me.id,e=epoch;busy=true;$('logout').disabled=true;
   try{
     const items=(await all('outbox')).filter(x=>x.member===m&&x.device===device);
     for(const x of items){
@@ -228,13 +260,13 @@ async function sync(){
       await put('received',{id:device+':'+n.id,device,note:n.id,expires:n.expires});
       try{await api('messages/'+n.id+'/receipt',json('PUT',{state:'received'}));}catch{}
     }
-    showNotes(messages,e);await setBadge(messages.filter(unreadOf).length);status('Up to date',true);
-  }catch(x){if(e===epoch){if(x.status===401){await purgeDevice(device).catch(()=>{});signedOut();status('Session expired or revoked. Reconnect with an invitation.');}else status('Offline. Pending notes stay saved.');}}
-  finally{busy=false;$('logout').disabled=false;if(me){try{showQueue((await all('outbox')).filter(x=>x.member===me.member&&x.device===me.id));}catch{status('Local storage unavailable');}}if(again){again=false;if(me)void sync();}}
+    showNotes(messages,e);setOffline(false);keep(notesKey(device),messages.map(({id,sender,created,durationMs,expires,receipts})=>({id,sender,created,durationMs,expires,receipts})));await setBadge(messages.filter(unreadOf).length);status('Up to date',true);
+  }catch(x){if(e===epoch){if(x.status===401){await purgeDevice(device).catch(()=>{});signedOut();status('Session expired or revoked. Reconnect with an invitation.');}else if(x.offline)setOffline(true);else status('Could not refresh. Pending notes stay saved.');}}
+  finally{busy=false;$('logout').disabled=false;await showOutbox();if(again){again=false;if(me)void sync();}}
 }
 function pushUi(text=''){const on=pushOn;$('push').setAttribute('aria-checked',String(on));$('push-state').textContent=text;}
 async function reconcilePush(){
-  if(!me||!registration)return;
+  if(!me||me.offline||!registration)return;
   try{const sub=await registration.pushManager.getSubscription();if(sub&&Notification.permission==='granted'){await api('devices/me/push',json('PUT',sub.toJSON()));pushOn=true;pushUi();}else{pushOn=false;pushUi('Notification' in window&&Notification.permission==='denied'?'Blocked in your phone Settings':'');if(me.push)await api('devices/me/push',{method:'DELETE'});}}
   catch{pushUi('Unavailable. Open the app to check messages.');}
   renderSetup();
@@ -262,7 +294,7 @@ function setupDone(){try{localStorage.setItem(doneKey(),'1');}catch{}renderSetup
 function renderSetup(){
   const card=$('setup');let skipped=false;
   try{skipped=!!me&&localStorage.getItem(doneKey())==='1';}catch{}
-  if(!me||skipped){card.hidden=true;$('talk').hidden=false;return;}
+  if(!me||skipped||me.offline){card.hidden=true;$('talk').hidden=false;return;}
   card.hidden=false;$('talk').hidden=true;
   const denied='Notification'in window&&Notification.permission==='denied';
   $('step-alerts').className=pushOn?'done':'current';$('step-test').className=pushOn?(testSent?'done':'current'):'';
@@ -279,7 +311,8 @@ function renderSetup(){
   $('setup-ico').setAttribute('href','#'+icon);$('setup-title').textContent=title;$('setup-text').textContent=text;
   warn.textContent=warnText;warn.hidden=!warnText;warn.classList.toggle('info',warnText===setupWarn&&!denied&&!!warnText&&setupWarn.startsWith('No problem'));
   $('setup-primary').textContent=primary;
-  $('setup-secondary').hidden=!secondary||!!watchCode;$('setup-secondary').textContent='Pair the watch';
+  $('setup-secondary').hidden=!secondary||!!watchCode||watchPaired;$('setup-secondary').textContent='Pair the watch';
+  $('setup-watch').hidden=!secondary||!!watchCode||!watchPaired;
   $('setup-pair-form').hidden=!watchCode;
   $('setup-skip').hidden=pushOn&&testSent;
 }
@@ -329,7 +362,9 @@ function autoPair(form,input,state,done){
 autoPair($('setup-pair-form'),$('setup-pair-code'),$('setup-pair-state'),ok=>{if(ok)setTimeout(()=>{watchCode='';setupWarn='';renderSetup();},1400);});
 autoPair($('pair-form'),$('pair-code'),$('pair-state'));
 $('setup-skip').onclick=setupDone;
-async function showDevices(){try{const {devices}=await(await api('devices')).json();$('devices').replaceChildren(...devices.filter(d=>!d.revoked&&d.expires>Date.now()).map(d=>{
+// A watch already paired to the family: the setup card says so instead of offering to pair again.
+async function loadDevices(){const {devices}=await(await api('devices')).json(),live=devices.filter(d=>!d.revoked&&d.expires>Date.now());watchPaired=live.some(d=>d.kind==='watch'||d.member==='child');$('pair-title').textContent=watchPaired?'Add another watch':'Add watch';renderSetup();return live;}
+async function showDevices(){try{const devices=await loadDevices();$('devices').replaceChildren(...devices.map(d=>{
   const watch=d.kind==='watch'||d.member==='child',row=mk('div','row'),ic=mk('span','ic'),g=mk('div','grow'),t=mk('b',null,watch?'Watch':displayName(d.member)),sub=mk('p','sub'),self=d.id===me.id;
   ic.append(ico(watch?'i-watch':'i-phone',26));
   if(self)t.append(mk('span','chip','This phone'));
@@ -466,17 +501,16 @@ armed($('logout'),async()=>{if(!me||busy)return;const d=me.id;try{
   signedOut();status('Disconnected');
 }catch(e){status('Disconnect failed; retry while online.');}},'Tap again to disconnect');
 let resuming=false,resumeAgain=false;
-async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=true;try{if(me){await sync();void reconcilePush();return;}await init();}catch(e){if(e.status===401)signedOut();else status('Offline. Reconnect to restore your family inbox.');}finally{resuming=false;document.body.classList.remove('boot');if(resumeAgain){resumeAgain=false;void resumeSession();}}}
+async function resumeSession(){if(resuming){resumeAgain=true;return;}resuming=true;try{if(me&&!me.offline){await sync();void reconcilePush();return;}await init();}catch(e){if(e.status===401)signedOut();else if(e.offline)offlineStart();else{$('enroll').hidden=!!me;status('Could not open BunnyTalk: '+e.message);}}finally{resuming=false;document.body.classList.remove('boot');if(resumeAgain){resumeAgain=false;void resumeSession();}}}
 // Safety net only while the app is open and visible: refetch on return, and every 30 s while visible.
 const POLL_MS=30000;
 function startPolling(){stopPolling();if(document.hidden)return;pollTimer=setInterval(()=>{if(!document.hidden&&me&&!recording)void sync();},POLL_MS);}
 function stopPolling(){clearInterval(pollTimer);pollTimer=null;}
 const back=()=>{if(!document.hidden){if(me)startPolling();void resumeSession();}};
-window.addEventListener('online',back);window.addEventListener('focus',back);window.addEventListener('pageshow',back);
+window.addEventListener('online',back);window.addEventListener('offline',()=>setOffline(true));window.addEventListener('focus',back);window.addEventListener('pageshow',back);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stopPolling();endHold(false);stopRecord(true);stopPlayer();finalizeSent();}else back();});
 function openNote(id){if(/^[a-f0-9-]{36}$/.test(id||'')){pendingTarget=id;if(me){showView('home');void sync();}}}
 navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='bunnytalk-push')void sync();else if(e.data?.type==='bunnytalk-open'){openNote(e.data.id);void sync();}});
 {const q=new URLSearchParams(location.search).get('note');if(q){openNote(q);try{history.replaceState(null,'',location.pathname);}catch{}}}
 if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js').then(()=>navigator.serviceWorker.ready).then(r=>{registration=r;void reconcilePush();}).catch(()=>{});}
-api('config').then(r=>r.json()).then(x=>config=x).catch(()=>{});
 void resumeSession();

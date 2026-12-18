@@ -29,8 +29,9 @@
 </svg>
 <h1 class="sr">BunnyTalk</h1>
 <main>
+<p id="offline" class="offline" role="status" hidden>No connection. Your notes will be back when you are online.</p>
 
-<section id="enroll" aria-labelledby="enroll-title">
+<section id="enroll" aria-labelledby="enroll-title" hidden>
   <ol class="steps" aria-label="Setup progress"><li class="current" aria-current="step"><span class="sr">Step 1 of 3, code</span></li><li><span class="sr">Step 2, notifications</span></li><li><span class="sr">Step 3, test</span></li></ol>
   <div class="disc plain small" aria-hidden="true">
     <svg class="art" viewBox="0 0 200 200"><circle class="arc arc-idle" cx="100" cy="100" r="91" pathLength="100" stroke-dasharray="18 82" transform="rotate(-30 100 100)"/><circle class="led on" cx="94" cy="11" r="3.600"/><use href="#dots"/></svg>
@@ -71,6 +72,7 @@
     <div class="actions">
       <button id="setup-primary" class="primary">Allow notifications</button>
       <button id="setup-secondary" class="secondary" hidden>Pair the watch</button>
+      <p id="setup-watch" class="watch-ok" hidden><svg class="ico" width="22" height="22" aria-hidden="true"><use href="#i-check"/></svg><span>Watch connected</span></p>
       <button id="setup-skip" class="quiet">Not now</button>
     </div>
   </section>
@@ -133,7 +135,7 @@
   <button id="test-push" class="row action"><span class="ic"><svg class="ico" width="26" height="26" aria-hidden="true"><use href="#i-send"/></svg></span><b class="grow">Send a test</b></button>
 
   <form id="pair-form" class="tile">
-    <label class="tile-title" for="pair-code"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-watch"/></svg><b>Add watch</b></label>
+    <label class="tile-title" for="pair-code"><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-watch"/></svg><b id="pair-title">Add watch</b></label>
     <div class="slotbox"><input id="pair-code" class="slot-input" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pair-state"><div class="slots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
     <p id="pair-state" class="pair-state" role="status" hidden></p>
   </form>
