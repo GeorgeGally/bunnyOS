@@ -102,6 +102,8 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
     private var voice = 0f
     private var energy = 0f
     private var time = 0f
+    private var thinkFor = 0f
+    private val loop = ThinkingLoop()
 
     /** The mouth as it is drawn now, in [Mouth] channels. */
     val mouth: FloatArray get() = smoother.now
@@ -117,6 +119,7 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
     /** Any state but SPEAKING ends the speech in progress. */
     fun setState(next: FaceState) {
         if (next != FaceState.SPEAKING) silence()
+        if (next == FaceState.THINKING && state != FaceState.THINKING) thinkFor = 0f
         state = next
         brain.engaged = next != FaceState.IDLE
     }
@@ -162,6 +165,7 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
         val ms = dtMs.coerceIn(0f, 100f)
         brain.update(ms / 1000f)
         time += ms / 1000f
+        thinkFor = if (state == FaceState.THINKING) thinkFor + ms / 1000f else 0f
 
         aimMouth(ms)
         smoother.step(target, ms)
@@ -169,6 +173,7 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
         val ease = 1f - exp(-ms / POSE_MS)
         posing = false
         val goal = goal().pose
+        if (thinkFor > 0f) posing = true
         for (c in pose.indices) {
             val left = goal[c] - pose[c]
             if (abs(left) < 1e-3f) pose[c] = goal[c] else { pose[c] += left * ease; posing = true }
@@ -227,11 +232,16 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
         // small and slow while talking, with a dip of the head on loud syllables
         val sway = voice * sin(time * 1.7f)
         val turn = voice * sin(time * 1.1f + 1f)
-        rig[Part.HEAD, Ch.RZ] += pose[FaceState.ROLL] + .03f * sway
-        rig[Part.HEAD, Ch.RX] += pose[FaceState.PITCH] - .05f * energy * voice
+        val think = loop.at(if (state == FaceState.THINKING) thinkFor else 0f)
+        for (eye in Part.EYE_L..Part.EYE_R) {
+            rig[eye, Ch.TX] += think.gazeX
+            rig[eye, Ch.TY] += think.gazeY
+        }
+        rig[Part.HEAD, Ch.RZ] += pose[FaceState.ROLL] + .03f * sway + think.roll
+        rig[Part.HEAD, Ch.RX] += pose[FaceState.PITCH] - .05f * energy * voice + think.pitch
         rig[Part.HEAD, Ch.RY] += pose[FaceState.YAW] + .05f * turn
         rig[Part.BODY, Ch.RX] += pose[FaceState.LEAN]
-        rig[Part.EAR_L, Ch.RZ] += pose[FaceState.EARS]
+        rig[Part.EAR_L, Ch.RZ] += pose[FaceState.EARS] + think.earL
         rig[Part.EAR_R, Ch.RZ] -= pose[FaceState.EARS]
         rig.solve()
     }

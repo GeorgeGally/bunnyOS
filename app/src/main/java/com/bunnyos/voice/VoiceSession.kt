@@ -48,6 +48,10 @@ internal class VoiceSession(
     private val greeting: () -> String? = { null },
     /** Called when a turn of conversation happens, so the greeting leaves an ongoing one alone. */
     private val onConversation: () -> Unit = {},
+    /** Called the moment a hold starts, so the network can be made ready while the child is still talking. */
+    private val prepareNetwork: () -> Unit = {},
+    /** Debug builds only: log how long each stage took. Always false in release. */
+    private val logTimings: Boolean = false,
 ) {
     var state = VoiceState.IDLE
         private set(value) { field = value; android.util.Log.d("VoiceSession", "state=$value"); onState(value) }
@@ -69,8 +73,16 @@ internal class VoiceSession(
         val what = firstAudioFor
         if (what.isEmpty() || heardAt == 0L) return
         firstAudioFor = ""
-        android.util.Log.d("VoiceSession", "timing end_of_speech_to_first_audio_ms=${clock() - heardAt} kind=$what")
+        timing("release_to_first_audio_ms=${clock() - releasedAt} end_of_speech_to_first_audio_ms=${clock() - heardAt} kind=$what")
     }
+
+    /** A debug-only timing line, `timing ...`, for the e2e script; nothing in release. */
+    private fun timing(line: String) { if (logTimings) android.util.Log.d("VoiceSession", "timing $line") }
+
+    /** A network stage reached at [atMs] on the [clock]'s scale, logged relative to the release. */
+    fun mark(stage: String, atMs: Long) = timing("release_to_${stage}_ms=${atMs - releasedAt}")
+
+    private var releasedAt = 0L
 
     private val turns = ArrayDeque<Pair<String, String>>()
     private var run = 0
@@ -97,6 +109,7 @@ internal class VoiceSession(
         holding = true
         pressedAt = clock()
         android.util.Log.d("VoiceSession", "press fresh=$fresh")
+        runCatching { prepareNetwork() }
         // interrupting the Friend gets no greeting, only her attention
         val line = if (fresh) runCatching { greeting() }.getOrNull() else null
         if (line != null && greet(line)) return
@@ -140,6 +153,7 @@ internal class VoiceSession(
         val mine = run
         job?.cancel()
         recognizer.stop()
+        releasedAt = clock()
         // thinking shows the moment the finger lifts, not when the words come back
         state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
@@ -229,6 +243,8 @@ internal class VoiceSession(
         if (state != VoiceState.THINKING) state = VoiceState.THINKING
         face.setState(FaceState.THINKING)
         heardAt = clock()
+        if (releasedAt == 0L || heardAt < releasedAt) releasedAt = heardAt
+        timing("release_to_heard_ms=${heardAt - releasedAt}")
         fillerPlaying = false
         afterFiller = null
         job = scope.launch {
@@ -247,7 +263,7 @@ internal class VoiceSession(
                         val reply = try { talk(text, friend(), turns.toList()) } finally { cue?.cancel() }
                         if (mine != run) return@launch
                         if (!reply.fallback) remember(text, reply.text)
-                        android.util.Log.d("VoiceSession", "timing end_of_speech_to_answer_ms=${clock() - heardAt}")
+                        timing("release_to_answer_ms=${clock() - releasedAt} end_of_speech_to_answer_ms=${clock() - heardAt}")
                         // the answer came while the filler was still being said: let it finish, then answer
                         if (fillerPlaying) {
                             speaker.preload(reply.text)

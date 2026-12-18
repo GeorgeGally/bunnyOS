@@ -29,7 +29,8 @@ internal fun DrawScope.voiceCue(state: VoiceState, t: Float, level: Float) {
     val edge = size.minDimension
     when (state) {
         VoiceState.LISTENING -> listeningCue(edge, t, level)
-        VoiceState.THINKING -> thinkingCue(edge, t)
+        // thinking has no mark: the head-tilt pose is the only cue
+        VoiceState.THINKING -> Unit
         VoiceState.SPEAKING -> speakingCue(edge, level)
         VoiceState.IDLE -> Unit
     }
@@ -64,29 +65,6 @@ private fun DrawScope.mic(edge: Float, level: Float) {
     drawRoundRect(CUE_CORAL, Offset(at.x - w / 2, top), Size(w, h), CornerRadius(w / 2))
     drawArc(CUE_CORAL, 0f, 180f, false, Offset(at.x - w * .95f, top + h * .2f), Size(w * 1.9f, h * .85f), style = Stroke(edge * .009f, cap = StrokeCap.Round))
     drawLine(CUE_CORAL, Offset(at.x, top + h * 1.05f), Offset(at.x, top + h * 1.3f), edge * .009f, StrokeCap.Round)
-}
-
-private fun DrawScope.thinkingCue(edge: Float, t: Float) {
-    // a slow arc circling the edge
-    val width = edge * .032f
-    val r = edge * .5f - width * 1.05f
-    val box = Offset(center.x - r, center.y - r)
-    val sweep = 110f
-    drawArc(CUE_CREAM, t * 360f, sweep, false, box, Size(r * 2, r * 2), style = Stroke(width * 1.7f, cap = StrokeCap.Round))
-    drawArc(CUE_PLUM, t * 360f, sweep, false, box, Size(r * 2, r * 2), style = Stroke(width, cap = StrokeCap.Round))
-    // a thought bubble beside her head: two trailing puffs, then a cloud holding three bouncing dots
-    val bubble = Offset(center.x + edge * .3f, center.y - edge * .25f)
-    drawCircle(CUE_CREAM, edge * .018f, Offset(center.x + edge * .2f, center.y - edge * .12f))
-    drawCircle(CUE_CREAM, edge * .03f, Offset(center.x + edge * .235f, center.y - edge * .17f))
-    val w = edge * .22f
-    val h = edge * .125f
-    drawRoundRect(CUE_CREAM, Offset(bubble.x - w / 2, bubble.y - h / 2), Size(w, h), CornerRadius(h / 2))
-    drawRoundRect(CUE_PLUM, Offset(bubble.x - w / 2, bubble.y - h / 2), Size(w, h), CornerRadius(h / 2), style = Stroke(edge * .008f))
-    for (i in 0..2) {
-        val phase = (t * 2.2f - i * .16f) % 1f
-        val up = if (phase < .5f) sin(phase * 2f * PI.toFloat()) else 0f
-        drawCircle(CUE_PLUM, edge * .019f, Offset(bubble.x + (i - 1) * edge * .055f, bubble.y - up * edge * .032f))
-    }
 }
 
 private fun DrawScope.speakingCue(edge: Float, mouth: Float) {

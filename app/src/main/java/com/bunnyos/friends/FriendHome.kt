@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
+import com.bunnyos.BuildConfig
 import com.bunnyos.face.FaceWorld
 import com.bunnyos.face.TiltEyes
 import com.bunnyos.friends.face.FriendFaceController
@@ -476,8 +477,11 @@ private fun rememberVoice(live: Boolean): VoiceHold? {
             greeting = greeter::next,
             onConversation = greeter::noteActivity,
             talk = { text, who, history ->
-                GatewayClient(VoiceSettings.gatewayUrl(app)) { VoiceSettings.gatewayToken(app) }.talk(text, who, history)
+                val mark: (String, Long) -> Unit = { stage, at -> if (BuildConfig.DEBUG) VoiceWorld.session?.mark(stage, at) }
+                GatewayClient(VoiceSettings.gatewayUrl(app), { VoiceSettings.gatewayToken(app) }, mark).talk(text, who, history)
             },
+            prepareNetwork = { if (VoiceSettings.enabled(app)) GatewayClient.warm(VoiceSettings.gatewayUrl(app)) },
+            logTimings = BuildConfig.DEBUG,
         )
     }
     val asked = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

@@ -55,12 +55,12 @@ class VoiceSessionTest {
     private val arrived = mutableListOf<LocalEffect>()
     private val states = mutableListOf<VoiceState>()
 
-    private fun session(listenMs: Long = 60_000, graceMs: Long = 60_000, fillerMs: Long = 0, onEffect: (LocalEffect) -> String? = { effects += it; null }) = VoiceSession(
+    private fun session(listenMs: Long = 60_000, graceMs: Long = 60_000, fillerMs: Long = 0, prepare: () -> Unit = {}, onEffect: (LocalEffect) -> String? = { effects += it; null }) = VoiceSession(
         scope, face, mic, speaker,
         { route(it) },
         { "sprout" },
         { t, f, c -> sent += Triple(t, f, c); reply() },
-        onEffect, { arrived += it }, listenMs, graceMs, moodMs = 40, fillerMs = fillerMs, filler = { "Hmm, let me think." },
+        onEffect, { arrived += it }, listenMs, graceMs, moodMs = 40, fillerMs = fillerMs, filler = { "Hmm, let me think." }, prepareNetwork = prepare,
     ).also { s -> s.onState = { states += it } }
 
     @After fun end() = scope.cancel()
@@ -138,6 +138,13 @@ class VoiceSessionTest {
         s.cancel(); assertEquals(VoiceState.IDLE, s.state)
         s.press(); mic.error("recognizer error 5"); assertEquals(VoiceState.IDLE, s.state)
         s.press(); assertEquals(VoiceState.LISTENING, s.state)
+    }
+
+    @Test fun pressWarmsTheNetworkOnceEvenWhenItFails() {
+        var warms = 0
+        val s = session(prepare = { warms++; error("offline") })
+        s.press()
+        assertEquals(1, warms); assertEquals(VoiceState.LISTENING, s.state)
     }
 
     @Test fun warmAndCoolReachTheRecogniserOnlyWhenQuiet() {

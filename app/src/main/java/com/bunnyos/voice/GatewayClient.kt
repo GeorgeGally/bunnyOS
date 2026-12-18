@@ -15,7 +15,12 @@ data class GatewayReply(val text: String, val mood: String, val fallback: Boolea
  * with a bearer token. Every failure becomes a spoken [GatewayReply.fallback] so the Friend never
  * goes silent; nothing here throws except cancellation.
  */
-class GatewayClient(private val baseUrl: String, private val tokenProvider: () -> String?) {
+class GatewayClient(
+    private val baseUrl: String,
+    private val tokenProvider: () -> String?,
+    /** Debug timing marks ("request_sent", "first_byte") as a monotonic millisecond clock; a no-op in release. */
+    private val mark: (String, Long) -> Unit = { _, _ -> },
+) {
 
     suspend fun talk(text: String, friend: String, context: List<Pair<String, String>>): GatewayReply =
         withContext(Dispatchers.IO) {
@@ -35,6 +40,7 @@ class GatewayClient(private val baseUrl: String, private val tokenProvider: () -
 
     private fun post(url: String, token: String, body: ByteArray): GatewayReply {
         val c = URL(url).openConnection() as HttpURLConnection
+        var failed = false
         try {
             c.requestMethod = "POST"
             c.instanceFollowRedirects = false
@@ -47,11 +53,17 @@ class GatewayClient(private val baseUrl: String, private val tokenProvider: () -
             c.setRequestProperty("Accept", "application/json")
             c.setFixedLengthStreamingMode(body.size)
             c.outputStream.use { it.write(body) }
+            mark("request_sent", nowMs())
             val status = c.responseCode
-            if (status !in 200..299) return fallback(failureFor(status))
+            mark("first_byte", nowMs())
+            if (status !in 200..299) { failed = true; return fallback(failureFor(status)) }
             return parseReply(readLimited(c.inputStream))
+        } catch (e: java.io.IOException) {
+            failed = true
+            throw e
         } finally {
-            c.disconnect()
+            // a clean exchange leaves the socket in the pool so the next question skips DNS, TCP and TLS
+            if (failed) c.disconnect()
         }
     }
 
@@ -76,6 +88,35 @@ class GatewayClient(private val baseUrl: String, private val tokenProvider: () -
 
     companion object {
         const val TIMEOUT_MS = 10_000
+        private const val WARM_TIMEOUT_MS = 4_000
+        /** A pooled socket is good for a few minutes; warming again sooner than this does nothing useful. */
+        const val WARM_EVERY_MS = 30_000L
+
+        internal fun nowMs() = System.nanoTime() / 1_000_000L
+
+        private val gate = WarmGate(WARM_EVERY_MS)
+
+        /**
+         * Opens (and pools) the connection to [baseUrl] ahead of a question, with the cheap unauthenticated health check,
+         * so the real request skips DNS, TCP and TLS. Call it when the child's finger goes down; it returns at once, runs
+         * on a background thread, never throws, and does nothing more often than every [WARM_EVERY_MS].
+         */
+        fun warm(baseUrl: String) {
+            val base = baseUrl.trim().trimEnd('/')
+            if (!base.startsWith("https://") && !base.startsWith("http://")) return
+            if (!gate.allow(nowMs())) return
+            Thread({
+                runCatching {
+                    val c = URL("$base/healthz").openConnection() as HttpURLConnection
+                    c.instanceFollowRedirects = false
+                    c.useCaches = false
+                    c.connectTimeout = WARM_TIMEOUT_MS
+                    c.readTimeout = WARM_TIMEOUT_MS
+                    c.inputStream.use { it.readBytes() }
+                }
+            }, "gateway-warm").apply { isDaemon = true }.start()
+        }
+
         private const val MAX_REPLY_BYTES = 16 * 1024
         private val MOODS = setOf("idle", "happy", "surprised", "thinking")
 
