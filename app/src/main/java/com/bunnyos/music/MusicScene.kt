@@ -89,6 +89,7 @@ class MusicScene {
     private var shownId: String? = null
     private var stateNow = MusicState()
     private var progress = Spring()
+    private var noteShown = ""
 
     // ---- paints
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -111,6 +112,9 @@ class MusicScene {
     var mode = MusicMode.DEMO
     var nextLabel = ""
     var onSwitch: () -> Unit = {}
+    /** The calm line at the top: songs arriving from a parent, or how many came; empty when there is none. Set by [MusicWorld]. */
+    var note: () -> String = { "" }
+    var onNote: () -> Unit = {}
 
     val isQueueOpen get() = queueOpen
     val isVolumeOpen get() = volumeOpen
@@ -172,6 +176,7 @@ class MusicScene {
             DISC -> { volumeOpen = true; vol.snap(readVolume()) }
             PILL -> { source.openMusic(context); haptic(true) }
             SWITCH -> { onSwitch(); haptic(true) }
+            NOTE -> { onNote(); haptic(false) }
             VOLUME -> setVolumeAt(x, y, size)
             VOLUME_CLOSE -> volumeOpen = false
             ROW -> {
@@ -222,6 +227,7 @@ class MusicScene {
             return if (d > r * 0.48f && d < r * 0.86f) VOLUME else VOLUME_CLOSE
         }
         if (queueOpen) return ROW
+        if (noteShown.isNotEmpty() && abs(y - (c + r * NOTE_Y)) < r * 0.1f && abs(x - c) < r * 0.45f) return NOTE
         if (s.status != SourceStatus.READY || s.track == null) {
             return when {
                 s.status != SourceStatus.NO_FILES && abs(y - (c + r * PILL_Y)) < r * 0.2f && abs(x - c) < r * 0.5f -> PILL
@@ -345,6 +351,8 @@ class MusicScene {
         if (ready) drawNowPlaying(canvas, r, c, s, main, (1f - v).coerceIn(0f, 1f))
         else drawIdle(canvas, r, c, s, 1f - v.coerceIn(0f, 1f))
         canvas.restore()
+        noteShown = if (q < 0.01f && v < 0.01f) note() else ""
+        if (noteShown.isNotEmpty()) MusicType.draw(canvas, noteShown, c, c + r * NOTE_Y, r * 0.08f, MusicType.Tone.SOFT, main, r * 1.0f)
         if (q > 0.01f) drawQueue(canvas, r, c, s, q)
         if (v > 0.01f) drawVolume(canvas, size, r, c, v)
         canvas.restore()
@@ -670,8 +678,7 @@ class MusicScene {
             }
             SourceStatus.NO_FILES -> {
                 MusicType.draw(canvas, "No songs yet", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
-                MusicType.draw(canvas, "Put files in the Music folder", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
-                MusicType.draw(canvas, "mp3  m4a  ogg  flac", c, c + r * 0.34f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
+                MusicType.draw(canvas, "A grown-up can add some", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
             }
             SourceStatus.READY -> {
                 val youtube = mode == MusicMode.YOUTUBE
@@ -805,6 +812,7 @@ class MusicScene {
         const val VOLUME_CLOSE = 6
         const val ROW = 7
         const val SWITCH = 8
+        const val NOTE = 9
 
         private const val ICON_PLAY = 0
         private const val ICON_PAUSE = 1
@@ -823,6 +831,7 @@ class MusicScene {
         private const val SIDE_X = 0.43f
         private const val PILL_Y = 0.48f
         private const val SWITCH_Y = 0.79f
+        private const val NOTE_Y = -0.8f
         private const val ROW_GAP = 0.58f
         /** Progress band: starts just left of the bottom and leaves a gap for the page dots. */
         private const val RING_START = 90f + 24f

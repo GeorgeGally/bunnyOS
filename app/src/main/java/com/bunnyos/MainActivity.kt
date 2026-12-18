@@ -254,12 +254,15 @@ class MainActivity : ComponentActivity() {
      *   --es voicenames "Test Child,Nicky"             names the greeting may use (invented ones only)
      *   --ez voiceoff true                             voice off, as when a parent has not switched it on
      *   --es talkid ID --es talktoken T                pairs the watch to the BunnyTalk origin it was built with (tools/voice/e2e-voice-sync.sh)
+     *   --ez songsnow true|false                       the parent-songs push arrived, with or without Send now
      * To type a sentence instead of speaking it use the debug receiver:
      *   adb shell am broadcast -n <pkg>/com.bunnyos.voice.VoiceDebugReceiver --es text "a child sentence"
      */
     private fun applyVoiceExtras(intent: Intent) {
         val talkId = intent.getStringExtra("talkid"); val talkToken = intent.getStringExtra("talktoken")
         if (talkId != null && talkToken != null) com.bunnyos.talk.TalkStore(this).setIdentity(com.bunnyos.talk.TalkIdentity(talkId, talkToken))
+        // as if the music push arrived: --ez songsnow true is a parent's Send now (tools/voice/e2e-music.sh)
+        if (intent.hasExtra("songsnow")) com.bunnyos.music.SongSync.onPush(this, intent.getBooleanExtra("songsnow", false))
         if (intent.getBooleanExtra("voiceoff", false)) {
             com.bunnyos.voice.VoiceSettings.debugOverride = com.bunnyos.voice.VoiceConfig.OFF
         } else if (intent.hasExtra("voicetoken")) {

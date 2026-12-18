@@ -127,7 +127,7 @@ class TalkApplication:Application(){
         TalkApi.battery={com.bunnyos.find.FindBattery.header(this)}
         // Raw recording/playing scratch files never survive a process restart.
         cacheDir.listFiles()?.filter{it.name.startsWith("bunnytalk-raw-")||it.name.startsWith("bunnytalk-play-")}?.forEach{it.delete()}
-        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkJobs.resume(this);TalkJobs.push(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
+        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkJobs.resume(this);TalkJobs.push(this);com.bunnyos.music.SongSync.schedule(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
     }
 }
 class TalkPushService:FirebaseMessagingService(){
@@ -135,6 +135,8 @@ class TalkPushService:FirebaseMessagingService(){
     override fun onMessageReceived(message:RemoteMessage){
         if(TalkStore(this).identity()==null)return
         com.bunnyos.find.FindLogic.parsePush(message.data)?.let{com.bunnyos.find.FindRingService.onPush(applicationContext,it);return}
+        // A parent changed the songs: carries only the library version, and "now" for Send now.
+        if(message.data["musicVersion"]?.let{Regex("^[0-9]{1,12}$").matches(it)}==true){com.bunnyos.music.SongSync.onPush(applicationContext,message.data["musicNow"]=="1");return}
         val id=message.data["messageId"]?:return
         if(!Regex("^[a-f0-9-]{36}$").matches(id))return
         TalkSignals.changed()

@@ -73,6 +73,9 @@ class LocalSource : MusicSource {
     /** Playback started here keeps going when the page is left. */
     override fun stop() = Unit
 
+    /** Songs a parent sent arrived or went: look at the folder again. */
+    fun refresh() { context?.let { if (session != null) rescan(it) } }
+
     /** Re-read the folder (the page calls this each time it opens, so freshly pushed files show up). */
     private fun rescan(app: Context) {
         val token = ++scanToken
@@ -86,7 +89,8 @@ class LocalSource : MusicSource {
         val current = entries.getOrNull(index)?.track?.id
         val firstTime = !scanned
         scanned = true
-        val same = list.size == entries.size && list.indices.all { list[it].track.id == entries[it].track.id }
+        // a parent renaming a song changes its title, not its file
+        val same = list.size == entries.size && list.indices.all { list[it].track == entries[it].track }
         if (same && !firstTime) return
         entries = list
         val keep = list.indexOfFirst { it.track.id == current }
@@ -333,7 +337,11 @@ class LocalSource : MusicSource {
         private fun scan(context: Context): List<Entry> {
             val mmr = MediaMetadataRetriever()
             try {
-                return TrackList.audioFiles(folder(context).listFiles()).map { f ->
+                val dir = folder(context)
+                // songs a parent sent carry the title and artist the parent gave them, and come after hand-pushed files, oldest first
+                val named = SongLibrary.readIndex(runCatching { File(dir, SongLibrary.INDEX).readText() }.getOrNull())
+                val files = TrackList.audioFiles(dir.listFiles()).sortedWith(compareBy({ SongLibrary.idOf(it.name) != null }, { named[SongLibrary.idOf(it.name)]?.order ?: 0 }))
+                return files.map { f ->
                     val (nameTitle, nameArtist) = TrackList.namesFromFile(f.name)
                     var title = nameTitle; var artist = nameArtist; var dur = 0L
                     runCatching {
@@ -343,6 +351,7 @@ class LocalSource : MusicSource {
                             ?.takeIf { it.isNotBlank() }?.let { artist = it.trim() }
                         dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     }
+                    named[SongLibrary.idOf(f.name)]?.let { n -> if (n.title.isNotBlank()) title = n.title; artist = n.artist }
                     Entry(f, Track(f.name, title, artist, dur))
                 }
             } finally { runCatching { mmr.release() } }

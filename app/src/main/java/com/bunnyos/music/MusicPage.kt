@@ -56,6 +56,10 @@ object MusicWorld {
                 .onFailure { Log.w(TAG, "volume refused", it) }
         }
         scene.onSwitch = { switchMode() }
+        SongSync.load(app)
+        scene.note = { SongSync.status.let { s -> if (s.syncing) "Getting songs  ${s.done + 1} of ${s.total}" else if (s.fresh > 0) (if (s.fresh == 1) "1 new song" else "${s.fresh} new songs") else "" } }
+        // the note leads to the new songs
+        scene.onNote = { if (mode != MusicMode.MINE) switchTo(MusicMode.MINE) }
         if (!chosen) {
             chosen = true
             // The last pick; else the songs on the watch, YouTube Music when it is installed, the demo tunes.
@@ -76,11 +80,13 @@ object MusicWorld {
     }
 
     /** The small switch text on the idle screens: demo tunes, my music, YouTube Music, round again. */
-    private fun switchMode() {
+    private fun switchMode() = switchTo(mode.next())
+
+    private fun switchTo(next: MusicMode) {
         val app = context ?: return
         source.pauseIfPlaying()
         source.stop()
-        use(mode.next())
+        use(next)
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, mode.key).apply()
         source.start(app)
         scene.mode = mode
@@ -163,7 +169,12 @@ fun MusicPage(ctx: PageContext) {
             if (ctx.active) source.stop()
         }
     }
-    val frame = rememberFrames(ctx.active) { dt -> scene.update(dt, MusicWorld.source.state) }
+    val frame = rememberFrames(ctx.active) { dt ->
+        val s = MusicWorld.source.state
+        // a new song from a parent is no longer new once the child plays My music
+        if (s.playing && MusicWorld.mode == MusicMode.MINE && SongSync.status.fresh > 0) SongSync.seen(context)
+        scene.update(dt, s)
+    }
     Canvas(
         Modifier
             .fillMaxSize()

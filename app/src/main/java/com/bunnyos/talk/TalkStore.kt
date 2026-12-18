@@ -153,6 +153,20 @@ internal object TalkApi {
             }
         }finally{c.disconnect()}
     }
+    /** Streams a large response (a song) from [offset]; [read] learns whether the server resumed (206) or sent it whole (200). */
+    fun download(path:String,token:String,offset:Long,read:(resumed:Boolean,input:java.io.InputStream)->Unit) {
+        check(configured()){"Family server not configured"}
+        val c=URL(BuildConfig.BUNNYTALK_ORIGIN+"/api/v1/"+path).openConnection() as HttpURLConnection
+        try {
+            c.instanceFollowRedirects=false;c.connectTimeout=10000;c.readTimeout=45000;c.useCaches=false
+            c.setRequestProperty("Authorization","Bearer $token");c.setRequestProperty("Accept-Encoding","identity")
+            runCatching{battery?.invoke()}.getOrNull()?.let{c.setRequestProperty("X-Bunny-Battery",it)}
+            if(offset>0)c.setRequestProperty("Range","bytes=$offset-")
+            val status=c.responseCode
+            if(status!=200&&status!=206)throw TalkHttp(status)
+            c.inputStream.use{read(status==206&&offset>0,it)}
+        }finally{c.disconnect()}
+    }
     fun challenge():TalkChallenge = parseChallenge(String(request("pair/challenge",method="POST",data=ByteArray(0)),Charsets.UTF_8))
     fun poll(c:TalkChallenge):TalkPoll = parsePoll(String(request("pair/poll",method="POST",data=JSONObject().put("id",c.id).put("secret",c.secret).toString().toByteArray()),Charsets.UTF_8))
 }
