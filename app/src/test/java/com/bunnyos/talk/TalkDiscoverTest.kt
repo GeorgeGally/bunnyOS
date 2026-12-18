@@ -25,14 +25,6 @@ class TalkDiscoverTest {
         assertFalse(InboxPeek.visible(TalkUi(hasNotes = true, ambient = true)))
     }
 
-    @Test fun hopStartsAndEndsAtRestAndStaysInRange() {
-        assertEquals(0f, InboxPeek.lift(0f), 0f)
-        assertEquals(0f, InboxPeek.lift(1f), 0f)
-        assertEquals(0f, InboxPeek.lift(-.2f), 0f)
-        for (i in 1 until 100) assertTrue(InboxPeek.lift(i / 100f) in 0f..1f)
-        assertTrue(InboxPeek.lift(.2f) > .3f)
-    }
-
     @Test fun oneTapIsTheWholePlayer() {
         assertEquals(TalkTap.Action.START_UNREAD, TalkTap.onTap(playing = false, paused = false, hasUnread = true))
         assertEquals(TalkTap.Action.PAUSE, TalkTap.onTap(playing = true, paused = false, hasUnread = true))

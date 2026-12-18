@@ -34,7 +34,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -97,8 +102,6 @@ internal data class TalkUi(
     val busy: Boolean = false,
     val error: Boolean = false,
     val unreadCount: Int = 0,
-    /** 0..1 hop of the peeking bubble at the bottom edge. */
-    val peekLift: Float = 0f,
     /** Always-on display: dim, no orange, the grille still. */
     val ambient: Boolean = false,
 )
@@ -214,6 +217,7 @@ private fun DrawScope.checkArt() {
 internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) {
     val context = LocalContext.current
     remember { MusicType.load(context) }
+    val reduced = remember { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFFFFF8EE), cream, creamDeep)))) {
         val s = minOf(maxWidth, maxHeight)
         fun place(cx: Float, cy: Float, size: Dp) = Modifier.offset(maxWidth * cx - size / 2, maxHeight * cy - size / 2)
@@ -236,10 +240,11 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
             TalkMode.INBOX -> Inbox(ui, a, s)
             TalkMode.HOME -> {
                 val peek = InboxPeek.visible(ui)
-                GrilleFace(ui, t, centred, extras = if (peek) { c, d -> peekBubble(c, d, ui.unreadCount > 0, ui.peekLift) } else { _, _ -> })
+                val blink = if (reduced || ui.unreadCount == 0) 0f else .5f - .5f * cos(2f * PI.toFloat() * t)
+                GrilleFace(ui, t, centred, extras = if (peek) { c, d -> peekBubble(c, d, ui.unreadCount > 0, blink) } else { _, _ -> })
                 if (peek) {
-                    val hit = s * .22f
-                    Box(place(.5f, .93f, hit).size(hit).semantics { contentDescription = "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
+                    val hit = maxOf(48.dp, s * .2f)
+                    Box(place(.5f, .5f + InboxPeek.CENTRE_DROP, hit).size(hit).semantics { contentDescription = "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
                 }
                 val area = s * .72f
                 Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
@@ -267,6 +272,7 @@ internal fun demoUi(name: String, t: Float): TalkUi {
         "away" -> TalkUi(recording = true, away = true, levels = wave, elapsed = 3f, status = "Release to cancel")
         "sent" -> TalkUi(sentAgo = 1.4f + (t % 3f), hasNotes = true)
         "sent-pulse" -> TalkUi(sentAgo = .5f, hasNotes = true)
+        "read-notes" -> TalkUi(hasNotes = true)
         "incoming" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, hasNotes = true)
         "playing" -> TalkUi(unread = inboxDemo[0], unreadCount = 2, playing = true, levels = wave, hasNotes = true, progress = .42f, wave = TalkEnvelope.fallback("demo"))
         "pair" -> TalkUi(mode = TalkMode.PAIR)
@@ -458,11 +464,38 @@ private fun DrawScope.bubble(
     if (asking) { drawCircle(Color(0xEEFFF9EF), r * .8f, c); withTransform({ translate(c.x, c.y); scale(r * .8f, r * .8f, Offset.Zero) }) { trashGlyph() } }
 }
 
-/** Just the top of a round mini-grille bubble over the bottom edge of the disc: old messages are there. [lift] 0..1 is the little hop. */
-internal fun DrawScope.peekBubble(c: Offset, d: Float, unheard: Boolean, lift: Float) {
-    val b = d * InboxPeek.SIZE
-    val cy = c.y + d * (.5f + InboxPeek.CENTRE_BELOW_EDGE) - lift * d * InboxPeek.HOP
-    bubble(null, false, unheard, false, emptyList(), Offset(c.x, cy), b, grey = !unheard)
+/**
+ * The message button under the grille: a quiet outline speech bubble with three dots, or a solid orange one with a few rays
+ * when a note is unheard. [blink] 0..1 is the gentle pulse of the unheard state; 0 holds it still.
+ */
+internal fun DrawScope.peekBubble(c: Offset, d: Float, unheard: Boolean, blink: Float) {
+    val k = d * .0053f
+    withTransform({ translate(c.x - 16f * k, c.y + d * InboxPeek.CENTRE_DROP - 15f * k); scale(k, k, Offset.Zero) }) {
+        if (unheard) {
+            withTransform({ scale(1f + .08f * blink, 1f + .08f * blink, Offset(16f, 15f)) }) {
+                drawPath(msgBubble, toyOrange)
+                msgDots(Color.White)
+            }
+            for (deg in floatArrayOf(-165f, -120f, -60f, -15f)) {
+                val a = Math.toRadians(deg.toDouble()); val x = cos(a).toFloat(); val y = sin(a).toFloat()
+                drawLine(toyOrange, Offset(16f + x * 12.8f, 15f + y * 11.3f), Offset(16f + x * 15.4f, 15f + y * 14f), 1.7f, StrokeCap.Round, alpha = 1f - .55f * blink)
+            }
+        } else {
+            drawPath(msgBubble, soft, style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            msgDots(soft)
+        }
+    }
+}
+
+/** On a 32 x 30 grid: body 6..26 x 8..22, tail at the bottom left. */
+private val msgBubble: Path = Path().apply {
+    val body = Path().apply { addRoundRect(RoundRect(Rect(6f, 8f, 26f, 22f), CornerRadius(6.5f))) }
+    val tail = Path().apply { moveTo(10f, 20f); lineTo(8f, 27f); lineTo(16f, 21.5f); close() }
+    op(body, tail, PathOperation.Union)
+}
+
+private fun DrawScope.msgDots(color: Color) {
+    for (x in floatArrayOf(11.5f, 16f, 20.5f)) drawCircle(color, 1.35f, Offset(x, 15f))
 }
 
 /**

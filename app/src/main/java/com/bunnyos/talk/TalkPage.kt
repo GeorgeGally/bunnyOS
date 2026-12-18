@@ -278,17 +278,6 @@ internal fun TalkPage(ctx:PageContext){
     LaunchedEffect(available,identity?.id){
         while(available&&identity!=null){delay(TalkSync.POLL_MS);refresh()}
     }
-    var peekLift by remember{mutableFloatStateOf(0f)}
-    val peeking=available&&!inbox&&notes.isNotEmpty()&&!recording
-    LaunchedEffect(peeking){
-        peekLift=0f
-        while(peeking){
-            delay(InboxPeek.HOP_EVERY_MS)
-            val start=SystemClock.elapsedRealtime()
-            while(true){val p=(SystemClock.elapsedRealtime()-start)/InboxPeek.HOP_MS.toFloat();if(p>=1f)break;peekLift=InboxPeek.lift(p);withFrameNanos{}}
-            peekLift=0f
-        }
-    }
     LaunchedEffect(available,identity?.id){
         if(available&&identity!=null){
             WorkManager.getInstance(context).getWorkInfosByTagFlow(TalkJobs.TAG).collect{
@@ -424,7 +413,7 @@ internal fun TalkPage(ctx:PageContext){
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;identity==null->if(challenge==null)TalkMode.PAIR else TalkMode.CODE;inbox->TalkMode.INBOX;else->TalkMode.HOME},
         recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
-        unread=unread,unreadCount=unreadCount,peekLift=peekLift,hasNotes=notes.isNotEmpty(),envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
+        unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
         undo={undoId?.let{TalkJobs.undo(context,it)};undoId=null;pending=store.ids().size;status="Unsent"},
