@@ -88,7 +88,7 @@ export function initFind({$, api, json, status, mk, face}) {
   }
   function place(w) {
     const l = w.location, loc = mk('div', 'find-loc'), text = mk('div', 'find-where'), meta = mk('p', 'sub');
-    meta.append(since('Updated ', l.at), ' · within ' + l.accuracy + ' m');
+    meta.append(since('Updated ', l.at), ' · Your GPS');
     const open = mk('a', 'pill', 'Open in Maps');
     open.href = mapLink(l, android);
     if (!android) { open.target = '_blank'; open.rel = 'noopener'; }

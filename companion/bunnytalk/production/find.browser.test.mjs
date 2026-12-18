@@ -86,7 +86,7 @@ test('Find tab: watch status, ring, live state, location with distance, stop, hi
     await watchCall('find/'+open.locate.id+'/report',{method:'POST',token,body:{state:'location',location:{lat:51.5012,lon:-0.1246,accuracy:15,at:Date.now()-125000}}});
     await card.locator('.map-pin').waitFor({timeout:8000});await card.locator('.map-me').waitFor();
     await card.locator('button.find-btn',{hasText:/^Locate$/}).waitFor();
-    assert.match(await card.locator('.find-where .sub').innerText(),/^Updated 2 min ago · within 15 m$/);
+    assert.match(await card.locator('.find-where .sub').innerText(),/^Updated 2 min ago · Your GPS$/);
     assert.match(await card.locator('.find-near').innerText(),/^About (95|100) m north of you$/);
     assert.match(await card.locator('.find-top').innerText(),/41%/);
     assert.ok(!(await card.innerText()).includes('51.5'),'no raw coordinates on the card');

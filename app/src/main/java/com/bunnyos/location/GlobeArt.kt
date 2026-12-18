@@ -10,16 +10,16 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
- * A flat cartoon Earth in space: bright sea, lime land with a sunlit rim, a soft shade on the far
- * side, small drifting clouds and a pin where the watch is. Zoomed in, the coordinates sit below
- * the pin. Everything is a filled shape drawn straight to the canvas, so it is sharp at any zoom,
- * and nothing is allocated from one frame to the next.
+ * A flat cartoon Earth in space: bright sea, lime land with a sunlit rim, a shade over the part of
+ * the world where it is night now, small drifting clouds and a pin where the watch is. Zoomed in,
+ * the coordinates sit below the pin. Everything is a filled shape drawn straight to the canvas, so
+ * it is sharp at any zoom, and nothing is allocated from one frame to the next.
  */
 class GlobeArt(context: Context) {
     private val camera = Globe()
@@ -27,11 +27,9 @@ class GlobeArt(context: Context) {
     private val land = Path()
     private val ice = Path()
     private val disc = Path()
-    private val unitDisc = Path().apply { addCircle(0f, 0f, 1f, Path.Direction.CW) }
-    /** The part of the disc the light does not reach. */
-    private val shade = Path().apply {
-        op(unitDisc, Path().apply { addCircle(-0.34f, -0.36f, 1.12f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
-    }
+    private val light = Sunlight()
+    /** The part of the disc where it is night, with the sun to the right. */
+    private val shade = Path()
     private val cloud = Path().apply {
         addRoundRect(-1.5f, -0.5f, 1.5f, 0f, floatArrayOf(0.25f, 0.25f, 0.25f, 0.25f, 0.12f, 0.12f, 0.12f, 0.12f), Path.Direction.CW)
         for (b in floatArrayOf(-0.75f, -0.42f, 0.42f, 0.05f, -0.62f, 0.62f, 0.85f, -0.36f, 0.36f).toList().chunked(3)) {
@@ -72,7 +70,7 @@ class GlobeArt(context: Context) {
     /** The radius of the whole globe, for a screen this size. */
     fun radius(size: Float) = size / 2f * GLOBE_R
 
-    fun draw(canvas: Canvas, size: Float, motion: GlobeMotion, t: Float, dt: Float, accuracy: Float, fontScale: Float) {
+    fun draw(canvas: Canvas, size: Float, motion: GlobeMotion, t: Float, dt: Float, utc: Long, fontScale: Float) {
         val r = size / 2f
         looking = if (motion.placed) (looking - dt / 0.5f).coerceAtLeast(0f) else 1f
         val depth = motion.depth
@@ -80,6 +78,7 @@ class GlobeArt(context: Context) {
         val cx = r
         val cy = r - r * (0.1f * GlobeMotion.smooth(looking) + PIN_UP * depth)
         camera.look(motion.lat, motion.lon)
+        light.fall(camera, utc)
 
         canvas.drawColor(SPACE)
         val whole = canvas.save()
@@ -99,11 +98,8 @@ class GlobeArt(context: Context) {
         layer(canvas, land, lift * 0.55f, -lift, LAND_LIT)
         layer(canvas, land, 0f, 0f, LAND)
         layer(canvas, ice, 0f, 0f, ICE)
-        // the shade is the size of the whole globe's, and gone once zoomed in
-        if (depth < 1f) unit(canvas, rs) {
-            fill.color = alpha(SHADE, 0.2f * (1f - depth))
-            canvas.drawPath(shade, fill)
-        }
+        // gone once zoomed in
+        if (depth < 1f) unit(canvas, rs) { night(canvas, NIGHT * (1f - depth)) }
         canvas.restoreToCount(inside)
 
         clouds(canvas, rs, t, 1f - GlobeMotion.smooth(depth * 1.5f))
@@ -113,7 +109,19 @@ class GlobeArt(context: Context) {
         if (looking > 0f) {
             line(canvas, "Finding you", r, r * 1.84f, size * 0.078f * min(fontScale, 1.1f), GlobeMotion.smooth(looking))
         }
-        if (depth > 0f && motion.placed) details(canvas, size, motion, accuracy, fontScale, depth)
+        if (depth > 0f && motion.placed) details(canvas, size, motion, fontScale, depth)
+    }
+
+    private fun night(canvas: Canvas, a: Float) {
+        val reach = abs(light.edge).coerceAtLeast(0.001f)
+        shade.rewind()
+        // round the rim away from the sun, then back along the line between night and day
+        shade.arcTo(-RIM, -RIM, RIM, RIM, 90f, 180f, true)
+        shade.arcTo(-reach, -RIM, reach, RIM, 270f, if (light.edge > 0f) 180f else -180f, false)
+        shade.close()
+        canvas.rotate(Math.toDegrees(atan2(-light.y, light.x).toDouble()).toFloat())
+        fill.color = alpha(SHADE, a)
+        canvas.drawPath(shade, fill)
     }
 
     private inline fun unit(canvas: Canvas, rs: Float, draw: () -> Unit) {
@@ -150,7 +158,8 @@ class GlobeArt(context: Context) {
         if (shown <= 0f) return
         for (i in CLOUD_LAT.indices) {
             camera.place(CLOUD_LAT[i].toDouble(), (CLOUD_LON[i] + t * (1.2f + 0.5f * (i % 3))).toDouble())
-            val a = shown * ((camera.z - 0.02f) / 0.2f).coerceIn(0f, 1f)
+            val day = GlobeMotion.smooth(0.5f + light.height(camera) * 4f)
+            val a = shown * ((camera.z - 0.02f) / 0.2f).coerceIn(0f, 1f) * (0.3f + 0.7f * day)
             if (a <= 0f) continue
             val u = rs * CLOUD_SIZE[i] * (0.8f + 0.2f * camera.z)
             val c = canvas.save()
@@ -178,9 +187,9 @@ class GlobeArt(context: Context) {
         canvas.drawCircle(x, y, b * 0.68f, fill)
     }
 
-    private fun details(canvas: Canvas, size: Float, motion: GlobeMotion, accuracy: Float, fontScale: Float, depth: Float) {
-        val w = words?.takeIf { it.lat == motion.placeLat && it.lon == motion.placeLon && it.accuracy == accuracy }
-            ?: Words(motion.placeLat, motion.placeLon, accuracy).also { words = it }
+    private fun details(canvas: Canvas, size: Float, motion: GlobeMotion, fontScale: Float, depth: Float) {
+        val w = words?.takeIf { it.lat == motion.placeLat && it.lon == motion.placeLon }
+            ?: Words(motion.placeLat, motion.placeLon).also { words = it }
         val a = GlobeMotion.smooth((depth - 0.4f) / 0.6f)
         if (a <= 0f) return
         val c = canvas.save()
@@ -193,7 +202,7 @@ class GlobeArt(context: Context) {
         val r = size / 2f
         line(canvas, w.north, r, size * (0.665f - 0.02f * (k - 1f)), size * 0.1f * k, a)
         line(canvas, w.east, r, size * (0.785f + 0.04f * (k - 1f)), size * 0.1f * k, a)
-        w.near?.let { line(canvas, it, r, size * (0.885f + 0.05f * (k - 1f)), size * 0.056f * k, a * 0.85f) }
+        line(canvas, GlobeWords.SOURCE, r, size * (0.885f + 0.05f * (k - 1f)), size * 0.056f * k, a * 0.85f)
     }
 
     private fun line(canvas: Canvas, s: String, x: Float, y: Float, px: Float, a: Float) {
@@ -202,10 +211,9 @@ class GlobeArt(context: Context) {
         canvas.drawText(s, x, y, text)
     }
 
-    private class Words(val lat: Double, val lon: Double, val accuracy: Float) {
+    private class Words(val lat: Double, val lon: Double) {
         val north = GlobeWords.latitude(lat)
         val east = GlobeWords.longitude(lon)
-        val near = GlobeWords.within(accuracy)
     }
 
     private fun alpha(color: Int, a: Float): Int = (color and 0xFFFFFF) or ((a.coerceIn(0f, 1f) * 255f).toInt() shl 24)
@@ -216,9 +224,12 @@ class GlobeArt(context: Context) {
         /** How far above the middle the pin sits once zoomed in, to leave room for the words. */
         const val PIN_UP = 0.36f
         const val GLOW = 1.34f
+        /** A little past the edge of the disc, so no bright line is left round the night. */
+        const val RIM = 1.02f
+        const val NIGHT = 0.72f
         const val WHITE = 0xFFFFFFFF.toInt()
         const val SPACE = 0xFF07163F.toInt()
-        const val SHADE = 0xFF06307A.toInt()
+        const val SHADE = 0xFF061C54.toInt()
         const val SHALLOW = 0xFF2488D2.toInt()
         const val ICE = 0xFFEAF7FF.toInt()
         const val LAND = 0xFF8EDB2A.toInt()
@@ -232,15 +243,10 @@ class GlobeArt(context: Context) {
 
 /** A position in words. */
 object GlobeWords {
+    const val SOURCE = "Your GPS"
+
     fun latitude(v: Double) = degrees(v) + if (v >= 0) " N" else " S"
     fun longitude(v: Double) = degrees(v) + if (v >= 0) " E" else " W"
-
-    /** How close the fix is, or null when the watch does not say. */
-    fun within(metres: Float): String? = when {
-        !(metres > 0f) -> null
-        metres < 1000f -> "Within ${metres.roundToInt().coerceAtLeast(1)} m"
-        else -> "Within ${(metres / 1000f).roundToInt()} km"
-    }
 
     private fun degrees(v: Double) = String.format(Locale.US, "%.4f°", abs(v))
 }

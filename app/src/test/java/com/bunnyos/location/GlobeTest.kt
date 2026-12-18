@@ -2,7 +2,6 @@ package com.bunnyos.location
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -195,8 +194,6 @@ class GlobeTest {
         assertEquals("22.2783° N", GlobeWords.latitude(22.2783))
         assertEquals("33.8700° S", GlobeWords.latitude(-33.87))
         assertEquals("0.1276° W", GlobeWords.longitude(-0.1276))
-        assertEquals("Within 12 m", GlobeWords.within(12.3f))
-        assertEquals("Within 2 km", GlobeWords.within(2100f))
-        assertNull(GlobeWords.within(0f))
+        assertEquals("Your GPS", GlobeWords.SOURCE)
     }
 }

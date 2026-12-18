@@ -194,7 +194,7 @@ fun LocationScreen(active: Boolean) {
     ) {
         val now = t
         drawIntoCanvas {
-            if (ready) globe.draw(it.nativeCanvas, size.minDimension, motion, now, step, fix?.takeIf { f -> f.hasAccuracy() }?.accuracy ?: 0f, fontScale)
+            if (ready) globe.draw(it.nativeCanvas, size.minDimension, motion, now, step, System.currentTimeMillis(), fontScale)
             else scene.draw(it.nativeCanvas, size.minDimension, now)
         }
     }
