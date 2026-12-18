@@ -235,11 +235,10 @@ def img(res, x=0, y=0, w=450, h=450):
     return '<PartImage x="%d" y="%d" width="%d" height="%d"><Image resource="%s" /></PartImage>' % (x, y, w, h, res)
 
 
-def analog(hand, res, tint=None, over=0):
-    """One turning layer: hand is Hour, Minute or Second; over is how far its picture reaches past the face."""
-    return ('<AnalogClock x="0" y="0" width="450" height="450"><%sHand resource="%s"%s x="%d" y="%d" width="%d" height="%d" '
-            'pivotX="0.5" pivotY="0.5" /></AnalogClock>'
-            % (hand, res, ' tintColor="%s"' % tint if tint else "", -over, -over, 450 + 2 * over, 450 + 2 * over))
+def analog(hand, res, tint=None):
+    """One turning layer: hand is Hour, Minute or Second."""
+    return ('<AnalogClock x="0" y="0" width="450" height="450"><%sHand resource="%s"%s x="0" y="0" width="450" height="450" '
+            'pivotX="0.5" pivotY="0.5" /></AnalogClock>' % (hand, res, ' tintColor="%s"' % tint if tint else ""))
 
 
 def by_colour(fn, indent=0):
@@ -571,50 +570,72 @@ def mond_ambient():
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Gradient: tonal discs that drift with the hours and a dark wedge that turns like a hand.
+# Gradient: a soft bowl and one dark sector between the two hands. Its short edge is the hour, the edge that runs on to
+# the rim is the minute; it always spans the smaller angle between them.
 # ---------------------------------------------------------------------------------------------------------------
-def glow_svg(cx, cy, r):
-    """The big disc: light on whatever colour lies beneath. It reaches past the face, so its layer is 600 units wide."""
-    defs = ('<radialGradient id="g" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".62"/>'
-            '<stop offset="1" stop-color="#fff" stop-opacity=".08"/></radialGradient>')
-    return svg450('<circle cx="%s" cy="%s" r="%s" fill="url(#g)"/>' % (cx, cy, r), defs).replace(
-        'viewBox="0 0 450 450"', 'viewBox="-75 -75 600 600"')
+SECTOR_R, RIM_R = 138, 214
+HOUR_A = "((([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5)"
+MINUTE_A = "([MINUTE] * 6 + [SECOND] * 0.1)"
+AHEAD = "((%s - %s + 360) %% 360)" % (MINUTE_A, HOUR_A)      # from the hour on to the minute, clockwise
+BACK = "clamp((%s - 180) * 1000, 0, 1)" % AHEAD              # 1 when the short way is from the minute to the hour
+SECTOR_FROM = "%s + %s * %s" % (HOUR_A, BACK, AHEAD)
+SECTOR_TO = "%s + %s + %s * (360 - %s)" % (HOUR_A, AHEAD, BACK, AHEAD)
 
 
-def wedge_svg(colour, ambient=False):
-    r, half = 168, 28  # radius and half angle in degrees, wedge trails behind the minute hand
-    a0 = math.radians(-2 * half)
-    x0, y0 = C + r * math.sin(a0), C - r * math.cos(a0)
-    d = "M %d %d L %.2f %.2f A %d %d 0 0 1 %d %d Z" % (C, C, x0, y0, r, r, C, C - r)
-    if ambient:
-        return svg450('<path d="%s" fill="#000" stroke="%s" stroke-width="2.2" stroke-linejoin="round"/>'
-                      '<circle cx="%d" cy="%d" r="5" fill="%s"/>' % (d, GREY, C, C, GREY))
-    return svg450('<path d="%s" fill="%s"/><circle cx="%d" cy="%d" r="8" fill="%s"/>' % (d, colour, C, C, colour))
+def sector_arc(r, thick, colour):
+    """An arc from hand to hand; with thick = 2 * r it is the filled sector."""
+    return ('<PartDraw x="0" y="0" width="450" height="450"><Arc centerX="%d" centerY="%d" width="%d" height="%d" '
+            'startAngle="0" endAngle="2" direction="CLOCKWISE"><Transform target="startAngle" value="%s" />'
+            '<Transform target="endAngle" value="%s" /><Stroke color="%s" thickness="%d" cap="BUTT" /></Arc></PartDraw>'
+            % (C, C, 2 * r, 2 * r, SECTOR_FROM, SECTOR_TO, colour, thick))
+
+
+def bowl_svg():
+    """Light on whatever colour lies beneath: pale in the middle, deep at the rim, with a shallow inner bowl."""
+    defs = ('<radialGradient id="g" gradientUnits="userSpaceOnUse" cx="225" cy="232" r="232">'
+            '<stop offset="0" stop-color="#fff" stop-opacity=".88"/><stop offset=".5" stop-color="#fff" stop-opacity=".74"/>'
+            '<stop offset=".8" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity=".06"/></radialGradient>'
+            '<linearGradient id="b" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".34"/>'
+            '<stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".08"/></linearGradient>')
+    return svg450('<rect width="450" height="450" fill="url(#g)"/><circle cx="%d" cy="%d" r="%d" fill="url(#b)"/>' % (C, C, SECTOR_R), defs)
+
+
+def point_svg(side):
+    """The minute edge: from the pivot straight to the rim, falling back onto the sector's arc on the given side."""
+    a = math.radians(28)
+    x, y = side * SECTOR_R * math.sin(a), SECTOR_R * math.cos(a)
+    # leaves the arc along its tangent
+    k = 12
+    d = "M %d %d L %d %d Q %.2f %.2f %.2f %.2f Z" % (
+        C, C, C, C - RIM_R, C + x - side * k * math.cos(a), C - y - k * math.sin(a), C + x, C - y)
+    return svg450('<path d="%s" fill="#fff"/>' % d)
 
 
 def grad_assets():
-    save_svg(glow_svg(C, C - 90, 180), "grad_big")
+    save_svg(bowl_svg(), "grad_bowl")
     # white, tinted by the face
-    save_svg(svg450('<circle cx="%d" cy="%d" r="128" fill="#fff"/>' % (C, C + 78)), "grad_small")
-    save_svg(wedge_svg("#fff"), "grad_wedge")
-    save_svg(wedge_svg(None, True), "amb_grad_wedge")
+    save_svg(point_svg(-1), "grad_point_after")
+    save_svg(point_svg(1), "grad_point_before")
     save_svg(svg450('<circle cx="%d" cy="%d" r="204" fill="none" stroke="%s" stroke-width="2"/>' % (C, C, "#444")), "amb_grad_ring")
-    save_svg(svg450('<circle cx="%d" cy="%d" r="16" fill="#000" stroke="%s" stroke-width="2.2"/>' % (C, C - 150, GREY)), "amb_grad_hour")
+    for name, r in (("hour", SECTOR_R), ("min", 200)):
+        save_svg(svg450('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="2.6" stroke-linecap="round"/>'
+                        % (C, C, C, C - r, GREY)), "amb_grad_" + name)
 
 
 def gradient_awake():
     def tones(i):
-        return (bg(argb(i)) + analog("Hour", "grad_big", over=75) + analog("Hour", "grad_small", argb(i, .74))
-                + analog("Minute", "grad_wedge", argb(i, .22)))
+        dark = argb(i, .27)
+        return (bg(argb(i)) + img("grad_bowl") + sector_arc(SECTOR_R // 2, SECTOR_R, dark)
+                + '<Condition><Expressions><Expression name="before"><![CDATA[%s > 180]]></Expression></Expressions>'
+                  '<Compare expression="before">%s</Compare><Default>%s</Default></Condition>'
+                % (AHEAD, analog("Minute", "grad_point_before", dark), analog("Minute", "grad_point_after", dark))
+                + disc(11, argb(i, .42)) + disc(8, argb(i, .2)))
     return "\n".join([by_colour(tones), LAUNCH])
 
 
 def gradient_ambient():
-    return "\n".join([img("amb_grad_ring"),
-                      '<AnalogClock x="0" y="0" width="450" height="450">'
-                      '<HourHand resource="amb_grad_hour" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
-                      '<MinuteHand resource="amb_grad_wedge" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
-                      '</AnalogClock>'])
+    return "\n".join([img("amb_grad_ring"), sector_arc(SECTOR_R, 3, "#ff8a8a8a"),
+                      analog("Hour", "amb_grad_hour"), analog("Minute", "amb_grad_min")])
 
 
 # ---------------------------------------------------------------------------------------------------------------

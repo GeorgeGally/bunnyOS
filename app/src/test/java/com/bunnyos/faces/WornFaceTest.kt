@@ -29,6 +29,19 @@ class WornFaceTest {
             assertEquals(face.mode, if (face == FaceChoice.AMBER) 1 else FaceColours.all.size, FaceColours.all.indices.map { parts(face, it) }.toSet().size)
     }
 
+    @Test fun `the Gradient sector runs the short way between the hour and the minute`() {
+        val file = File("../watchface/src/main/res/raw/watchface.xml").inputStream().use { FaceFile.read(it, "gradient", 0) }
+        val arc = file.scene.all().single { it.tag == "Arc" }
+        fun at(target: String, h: Int, m: Int) = FaceFormula.parse(arc.children.single { it.tag == "Transform" && it["target"] == target }["value"])(
+            mapOf("HOUR_0_23" to h.toDouble(), "MINUTE" to m.toDouble(), "SECOND" to 0.0))
+        for (h in 0..23) for (m in 0..59) {
+            val from = at("startAngle", h, m)
+            val to = at("endAngle", h, m)
+            assertTrue("$h:$m $from-$to", to - from in 0.0..180.0)
+            assertEquals("$h:$m", setOf((h % 12 * 60 + m) / 2.0, m * 6.0), setOf(from % 360, to % 360))
+        }
+    }
+
     @Test fun `formulas follow the usual order`() {
         val v = mapOf("MINUTE" to 30.0, "HOUR_0_23" to 22.0)
         fun of(s: String) = FaceFormula.parse(s)(v)

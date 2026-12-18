@@ -154,7 +154,7 @@ internal class WornFace private constructor(
                 "Ellipse" -> canvas.drawOval(box, paint)
                 "Arc" -> {
                     box.set(node.num("centerX") - w / 2f, node.num("centerY") - h / 2f, node.num("centerX") + w / 2f, node.num("centerY") + h / 2f)
-                    val from = node.num("startAngle")
+                    val from = node.moving("startAngle", node.num("startAngle"))
                     canvas.drawArc(box, from - 90f, node.moving("endAngle", node.num("endAngle")) - from, false, paint)
                 }
             }
