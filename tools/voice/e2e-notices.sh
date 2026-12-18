@@ -21,17 +21,18 @@ scale0="$($ADB shell settings get system font_scale | tr -d '\r')"; [[ "$scale0"
 trap '$ADB shell settings put system font_scale "$scale0"; $ADB shell cmd connectivity airplane-mode disable' EXIT
 focused() { [[ "$($ADB shell dumpsys window | tr -d '\r' | grep -m1 mCurrentFocus)" == *"$PKG/"* ]]; }
 shot() { focused || { $ADB shell am start -n "$ACT" > /dev/null; sleep 1; }; focused || { bad "focus is not $PKG"; return; }; $ADB exec-out screencap -p > "$OUT/$1.png"; note "$1.png"; }
-tap() { $ADB shell input tap 227 227; }
-fresh() { $ADB shell pm clear "$PKG" > /dev/null; $ADB shell pm grant "$PKG" android.permission.RECORD_AUDIO 2> /dev/null; $ADB shell input keyevent KEYCODE_WAKEUP; $ADB shell am start -W -n "$ACT" --ei page 0 "$@" > /dev/null; sleep 3; }
+hold() { $ADB shell input motionevent DOWN 227 227; sleep "${1:-1.1}"; $ADB shell input motionevent UP 227 227; }
+tap() { hold 1.1; }
+fresh() { $ADB shell am force-stop "$PKG"; $ADB shell input keyevent KEYCODE_HOME; sleep 1; $ADB shell pm clear "$PKG" > /dev/null; $ADB shell pm grant "$PKG" android.permission.RECORD_AUDIO 2> /dev/null; $ADB shell input keyevent KEYCODE_WAKEUP; $ADB shell am start -S -W -n "$ACT" --ei page 0 "$@" > /dev/null; sleep 8; }
 for scale in 1.0 1.3; do
   $ADB shell settings put system font_scale "$scale"; tag="x${scale/./}"
-  fresh; sleep 4;                              tap; sleep 1.4; shot "01-not-paired-$tag"
-  fresh --ez voiceoff true;                    tap; sleep 1.4; shot "02-voice-off-$tag"
+  fresh;                                        tap; sleep 0.5; shot "01-not-paired-$tag"
+  fresh --ez voiceoff true;                    tap; sleep 0.5; shot "02-voice-off-$tag"
   fresh --es voiceurl https://localhost --es voicetoken mock-gateway-token-0123456789
-  $ADB shell input swipe 227 227 227 227 2200; sleep 0.8; shot "03-cannot-hear-$tag"
-  fresh --es talkid watch-id-1 --es talktoken watch-token-0123456789abcdef
+  hold 2.4; sleep 0.8; shot "03-cannot-hear-$tag"
+  fresh --es talkid 11111111-1111-1111-1111-111111111111 --es talktoken watch-token-0123456789abcdef
   $ADB shell cmd connectivity airplane-mode enable; sleep 2
-  tap; sleep 2.6; shot "04-no-wifi-$tag"
+  tap; sleep 0.6; shot "04-no-wifi-$tag"
   $ADB shell cmd connectivity airplane-mode disable
 done
 [[ "$fail" == 0 ]] && note "DONE. Output in $OUT" || note "DONE with failures. Output in $OUT"

@@ -197,6 +197,7 @@ private fun FriendStage(running: Boolean) {
     var noteSeq by remember { mutableIntStateOf(0) }
     fun show(line: String) { note = line; noteSeq++ }
     val notice = com.bunnyos.voice.VoiceNotice.of(note)
+    val shrink by animateFloatAsState(if (notice != null) .42f else 1f, tween(260, easing = FastOutSlowInEasing), label = "noticeShrink")
     LaunchedEffect(noteSeq) {
         if (note == null) return@LaunchedEffect
         // a notice fades by itself and goes away when it is done; hints and long reasons keep their own times
@@ -383,28 +384,31 @@ private fun FriendStage(running: Boolean) {
                 },
         ) {
             toyBackdrop()
-            val nudge = shakeOffset(shake) * size.minDimension
-            val scale = .94f * size.minDimension / (FRAME_BOTTOM - FRAME_TOP)
-            val top = (size.height - size.minDimension) / 2f
-            val floorY = top + size.minDimension * .5f + (TOY_BOTTOM - (FRAME_TOP + FRAME_BOTTOM) * .5f) * scale
-            val lift = 1f - hop.coerceIn(0f, .7f) * .5f
-            val floor = Offset(center.x, floorY - scale * .05f)
-            val radius = scale * .82f * lift
-            val shadow = Brush.radialGradient(listOf(Color(0x594c2739), Color(0x20613c45), Color(0x00613c45)), floor, radius)
-            withTransform({ scale(1f, .16f, floor) }) { drawCircle(shadow, radius, floor) }
-            if (shown >= 0) {
-                val s = size.minDimension.roundToInt()
-                withTransform({ translate((size.width - s) / 2f + nudge, top) }) {
-                    drawImage(images[shown], dstSize = IntSize(s, s))
+            // while a notice is up the Friend shrinks toward the top, backdrop stays
+            withTransform({ scale(shrink, shrink, Offset(center.x, size.height * .04f)) }) {
+                val nudge = shakeOffset(shake) * size.minDimension
+                val scale = .94f * size.minDimension / (FRAME_BOTTOM - FRAME_TOP)
+                val top = (size.height - size.minDimension) / 2f
+                val floorY = top + size.minDimension * .5f + (TOY_BOTTOM - (FRAME_TOP + FRAME_BOTTOM) * .5f) * scale
+                val lift = 1f - hop.coerceIn(0f, .7f) * .5f
+                val floor = Offset(center.x, floorY - scale * .05f)
+                val radius = scale * .82f * lift
+                val shadow = Brush.radialGradient(listOf(Color(0x594c2739), Color(0x20613c45), Color(0x00613c45)), floor, radius)
+                withTransform({ scale(1f, .16f, floor) }) { drawCircle(shadow, radius, floor) }
+                if (shown >= 0) {
+                    val s = size.minDimension.roundToInt()
+                    withTransform({ translate((size.width - s) / 2f + nudge, top) }) {
+                        drawImage(images[shown], dstSize = IntSize(s, s))
+                    }
                 }
+                val breath = .22f + .12f * sin(pulse * 2f * PI.toFloat())
+                val level = when (cueState) {
+                    com.bunnyos.voice.VoiceState.LISTENING -> maxOf(mic, breath)
+                    com.bunnyos.voice.VoiceState.SPEAKING -> (face.mouth[com.bunnyos.friends.face.Mouth.OPEN] / com.bunnyos.friends.face.Viseme.A.shape[com.bunnyos.friends.face.Mouth.OPEN]).coerceIn(0f, 1f)
+                    else -> 0f
+                }
+                voiceCue(cueState, pulse, level)
             }
-            val breath = .22f + .12f * sin(pulse * 2f * PI.toFloat())
-            val level = when (cueState) {
-                com.bunnyos.voice.VoiceState.LISTENING -> maxOf(mic, breath)
-                com.bunnyos.voice.VoiceState.SPEAKING -> (face.mouth[com.bunnyos.friends.face.Mouth.OPEN] / com.bunnyos.friends.face.Viseme.A.shape[com.bunnyos.friends.face.Mouth.OPEN]).coerceIn(0f, 1f)
-                else -> 0f
-            }
-            voiceCue(cueState, pulse, level)
         }
         if (notice != null) com.bunnyos.voice.VoiceNoticeView(notice, noteSeq, onDone = { note = null })
         else if (note != null) Box(

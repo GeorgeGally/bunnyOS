@@ -5,6 +5,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +71,7 @@ private val CORAL = Color(0xffe0485f)
 
 /**
  * One short line, big and centred on the round screen, with a tiny icon above it. It bounces in, fades out after
- * [VoiceNotice.SHOWN_MS] or on a tap, and never keeps a backdrop, so the Friend stays visible around it.
+ * [VoiceNotice.SHOWN_MS] or on a tap, and sits on a soft cream pill below the Friend, who shrinks up out of its way so her face stays visible.
  * [seq] restarts the animation when the same notice is shown again.
  */
 @Composable
@@ -88,23 +91,21 @@ internal fun VoiceNoticeView(notice: VoiceNotice, seq: Int, onDone: () -> Unit, 
         alpha.animateTo(0f, tween(VoiceNotice.FADE_MS))
         onDone()
     }
-    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val shape = TextStyle(fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 38.sp, textAlign = TextAlign.Center)
+    BoxWithConstraints(modifier.fillMaxSize().padding(bottom = 34.dp), contentAlignment = Alignment.BottomCenter) {
+        val shape = TextStyle(fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 30.sp, textAlign = TextAlign.Center)
         Column(
             Modifier
-                .width(maxWidth * .66f)
+                .width(maxWidth * .78f)
                 .graphicsLayer { scaleX = pop.value; scaleY = pop.value; rotationZ = wobble.value; this.alpha = alpha.value }
+                .background(Color(0xf5fff6e8), RoundedCornerShape(30.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp)
                 .semantics { contentDescription = notice.words }
                 .clickable(remember { MutableInteractionSource() }, null) { onDone() },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Canvas(Modifier.size(46.dp)) { drawNoticeIcon(notice.icon) }
-            androidx.compose.foundation.layout.Box {
-                // a cream outline under the ink so the words read on any outfit
-                BasicText(notice.words, style = shape.copy(color = CREAM, drawStyle = Stroke(width = 14f, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
-                BasicText(notice.words, style = shape.copy(color = INK))
-            }
+            Canvas(Modifier.size(38.dp)) { drawNoticeIcon(notice.icon) }
+            BasicText(notice.words, style = shape.copy(color = INK))
         }
     }
 }
