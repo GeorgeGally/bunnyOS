@@ -32,12 +32,31 @@ internal object TalkSignals {
 internal object TalkJobs {
     const val TAG="bunnytalk-send"
     private val network=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-    fun send(context:Context,id:String) {
-        val request=OneTimeWorkRequestBuilder<TalkSendWorker>().setInputData(workDataOf("id" to id)).setConstraints(network)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).addTag(TAG).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("bunnytalk-send-$id",ExistingWorkPolicy.KEEP,request)
+    private const val OUTBOX="bunnytalk-outbox"
+    private val kicks=java.util.concurrent.Executors.newSingleThreadExecutor()
+    /**
+     * Sends what is in the outbox as soon as there is a connection. A sender waiting out a back-off is started afresh,
+     * so a connection that comes back is used at once; one that is sending gets another round after it, for a note
+     * saved while it was finishing.
+     */
+    fun send(context:Context){
+        val app=context.applicationContext
+        kicks.execute{runCatching{
+            val store=TalkStore(app);if(store.identity()==null||store.waiting().isEmpty())return@runCatching
+            val manager=WorkManager.getInstance(app)
+            val running=manager.getWorkInfosForUniqueWork(OUTBOX).get().any{it.state==WorkInfo.State.RUNNING}
+            val request=OneTimeWorkRequestBuilder<TalkSendWorker>().setConstraints(network)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).addTag(TAG).build()
+            manager.enqueueUniqueWork(OUTBOX,if(running)ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,request)
+        }}
     }
-    fun resume(context:Context){val store=TalkStore(context);if(store.identity()!=null)store.ids().filterNot(store::failed).forEach{send(context,it)}}
+    /** A connection that comes back sends the outbox at once, while the app is running; WorkManager covers the rest. */
+    fun onConnection(context:Context){
+        val app=context.applicationContext
+        runCatching{app.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object:android.net.ConnectivityManager.NetworkCallback(){
+            override fun onAvailable(network:android.net.Network){send(app)}
+        })}
+    }
     fun push(context:Context){
         if(TalkStore(context).identity()==null)return
         val request=OneTimeWorkRequestBuilder<TalkPushWorker>().setConstraints(network)
@@ -56,25 +75,42 @@ internal object TalkJobs {
         WorkManager.getInstance(context).enqueueUniqueWork("bunnytalk-receipt-$device-$id-$state",ExistingWorkPolicy.KEEP,request)
     }
 }
+/** Sends the outbox, oldest note first; see [TalkOutbox]. */
 class TalkSendWorker(context:Context,params:WorkerParameters):Worker(context,params){
     override fun doWork():Result{
-        val id=inputData.getString("id")?:return Result.failure();val store=TalkStore(applicationContext)
+        val store=TalkStore(applicationContext)
         val identity=store.identity()?:return Result.failure()
-        try{
-            val note=store.pending(id)?:return Result.success()
-            if(note.device!=identity.id){store.remove(id);return Result.failure()}
-            if(System.currentTimeMillis()-note.created>86400000||runAttemptCount>=12){store.markFailed(id);return Result.failure()}
+        val box=object:TalkOutbox.Box{
+            override fun waiting()=store.waiting()
+            override fun gone(id:String){store.remove(id);TalkSignals.changed()}
+            override fun refused(id:String){store.markFailed(id);TalkSignals.changed()}
+            override fun answered(id:String)=store.answered(id)
+        }
+        // one sender at a time, so notes leave in the order they were recorded
+        val drained=synchronized(sendLock){TalkOutbox.drain(box){id->sendOne(store,identity,id)}}
+        return when(drained){TalkOutbox.Drain.DONE->Result.success();TalkOutbox.Drain.LATER->Result.retry();TalkOutbox.Drain.STOP->Result.failure()}
+    }
+    private fun sendOne(store:TalkStore,identity:TalkIdentity,id:String):TalkOutbox.Sent{
+        val note=runCatching{store.pending(id)}.getOrNull()?:return TalkOutbox.Sent.REFUSED
+        if(note.device!=identity.id)return TalkOutbox.Sent.GONE
+        return try{
             val sent=TalkApi.request("messages",identity.token,"POST",note.bytes,"audio/mp4",mapOf("X-Client-Id" to id,"X-Recipients" to note.recipients))
             // kept under the server's id, so the child can listen again at once and without a connection
             runCatching{store.saveAudio(JSONObject(String(sent,Charsets.UTF_8)).getString("id"),note.bytes)}
-            store.remove(id);return Result.success()
+            TalkOutbox.Sent.GONE
         }catch(e:TalkHttp){
-            if(e.status==401){if(store.forget(identity.id))TalkSignals.changed();return Result.failure()}
-            if(e.status in listOf(400,403,409,410,413,415,422)){store.markFailed(id);return Result.failure()}
-            return Result.retry()
-        }catch(_:Exception){if(runAttemptCount>=12){store.markFailed(id);return Result.failure()};return Result.retry()}
+            when(e.status){
+                401->{if(store.forget(identity.id))TalkSignals.changed();TalkOutbox.Sent.STOP}
+                // the server took this note on an earlier try, and it has since been deleted or has run out
+                410->TalkOutbox.Sent.GONE
+                400,403,409,413,415,422->TalkOutbox.Sent.REFUSED
+                429->TalkOutbox.Sent.LATER
+                else->TalkOutbox.Sent.ANSWERED
+            }
+        }catch(_:Exception){TalkOutbox.Sent.LATER}
     }
 }
+private val sendLock=Any()
 class TalkInboxWorker(context:Context,params:WorkerParameters):Worker(context,params){
     override fun doWork():Result{
         val store=TalkStore(applicationContext);val identity=store.identity()?:return Result.failure()
@@ -130,7 +166,7 @@ class TalkApplication:Application(){
         TalkApi.battery={com.bunnyos.find.FindBattery.header(this)}
         // Raw recording/playing scratch files never survive a process restart.
         cacheDir.listFiles()?.filter{it.name.startsWith("bunnytalk-raw-")||it.name.startsWith("bunnytalk-play-")}?.forEach{it.delete()}
-        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkUnread.ensureLoaded(TalkStore(this));TalkJobs.inbox(this);TalkJobs.resume(this);TalkJobs.push(this);com.bunnyos.music.SongSync.schedule(this);com.bunnyos.track.TrackWorld.wake(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
+        if(TalkApi.configured()&&TalkStore(this).identity()!=null){TalkUnread.ensureLoaded(TalkStore(this));TalkJobs.inbox(this);TalkJobs.send(this);TalkJobs.onConnection(this);TalkJobs.push(this);com.bunnyos.music.SongSync.schedule(this);com.bunnyos.track.TrackWorld.wake(this);Thread{com.bunnyos.voice.VoiceSettings.sync(applicationContext)}.start()}
     }
 }
 class TalkPushService:FirebaseMessagingService(){

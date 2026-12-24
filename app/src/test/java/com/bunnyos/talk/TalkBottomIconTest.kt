@@ -12,7 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The bottom of the Talk page shows real icons, never a plain circle. */
+/** The bottom of the Talk page: a light where the message icon was, and the discard button's glyph. */
 class TalkBottomIconTest {
     /** Runs [art] against a canvas that only writes down the calls it gets. */
     private fun record(art: DrawScope.() -> Unit): List<Pair<String, List<Any?>>> {
@@ -25,12 +25,12 @@ class TalkBottomIconTest {
         return calls
     }
 
-    @Test fun messageIconIsTheSmilingBubbleAndOnlyGetsADotWhenLit() {
-        for (lit in listOf(false, true)) {
-            val calls = record { messageIcon(center, 384f, lit, 0f) }
-            assertTrue("bubble, lit=$lit", calls.any { it.first == "drawPath" && it.second[0] === msgBubble })
-            assertEquals("smile, lit=$lit", 1, calls.count { it.first == "drawArc" })
-            assertEquals("glow, dot and its edge, lit=$lit", if (lit) 3 else 0, calls.count { it.first == "drawCircle" })
+    @Test fun theBottomIsALightNotAnIcon() {
+        for (state in TalkLed.State.entries) {
+            val calls = record { messageLed(center, 384f, state, 0f, -1f, 0f) }
+            assertEquals("no icon, $state", 0, calls.count { it.first == "drawPath" })
+            // a socket, a bead and its shine; a lit bead has a glow and an edge too
+            assertEquals("light, $state", if (state == TalkLed.State.OFF) 3 else 5, calls.count { it.first == "drawCircle" })
         }
     }
 

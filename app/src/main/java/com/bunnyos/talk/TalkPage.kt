@@ -180,6 +180,12 @@ internal fun TalkPage(ctx:PageContext){
     val revision by TalkSignals.revision.collectAsState()
     val available=ctx.active&&resumed&&focused&&!ringing
     val activeNow by rememberUpdatedState(available)
+    // the splash greets every arrival, then makes way by itself (a tap hurries it); a tap on the home sign goes straight to the message
+    var started by remember{mutableStateOf(false)}
+    LaunchedEffect(ctx.active){
+        if(!ctx.active)started=false
+        else if(!started){if(!TalkUnread.playFirst.value)delay(com.bunnyos.alarms.SPLASH_MS);started=true}
+    }
     val notify=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ granted->status=if(granted)"Notifications allowed" else "Notifications off";TalkJobs.push(context)}
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->status=if(granted)"Hold to talk" else "Microphone not allowed"}
     fun stopQueue(){queueJob?.cancel();queueJob=null;queue=emptyList();audio.stopPlayer();playingId=null;paused=false;progress=0f}
@@ -223,7 +229,7 @@ internal fun TalkPage(ctx:PageContext){
         scope.launch{
             try{
                 val id=withContext(Dispatchers.IO){store.save(bytes,to)}
-                TalkJobs.send(context,id);pending=store.ids().size;sentId=id;sentAt=SystemClock.elapsedRealtime();status=""
+                TalkJobs.send(context);pending=store.ids().size;sentId=id;sentAt=SystemClock.elapsedRealtime();status=""
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             }catch(_:Exception){status="Could not save note"}
         }
@@ -249,7 +255,7 @@ internal fun TalkPage(ctx:PageContext){
     }
     LaunchedEffect(sentId){val id=sentId;if(id!=null){delay(SENT_MS);if(sentId==id)sentId=null}}
     LaunchedEffect(available){
-        if(available){TalkJobs.resume(context);TalkJobs.push(context);refresh()}else cancel()
+        if(available){TalkJobs.send(context);TalkJobs.push(context);refresh()}else cancel()
     }
     LaunchedEffect(challenge?.id,available){
         val c=challenge?:return@LaunchedEffect
@@ -263,7 +269,7 @@ internal fun TalkPage(ctx:PageContext){
                 lastPoll=now
                 try{
                     when(val r=withContext(Dispatchers.IO){TalkApi.poll(c).also{if(it is TalkPoll.Paired)store.setIdentity(it.identity)}}){
-                        is TalkPoll.Paired->{identity=r.identity;challenge=null;status="Paired";pending=store.ids().size;TalkJobs.resume(context);TalkJobs.push(context);refresh()
+                        is TalkPoll.Paired->{identity=r.identity;challenge=null;status="Paired";pending=store.ids().size;TalkJobs.send(context);TalkJobs.push(context);refresh()
                             if(Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)notify.launch(Manifest.permission.POST_NOTIFICATIONS)
                             break}
                         TalkPoll.Locked->{challenge=null;status="Too many wrong tries";break}
@@ -360,7 +366,7 @@ internal fun TalkPage(ctx:PageContext){
     val unread=oldestUnread(notes)
     val unreadCount=TalkQueue.unread(notes).size
     val demo by produceState<String?>(null){if(BuildConfig.DEBUG)while(true){value=runCatching{File(context.filesDir,"talk-demo").readText().trim()}.getOrNull();delay(400)}}
-    val animate=available&&(recording||sentId!=null||unread!=null||playingId!=null)||demo!=null
+    val animate=available&&(recording||sentId!=null||unread!=null||playingId!=null||pending>failed)||demo!=null
     LaunchedEffect(animate){while(animate){withFrameNanos{t=it/1e9f}}}
     LaunchedEffect(recording,playingId!=null,paused,available){levels=emptyList();while(available&&(recording||(playingId!=null&&!paused))){val v=if(recording)audio.level() else Grille.playbackLevel(SystemClock.elapsedRealtime()/1000f)*envAt(playingId,progress);levels=(levels+v).takeLast(30)
         val pid=playingId;val c=if(pid!=null)audio.clock() else null
@@ -435,7 +441,7 @@ internal fun TalkPage(ctx:PageContext){
     val problem=listOf("Offline","Could not","unavailable","not allowed","Unable","Ask a parent","Too many","Try again","not sent").any{status.contains(it)}
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;challenge!=null->TalkMode.CODE;identity==null->TalkMode.PAIR;inbox->TalkMode.INBOX;else->TalkMode.HOME},
-        recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,
+        recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,waiting=(pending-failed).coerceAtLeast(0),
         unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
         status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
     val actions=TalkActions(
@@ -446,5 +452,8 @@ internal fun TalkPage(ctx:PageContext){
         playNote=::playFrom,askDelete={deleteNote=it.id},
         confirmDelete={note->val who=identity;if(who!=null){busy=true;deleteNote=null;scope.launch{try{withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id,who.token,"DELETE")};notes=notes.filterNot{it.id==note.id};status="Deleted"}catch(_:Exception){status="Unable to delete offline"}finally{busy=false;refresh()}}}},
     )
-    TalkStage(demo?.let{demoUi(it,t)}?:live,actions,t,gesture)
+    Box(Modifier.fillMaxSize()){
+        TalkStage(demo?.let{demoUi(it,t)}?:live,actions,t,gesture)
+        if(!started)TalkSplash(running=ctx.active){started=true}
+    }
 }

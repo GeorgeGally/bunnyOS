@@ -26,25 +26,22 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal val toyOrange get() = Color(com.bunnyos.Accent.base)
-private val orangeLight get() = Color(com.bunnyos.Accent.lit)
-private val orangeDeep get() = Color(com.bunnyos.Accent.shade)
 private val creamHi = Color(0xFFFCF7EE)
 private val creamMid = Color(0xFFF4EBDD)
-private val creamEdge = Color(0xFFE5D9C8)
-private val dotInk = Color(0xFF2B2427)
-private val greyDot = Color(0xFFA79D95)
 private val shade = Color(0xFF603844)
 
 /** The disc and its grille cached as bitmaps, rebuilt only when the screen size changes. */
 private class GrilleBitmaps {
     private var size = 0
+    private var plate = 0
     var base: ImageBitmap? = null
     var full: ImageBitmap? = null
 
     fun ensure(scope: DrawScope) {
         val side = scope.size.minDimension.toInt().coerceAtLeast(1)
-        if (side == size && base != null) return
-        size = side
+        val now = TalkPalette.now.plate
+        if (side == size && now == plate && base != null) return
+        size = side; plate = now
         base = paint(scope, side) { paintBase() }
         full = paint(scope, side) { paintBase(); paintDots(center, 1f, 0, emptyList(), 0f, 1f, 0f, 1f, 0f, false) }
     }
@@ -59,16 +56,14 @@ private class GrilleBitmaps {
 private fun DrawScope.grilleRadius() = size.minDimension * .27f
 private fun DrawScope.dotRadius() = size.minDimension * .0078f
 
-/** The cream disc: lit from the top left, a soft inner shadow at the rim and a sunken grille well. */
+/** The disc: the system colour, solid, with a soft shadow at the rim and a sunken grille well. */
 private fun DrawScope.paintBase() {
     val d = size.minDimension; val c = center; val r = d / 2
-    drawRect(Brush.radialGradient(listOf(creamHi, creamMid, creamEdge), c - Offset(r * .16f, r * .22f), r * 1.18f), size = size)
-    drawCircle(Brush.radialGradient(0f to Color.Transparent, .86f to Color.Transparent, 1f to shade.copy(alpha = .16f), center = c, radius = r), r, c)
-    val rim = r * .965f
-    drawCircle(Brush.linearGradient(listOf(Color.White.copy(alpha = .75f), Color.Transparent, shade.copy(alpha = .14f)), Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r)), rim, c, style = Stroke(d * .012f))
+    drawRect(talkPlate, size = size)
+    drawCircle(Brush.radialGradient(0f to Color.Transparent, .88f to Color.Transparent, 1f to shade.copy(alpha = .14f), center = c, radius = r), r, c)
     val well = grilleRadius() * 1.2f
-    drawCircle(Brush.linearGradient(listOf(shade.copy(alpha = .045f), Color.Transparent), Offset(c.x, c.y - well), Offset(c.x, c.y + well)), well, c)
-    drawCircle(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = .5f)), Offset(c.x, c.y - well), Offset(c.x, c.y + well)), well, c, style = Stroke(d * .005f))
+    drawCircle(Brush.linearGradient(listOf(shade.copy(alpha = .06f), Color.Transparent), Offset(c.x, c.y - well), Offset(c.x, c.y + well)), well, c)
+    drawCircle(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = .35f)), Offset(c.x, c.y - well), Offset(c.x, c.y + well)), well, c, style = Stroke(d * .005f))
 }
 
 /**
@@ -78,9 +73,10 @@ private fun DrawScope.paintBase() {
  */
 private fun DrawScope.paintDots(c: Offset, alpha: Float, mode: Int, levels: List<Float>, front: Float, breath: Float, clearR: Float, inkAlpha: Float, lipAlpha: Float, ambientLook: Boolean) {
     val gR = grilleRadius(); val dr = dotRadius()
-    val ink = if (ambientLook) Color(0xFFD9CDBF) else dotInk
+    val ink = if (ambientLook) Color(0xFFD9CDBF) else talkInk
     val hole = ink.copy(alpha = alpha * inkAlpha)
-    val lip = Color.White.copy(alpha = .85f * alpha * (1f - lipAlpha))
+    // a light lip under each dark hole; white dots have none
+    val lip = Color.White.copy(alpha = (if (TalkPalette.now.white) 0f else .45f) * alpha * (1f - lipAlpha))
     val n = Grille.total
     for (i in 0 until n) {
         if (clearR > 0f && !Grille.clearOf(i, clearR)) continue
@@ -118,11 +114,11 @@ private fun DrawScope.smileBubbleGlyph(c: Offset, r: Float, color: Color, smile:
     }
 }
 
-/** The big orange button of the reference: raised, lit from above, with a glyph painted on it. */
+/** The big candy button: raised, lit from above, with a glyph painted on it. */
 private fun DrawScope.orangeDisc(c: Offset, r: Float, flat: Boolean) {
     if (r <= 0f) return
-    val body = if (flat) Color(0xFFB4A99F) else orangeDeep
-    val top = if (flat) Color(0xFFCDC4BA) else orangeLight
+    val body = if (flat) Color(0xFFB4A99F) else talkCandyShade
+    val top = if (flat) Color(0xFFCDC4BA) else talkCandyLit
     drawCircle(Brush.radialGradient(listOf(shade.copy(alpha = .30f), Color.Transparent), c + Offset(0f, r * .08f), r * 1.12f), r * 1.12f, c + Offset(0f, r * .08f))
     drawCircle(Brush.verticalGradient(listOf(top, body), c.y - r, c.y + r), r, c)
     drawCircle(Brush.linearGradient(listOf(Color.White.copy(alpha = .5f), Color.Transparent), Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r)), r * .985f, c, style = Stroke(r * .02f))
@@ -154,7 +150,7 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
             val onOrange = grow > .5f
             paintDots(c, 1f, mode, ui.levels, front, breath, if (onOrange) .45f else 0f, if (onOrange) .78f else 1f, if (onOrange) 1f else 0f, false)
             if (grow > .01f) {
-                val ink = Color(0xFFFFF7EC).copy(alpha = grow.coerceIn(0f, 1f))
+                val ink = (if (ui.away) Color(0xFFFFF7EC) else talkOnCandy).copy(alpha = grow.coerceIn(0f, 1f))
                 if (sending) {
                     tickGlyph(c, d * .2f * grow, ink)
                 } else drawIntoCanvas { micGlyph(c, d * .2f * grow, ink) }
@@ -162,19 +158,21 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
         }
         if (ui.progress >= 0f) {
             val ringR = r * .955f
-            drawArc(toyOrange.copy(alpha = .16f), -90f, 360f, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f))
-            drawArc(toyOrange, -90f, 360f * ui.progress, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f, cap = StrokeCap.Round))
+            drawArc(talkInk.copy(alpha = .2f), -90f, 360f, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f))
+            drawArc(talkCandy, -90f, 360f * ui.progress, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f, cap = StrokeCap.Round))
         }
         // the status dot only has a job on the home screen: pairing and setup have nothing to report
         if (ui.mode == TalkMode.HOME) {
-            val tint = if (ui.error) greyDot else toyOrange
+            val tint = if (ui.error) talkInk.copy(alpha = .5f) else talkCandy
             // status dot at the top: pulses for a waiting note, blinks once a note is sent
             val top = Offset(c.x, c.y - r * .84f)
             val dr = d * .017f
             val pulse = if (ui.unread != null) 1f + .38f * (.5f + .5f * sin(t * 5f)) else 1f
-            if (ui.unread != null) drawCircle(tint.copy(alpha = .22f * (1.4f - (pulse - 1f) * 2f).coerceIn(0f, 1f)), dr * pulse * 2.1f, top)
-            drawCircle(tint.copy(alpha = Grille.blink(if (sending) ui.sentAgo else -1f)), dr * pulse, top)
-            if (ui.pending > 0 && !ui.error) drawCircle(tint.copy(alpha = .55f), dr * 1.9f, top, style = Stroke(d * .004f))
+            // a note of the child's that has not gone yet: a little bubble at the top whose dots take turns, until it has
+            if (ui.waiting > 0 && !sending) waitingBubble(top, d, t) else {
+                if (ui.unread != null) drawCircle(tint.copy(alpha = .22f * (1.4f - (pulse - 1f) * 2f).coerceIn(0f, 1f)), dr * pulse * 2.1f, top)
+                drawCircle(tint.copy(alpha = Grille.blink(if (sending) ui.sentAgo else -1f)), dr * pulse, top)
+            }
             // one small dot per waiting note
             val waiting = ui.unreadCount.coerceAtMost(5)
             for (k in 0 until waiting) drawCircle(tint, d * .0085f, Offset(c.x + (k - (waiting - 1) / 2f) * d * .034f, top.y + d * .068f))
@@ -184,13 +182,25 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
     }
 }
 
+/** The bubble of a note still to send, centred on [c], its three dots rising one after another. */
+private fun DrawScope.waitingBubble(c: Offset, d: Float, t: Float) {
+    val k = d * .0034f
+    withTransform({ translate(c.x - 16f * k, c.y - 15f * k); scale(k, k, Offset.Zero) }) {
+        drawPath(msgBubble, talkCandy)
+        drawPath(msgBubble, talkCandyShade, style = Stroke(1.1f))
+        for (i in 0..2) {
+            drawCircle(talkOnCandy, 1.9f, Offset(11f + i * 5f, 15f - Grille.waitingLift(t, i) * 2.2f))
+        }
+    }
+}
+
 /** The six pairing digits as big soft numerals on a plate over the grille; the ring around the edge counts the time down. */
 internal fun DrawScope.codeNumerals(code: String, left: Float) {
     val d = size.minDimension; val c = center; val rr = d / 2 - d * .035f
-    drawArc(toyOrange.copy(alpha = .18f), -90f, 360f, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(d * .012f, cap = StrokeCap.Round))
-    drawArc(toyOrange, -90f, 360f * left, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(d * .012f, cap = StrokeCap.Round))
+    drawArc(talkInk.copy(alpha = .22f), -90f, 360f, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(d * .012f, cap = StrokeCap.Round))
+    drawArc(talkCandy, -90f, 360f * left, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(d * .012f, cap = StrokeCap.Round))
     val plate = d * .27f
-    drawCircle(Brush.radialGradient(listOf(creamHi.copy(alpha = .8f), creamMid.copy(alpha = .8f)), c - Offset(plate * .3f, plate * .4f), plate * 1.5f), plate * 1.02f, c + Offset(0f, plate * .03f))
+    drawCircle(Brush.radialGradient(listOf(creamHi.copy(alpha = .95f), creamMid.copy(alpha = .95f)), c - Offset(plate * .3f, plate * .4f), plate * 1.5f), plate * 1.02f, c + Offset(0f, plate * .03f))
     drawCircle(Color.White.copy(alpha = .7f), plate, c, style = Stroke(d * .004f))
     if (code.length == 6) drawIntoCanvas { cv ->
         val big = d * .2f
@@ -206,5 +216,5 @@ internal fun DrawScope.pairButton(busy: Boolean, t: Float) {
     val d = size.minDimension; val c = center
     val r = d * .17f * (if (busy) 1f + .05f * sin(t * 6f) else 1f)
     orangeDisc(c, r, false)
-    smileBubbleGlyph(c, r, Color(0xFFFFF7EC), orangeDeep)
+    smileBubbleGlyph(c, r, talkOnCandy, talkCandyShade)
 }

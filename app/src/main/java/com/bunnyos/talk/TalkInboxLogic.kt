@@ -103,10 +103,10 @@ internal object TalkSync {
     const val POLL_MS = 30_000L
 }
 
-/** The message button under the grille when any message exists; an unsent note never takes its place. */
+/** The light under the grille opens the messages when any message exists; an unsent note never takes its place. */
 internal object InboxPeek {
-    /** How far the button's centre sits below the disc centre, as a fraction of the disc. */
-    const val CENTRE_DROP = .372f
+    /** How far the light's centre sits below the disc centre, as a fraction of the disc: clear of the talk button. */
+    const val CENTRE_DROP = .43f
 
     fun visible(ui: TalkUi): Boolean = ui.hasNotes && idle(ui)
 
@@ -114,7 +114,21 @@ internal object InboxPeek {
         ui.mode == TalkMode.HOME && !ui.recording && ui.sentAgo < 0f && !ui.ambient && ui.progress < 0f
 }
 
-/** The message button lights up while a family note is unplayed and goes calm once the last one has been heard. */
+/** The walkie's light under the grille, like the one on a real walkie-talkie. */
+internal object TalkLed {
+    enum class State { OFF, TALKING, SENT, NEW }
+
+    /** Lit while the child talks, flashing as a note goes, breathing while a family note is unplayed, and off otherwise. */
+    fun state(ui: TalkUi): State = when {
+        ui.mode != TalkMode.HOME || ui.ambient -> State.OFF
+        ui.recording -> State.TALKING
+        ui.sentAgo >= 0f -> State.SENT
+        MessageGlow.lit(ui) -> State.NEW
+        else -> State.OFF
+    }
+}
+
+/** The message light breathes while a family note is unplayed and goes calm once the last one has been heard. */
 internal object MessageGlow {
     /** Seconds from calm to brightest and back. */
     const val PERIOD = 2f

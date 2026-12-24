@@ -84,6 +84,8 @@ internal data class TalkUi(
     val sentAgo: Float = -1f,
     val pending: Int = 0,
     val failed: Int = 0,
+    /** Notes recorded here that are still to send: kept on the watch until there is a connection. */
+    val waiting: Int = 0,
     val unread: TalkNote? = null,
     val hasNotes: Boolean = false,
     val playing: Boolean = false,
@@ -111,10 +113,7 @@ internal class TalkActions(
     val playNote: (TalkNote) -> Unit = {}, val askDelete: (TalkNote) -> Unit = {}, val confirmDelete: (TalkNote) -> Unit = {},
 )
 
-private val cream = Color(0xFFFAF3E8)
-private val creamDeep = Color(0xFFF1E4D3)
 private val ink = Color(0xFF674557)
-private val soft = Color(0xFF9A8691)
 private val mumPink = Color(0xFFF2B6CE)
 private val dadBlue = Color(0xFFB4D4EA)
 private val record = Color(0xFFF59CB6)
@@ -200,7 +199,7 @@ private fun DrawScope.playGlyph() {
 }
 /** An orange disc with a white "!", drawn around the origin: [ToyButton] art has no usable default centre. */
 internal fun DrawScope.failedGlyph() {
-    drawCircle(toyOrange, .5f, Offset.Zero)
+    drawCircle(talkMark, .5f, Offset.Zero)
     drawLine(Color.White, Offset(0f, -.24f), Offset(0f, .06f), .14f, StrokeCap.Round)
     drawCircle(Color.White, .08f, Offset(0f, .27f))
 }
@@ -219,14 +218,14 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
     val context = LocalContext.current
     remember { MusicType.load(context) }
     val reduced = remember { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFFFFF8EE), cream, creamDeep)))) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(talkPlate)) {
         val s = minOf(maxWidth, maxHeight)
         fun place(cx: Float, cy: Float, size: Dp) = Modifier.offset(maxWidth * cx - size / 2, maxHeight * cy - size / 2)
         val centred = Modifier.size(s).align(Alignment.Center)
         when (ui.mode) {
             TalkMode.SETUP_NEEDED -> {
                 GrilleFace(ui.copy(error = true), t, centred)
-                Box(Modifier.fillMaxWidth().offset(y = maxHeight * .8f), contentAlignment = Alignment.Center) { Soft("Ask a parent", 14, soft) }
+                Box(Modifier.fillMaxWidth().offset(y = maxHeight * .8f), contentAlignment = Alignment.Center) { Soft("Ask a parent", 14, talkInk) }
             }
             TalkMode.PAIR -> {
                 GrilleFace(ui, t, centred, extras = { _, _ -> pairButton(ui.busy, t) })
@@ -241,17 +240,17 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
             TalkMode.INBOX -> Inbox(ui, a, s)
             TalkMode.HOME -> {
                 val peek = InboxPeek.visible(ui)
-                GrilleFace(ui, t, centred, extras = if (peek) { c, d -> messageIcon(c, d, MessageGlow.lit(ui), MessageGlow.pulse(ui, t, reduced)) } else { _, _ -> })
+                GrilleFace(ui, t, centred, extras = { c, d -> messageLed(c, d, TalkLed.state(ui), MessageGlow.pulse(ui, t, reduced), ui.sentAgo, ui.levels.lastOrNull() ?: 0f) })
                 if (peek) {
                     val hit = maxOf(48.dp, s * .2f)
                     Box(place(.5f, .5f + InboxPeek.CENTRE_DROP, hit).size(hit).semantics { contentDescription = if (MessageGlow.lit(ui)) "New message. Open messages" else "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
                 }
                 val area = s * .72f
-                Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
+                Box(place(.5f, .5f, area).size(area).semantics { contentDescription = (if (ui.waiting > 0) "${ui.waiting} waiting to send. " else "") + if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
                 if (ui.failed > 0 && ui.sentAgo < 0f && !ui.recording) {
                     val slot = maxOf(48.dp, s * .14f)
-                    // beside the message icon, never in its place
-                    val spot = if (ui.hasNotes) place(.75f, .8f, slot) else place(.5f, .87f, slot)
+                    // beside the light, never in its place
+                    val spot = place(.75f, .8f, slot)
                     ToyButton(spot.size(slot), "Discard unsent notes", a.discardFailed) { failedGlyph() }
                 }
             }
@@ -279,7 +278,8 @@ internal fun demoUi(name: String, t: Float): TalkUi {
         "pair" -> TalkUi(mode = TalkMode.PAIR)
         "code" -> TalkUi(mode = TalkMode.CODE, code = "042917", codeLeft = .62f)
         "setup" -> TalkUi(mode = TalkMode.SETUP_NEEDED)
-        "error" -> TalkUi(status = "Offline", error = true, pending = 1)
+        "error" -> TalkUi(status = "Offline", error = true, pending = 1, waiting = 1)
+        "waiting" -> TalkUi(pending = 2, waiting = 2, hasNotes = true)
         "failed" -> TalkUi(failed = 1, status = "Some notes not sent", error = true)
         "failed-read" -> TalkUi(failed = 1, error = true, hasNotes = true)
         "failed-unread" -> TalkUi(failed = 1, error = true, unread = inboxDemo[0], unreadCount = 2, hasNotes = true)
@@ -401,8 +401,8 @@ private fun NoteCard(
             }
         }
         if (unheard) Canvas(Modifier.align(Alignment.TopStart).padding(top = 9.dp, start = 56.dp).size(16.dp)) {
-            drawCircle(toyOrange.copy(alpha = .25f + .2f * breathe), size.minDimension / 2f)
-            drawCircle(toyOrange, size.minDimension * .3f)
+            drawCircle(talkMark.copy(alpha = .25f + .2f * breathe), size.minDimension / 2f)
+            drawCircle(talkMark, size.minDimension * .3f)
         }
         if (asking) Canvas(Modifier.matchParentSize()) {
             drawRoundRect(Color(0xEEFFF9EF), Offset.Zero, size, androidx.compose.ui.geometry.CornerRadius(size.height * .4f))
@@ -423,22 +423,22 @@ private fun DrawScope.cardBody(unheard: Boolean, playing: Boolean, breathe: Floa
     drawRoundRect(Brush.verticalGradient(listOf(top, bottom), o.y, o.y + body.height), o, body, corner)
     drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0x14603844)), o.y + body.height * .55f, o.y + body.height), o, body, corner)
     drawRoundRect(Brush.verticalGradient(listOf(Color.White, Color.Transparent), o.y, o.y + body.height * .35f), o + Offset(size.height * .01f, size.height * .01f), Size(body.width - size.height * .02f, body.height * .98f), corner, style = Stroke(size.height * .012f))
-    if (unheard && !playing) drawRoundRect(toyOrange.copy(alpha = .1f + .18f * breathe), o, body, corner, style = Stroke(size.height * .03f))
+    if (unheard && !playing) drawRoundRect(talkMark.copy(alpha = .1f + .18f * breathe), o, body, corner, style = Stroke(size.height * .03f))
     if (playing) {
-        drawRoundRect(toyOrange.copy(alpha = .22f), o - Offset(size.height * .015f, size.height * .015f), Size(body.width + size.height * .03f, body.height + size.height * .03f), androidx.compose.ui.geometry.CornerRadius(body.height * .42f), style = Stroke(size.height * .05f))
-        drawRoundRect(toyOrange, o, body, corner, style = Stroke(size.height * .022f))
+        drawRoundRect(talkMark.copy(alpha = .22f), o - Offset(size.height * .015f, size.height * .015f), Size(body.width + size.height * .03f, body.height + size.height * .03f), androidx.compose.ui.geometry.CornerRadius(body.height * .42f), style = Stroke(size.height * .05f))
+        drawRoundRect(talkMark, o, body, corner, style = Stroke(size.height * .022f))
     }
 }
 
 /** The waveform of a card: bold rounded bars, orange where it has played, with a glowing playhead; while playing it moves with the voice. */
 private fun DrawScope.cardWave(env: List<Float>, progress: Float, level: Float, unheard: Boolean, own: Boolean, playing: Boolean) {
     val shown = if (playing) env.map { (it * (.88f + .24f * level)).coerceAtMost(1f) } else env
-    val ink = when { own -> Color(0xFFA79D95); unheard && !playing -> Color(com.bunnyos.Accent.lit); else -> waveInk }
-    solidWave(shown, 0f, size.width, center.y, size.height, 3.dp.toPx(), 2.dp.toPx(), progress, ink)
+    val ink = when { own -> Color(0xFFA79D95); unheard && !playing -> talkMark.copy(alpha = .7f); else -> waveInk }
+    solidWave(shown, 0f, size.width, center.y, size.height, 3.dp.toPx(), 2.dp.toPx(), progress, ink, talkMark)
     if (progress >= 0f) {
         val x = (progress * size.width).coerceIn(0f, size.width)
-        drawCircle(Brush.radialGradient(listOf(toyOrange.copy(alpha = .55f), Color.Transparent), Offset(x, center.y), size.height * .55f), size.height * .55f, Offset(x, center.y))
-        drawRoundRect(toyOrange, Offset(x - 1.5.dp.toPx(), 0f), Size(3.dp.toPx(), size.height), androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()))
+        drawCircle(Brush.radialGradient(listOf(talkMark.copy(alpha = .55f), Color.Transparent), Offset(x, center.y), size.height * .55f), size.height * .55f, Offset(x, center.y))
+        drawRoundRect(talkMark, Offset(x - 1.5.dp.toPx(), 0f), Size(3.dp.toPx(), size.height), androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()))
     }
 }
 
@@ -479,30 +479,28 @@ private fun DrawScope.bubble(
 }
 
 /**
- * The message button under the grille: the smiling speech bubble. A calm outline when there is nothing new; filled with the
- * system colour, glowing and with a small dot while a note is unplayed. [pulse] 0..1 is the gentle swell of the glow.
+ * The light under the grille: a small glass bead in its socket, dark when there is nothing to tell. Lit in the candy colour
+ * while the child talks (it swells with the voice), flashing as a note goes, and breathing while a family note is unplayed.
  */
-internal fun DrawScope.messageIcon(c: Offset, d: Float, lit: Boolean, pulse: Float) {
-    val k = d * .0053f
-    withTransform({ translate(c.x - 16f * k, c.y + d * InboxPeek.CENTRE_DROP - 15f * k); scale(k, k, Offset.Zero) }) {
-        if (!lit) {
-            drawPath(msgBubble, soft, style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            msgSmile(soft)
-            return@withTransform
-        }
-        val mid = Offset(16f, 15.5f)
-        val reach = 16f + 3f * pulse
-        val glow = toyOrange.copy(alpha = .3f + .25f * pulse)
-        drawCircle(Brush.radialGradient(0f to glow, .5f to glow, 1f to toyOrange.copy(alpha = 0f), center = mid, radius = reach), reach, mid)
-        withTransform({ scale(1f + .06f * pulse, 1f + .06f * pulse, mid) }) {
-            drawPath(msgBubble, toyOrange)
-            // keeps its edge on the cream disc in the pale system colours
-            drawPath(msgBubble, Color(com.bunnyos.Accent.shade), style = Stroke(1.1f, join = StrokeJoin.Round))
-            msgSmile(Color(com.bunnyos.Accent.onBase))
-            drawCircle(cream, 4f, Offset(25.5f, 8.5f))
-            drawCircle(Color(com.bunnyos.Accent.shade), 2.7f, Offset(25.5f, 8.5f))
-        }
+internal fun DrawScope.messageLed(c: Offset, d: Float, state: TalkLed.State, pulse: Float, sentAgo: Float, level: Float) {
+    val at = Offset(c.x, c.y + d * InboxPeek.CENTRE_DROP)
+    val r = d * .021f
+    drawCircle(talkInk.copy(alpha = .28f), r * 1.55f, at, style = Stroke(d * .004f))
+    val on = when (state) {
+        TalkLed.State.OFF -> 0f
+        TalkLed.State.TALKING -> 1f
+        TalkLed.State.SENT -> Grille.blink(sentAgo)
+        TalkLed.State.NEW -> .55f + .45f * pulse
     }
+    if (on <= 0f) {
+        drawCircle(talkInk.copy(alpha = .22f), r, at)
+    } else {
+        val reach = r * (2.6f + (if (state == TalkLed.State.TALKING) 1.2f * level else 0f) + (if (state == TalkLed.State.NEW) .8f * pulse else 0f))
+        drawCircle(Brush.radialGradient(listOf(talkCandy.copy(alpha = .55f * on), talkCandy.copy(alpha = 0f)), at, reach), reach, at)
+        drawCircle(talkCandyShade, r, at)
+        drawCircle(talkCandy.copy(alpha = on), r * .86f, at)
+    }
+    drawCircle(Color.White.copy(alpha = .7f), r * .28f, at + Offset(-r * .32f, -r * .34f))
 }
 
 /** On a 32 x 30 grid: body 6..26 x 8..22, tail at the bottom left. */
@@ -520,19 +518,19 @@ internal fun DrawScope.msgSmile(color: Color) =
  * A voice-memo waveform: thin solid rounded bars mirrored about [mid], [barW] wide with [gap] between,
  * their heights following [env] up to [maxH]. Bars up to [progress] (0..1, negative when none) are orange.
  */
-private fun DrawScope.solidWave(env: List<Float>, left: Float, right: Float, mid: Float, maxH: Float, barW: Float, gap: Float, progress: Float, color: Color) {
+private fun DrawScope.solidWave(env: List<Float>, left: Float, right: Float, mid: Float, maxH: Float, barW: Float, gap: Float, progress: Float, color: Color, played: Color = talkMark) {
     val n = ((right - left + gap) / (barW + gap)).toInt().coerceAtLeast(1)
     val bars = TalkEnvelope.resample(env, n)
-    val played = if (progress >= 0f) (progress * n).toInt() else -1
+    val upTo = if (progress >= 0f) (progress * n).toInt() else -1
     for (i in 0 until n) {
         val h = (barW + bars[i] * (maxH - barW)).coerceAtLeast(barW)
         val x = left + i * (barW + gap)
-        drawRoundRect(if (i <= played) toyOrange else color, Offset(x, mid - h / 2), Size(barW, h), androidx.compose.ui.geometry.CornerRadius(barW / 2))
+        drawRoundRect(if (i <= upTo) played else color, Offset(x, mid - h / 2), Size(barW, h), androidx.compose.ui.geometry.CornerRadius(barW / 2))
     }
 }
 
 /** A thin wave along the bottom of the disc for the note that is playing; bars up to the playhead are orange. */
 internal fun DrawScope.playWave(c: Offset, d: Float, env: List<Float>, progress: Float) {
     val half = d * .17f
-    solidWave(env, c.x - half, c.x + half, c.y + d * .335f, d * .06f, 2.dp.toPx(), 1.5.dp.toPx(), progress, waveInk)
+    solidWave(env, c.x - half, c.x + half, c.y + d * .335f, d * .06f, 2.dp.toPx(), 1.5.dp.toPx(), progress, talkInk.copy(alpha = .75f), talkCandy)
 }
