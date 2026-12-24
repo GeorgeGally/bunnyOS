@@ -3,6 +3,7 @@ package com.bunnyos.volume
 import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -12,9 +13,10 @@ import androidx.compose.runtime.setValue
 /**
  * One volume for everything the Friend says or plays. Voice replies, walkie messages and music all
  * use the media stream, so this sets that stream and nothing else: alarms and the ringer are never
- * touched, and Do Not Disturb is left alone.
+ * touched, and Do Not Disturb is left alone, except Wear's bedtime mode, which ends when the child starts music.
  */
 object Volume {
+    private const val TAG = "bunnyOS.volume"
     private const val PREFS = "bunnyos_volume"
     private const val KEY = "level"
     /** How long the speaker indicator stays up. */
@@ -66,6 +68,26 @@ object Volume {
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         if (VolumeLogic.raiseTo(am.getStreamVolume(AudioManager.STREAM_MUSIC), level, max) != null) write(am, max)
     }
+
+    /**
+     * The child is starting music. The watch's bedtime mode silences media, whatever the volume and wherever it plays, so it
+     * ends; then a muted media stream comes back, and one turned right down comes back up to the chosen step.
+     */
+    fun audibleForMusic() {
+        val ctx = app ?: return
+        val am = audio() ?: return
+        if (am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+            val bedtime = runCatching { android.provider.Settings.Global.getInt(ctx.contentResolver, BEDTIME_MODE, 0) == 1 }.getOrDefault(false)
+            if (bedtime) runCatching { android.provider.Settings.Global.putInt(ctx.contentResolver, BEDTIME_MODE, 0) }
+                .onSuccess { Log.i(TAG, "bedtime mode ended for music") }.onFailure { Log.w(TAG, "could not end bedtime mode", it) }
+            runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+                .onFailure { Log.w(TAG, "could not unmute media", it) }
+        }
+        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) write(am, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+    }
+
+    /** Wear's own bedtime mode: on, it silences media along with the rest. */
+    private const val BEDTIME_MODE = "bedtime_mode"
 
     private fun write(am: AudioManager, max: Int) {
         runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, VolumeLogic.indexFor(level, max), 0) }

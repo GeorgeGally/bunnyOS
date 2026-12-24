@@ -150,6 +150,8 @@ class MusicScene {
     /** The calm line at the top: songs arriving from a parent, or how many came; empty when there is none. Set by [MusicWorld]. */
     var note: () -> String = { "" }
     var onNote: () -> Unit = {}
+    /** The child is starting music: set by [MusicWorld] to make sure it can be heard. */
+    var onStart: () -> Unit = {}
 
     val isQueueOpen get() = queueOpen
     val isVolumeOpen get() = volumeOpen
@@ -200,12 +202,12 @@ class MusicScene {
         idle = 0f
         val s = source.state
         when (target) {
-            PLAY -> { source.playPause(); haptic(true) }
+            PLAY -> { if (!s.playing) onStart(); source.playPause(); haptic(true) }
             PREV -> if (s.canPrevious) { lastAction = -1; source.previous(); haptic(false) }
             NEXT -> if (s.canNext) { lastAction = 1; source.next(); haptic(false) }
             DISC -> { volumeOpen = true; vol.snap(readVolume()); haptic(false) }
             LIST -> if (rows(s) > 1) { openQueue(s); haptic(false) }
-            PILL -> { source.openMusic(context); haptic(true) }
+            PILL -> { onStart(); source.openMusic(context); haptic(true) }
             SWITCH -> { onSwitch(); haptic(true) }
             NOTE -> { onNote(); haptic(false) }
             VOLUME -> setVolumeAt(x, y, size)
@@ -218,9 +220,10 @@ class MusicScene {
                 val playing = s.playingIndex()
                 if (row != playing) {
                     lastAction = if (row < playing) -1 else 1
+                    onStart()
                     source.playQueueItem(row)
                     haptic(false)
-                } else if (!s.playing) { source.playPause(); haptic(false) } // the song already playing just carries on
+                } else if (!s.playing) { onStart(); source.playPause(); haptic(false) } // the song already playing just carries on
             }
         }
     }

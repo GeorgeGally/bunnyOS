@@ -55,6 +55,7 @@ object MusicWorld {
         scene.readVolume = { com.bunnyos.volume.Volume.fraction() }
         scene.writeVolume = { f -> com.bunnyos.volume.Volume.setFraction(f, show = false) }
         scene.onSwitch = { switchMode() }
+        scene.onStart = { com.bunnyos.volume.Volume.audibleForMusic() }
         SongSync.load(app)
         scene.note = { SongSync.status.let { s -> if (s.syncing) "Getting songs  ${s.done + 1} of ${s.total}" else if (s.fresh > 0) (if (s.fresh == 1) "1 new song" else "${s.fresh} new songs") else "" } }
         // the note leads to the new songs
@@ -160,6 +161,7 @@ object MusicWorld {
      * play. Then the song waits for her to finish talking, as any music does. Null when it plays, else the line to say.
      */
     private suspend fun begin(id: String? = null, start: () -> Unit): String? {
+        com.bunnyos.volume.Volume.audibleForMusic()
         val s = source
         s.mute(true)
         s.hush(false)
