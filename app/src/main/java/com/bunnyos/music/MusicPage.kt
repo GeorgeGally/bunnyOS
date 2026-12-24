@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -307,6 +309,13 @@ fun MusicPage(ctx: PageContext) {
         if (s.playing && MusicWorld.mode == MusicMode.MINE && SongSync.status.fresh > 0) SongSync.seen(context)
         scene.update(dt, s)
     }
+    // the splash greets every arrival, then makes way by itself (a tap hurries it); leaving the page brings it back
+    var started by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(ctx.active) {
+        if (!ctx.active) started = false
+        else if (!started) { delay(com.bunnyos.alarms.SPLASH_MS); started = true }
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Canvas(
         Modifier
             .fillMaxSize()
@@ -346,5 +355,7 @@ fun MusicPage(ctx: PageContext) {
     ) {
         @Suppress("UNUSED_EXPRESSION") frame
         drawIntoCanvas { c -> scene.draw(c.nativeCanvas, size.minDimension) }
+    }
+    if (!started) MusicSplash(running = ctx.active) { started = true }
     }
 }
