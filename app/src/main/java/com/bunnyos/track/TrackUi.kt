@@ -18,14 +18,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -34,29 +30,15 @@ import com.bunnyos.location.openAppSettings
 
 internal const val TRACK_WORDS = "Mum and Dad can see where your watch is"
 private val orange = Color(0xFFFF8A3D)
-/** The sign's orange: darker, so it shows on the orange Friends too. */
-private val deep = Color(0xFFE0531B)
 private val cream = Color(0xFFFFF3E0)
 private val ink = Color(0xFF2A1708)
 
-/** A map pin with its point at [tip]; [r] is the radius of its head, [rim] the width of a light edge that lifts it off any page. */
-private fun DrawScope.pin(tip: Offset, r: Float, body: Color, hole: Color, rim: Float = 0f) {
+/** A map pin with its point at [tip]; [r] is the radius of its head. */
+private fun DrawScope.pin(tip: Offset, r: Float, body: Color, hole: Color) {
     val c = Offset(tip.x, tip.y - r * 2.1f)
     val point = Path().apply { moveTo(c.x - r * .86f, c.y + r * .5f); lineTo(tip.x, tip.y); lineTo(c.x + r * .86f, c.y + r * .5f); close() }
-    if (rim > 0f) { drawPath(point, hole, style = Stroke(rim * 2, join = StrokeJoin.Round)); drawCircle(hole, r + rim, c) }
     drawPath(point, body)
     drawCircle(body, r, c); drawCircle(hole, r * .4f, c)
-}
-
-/** The small pin at the bottom edge of every page while the watch records where it is. */
-@Composable
-internal fun TrackSign(ambient: Boolean) {
-    if (!TrackWorld.active) return
-    Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Location is on" }) {
-        val u = size.minDimension / 192f
-        val tip = Offset(size.width / 2, size.height - 5f * u)
-        if (ambient) pin(tip, 4.6f * u, Color(0xFF8A8A8A), Color.Black) else pin(tip, 4.6f * u, deep, Color.White, 1.6f * u)
-    }
 }
 
 /**

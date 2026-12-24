@@ -55,9 +55,6 @@ internal object TrackWorld {
 
     var settings by mutableStateOf(TrackSettings())
         private set
-    /** Recording now: the sign on every page. */
-    var active by mutableStateOf(false)
-        internal set
     /** Something to tell the child, or to ask: shown over the page that is open. */
     var intro by mutableStateOf(false)
         private set
@@ -235,7 +232,7 @@ class TrackService : Service() {
             TrackWorld.alarm(this, TrackLogic.CHECK_MS); stopSelf(); return START_NOT_STICKY
         }
         if (live == null) {
-            live = this; TrackWorld.active = true
+            live = this
             sensors.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT, true)?.let { sensors.registerListener(wrist, it, SensorManager.SENSOR_DELAY_NORMAL) }
             arm()
             runCatching { net.registerDefaultNetworkCallback(online) }
@@ -331,7 +328,7 @@ class TrackService : Service() {
     }
 
     override fun onDestroy() {
-        if (live === this) { live = null; TrackWorld.active = false }
+        if (live === this) live = null
         main.removeCallbacksAndMessages(null)
         locator?.stop(); locator = null
         sensors.unregisterListener(wrist)

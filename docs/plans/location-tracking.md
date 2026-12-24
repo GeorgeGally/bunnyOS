@@ -22,7 +22,7 @@ GPS needs no connection, so the watch records everywhere. Sending needs one: Wi-
 - With something to send and no network, the watch asks Android to bring one up, for 20 s, at most every 15 min.
 - It goes on after a restart. The switch is kept on the watch; a change arrives by push, with any answer of the server, or when the app is opened.
 - Permission: once a parent switches it on, the watch says "Mum and Dad want to see where your watch is" with **Allow** and **Later**. Allow asks for location, then once opens Android's page for *Allow all the time*. Location while bunnyOS is in use is enough: bunnyOS is the watch's home, so it starts recording each time the watch is looked at and goes on with the screen off. *All the time* also lets it start again after a restart before the next look. The adb grant in [find my watch](find-my-watch.md#locate) works too.
-- The child is told each time it is switched on, and sees a small pin at the bottom of every bunnyOS page, always-on clock included, and Android's own ongoing notification. The separate watch face does not draw the pin.
+- The child is told each time it is switched on, and Android's own ongoing notification stays while it records; no pin is drawn over the pages.
 
 ## On the server and the page
 API, storage and limits are in the [BunnyTalk README](../../companion/bunnytalk/production/README.md#location-tracking). Parents only; every position sealed at rest; 14 days; never in a log, an error or a push. Off means off: what was recorded before the switch went off and arrives later is dropped, and so is everything from before a *Clear*.
