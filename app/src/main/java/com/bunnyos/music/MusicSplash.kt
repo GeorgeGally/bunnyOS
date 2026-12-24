@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,19 +49,19 @@ internal object MusicHeroBeat {
 }
 
 /**
- * The music splash, laid out like the walkie's and for the same time, on the system colour: the Friend in its
- * headphones nods to the beat while candy notes pop out round it. A tap hurries it on.
+ * The music splash, filling the dial like the other sections' splashes and for the same time, on the system colour: the
+ * Friend in its headphones nods to the beat, big, while candy notes pop out round it, over the word Music. A tap hurries it on.
  */
 @Composable
 internal fun MusicSplash(running: Boolean, onSkip: () -> Unit) {
     val skip = Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onSkip)
     val plate = Color(Accent.base)
     val ink = if (com.bunnyos.faces.FaceContrast.contrast(0xFFFFFFFF.toInt(), Accent.base) >= 2.5) Color.White else Color(0xFF1E1B19)
-    BoxWithConstraints(skip.fillMaxSize().background(plate).semantics { contentDescription = "Music" }, contentAlignment = Alignment.Center) {
-        val hero = maxWidth * .48f
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            MusicHero(Modifier.size(hero), running)
-            AlarmText("Music", 21, ink)
+    BoxWithConstraints(skip.fillMaxSize().background(plate).semantics { contentDescription = "Music" }) {
+        val side = minOf(maxWidth, maxHeight)
+        MusicHero(Modifier.fillMaxSize(), running)
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(bottom = side * .1f), contentAlignment = Alignment.BottomCenter) {
+            AlarmText("Music", 24, ink)
         }
     }
 }
@@ -70,37 +71,36 @@ private fun MusicHero(modifier: Modifier, running: Boolean) {
     val friend = rememberLoudFriend(4)
     val time by heroTime(running)
     val candy = Color(Candy.behind(Accent.base))
-    val edge = Color(com.bunnyos.faces.FaceContrast.mix(Candy.behind(Accent.base), 0xFF000000.toInt(), 25))
     Canvas(modifier) {
         val s = size.minDimension
+        val cx = size.width / 2f
         val nod = if (running) sin(time * 7f) * 4f else 0f
         if (friend != null) {
-            val side = s * .86f
-            rotate(nod, Offset(size.width / 2f, s * .9f)) {
-                drawImage(friend, dstOffset = IntOffset((size.width / 2f - side / 2f).roundToInt(), (s * .96f - side).roundToInt()),
+            val side = s * .66f
+            val feet = s * .74f
+            rotate(nod, Offset(cx, feet)) {
+                drawImage(friend, dstOffset = IntOffset((cx - side / 2f).roundToInt(), (feet - side).roundToInt()),
                     dstSize = IntSize(side.roundToInt(), side.roundToInt()), filterQuality = FilterQuality.High)
             }
         }
         // at rest the notes are out, so the page reads while it slides in
-        val spots = listOf(Offset(.12f, .3f), Offset(.86f, .2f), Offset(.9f, .62f))
+        val spots = listOf(Offset(.2f, .3f), Offset(.78f, .2f), Offset(.84f, .5f))
         for (i in 0 until MusicHeroBeat.NOTES) {
             val k = if (running) MusicHeroBeat.popped(i, time) else 1f
             if (k <= 0f) continue
-            val at = Offset(spots[i].x * s, spots[i].y * s - (if (running) sin(time * 4f + i) * s * .015f else 0f))
-            note(at, s * .1f * k, candy, edge, if (i == 1) -12f else 10f)
+            val at = Offset(spots[i].x * s, spots[i].y * s - (if (running) sin(time * 4f + i) * s * .012f else 0f))
+            note(at, s * .095f * k, candy, if (i == 1) -12f else 10f)
         }
     }
 }
 
-/** A fat quaver: a round head, a stem and a flag, in the candy colour with a darker edge. */
-private fun DrawScope.note(at: Offset, h: Float, body: Color, edge: Color, tilt: Float) {
+/** A fat quaver: a round head, a stem and a flag, in the candy colour with a soft white shine. */
+private fun DrawScope.note(at: Offset, h: Float, body: Color, tilt: Float) {
     if (h <= 0f) return
     withTransform({ translate(at.x, at.y); rotate(tilt, Offset.Zero) }) {
-        for ((color, grow) in listOf(edge to h * .06f, body to 0f)) {
-            drawOval(color, Offset(-h * .42f - grow, h * .38f - grow), Size(h * .62f + grow * 2, h * .46f + grow * 2))
-            drawRoundRect(color, Offset(h * .06f - grow, -h * .62f - grow), Size(h * .16f + grow * 2, h * 1.24f + grow * 2), CornerRadius(h * .08f))
-            drawRoundRect(color, Offset(h * .06f - grow, -h * .62f - grow), Size(h * .5f + grow * 2, h * .26f + grow * 2), CornerRadius(h * .13f))
-        }
-        drawOval(Color.White.copy(alpha = .45f), Offset(-h * .3f, h * .44f), Size(h * .22f, h * .12f))
+        drawOval(body, Offset(-h * .42f, h * .38f), Size(h * .62f, h * .46f))
+        drawRoundRect(body, Offset(h * .06f, -h * .62f), Size(h * .16f, h * 1.24f), CornerRadius(h * .08f))
+        drawRoundRect(body, Offset(h * .06f, -h * .62f), Size(h * .5f, h * .26f), CornerRadius(h * .13f))
+        drawOval(Color.White.copy(alpha = .5f), Offset(-h * .3f, h * .44f), Size(h * .22f, h * .12f))
     }
 }

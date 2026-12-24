@@ -69,7 +69,8 @@ class MusicScene {
     private val softAlpha get() = if (onDark) .78f else 1f
     private val candy get() = com.bunnyos.Candy.behind(plateColor)
     private val candyInk get() = com.bunnyos.Candy.ink(candy)
-    private fun shadeOf(color: Int) = com.bunnyos.faces.FaceContrast.mix(color, Color.BLACK, 18)
+    /** The candy is never darkened: black in a lemon or a lime turns it olive brown. Its shading is only lighter. */
+    @Suppress("SameReturnValue") private fun shadeOf(color: Int) = color
     private fun litOf(color: Int) = com.bunnyos.faces.FaceContrast.mix(color, Color.WHITE, 22)
 
     /** Volume, 0..1, and a setter; provided by [MusicWorld] (system media volume). */
@@ -551,7 +552,7 @@ class MusicScene {
         // a faint debossed shadow under the icon so it reads as moulded in
         for (pass in 0..1) {
             fill.reset(); fill.isAntiAlias = true; fill.pathEffect = corner
-            if (pass == 0) { fill.color = if (primary) shadeOf(candy) else DIAL_SHADE; fill.alpha = (a * 0.9f).toInt() } else { fill.color = color; fill.alpha = a }
+            if (pass == 0) { fill.color = if (primary) shadeOf(candy) else DIAL_SHADE; fill.alpha = if (primary) 0 else (a * 0.9f).toInt() } else { fill.color = color; fill.alpha = a }
             canvas.save()
             if (pass == 0) canvas.translate(s * 0.05f, s * 0.1f)
             path.reset()
