@@ -76,6 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
@@ -124,6 +125,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         lifecycle.addObserver(ambientObserver)
         ClockWorld.context = applicationContext
+        // the chosen face loads now, before the clock is swiped to, and until it has the clock shows no dial instead
+        com.bunnyos.faces.FacesWorld.expect(applicationContext, ClockWorld.scene)
+        lifecycleScope.launch { com.bunnyos.faces.FacesWorld.wear(applicationContext, ClockWorld.scene) }
         com.bunnyos.music.MusicWorld.init(applicationContext)
         com.bunnyos.volume.Volume.init(applicationContext)
         setImmersive()
