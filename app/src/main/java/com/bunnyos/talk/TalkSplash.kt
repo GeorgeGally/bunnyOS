@@ -15,8 +15,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import com.bunnyos.Accent
-import com.bunnyos.alarms.PageSplash
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.bunnyos.alarms.AlarmText
 import com.bunnyos.alarms.heroTime
 import com.bunnyos.friends.Figure
 import com.bunnyos.friends.rememberFriendFrames
@@ -49,12 +59,20 @@ internal object WalkieHeroBeat {
 }
 
 /**
- * The walkie's splash, on the same plate and for the same time as the alarms': the Friend peeks over a squishy
- * walkie-talkie in the system colour, its talk button goes down and waves go out from the aerial. A tap hurries it on.
+ * The walkie's splash, laid out like the alarms' and for the same time, on the walkie's own solid system colour: the
+ * Friend peeks over a squishy candy walkie-talkie, its talk button goes down and waves go out from the aerial. A tap
+ * hurries it on.
  */
 @Composable
 internal fun TalkSplash(running: Boolean, onSkip: () -> Unit) {
-    PageSplash("Walkie", onSkip) { WalkieHero(it, running) }
+    val skip = Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onSkip)
+    BoxWithConstraints(skip.fillMaxSize().background(talkPlate).semantics { contentDescription = "Walkie" }, contentAlignment = Alignment.Center) {
+        val hero = maxWidth * .42f
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            WalkieHero(Modifier.size(hero), running)
+            AlarmText("Walkie", 21, talkInk)
+        }
+    }
 }
 
 private val grilleCream = Color(0xFFFFF7EE)
@@ -64,9 +82,10 @@ private val grilleDot = Color(0xFF4A3038)
 private fun WalkieHero(modifier: Modifier, running: Boolean) {
     val head = rememberFriendFrames(Figure.HEAD, 256)?.firstOrNull()
     val time by heroTime(running)
-    val base = Color(Accent.base)
-    val lit = Color(Accent.lit)
-    val deep = Color(Accent.shade)
+    val base = talkCandy
+    val lit = talkCandyLit
+    val deep = talkCandyShade
+    val waves = talkInk
     Canvas(modifier) {
         val s = size.minDimension
         val w = s * .5f
@@ -84,7 +103,7 @@ private fun WalkieHero(modifier: Modifier, running: Boolean) {
             val k = if (running) WalkieHeroBeat.wave(i, time) else 1f
             if (k <= 0f) continue
             val r = s * (.085f + i * .06f) * k
-            drawArc(base.copy(alpha = k.coerceIn(0f, 1f)), -48f, 96f, false, Offset(aerialX - r, aerialTop - r), Size(r * 2, r * 2),
+            drawArc(waves.copy(alpha = k.coerceIn(0f, 1f)), -48f, 96f, false, Offset(aerialX - r, aerialTop - r), Size(r * 2, r * 2),
                 style = Stroke(s * .028f, cap = StrokeCap.Round))
         }
         if (head != null) {
