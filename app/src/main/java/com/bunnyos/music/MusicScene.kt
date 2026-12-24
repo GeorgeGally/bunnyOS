@@ -178,12 +178,9 @@ class MusicScene {
 
     private fun rows(state: MusicState) = if (state.track == null || state.status != SourceStatus.READY) 0 else state.queue.size
 
-    /** The now-playing view and the songs, as one looping vertical stack. */
-    fun vertical(state: MusicState): com.bunnyos.pages.Vertical? {
-        val rows = rows(state)
-        if (rows <= 1) return null
-        return com.bunnyos.pages.Vertical(rows + 1, if (queueOpen) cursor + 1 else 0)
-    }
+    /** No dots down the side: with a song each they ran round the whole edge, and the songs button already says where they are. */
+    @Suppress("UNUSED_PARAMETER")
+    fun vertical(state: MusicState): com.bunnyos.pages.Vertical? = null
 
     /** Finger down: which part is under it (for the squishy press). Silent, since it may be the start of a swipe. */
     fun down(x: Float, y: Float, size: Float): Int {
