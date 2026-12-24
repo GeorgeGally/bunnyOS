@@ -34,7 +34,7 @@ The crown is the only way through the queue. The first detent, either way, slide
 
 ## Volume
 
-Tap the record to reveal volume. A chunky moulded arc opens round the plate, candy up to the current level with a cream knob, and the clock's inflated numerals show the level from 0 to 10 in the middle. Drag round the arc, or tap it, to set it. Tap the record again, or wait three seconds, to hide it. The crown keeps scrolling tracks and simply closes volume first. Volume is the system media volume, the same one YouTube Music uses.
+Tap the record to reveal volume. A chunky moulded arc opens round the plate, candy up to the current level with a cream knob, and the clock's inflated numerals show the level from 0 to 10 in the middle. Drag round the arc, or tap it, to set it. Tap the record again, or wait three seconds, to hide it. The crown keeps scrolling tracks and simply closes volume first. Volume is the system media volume, the same one YouTube Music uses. Starting a song brings back a muted media stream, or one turned right down to 0.
 
 ## Motion
 
