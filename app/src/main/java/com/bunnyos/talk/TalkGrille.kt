@@ -79,6 +79,12 @@ internal object Grille {
 
     fun blink(sinceSent: Float): Float = if (sinceSent < 0f || sinceSent > .9f) 1f else if (((sinceSent / .3f).toInt()) % 2 == 0) 0f else 1f
 
+    /** How far dot [i] of the waiting bubble has risen at [t] seconds: each in turn, 0 at rest and 1 at the top. */
+    fun waitingLift(t: Float, i: Int): Float {
+        val p = ((t / 1.2f - i * .18f) % 1f + 1f) % 1f
+        return if (p < .36f) kotlin.math.sin(p / .36f * Math.PI.toFloat()) else 0f
+    }
+
     /** Dots stay clear of a disc of this unit radius around the centre while the microphone shows. */
     fun clearOf(i: Int, radius: Float): Boolean = x[i] * x[i] + y[i] * y[i] > radius * radius
 }

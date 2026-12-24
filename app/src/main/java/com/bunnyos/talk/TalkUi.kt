@@ -84,6 +84,8 @@ internal data class TalkUi(
     val sentAgo: Float = -1f,
     val pending: Int = 0,
     val failed: Int = 0,
+    /** Notes recorded here that are still to send: kept on the watch until there is a connection. */
+    val waiting: Int = 0,
     val unread: TalkNote? = null,
     val hasNotes: Boolean = false,
     val playing: Boolean = false,
@@ -247,7 +249,7 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
                     Box(place(.5f, .5f + InboxPeek.CENTRE_DROP, hit).size(hit).semantics { contentDescription = if (MessageGlow.lit(ui)) "New message. Open messages" else "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
                 }
                 val area = s * .72f
-                Box(place(.5f, .5f, area).size(area).semantics { contentDescription = if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
+                Box(place(.5f, .5f, area).size(area).semantics { contentDescription = (if (ui.waiting > 0) "${ui.waiting} waiting to send. " else "") + if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
                 if (ui.failed > 0 && ui.sentAgo < 0f && !ui.recording) {
                     val slot = maxOf(48.dp, s * .14f)
                     // beside the message icon, never in its place
@@ -279,7 +281,8 @@ internal fun demoUi(name: String, t: Float): TalkUi {
         "pair" -> TalkUi(mode = TalkMode.PAIR)
         "code" -> TalkUi(mode = TalkMode.CODE, code = "042917", codeLeft = .62f)
         "setup" -> TalkUi(mode = TalkMode.SETUP_NEEDED)
-        "error" -> TalkUi(status = "Offline", error = true, pending = 1)
+        "error" -> TalkUi(status = "Offline", error = true, pending = 1, waiting = 1)
+        "waiting" -> TalkUi(pending = 2, waiting = 2, hasNotes = true)
         "failed" -> TalkUi(failed = 1, status = "Some notes not sent", error = true)
         "failed-read" -> TalkUi(failed = 1, error = true, hasNotes = true)
         "failed-unread" -> TalkUi(failed = 1, error = true, unread = inboxDemo[0], unreadCount = 2, hasNotes = true)

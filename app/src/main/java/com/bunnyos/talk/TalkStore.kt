@@ -85,6 +85,10 @@ internal class TalkStore(context: Context) {
             PendingTalk(j.getString("id"),j.getString("device"),j.getString("recipients"),j.getLong("created"),Base64.decode(j.getString("bytes"),Base64.NO_WRAP))
         }
     }
+    /** Unsent notes, the refused ones left out; a note that can no longer be read is marked refused. */
+    fun waiting():List<Waiting> = ids().filterNot(::failed).mapNotNull{id->
+        runCatching{pending(id)}.fold({it?.let{n->Waiting(id,n.created)}},{markFailed(id);null})
+    }
     fun ids():List<String> = synchronized(lock) { outbox.listFiles()?.map { it.name.removeSuffix(".bak") }?.filter(idPattern::matches)?.distinct()?:emptyList() }
     fun failed(id:String):Boolean = File(outbox,id+".failed").exists()
     fun markFailed(id:String){require(idPattern.matches(id));File(outbox,id+".failed").writeText("failed")}

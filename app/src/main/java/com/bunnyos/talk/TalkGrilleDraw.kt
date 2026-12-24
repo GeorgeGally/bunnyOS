@@ -172,15 +172,29 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
             val top = Offset(c.x, c.y - r * .84f)
             val dr = d * .017f
             val pulse = if (ui.unread != null) 1f + .38f * (.5f + .5f * sin(t * 5f)) else 1f
-            if (ui.unread != null) drawCircle(tint.copy(alpha = .22f * (1.4f - (pulse - 1f) * 2f).coerceIn(0f, 1f)), dr * pulse * 2.1f, top)
-            drawCircle(tint.copy(alpha = Grille.blink(if (sending) ui.sentAgo else -1f)), dr * pulse, top)
-            if (ui.pending > 0 && !ui.error) drawCircle(tint.copy(alpha = .55f), dr * 1.9f, top, style = Stroke(d * .004f))
+            // a note of the child's that has not gone yet: a little bubble at the top whose dots take turns, until it has
+            if (ui.waiting > 0 && !sending) waitingBubble(top, d, t) else {
+                if (ui.unread != null) drawCircle(tint.copy(alpha = .22f * (1.4f - (pulse - 1f) * 2f).coerceIn(0f, 1f)), dr * pulse * 2.1f, top)
+                drawCircle(tint.copy(alpha = Grille.blink(if (sending) ui.sentAgo else -1f)), dr * pulse, top)
+            }
             // one small dot per waiting note
             val waiting = ui.unreadCount.coerceAtMost(5)
             for (k in 0 until waiting) drawCircle(tint, d * .0085f, Offset(c.x + (k - (waiting - 1) / 2f) * d * .034f, top.y + d * .068f))
         }
         if (ui.progress >= 0f && ui.wave.isNotEmpty()) playWave(c, d, ui.wave, ui.progress)
         extras(c, d)
+    }
+}
+
+/** The bubble of a note still to send, centred on [c], its three dots rising one after another. */
+private fun DrawScope.waitingBubble(c: Offset, d: Float, t: Float) {
+    val k = d * .0034f
+    withTransform({ translate(c.x - 16f * k, c.y - 15f * k); scale(k, k, Offset.Zero) }) {
+        drawPath(msgBubble, toyOrange)
+        drawPath(msgBubble, orangeDeep, style = Stroke(1.1f))
+        for (i in 0..2) {
+            drawCircle(Color(com.bunnyos.Accent.onBase), 1.9f, Offset(11f + i * 5f, 15f - Grille.waitingLift(t, i) * 2.2f))
+        }
     }
 }
 
