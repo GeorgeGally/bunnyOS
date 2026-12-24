@@ -167,14 +167,16 @@ class MusicScene {
         if (volumeOpen) volumeOpen = false
         val rows = rows(state)
         if (rows <= 1) return
-        if (!queueOpen) {
-            queueOpen = true
-            cursor = state.playingIndex().coerceAtLeast(0)
-            cur.snap(cursor.toFloat())
-            return
-        }
+        if (!queueOpen) { openQueue(state); return }
         val next = cursor + dir
         if (next in 0 until rows) cursor = next else queueOpen = false
+    }
+
+    /** The song list, on the song that is playing. */
+    private fun openQueue(state: MusicState) {
+        queueOpen = true
+        cursor = state.playingIndex().coerceAtLeast(0)
+        cur.snap(cursor.toFloat())
     }
 
     private fun rows(state: MusicState) = if (state.track == null || state.status != SourceStatus.READY) 0 else state.queue.size
