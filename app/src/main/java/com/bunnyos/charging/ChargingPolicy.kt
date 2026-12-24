@@ -2,6 +2,7 @@ package com.bunnyos.charging
 
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.view.WindowManager
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -32,6 +33,17 @@ internal object ChargingPolicy {
     const val LIT_MILLIS = 10_000L
 
     fun glow(awake: Boolean, tapped: Boolean): Glow = if (awake && tapped) Glow.LIT else Glow.NIGHT
+
+    /**
+     * The charging window's flags with the screen [awake] or off. With the screen off a tap has to wake the watch,
+     * which only the watch's own charging screen under this window can do, so the window lets every touch through
+     * to it then; awake, it takes them again. Turning the screen on is for the plug-in alone: left on, every later
+     * change to the window would turn the screen straight back on as it went off.
+     */
+    fun windowFlags(flags: Int, awake: Boolean): Int {
+        val kept = flags and WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON.inv()
+        return if (awake) kept and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv() else kept or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+    }
 
     /** How often the clock, battery and drift are redrawn. A once-a-second tick would be wasted work. */
     const val REDRAW_MILLIS = 1000L
