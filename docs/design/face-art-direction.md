@@ -1,6 +1,6 @@
 # Robot face, clock, compass stack and watch face — art direction
 
-**Date:** 2026-12-10 · **Surface:** Pixel Watch 2, 450 × 450 round OLED · **Family:** the approved compass screen (cream moulded dial, charcoal ink, orange accent, fat inflated forms)
+**Date:** 2026-12-10 · **Surface:** Pixel Watch 2, 450 × 450 round OLED · **Family:** the approved compass screen (moulded dial, fat inflated forms; colours in `compass-art-direction.md`)
 
 ## Mood
 
@@ -22,7 +22,7 @@ A tiny creature living inside a toy instrument. It is awake, curious and a littl
 
 | Role | Colour | Use |
 |---|---|---|
-| Dial | cream `#F2ECE1`, lit `#FBF8F2`, shade `#DCD3C4` | the full-bleed plate under the clock, compass stack and weather |
+| Dial | cream `#F2ECE1`, lit `#FBF8F2`, shade `#DCD3C4` | the full-bleed plate under the clock and weather; the compass plate is the system colour |
 | Face | pure black `#000000` with warm-cream eyes `#EEE6D8` | the face page |
 | Ink | charcoal `#1E1B19` | numerals, hands, icons |
 | Accent | orange `#FF5A1F` | cheeks, hearts, second hand, colon, primary buttons, rings, the walk line |
