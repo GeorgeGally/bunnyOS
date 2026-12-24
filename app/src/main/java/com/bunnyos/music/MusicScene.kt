@@ -52,13 +52,26 @@ internal class Spring(var x: Float = 0f) {
 }
 
 /**
- * The music page, drawn on one moulded cream plate (see docs/design/music-art-direction.md):
- * a turning record, fat rounded title and artist, an inflated orange play button between cream
- * previous/next buttons, and a solid orange progress ring just inside the edge of the full-bleed plate.
- * While a song plays the record sounds: the system colour blooms on the plate under it and slow rings go out.
+ * The music page, drawn on one plate in the system colour (see docs/design/music-art-direction.md):
+ * a turning record, fat rounded title and artist, an inflated candy play button between cream
+ * previous/next buttons, and a thin candy progress ring just inside the edge of the full-bleed plate.
  * The crown scrolls a wheel of the songs; tapping the record reveals the volume arc.
  */
 class MusicScene {
+    /** The page stands on the system colour, solid; words and marks are white or near-black on it, buttons its candy. */
+    private val plateColor get() = com.bunnyos.Accent.base
+    /** White from this contrast up, as on the walkie and the compass: the mid-tone greens and blues take white too. */
+    private val plateInk get() = if (com.bunnyos.faces.FaceContrast.contrast(Color.WHITE, plateColor) >= 2.5) Color.WHITE else 0xFF1E1B19.toInt()
+    private val onDark get() = plateInk == Color.WHITE
+    private val titleTone get() = if (onDark) MusicType.Tone.WHITE else MusicType.Tone.INK
+    private val softTone get() = if (onDark) MusicType.Tone.WHITE else MusicType.Tone.SOFT
+    private val softAlpha get() = if (onDark) .78f else 1f
+    private val candy get() = com.bunnyos.Candy.behind(plateColor)
+    private val candyInk get() = com.bunnyos.Candy.ink(candy)
+    /** The candy is never darkened: black in a lemon or a lime turns it olive brown. Its shading is only lighter. */
+    @Suppress("SameReturnValue") private fun shadeOf(color: Int) = color
+    private fun litOf(color: Int) = com.bunnyos.faces.FaceContrast.mix(color, Color.WHITE, 22)
+
     /** Volume, 0..1, and a setter; provided by [MusicWorld] (system media volume). */
     var readVolume: () -> Float = { 0.5f }
     var writeVolume: (Float) -> Unit = {}
@@ -153,24 +166,23 @@ class MusicScene {
         if (volumeOpen) volumeOpen = false
         val rows = rows(state)
         if (rows <= 1) return
-        if (!queueOpen) {
-            queueOpen = true
-            cursor = state.playingIndex().coerceAtLeast(0)
-            cur.snap(cursor.toFloat())
-            return
-        }
+        if (!queueOpen) { openQueue(state); return }
         val next = cursor + dir
         if (next in 0 until rows) cursor = next else queueOpen = false
     }
 
+    /** The song list, on the song that is playing. */
+    private fun openQueue(state: MusicState) {
+        queueOpen = true
+        cursor = state.playingIndex().coerceAtLeast(0)
+        cur.snap(cursor.toFloat())
+    }
+
     private fun rows(state: MusicState) = if (state.track == null || state.status != SourceStatus.READY) 0 else state.queue.size
 
-    /** The now-playing view and the songs, as one looping vertical stack. */
-    fun vertical(state: MusicState): com.bunnyos.pages.Vertical? {
-        val rows = rows(state)
-        if (rows <= 1) return null
-        return com.bunnyos.pages.Vertical(rows + 1, if (queueOpen) cursor + 1 else 0)
-    }
+    /** No dots down the side: with a song each they ran round the whole edge, and the songs button already says where they are. */
+    @Suppress("UNUSED_PARAMETER")
+    fun vertical(state: MusicState): com.bunnyos.pages.Vertical? = null
 
     /** Finger down: which part is under it (for the squishy press). Silent, since it may be the start of a swipe. */
     fun down(x: Float, y: Float, size: Float): Int {
@@ -192,6 +204,7 @@ class MusicScene {
             PREV -> if (s.canPrevious) { lastAction = -1; source.previous(); haptic(false) }
             NEXT -> if (s.canNext) { lastAction = 1; source.next(); haptic(false) }
             DISC -> { volumeOpen = true; vol.snap(readVolume()); haptic(false) }
+            LIST -> if (rows(s) > 1) { openQueue(s); haptic(false) }
             PILL -> { source.openMusic(context); haptic(true) }
             SWITCH -> { onSwitch(); haptic(true) }
             NOTE -> { onNote(); haptic(false) }
@@ -256,6 +269,7 @@ class MusicScene {
         }
         fun near(px: Float, py: Float, rad: Float) = hypot(x - px, y - py) < rad
         return when {
+            rows(s) > 1 && near(c, c + r * LIST_Y, r * 0.16f) -> LIST
             near(c, c + r * ROW_Y, r * 0.22f) -> PLAY
             near(c - r * SIDE_X, c + r * ROW_Y, r * 0.17f) -> PREV
             near(c + r * SIDE_X, c + r * ROW_Y, r * 0.17f) -> NEXT
@@ -398,7 +412,7 @@ class MusicScene {
         else drawIdle(canvas, r, c, s, 1f - v.coerceIn(0f, 1f))
         canvas.restore()
         noteShown = if (q < 0.01f && v < 0.01f) note() else ""
-        if (noteShown.isNotEmpty()) MusicType.draw(canvas, noteShown, c, c + r * NOTE_Y, r * 0.08f, MusicType.Tone.SOFT, main, r * 1.0f)
+        if (noteShown.isNotEmpty()) MusicType.draw(canvas, noteShown, c, c + r * NOTE_Y, r * 0.08f, softTone, main * softAlpha, r * 1.0f)
         if (q > 0.01f) drawQueue(canvas, r, c, s, q)
         if (v > 0.01f) drawVolume(canvas, size, r, c, v)
         canvas.restore()
@@ -407,53 +421,27 @@ class MusicScene {
     private fun polarX(c: Float, rad: Float, deg: Float) = c + rad * sin(Math.toRadians(deg.toDouble())).toFloat()
     private fun polarY(c: Float, rad: Float, deg: Float) = c - rad * cos(Math.toRadians(deg.toDouble())).toFloat()
 
-    /** The cream plate, full-bleed like the clock, and the progress ring just inside its edge. */
+    /** The plate, the system colour edge to edge, and a thin progress ring just inside its edge. */
     private fun drawPlate(canvas: Canvas, r: Float, c: Float, s: MusicState) {
         canvas.drawColor(Color.BLACK)
         fill.reset(); fill.isAntiAlias = true
-        fill.shader = plateShader
+        fill.color = plateColor
         canvas.drawCircle(c, c, r, fill)
-        fill.shader = rimShader
-        canvas.drawCircle(c, c, r, fill)
-        fill.shader = null
-        // a soft gloss on the top-left shoulder of the dome
-        stroke.reset(); stroke.isAntiAlias = true; stroke.style = Paint.Style.STROKE; stroke.strokeCap = Paint.Cap.ROUND
-        stroke.color = Color.WHITE; stroke.alpha = 150; stroke.strokeWidth = r * 0.012f
-        val gi = r - r * 0.035f
-        oval.set(c - gi, c - gi, c + gi, c + gi)
-        canvas.drawArc(oval, 198f, 56f, false, stroke)
-        stroke.alpha = 255
-
-        // progress: a solid orange band from the bottom round, leaving a gap for the page dots
         // the volume arc takes over while it is open, so the two never stack
         val ringA = (1f - vp.x).coerceIn(0f, 1f)
         if (s.status == SourceStatus.READY && s.track != null && ringA > 0.01f) {
             val rr = r * RING_R
-            val w = r * 0.052f
+            val w = r * 0.03f
             oval.set(c - rr, c - rr, c + rr, c + rr)
-            stroke.color = INK; stroke.alpha = (16 * ringA).toInt(); stroke.strokeWidth = w
+            stroke.reset(); stroke.isAntiAlias = true; stroke.style = Paint.Style.STROKE; stroke.strokeCap = Paint.Cap.ROUND
+            stroke.color = plateInk; stroke.alpha = (56 * ringA).toInt(); stroke.strokeWidth = w
             canvas.drawArc(oval, RING_START, RING_SWEEP, false, stroke)
-            stroke.alpha = 255
             val sweep = RING_SWEEP * progress.x.coerceIn(0f, 1f)
             if (sweep > 0.3f) {
-                shade.reset(); shade.isAntiAlias = true; shade.style = Paint.Style.STROKE; shade.strokeCap = Paint.Cap.ROUND
-                shade.maskFilter = softBlur; shade.color = Color.BLACK; shade.alpha = (115 * ringA).toInt(); shade.strokeWidth = w
-                canvas.save(); canvas.translate(r * 0.008f, r * 0.016f); canvas.drawArc(oval, RING_START, sweep, false, shade); canvas.restore()
-                shade.maskFilter = null
-                shade.color = ORANGE; shade.alpha = (255 * ringA).toInt()
-                canvas.drawArc(oval, RING_START, sweep, false, shade)
-                shade.color = ORANGE_LIT; shade.alpha = (204 * ringA).toInt(); shade.strokeWidth = w * 0.3f
-                val ri = rr - w * 0.18f
-                oval.set(c - ri, c - ri, c + ri, c + ri)
-                canvas.drawArc(oval, RING_START, sweep, false, shade)
-                // a bead of light on the band's leading end
-                val head = Math.toRadians((RING_START + sweep).toDouble())
-                val bead = (sweep / 8f).coerceIn(0f, 1f)
-                shade.style = Paint.Style.FILL
-                shade.color = Color.WHITE; shade.alpha = (225 * ringA * bead).toInt()
-                canvas.drawCircle(c + rr * cos(head).toFloat() - w * 0.08f, c + rr * sin(head).toFloat() - w * 0.12f, w * 0.17f, shade)
-                shade.alpha = 255
+                stroke.color = candy; stroke.alpha = (255 * ringA).toInt()
+                canvas.drawArc(oval, RING_START, sweep, false, stroke)
             }
+            stroke.alpha = 255
         }
     }
 
@@ -463,8 +451,7 @@ class MusicScene {
         val track = s.track ?: return
         val sl = slide.x
         val w = r * 1.9f
-        val bob = sin(t * Math.PI.toFloat()) * r * 0.012f * (spin / 60f)
-        val dy = c + r * DISC_Y + bob
+        val dy = c + r * DISC_Y
         val press = discPress.x
         val dr = r * DISC_R * (1f - 0.05f * press)
         val old = leaving
@@ -474,116 +461,54 @@ class MusicScene {
             drawTitles(canvas, r, ox, c, old, a)
         }
         val nx = c + sl * w
-        drawSound(canvas, r, nx, c + r * DISC_Y, r * DISC_R, discAlpha * a.coerceIn(0f, 1f))
         drawDisc(canvas, r, nx, dy, dr, track.art, angle, discAlpha * a.coerceIn(0f, 1f), sleepy = false)
-        drawArm(canvas, r, c, c + r * DISC_Y, arm.x, discAlpha * a.coerceIn(0f, 1f))
         drawTitles(canvas, r, nx, c, track, a)
         drawTransport(canvas, r, c, s, a)
-    }
-
-    /**
-     * The record sounding: a soft bloom of the system colour on the plate under it, breathing with the
-     * record's bob, and slow rings going out from it like a speaker's. Nothing is drawn once it stops.
-     */
-    private fun drawSound(canvas: Canvas, r: Float, cx: Float, cy: Float, dr: Float, alpha: Float) {
-        val lv = live * alpha.coerceIn(0f, 1f)
-        if (lv < 0.01f) return
-        // a pale system colour would not show on the cream plate: its shade does
-        val color = if (com.bunnyos.Accent.onBase == Color.WHITE) ORANGE else ORANGE_SHADE
-        if (glowShader == null || glowColor != color) {
-            glowColor = color
-            val rgb = color and 0xFFFFFF
-            glowShader = RadialGradient(0f, 0f, 1f, intArrayOf(rgb or (0x66 shl 24), rgb or (0x66 shl 24), rgb or (0x22 shl 24), rgb),
-                floatArrayOf(0f, 1f / GLOW_R, 0.5f + 0.5f / GLOW_R, 1f), Shader.TileMode.CLAMP)
-        }
-        val glow = dr * GLOW_R
-        m.reset(); m.setScale(glow, glow); m.postTranslate(cx, cy)
-        glowShader?.setLocalMatrix(m)
-        fill.reset(); fill.isAntiAlias = true
-        fill.shader = glowShader
-        fill.alpha = (255 * lv * (0.8f + 0.2f * sin(t * Math.PI.toFloat()))).toInt()
-        canvas.drawCircle(cx, cy, glow, fill)
-        fill.shader = null; fill.alpha = 255
-
-        stroke.reset(); stroke.isAntiAlias = true; stroke.style = Paint.Style.STROKE
-        for (k in 0 until WAVES) {
-            val p = (wave + k.toFloat() / WAVES) % 1f
-            // out fast, then slowing, fading as it goes
-            val rad = dr * (1.03f + (WAVE_R - 1.03f) * (1f - (1f - p) * (1f - p)))
-            val fade = (p * 5f).coerceAtMost(1f) * (1f - p) * (1f - p) * lv
-            stroke.color = color; stroke.alpha = (150 * fade).toInt(); stroke.strokeWidth = r * 0.02f * (1f - 0.45f * p)
-            canvas.drawCircle(cx, cy, rad, stroke)
-        }
-        stroke.alpha = 255
-    }
-
-    /**
-     * The tonearm: a charcoal arm on a cream pivot at the record's top right with an orange
-     * head. It swings onto the record when the song plays and lifts off when it pauses.
-     * `on` is 0 (resting off the record) to 1 (playing).
-     */
-    private fun drawArm(canvas: Canvas, r: Float, c: Float, discY: Float, on: Float, alpha: Float) {
-        val ai = (alpha.coerceIn(0f, 1f) * 255).toInt()
-        if (ai < 3) return
-        val px = c + r * 0.42f
-        val py = discY - r * 0.25f
-        val len = r * 0.42f
-        // angle measured from straight down, clockwise positive = towards the record (left)
-        val deg = 6f + 26f * on
-        val lift = (1f - on) * r * 0.012f
-        canvas.save()
-        canvas.translate(px, py)
-        // shadow
-        fill.reset(); fill.isAntiAlias = true
-        fill.maskFilter = softBlur; fill.color = Color.BLACK; fill.alpha = (ai * 0.3f).toInt()
-        canvas.save(); canvas.translate(r * 0.012f + lift, r * 0.03f + lift * 2f); canvas.rotate(deg); armShape(canvas, r, len, fill, shadowOnly = true); canvas.restore()
-        fill.maskFilter = null
-        canvas.save(); canvas.translate(0f, -lift); canvas.rotate(deg)
-        armShape(canvas, r, len, fill, shadowOnly = false, a = ai)
-        canvas.restore()
-        // pivot base on top
-        fill.shader = RadialGradient(-r * 0.03f, -r * 0.035f, r * 0.13f, DIAL_LIT, DIAL_SHADE, Shader.TileMode.CLAMP)
-        fill.alpha = ai
-        canvas.drawCircle(0f, 0f, r * 0.068f, fill)
-        fill.shader = null
-        stroke.color = INK; stroke.alpha = (ai * 0.16f).toInt(); stroke.strokeWidth = r * 0.007f; stroke.maskFilter = null
-        canvas.drawCircle(0f, 0f, r * 0.068f, stroke)
-        fill.color = INK; fill.alpha = ai
-        canvas.drawCircle(0f, 0f, r * 0.022f, fill)
-        canvas.restore()
-        fill.alpha = 255; stroke.alpha = 255
-    }
-
-    private fun armShape(canvas: Canvas, r: Float, len: Float, p: Paint, shadowOnly: Boolean, a: Int = 255) {
-        val w = r * 0.042f
-        if (!shadowOnly) { p.shader = android.graphics.LinearGradient(-w, 0f, w, 0f, INK_LIT, INK, Shader.TileMode.CLAMP); p.alpha = a }
-        oval.set(-w / 2f, 0f, w / 2f, len)
-        canvas.drawRoundRect(oval, w / 2f, w / 2f, p)
-        // counterweight behind the pivot
-        oval.set(-w * 1.05f, -w * 3.1f, w * 1.05f, -w * 0.6f)
-        canvas.drawRoundRect(oval, w * 0.7f, w * 0.7f, p)
-        // the head, angled a little like a real cartridge
-        canvas.save()
-        canvas.translate(0f, len)
-        canvas.rotate(18f)
-        if (!shadowOnly) { p.shader = RadialGradient(-w * 0.5f, -w * 0.4f, w * 3f, ORANGE_LIT, ORANGE_SHADE, Shader.TileMode.CLAMP); p.alpha = a }
-        oval.set(-w * 0.95f, -w * 0.4f, w * 0.95f, w * 1.7f)
-        canvas.drawRoundRect(oval, w * 0.5f, w * 0.5f, p)
-        canvas.restore()
-        p.shader = null
+        if (rows(s) > 1) drawListButton(canvas, r, c, a)
     }
 
     private fun drawTitles(canvas: Canvas, r: Float, cx: Float, c: Float, track: Track, a: Float) {
-        MusicType.draw(canvas, track.title, cx, c + r * TITLE_Y, r * TITLE_SIZE, MusicType.Tone.INK, a, r * TITLE_W, titleAge)
-        MusicType.draw(canvas, track.artist, cx, c + r * ARTIST_Y, r * 0.095f, MusicType.Tone.SOFT, a, r * 1.2f)
+        MusicType.draw(canvas, track.title, cx, c + r * TITLE_Y, r * TITLE_SIZE, titleTone, a, r * TITLE_W, titleAge)
+        MusicType.draw(canvas, track.artist, cx, c + r * ARTIST_Y, r * 0.095f, softTone, a * softAlpha, r * 1.2f)
     }
 
     private fun drawTransport(canvas: Canvas, r: Float, c: Float, s: MusicState, a: Float) {
         val y = c + r * ROW_Y
         val side = sidePress.x
-        button(canvas, r, c - r * SIDE_X, y, r * SIDE_R, false, ICON_PREV, a * (if (s.canPrevious) 1f else 0.35f), if (pressed == PREV) side else 0f)
-        button(canvas, r, c + r * SIDE_X, y, r * SIDE_R, false, ICON_NEXT, a * (if (s.canNext) 1f else 0.35f), if (pressed == NEXT) side else 0f)
+        flatIcon(canvas, c - r * SIDE_X, y, r * SIDE_R * .62f, ICON_PREV, a * (if (s.canPrevious) 1f else 0.35f), if (pressed == PREV) side else 0f)
+        flatIcon(canvas, c + r * SIDE_X, y, r * SIDE_R * .62f, ICON_NEXT, a * (if (s.canNext) 1f else 0.35f), if (pressed == NEXT) side else 0f)
         button(canvas, r, c, y, r * PLAY_R, true, if (s.playing) ICON_PAUSE else ICON_PLAY, a, squish.x)
+    }
+
+    /** Previous and next: the glyph alone, in the plate's ink, shrinking a little under the finger. */
+    private fun flatIcon(canvas: Canvas, cx: Float, cy: Float, size: Float, icon: Int, alpha: Float, press: Float) {
+        val ai = (alpha.coerceIn(0f, 1f) * 255).toInt()
+        if (ai < 3) return
+        canvas.save()
+        canvas.translate(cx, cy)
+        val k = 1f - 0.12f * press
+        canvas.scale(k, k)
+        fill.reset(); fill.isAntiAlias = true; fill.pathEffect = corner; fill.color = plateInk; fill.alpha = ai
+        path.reset()
+        if (icon == ICON_PREV) canvas.scale(-1f, 1f)
+        path.moveTo(-size * 0.78f, -size * 0.72f); path.lineTo(size * 0.42f, 0f); path.lineTo(-size * 0.78f, size * 0.72f); path.close()
+        canvas.drawPath(path, fill)
+        oval.set(size * 0.42f, -size * 0.72f, size * 0.78f, size * 0.72f); canvas.drawRoundRect(oval, size * 0.18f, size * 0.18f, fill)
+        fill.pathEffect = null; fill.alpha = 255
+        canvas.restore()
+    }
+
+    /** The way to the songs, under the play button: three rounded lines in the plate's ink. */
+    private fun drawListButton(canvas: Canvas, r: Float, c: Float, a: Float) {
+        val ai = (a.coerceIn(0f, 1f) * 255).toInt()
+        if (ai < 3) return
+        val cy = c + r * LIST_Y
+        val press = if (pressed == LIST) 0.12f else 0f
+        val w = r * 0.1f * (1f - press)
+        stroke.reset(); stroke.isAntiAlias = true; stroke.style = Paint.Style.STROKE; stroke.strokeCap = Paint.Cap.ROUND
+        stroke.color = plateInk; stroke.alpha = ai; stroke.strokeWidth = r * 0.024f
+        for (k in -1..1) canvas.drawLine(c - w, cy + k * r * 0.048f, c + w, cy + k * r * 0.048f, stroke)
+        stroke.alpha = 255
     }
 
     /** A moulded round button that squashes when pressed and puffs back on a spring. */
@@ -600,15 +525,13 @@ class MusicScene {
         fill.maskFilter = blur; fill.color = Color.BLACK; fill.alpha = (ai * (0.32f - 0.14f * press.coerceIn(0f, 1f))).toInt()
         canvas.drawOval(-radius * sx + r * 0.012f, -radius * sy + r * 0.035f * (1f - 0.6f * press), radius * sx + r * 0.012f, radius * sy + r * 0.035f * (1f - 0.6f * press), fill)
         // the play button glows in its own colour while the song sounds
-        if (primary && live > 0.01f) {
-            fill.color = ORANGE; fill.alpha = (ai * 0.5f * live).toInt()
-            canvas.drawCircle(0f, r * 0.022f, radius * 1.1f, fill)
-        }
+
         fill.maskFilter = null
         canvas.scale(sx, sy)
-        val lit = if (primary) ORANGE_LIT else DIAL_LIT
-        val dark = if (primary) ORANGE_SHADE else DIAL_SHADE
-        fill.shader = RadialGradient(-radius * 0.38f, -radius * 0.5f, radius * 1.75f, intArrayOf(lit, if (primary) ORANGE else DIAL, dark), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        val body = if (primary) candy else DIAL
+        val lit = if (primary) litOf(candy) else DIAL_LIT
+        val dark = if (primary) shadeOf(candy) else DIAL_SHADE
+        fill.shader = RadialGradient(-radius * 0.38f, -radius * 0.5f, radius * 1.75f, intArrayOf(lit, body, dark), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         fill.alpha = ai
         canvas.drawCircle(0f, 0f, radius, fill)
         fill.shader = null
@@ -620,7 +543,7 @@ class MusicScene {
         stroke.maskFilter = null
         stroke.color = INK; stroke.alpha = (ai * 0.14f).toInt(); stroke.strokeWidth = r * 0.008f
         canvas.drawCircle(0f, 0f, radius, stroke)
-        val ic = if (primary) com.bunnyos.Accent.onBase else INK
+        val ic = if (primary) candyInk else INK
         drawIcon(canvas, icon, radius * (if (primary) 0.4f else 0.46f), ic, ai, primary)
         canvas.restore()
         stroke.alpha = 255; fill.alpha = 255
@@ -630,7 +553,7 @@ class MusicScene {
         // a faint debossed shadow under the icon so it reads as moulded in
         for (pass in 0..1) {
             fill.reset(); fill.isAntiAlias = true; fill.pathEffect = corner
-            if (pass == 0) { fill.color = if (primary) ORANGE_SHADE else DIAL_SHADE; fill.alpha = (a * 0.9f).toInt() } else { fill.color = color; fill.alpha = a }
+            if (pass == 0) { fill.color = if (primary) shadeOf(candy) else DIAL_SHADE; fill.alpha = if (primary) 0 else (a * 0.9f).toInt() } else { fill.color = color; fill.alpha = a }
             canvas.save()
             if (pass == 0) canvas.translate(s * 0.05f, s * 0.1f)
             path.reset()
@@ -756,34 +679,33 @@ class MusicScene {
     // ---- nothing playing / no permission / not installed
 
     private fun drawIdle(canvas: Canvas, r: Float, c: Float, s: MusicState, a: Float) {
-        val bob = sin(t * 1.3f) * r * 0.01f
-        drawDisc(canvas, r, c, c + r * DISC_Y + bob, r * DISC_R, null, -8f + sin(t * 0.7f) * 4f, a, sleepy = true)
+        drawDisc(canvas, r, c, c + r * DISC_Y, r * DISC_R, null, -8f, a, sleepy = true)
         when (s.status) {
             SourceStatus.NO_PERMISSION -> {
-                MusicType.draw(canvas, "Needs access", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
-                MusicType.draw(canvas, "Ask a grown-up to allow", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
-                MusicType.draw(canvas, "bunnyOS in Notification access", c, c + r * 0.31f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.5f)
+                MusicType.draw(canvas, "Needs access", c, c + r * 0.07f, r * 0.14f, titleTone, a, r * 1.3f)
+                MusicType.draw(canvas, "Ask a grown-up to allow", c, c + r * 0.21f, r * 0.085f, softTone, a * softAlpha, r * 1.4f)
+                MusicType.draw(canvas, "bunnyOS in Notification access", c, c + r * 0.31f, r * 0.085f, softTone, a * softAlpha, r * 1.5f)
             }
             SourceStatus.NOT_INSTALLED -> {
-                MusicType.draw(canvas, "Get the app", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
-                MusicType.draw(canvas, "YouTube Music, on the watch", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.3f)
+                MusicType.draw(canvas, "Get the app", c, c + r * 0.07f, r * 0.14f, titleTone, a, r * 1.3f)
+                MusicType.draw(canvas, "YouTube Music, on the watch", c, c + r * 0.21f, r * 0.085f, softTone, a * softAlpha, r * 1.3f)
                 pill(canvas, r, c, c + r * PILL_Y, "Install", a, discPress.x)
             }
             SourceStatus.NO_FILES -> {
-                MusicType.draw(canvas, "No songs yet", c, c + r * 0.07f, r * 0.14f, MusicType.Tone.INK, a, r * 1.3f)
-                MusicType.draw(canvas, "A grown-up can add some", c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.4f)
+                MusicType.draw(canvas, "No songs yet", c, c + r * 0.07f, r * 0.14f, titleTone, a, r * 1.3f)
+                MusicType.draw(canvas, "A grown-up can add some", c, c + r * 0.21f, r * 0.085f, softTone, a * softAlpha, r * 1.4f)
             }
             SourceStatus.READY -> {
                 val words = if (mode == MusicMode.YOUTUBE) IdleWords.youtube(s.start) else IdleWords(mode.label, button = "Play")
-                MusicType.draw(canvas, words.title, c, c + r * (if (words.line.isEmpty()) TITLE_Y else 0.07f), r * 0.15f, MusicType.Tone.INK, a, r * 1.3f)
-                MusicType.draw(canvas, words.line, c, c + r * 0.21f, r * 0.085f, MusicType.Tone.SOFT, a, r * 1.5f)
+                MusicType.draw(canvas, words.title, c, c + r * (if (words.line.isEmpty()) TITLE_Y else 0.07f), r * 0.15f, titleTone, a, r * 1.3f)
+                MusicType.draw(canvas, words.line, c, c + r * 0.21f, r * 0.085f, softTone, a * softAlpha, r * 1.5f)
                 if (words.button.isNotEmpty()) pill(canvas, r, c, c + r * PILL_Y, words.button, a, discPress.x)
             }
         }
-        if (nextLabel.isNotEmpty()) MusicType.draw(canvas, nextLabel, c, c + r * SWITCH_Y, r * 0.085f, MusicType.Tone.SOFT, a * 0.9f, r * 0.8f)
+        if (nextLabel.isNotEmpty()) MusicType.draw(canvas, nextLabel, c, c + r * SWITCH_Y, r * 0.085f, softTone, a * 0.9f * softAlpha, r * 0.8f)
     }
 
-    /** The big friendly orange pill button with fat white words. */
+    /** The big friendly candy pill button with fat words. */
     private fun pill(canvas: Canvas, r: Float, cx: Float, cy: Float, label: String, alpha: Float, press: Float) {
         val ai = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (ai < 3) return
@@ -797,7 +719,7 @@ class MusicScene {
         canvas.drawRoundRect(oval, hh, hh, fill)
         fill.maskFilter = null
         canvas.scale(sx, sy)
-        fill.shader = RadialGradient(-hw * 0.4f, -hh * 0.9f, hw * 1.6f, intArrayOf(ORANGE_LIT, ORANGE, ORANGE_SHADE), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        fill.shader = RadialGradient(-hw * 0.4f, -hh * 0.9f, hw * 1.6f, intArrayOf(litOf(candy), candy, shadeOf(candy)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         fill.alpha = ai
         oval.set(-hw, -hh, hw, hh)
         canvas.drawRoundRect(oval, hh, hh, fill)
@@ -806,7 +728,7 @@ class MusicScene {
         canvas.drawLine(-hw + hh * 0.9f, -hh * 0.66f, hw * 0.1f, -hh * 0.66f, stroke)
         stroke.maskFilter = null
         MusicType.draw(canvas, label, 0f, 0f, hh * 0.92f,
-            if (com.bunnyos.Accent.onBase == Color.WHITE) MusicType.Tone.WHITE else MusicType.Tone.INK, alpha)
+            if (candyInk == Color.WHITE) MusicType.Tone.WHITE else MusicType.Tone.INK, alpha)
         canvas.restore()
         stroke.alpha = 255
     }
@@ -838,12 +760,12 @@ class MusicScene {
             drawDisc(canvas, r, dx, y, dr, if (isNow) s.track?.art ?: track.art else track.art, if (isNow) angle else 0f, a, sleepy = false)
             if (isNow) {
                 stroke.shader = null; stroke.maskFilter = null
-                stroke.strokeWidth = r * 0.022f; stroke.color = ORANGE; stroke.alpha = (a * 255).toInt()
+                stroke.strokeWidth = r * 0.022f; stroke.color = candy; stroke.alpha = (a * 255).toInt()
                 canvas.drawCircle(dx, y, dr + r * 0.018f, stroke)
                 stroke.alpha = 255
             }
-            MusicType.draw(canvas, title, tx + tw / 2f, y - size * 0.38f, size, MusicType.Tone.INK, a)
-            MusicType.draw(canvas, artist, tx + aw / 2f, y + size * 0.6f, size * 0.66f, MusicType.Tone.SOFT, a)
+            MusicType.draw(canvas, title, tx + tw / 2f, y - size * 0.38f, size, titleTone, a)
+            MusicType.draw(canvas, artist, tx + aw / 2f, y + size * 0.6f, size * 0.66f, softTone, a * softAlpha)
         }
     }
 
@@ -858,7 +780,7 @@ class MusicScene {
         oval.set(c - rr, c - rr, c + rr, c + rr)
         // groove
         stroke.reset(); stroke.isAntiAlias = true; stroke.style = Paint.Style.STROKE; stroke.strokeCap = Paint.Cap.ROUND
-        stroke.color = DIAL_SHADE; stroke.alpha = ai; stroke.strokeWidth = w
+        stroke.color = plateInk; stroke.alpha = (ai * 0.25f).toInt(); stroke.strokeWidth = w
         canvas.drawArc(oval, VOL_START, VOL_SWEEP, false, stroke)
         stroke.maskFilter = softBlur; stroke.color = INK; stroke.alpha = (ai * 0.18f).toInt(); stroke.strokeWidth = w * 0.5f
         val ri = rr - w * 0.18f
@@ -873,9 +795,9 @@ class MusicScene {
             stroke.maskFilter = blur; stroke.color = Color.BLACK; stroke.alpha = (ai * 0.25f).toInt(); stroke.strokeWidth = w * 0.86f
             canvas.save(); canvas.translate(r * 0.01f, r * 0.03f); canvas.drawArc(oval, VOL_START, sweep, false, stroke); canvas.restore()
             stroke.maskFilter = null
-            stroke.color = ORANGE; stroke.alpha = ai; stroke.strokeWidth = w * 0.86f
+            stroke.color = candy; stroke.alpha = ai; stroke.strokeWidth = w * 0.86f
             canvas.drawArc(oval, VOL_START, sweep, false, stroke)
-            stroke.color = ORANGE_LIT; stroke.alpha = (ai * 0.85f).toInt(); stroke.strokeWidth = w * 0.26f
+            stroke.color = litOf(candy); stroke.alpha = (ai * 0.85f).toInt(); stroke.strokeWidth = w * 0.26f
             val rl = rr + w * 0.16f
             oval.set(c - rl, c - rl, c + rl, c + rl)
             canvas.drawArc(oval, VOL_START + 2f, (sweep - 4f).coerceAtLeast(0.1f), false, stroke)
@@ -905,7 +827,7 @@ class MusicScene {
             val side = r * 1.12f * sc
             val feet = c + r * 0.52f
             val hop = if (step == friends.size) abs(sin(t * 6.2f)) * side * 0.05f else 0f
-            fill.color = INK; fill.alpha = (ai * 0.13f).toInt()
+            fill.color = Color.BLACK; fill.alpha = (ai * 0.13f).toInt()
             oval.set(c - side * 0.2f, feet - side * 0.025f, c + side * 0.2f, feet + side * 0.045f)
             canvas.drawOval(oval, fill)
             artPaint.alpha = ai
@@ -928,6 +850,7 @@ class MusicScene {
         const val ROW = 7
         const val SWITCH = 8
         const val NOTE = 9
+        const val LIST = 10
 
         private const val ICON_PLAY = 0
         private const val ICON_PAUSE = 1
@@ -954,6 +877,8 @@ class MusicScene {
         private const val SIDE_X = 0.43f
         private const val PILL_Y = 0.48f
         private const val SWITCH_Y = 0.79f
+        /** The songs button, in the gap the progress ring leaves at the bottom. */
+        private const val LIST_Y = 0.86f
         private const val NOTE_Y = -0.8f
         private const val ROW_GAP = 0.58f
         /** Progress band: starts just left of the bottom and leaves a gap for the page dots. */
