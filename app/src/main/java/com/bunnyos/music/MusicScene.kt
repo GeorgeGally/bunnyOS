@@ -52,10 +52,9 @@ internal class Spring(var x: Float = 0f) {
 }
 
 /**
- * The music page, drawn on one moulded cream plate (see docs/design/music-art-direction.md):
- * a turning record, fat rounded title and artist, an inflated orange play button between cream
- * previous/next buttons, and a solid orange progress ring just inside the edge of the full-bleed plate.
- * While a song plays the record sounds: the system colour blooms on the plate under it and slow rings go out.
+ * The music page, drawn on one plate in the system colour (see docs/design/music-art-direction.md):
+ * a turning record, fat rounded title and artist, an inflated candy play button between cream
+ * previous/next buttons, and a thin candy progress ring just inside the edge of the full-bleed plate.
  * The crown scrolls a wheel of the songs; tapping the record reveals the volume arc.
  */
 class MusicScene {
