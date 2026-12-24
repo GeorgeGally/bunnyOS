@@ -240,7 +240,7 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
             TalkMode.INBOX -> Inbox(ui, a, s)
             TalkMode.HOME -> {
                 val peek = InboxPeek.visible(ui)
-                GrilleFace(ui, t, centred, extras = if (peek) { c, d -> messageIcon(c, d, MessageGlow.lit(ui), MessageGlow.pulse(ui, t, reduced)) } else { _, _ -> })
+                GrilleFace(ui, t, centred, extras = { c, d -> messageLed(c, d, TalkLed.state(ui), MessageGlow.pulse(ui, t, reduced), ui.sentAgo, ui.levels.lastOrNull() ?: 0f) })
                 if (peek) {
                     val hit = maxOf(48.dp, s * .2f)
                     Box(place(.5f, .5f + InboxPeek.CENTRE_DROP, hit).size(hit).semantics { contentDescription = if (MessageGlow.lit(ui)) "New message. Open messages" else "Open messages" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = a.openInbox))
@@ -249,8 +249,8 @@ internal fun TalkStage(ui: TalkUi, a: TalkActions, t: Float, gesture: Modifier) 
                 Box(place(.5f, .5f, area).size(area).semantics { contentDescription = (if (ui.waiting > 0) "${ui.waiting} waiting to send. " else "") + if (ui.unread != null) "Tap to play, hold to talk" else "Hold to talk, release to send, slide away to cancel" }.then(gesture))
                 if (ui.failed > 0 && ui.sentAgo < 0f && !ui.recording) {
                     val slot = maxOf(48.dp, s * .14f)
-                    // beside the message icon, never in its place
-                    val spot = if (ui.hasNotes) place(.75f, .8f, slot) else place(.5f, .87f, slot)
+                    // beside the light, never in its place
+                    val spot = place(.75f, .8f, slot)
                     ToyButton(spot.size(slot), "Discard unsent notes", a.discardFailed) { failedGlyph() }
                 }
             }
@@ -479,29 +479,28 @@ private fun DrawScope.bubble(
 }
 
 /**
- * The message button under the grille: the smiling speech bubble. A calm outline when there is nothing new; filled with the
- * system colour, glowing and with a small dot while a note is unplayed. [pulse] 0..1 is the gentle swell of the glow.
+ * The light under the grille: a small glass bead in its socket, dark when there is nothing to tell. Lit in the candy colour
+ * while the child talks (it swells with the voice), flashing as a note goes, and breathing while a family note is unplayed.
  */
-internal fun DrawScope.messageIcon(c: Offset, d: Float, lit: Boolean, pulse: Float) {
-    val k = d * .0053f
-    withTransform({ translate(c.x - 16f * k, c.y + d * InboxPeek.CENTRE_DROP - 15f * k); scale(k, k, Offset.Zero) }) {
-        if (!lit) {
-            drawPath(msgBubble, talkInk.copy(alpha = .8f), style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            msgSmile(talkInk.copy(alpha = .8f))
-            return@withTransform
-        }
-        val mid = Offset(16f, 15.5f)
-        val reach = 16f + 3f * pulse
-        val glow = talkCandy.copy(alpha = .3f + .25f * pulse)
-        drawCircle(Brush.radialGradient(0f to glow, .5f to glow, 1f to talkCandy.copy(alpha = 0f), center = mid, radius = reach), reach, mid)
-        withTransform({ scale(1f + .06f * pulse, 1f + .06f * pulse, mid) }) {
-            drawPath(msgBubble, talkCandy)
-            drawPath(msgBubble, talkCandyShade, style = Stroke(1.1f, join = StrokeJoin.Round))
-            msgSmile(talkOnCandy)
-            drawCircle(talkOnCandy, 4f, Offset(25.5f, 8.5f))
-            drawCircle(talkCandyShade, 2.7f, Offset(25.5f, 8.5f))
-        }
+internal fun DrawScope.messageLed(c: Offset, d: Float, state: TalkLed.State, pulse: Float, sentAgo: Float, level: Float) {
+    val at = Offset(c.x, c.y + d * InboxPeek.CENTRE_DROP)
+    val r = d * .021f
+    drawCircle(talkInk.copy(alpha = .28f), r * 1.55f, at, style = Stroke(d * .004f))
+    val on = when (state) {
+        TalkLed.State.OFF -> 0f
+        TalkLed.State.TALKING -> 1f
+        TalkLed.State.SENT -> Grille.blink(sentAgo)
+        TalkLed.State.NEW -> .55f + .45f * pulse
     }
+    if (on <= 0f) {
+        drawCircle(talkInk.copy(alpha = .22f), r, at)
+    } else {
+        val reach = r * (2.6f + (if (state == TalkLed.State.TALKING) 1.2f * level else 0f) + (if (state == TalkLed.State.NEW) .8f * pulse else 0f))
+        drawCircle(Brush.radialGradient(listOf(talkCandy.copy(alpha = .55f * on), talkCandy.copy(alpha = 0f)), at, reach), reach, at)
+        drawCircle(talkCandyShade, r, at)
+        drawCircle(talkCandy.copy(alpha = on), r * .86f, at)
+    }
+    drawCircle(Color.White.copy(alpha = .7f), r * .28f, at + Offset(-r * .32f, -r * .34f))
 }
 
 /** On a 32 x 30 grid: body 6..26 x 8..22, tail at the bottom left. */
