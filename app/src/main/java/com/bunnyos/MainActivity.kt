@@ -143,7 +143,6 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize()) {
                 if (ambient) AmbientClock(ambientTick)
                 else Home(nextAppRequest, nextAppOnce, PageNav.request, interactive, crown, showDiagnostics, ::goHome)
-                com.bunnyos.track.TrackSign(ambient)
                 com.bunnyos.volume.VolumeIndicator()
                 if (!ambient) com.bunnyos.track.TrackIntro()
                 com.bunnyos.alarms.RingingLayer()
