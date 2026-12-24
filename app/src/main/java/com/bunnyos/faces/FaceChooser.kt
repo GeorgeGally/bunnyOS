@@ -99,9 +99,18 @@ internal object FacesWorld {
     fun scroll(dir: Int) { if (!asking) goal += dir }
     fun vertical() = if (asking) null else Vertical(FaceChoice.entries.size, goal.mod(FaceChoice.entries.size))
 
+    /** Before the clock is first drawn: the saved look is on its way, so the dial must not stand in for it. */
+    fun expect(context: Context, scene: ClockScene) {
+        scene.awaiting = awaits(FaceChoiceStore(context).choice, scene.look != null)
+    }
+
+    /** True while [face] has to be loaded before the clock can show it. */
+    fun awaits(face: FaceChoice, loaded: Boolean) = face != FaceChoice.DIAL && !loaded
+
     /** Puts the saved look, in the system colour, on the clock in the app. Dial is the clock's own. */
     suspend fun wear(context: Context, scene: ClockScene) {
         val face = FaceChoiceStore(context).choice
+        scene.awaiting = awaits(face, scene.look != null)
         val colour = FaceColours.current
         val look = if (face == FaceChoice.DIAL) null else withContext(Dispatchers.IO) {
             try {
@@ -112,6 +121,7 @@ internal object FacesWorld {
             }
         }
         scene.look = look
+        scene.awaiting = false
         worn = face
     }
 

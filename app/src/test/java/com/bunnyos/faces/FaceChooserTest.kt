@@ -27,4 +27,11 @@ class FaceChooserTest {
         ClockWorld.scroll(1)
         assertEquals("no digital clock below the dial", ClockScene.ALARMS, ClockWorld.scene.mode)
     }
+
+    @Test fun `until the chosen face has loaded the clock waits for it instead of showing the dial`() {
+        for (face in FaceChoice.entries) {
+            assertEquals(face.name, face != FaceChoice.DIAL, FacesWorld.awaits(face, loaded = false))
+            assertFalse(face.name, FacesWorld.awaits(face, loaded = true))
+        }
+    }
 }

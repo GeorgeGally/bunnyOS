@@ -20,6 +20,8 @@ class ClockScene {
     private val dial = ClockDial()
     /** The watch face chosen for the analog clock; null is the moulded dial. */
     internal var look: com.bunnyos.faces.WornFace? = null
+    /** The chosen look is still loading: the analog clock waits for it rather than showing the dial in its place. */
+    @Volatile internal var awaiting = false
 
     /** Unbounded step count through the stack; it loops, so stopwatch goes on to analog. */
     private var goal = ANALOG
@@ -135,8 +137,10 @@ class ClockScene {
         val swMs = Chrono.stopwatchMs(now)
         val ringing = Chrono.finishedAt != 0L
         val look = look
-        dial.drawDial(canvas, size, if (look == null) wA else 0f, night)
-        if (wA > 0.01f) {
+        val waiting = look == null && awaiting
+        if (waiting && wA > 0.99f) canvas.drawColor(android.graphics.Color.BLACK)
+        else dial.drawDial(canvas, size, if (look == null && !waiting) wA else 0f, night)
+        if (wA > 0.01f && !waiting) {
             if (look != null) look.draw(canvas, size, wA, h, m, s, secFrac)
             else dial.drawHands(canvas, size, hands, wA, seconds = true)
         }
