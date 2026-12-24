@@ -1,6 +1,6 @@
 # Robot face, clock, compass stack and watch face — art direction
 
-**Date:** 2026-12-10 · **Surface:** Pixel Watch 2, 450 × 450 round OLED · **Family:** the approved compass screen (cream moulded dial, charcoal ink, orange accent, fat inflated forms)
+**Date:** 2026-12-10 · **Surface:** Pixel Watch 2, 450 × 450 round OLED · **Family:** the approved compass screen (moulded dial, fat inflated forms; colours in `compass-art-direction.md`)
 
 ## Mood
 
@@ -22,7 +22,7 @@ A tiny creature living inside a toy instrument. It is awake, curious and a littl
 
 | Role | Colour | Use |
 |---|---|---|
-| Dial | cream `#F2ECE1`, lit `#FBF8F2`, shade `#DCD3C4` | the full-bleed plate under the clock, compass stack and weather |
+| Dial | cream `#F2ECE1`, lit `#FBF8F2`, shade `#DCD3C4` | the full-bleed plate under the clock and weather; the compass plate is the system colour |
 | Face | pure black `#000000` with warm-cream eyes `#EEE6D8` | the face page |
 | Ink | charcoal `#1E1B19` | numerals, hands, icons |
 | Accent | orange `#FF5A1F` | cheeks, hearts, second hand, colon, primary buttons, rings, the walk line |
@@ -55,7 +55,7 @@ Nothing flashes.
 
 ## Compass stack
 
-The compass keeps its approved look (orange spring needle, N lights up, lime LED at the top edge, calibration figure-eight) but the dark tick bezel is gone: the cream plate runs to the screen edge like every other page, and the card inside is scaled up 1.15×. Below it, reached by crown or swipe:
+The compass keeps its approved look (spring needle, N lights up, lime LED at the top edge, calibration figure-eight; colours in `compass-art-direction.md`) but the dark tick bezel is gone: the plate runs to the screen edge like every other page, and the card inside is scaled up 1.15×. Below it, reached by crown or swipe:
 
 1. **Where am I**: latitude and longitude in the fat numerals with orange N/S/E/W, and a small orange ring that tightens as the fix improves. While searching, soft pills hold the place and an orange arc chases round the edge.
 2. **Drawing**: the walk is drawn live as a thick, slightly inflated orange line, auto-scaled to fit, with a moulded bead for "you are here" and the distance in metres, then kilometres. There are two buttons: reset (start again) and save (keep it; the drawing jiggles happily). Up to 10 drawings are kept privately on the watch.
