@@ -62,17 +62,24 @@ fun CompassScreen(modifier: Modifier = Modifier, active: Boolean = true) {
     CompassFace(heading = reading.heading, lowAccuracy = reading.lowAccuracy, modifier = modifier)
 }
 
+/** Read while drawing, so the compass repaints in a new system colour at once. */
 private object Palette {
-    val dial = Color(0xFFF2ECE1)
-    val dialLit = Color(0xFFFBF8F2)
-    val dialShade = Color(0xFFDCD3C4)
-    val ink = Color(0xFF1E1B19)
-    val inkLit = Color(0xFF4A443E)
-    val orange get() = Color(com.bunnyos.Accent.base)
-    val orangeLit get() = Color(com.bunnyos.Accent.lit)
-    val orangeShade get() = Color(com.bunnyos.Accent.shade)
+    private var cached = CompassPalette.of(com.bunnyos.Accent.DEFAULT)
+    private val now: CompassPalette get() {
+        val base = com.bunnyos.Accent.base
+        if (cached.plate != base) cached = CompassPalette.of(base)
+        return cached
+    }
+    val dial get() = Color(now.plate)
+    val ink get() = Color(now.ink)
+    val inkLit get() = Color(now.inkLit)
+    val north get() = Color(now.north)
+    val northLit get() = Color(now.northLit)
+    val northShade get() = Color(now.northShade)
+    val south get() = Color(now.south)
+    val southLit get() = Color(now.southLit)
     val lime = Color(0xFFC5F23C)
-    val ledOff = Color(0xFF3A3632)
+    val ledOff get() = Color(now.ink).copy(alpha = .35f)
 }
 
 /** The card's size against the original bezelled design: the plate now fills the screen. */
@@ -284,38 +291,8 @@ private fun DrawScope.drawCompass(
     val c = g.c
     drawRect(Color.Black)
 
-    // Moulded dial plate, full-bleed to the edge of the round screen: a convex cream face lit
-    // from the top left, a soft shadow pooling at the rim and a thin gleam on the upper edge.
-    drawCircle(
-        Brush.radialGradient(
-            0f to Palette.dialLit,
-            0.5f to Palette.dial,
-            1f to Palette.dialShade,
-            center = Offset(c.x - r * 0.32f, c.y - r * 0.42f),
-            radius = r * 1.45f,
-        ),
-        radius = g.plate,
-        center = c,
-    )
-    drawCircle(
-        Brush.radialGradient(
-            0.84f to Color.Transparent,
-            1f to Palette.ink.copy(alpha = 0.24f),
-            center = c,
-            radius = g.plate,
-        ),
-        radius = g.plate,
-        center = c,
-    )
-    drawArc(
-        Color.White.copy(alpha = 0.7f),
-        startAngle = 198f,
-        sweepAngle = 56f,
-        useCenter = false,
-        topLeft = Offset(c.x - g.plate + r * 0.035f, c.y - g.plate + r * 0.035f),
-        size = Size((g.plate - r * 0.035f) * 2, (g.plate - r * 0.035f) * 2),
-        style = Stroke(width = r * 0.012f, cap = StrokeCap.Round),
-    )
+    // A solid plate of the system colour, full-bleed to the edge of the round screen.
+    drawCircle(Palette.dial, radius = g.plate, center = c)
 
     // Rotating card: pixel-dot ring and chunky ticks.
     rotate(dialDegrees, pivot = c) {
@@ -323,7 +300,7 @@ private fun DrawScope.drawCompass(
             if (i % 6 == 0) continue
             drawCircle(Palette.ink.copy(alpha = 0.5f), radius = r * 0.0105f * GROW, center = polar(c, g.dotRing, i * 5f))
         }
-        drawCircle(Palette.orange, radius = r * 0.026f * GROW, center = polar(c, g.dotRing, 0f))
+        drawCircle(Palette.north, radius = r * 0.026f * GROW, center = polar(c, g.dotRing, 0f))
         for (i in 0 until 12) {
             if (i % 3 == 0) continue
             drawLine(
@@ -342,8 +319,8 @@ private fun DrawScope.drawCompass(
         val breathe = 0.85f + 0.15f * sin(breath * 2f * PI.toFloat())
         drawCircle(
             Brush.radialGradient(
-                0f to Palette.orange.copy(alpha = 0.34f * glow * breathe),
-                1f to Palette.orange.copy(alpha = 0f),
+                0f to Palette.north.copy(alpha = 0.34f * glow * breathe),
+                1f to Palette.north.copy(alpha = 0f),
                 center = northAt,
                 radius = r * 0.2f * GROW,
             ),
@@ -353,7 +330,7 @@ private fun DrawScope.drawCompass(
     }
     if (pulse < 1f) {
         drawCircle(
-            Palette.orange.copy(alpha = 0.55f * (1f - pulse)),
+            Palette.north.copy(alpha = 0.55f * (1f - pulse)),
             radius = r * (0.1f + 0.16f * pulse) * GROW,
             center = northAt,
             style = Stroke(width = r * (0.022f * (1f - pulse) + 0.004f) * GROW),
@@ -364,7 +341,7 @@ private fun DrawScope.drawCompass(
     val letterStroke = Stroke(width = g.letterStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
     for (i in 0 until 4) {
         val at = polar(c, g.letterRing, dialDegrees + i * 90f)
-        val color = if (i == 0) lerp(Palette.ink, Palette.orange, glow) else Palette.ink
+        val color = if (i == 0) lerp(Palette.ink, Palette.north, glow) else Palette.ink
         val s = if (i == 0) 1f + 0.14f * pop else 1f
         translate(at.x, at.y) {
             scale(s, pivot = Offset.Zero) {
@@ -423,24 +400,15 @@ private fun DrawScope.drawNeedle(g: CompassGeometry, degrees: Float) {
         val bottom = c.y + g.needleLength + r * 0.06f
         val left = c.x - g.needleHalfWidth - r * 0.06f
         val right = c.x + g.needleHalfWidth + r * 0.06f
-        clipRect(left, top, c.x, c.y) { drawPath(g.needleOutline, lerp(Palette.orangeShade, Palette.orangeLit, leftLight)) }
-        clipRect(c.x, top, right, c.y) { drawPath(g.needleOutline, lerp(Palette.orangeShade, Palette.orangeLit, 1f - leftLight)) }
-        clipRect(left, c.y, c.x, bottom) { drawPath(g.needleOutline, lerp(Palette.ink, Palette.inkLit, leftLight)) }
-        clipRect(c.x, c.y, right, bottom) { drawPath(g.needleOutline, lerp(Palette.ink, Palette.inkLit, 1f - leftLight)) }
+        clipRect(left, top, c.x, c.y) { drawPath(g.needleOutline, lerp(Palette.northShade, Palette.northLit, leftLight)) }
+        clipRect(c.x, top, right, c.y) { drawPath(g.needleOutline, lerp(Palette.northShade, Palette.northLit, 1f - leftLight)) }
+        clipRect(left, c.y, c.x, bottom) { drawPath(g.needleOutline, lerp(Palette.south, Palette.southLit, leftLight)) }
+        clipRect(c.x, c.y, right, bottom) { drawPath(g.needleOutline, lerp(Palette.south, Palette.southLit, 1f - leftLight)) }
     }
 
-    // Cream rivet capping the pivot.
-    drawCircle(
-        Brush.radialGradient(
-            0f to Palette.dialLit,
-            1f to Palette.dialShade,
-            center = Offset(c.x - g.hub * 0.4f, c.y - g.hub * 0.5f),
-            radius = g.hub * 1.6f,
-        ),
-        radius = g.hub,
-        center = c,
-    )
-    drawCircle(Palette.ink.copy(alpha = 0.18f), radius = g.hub, center = c, style = Stroke(width = r * 0.008f))
+    // A rivet of the plate's colour capping the pivot.
+    drawCircle(Palette.dial, radius = g.hub, center = c)
+    drawCircle(Palette.ink.copy(alpha = 0.3f), radius = g.hub, center = c, style = Stroke(width = r * 0.008f))
     drawCircle(Palette.ink, radius = r * 0.02f * GROW, center = c)
 }
 
@@ -454,7 +422,7 @@ private fun DrawScope.drawCalibrationHint(g: CompassGeometry, hint: Float, phase
         style = Stroke(width = r * 0.034f * GROW, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     val dot = lemniscatePoint(phase * 2f * PI.toFloat(), r * 0.46f * GROW, c)
-    drawCircle(Palette.orange.copy(alpha = hint), radius = r * 0.052f * GROW, center = dot)
+    drawCircle(Palette.north.copy(alpha = hint), radius = r * 0.052f * GROW, center = dot)
 }
 
 private fun tick(context: android.content.Context) {

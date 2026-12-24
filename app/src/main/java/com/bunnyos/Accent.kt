@@ -111,6 +111,12 @@ object Accent {
     /** Text and icons on the accent colour itself. */
     val onBase: Int get() = onColor(state.intValue)
 
+    /** WCAG contrast ratio of two opaque colours, 1 to 21. */
+    fun contrast(a: Int, b: Int): Double {
+        val la = luminance(a); val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
     private fun luminance(c: Int): Double {
         fun lin(v: Int): Double { val x = v / 255.0; return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
         return 0.2126 * lin((c shr 16) and 0xFF) + 0.7152 * lin((c shr 8) and 0xFF) + 0.0722 * lin(c and 0xFF)
@@ -194,7 +200,7 @@ object Accent {
         return Triple(h, s, l)
     }
 
-    private fun fromHsl(h0: Float, s: Float, l0: Float): Int {
+    internal fun fromHsl(h0: Float, s: Float, l0: Float): Int {
         val h = h0.mod(360f); val l = l0.coerceIn(0f, 1f); val sat = s.coerceIn(0f, 1f)
         val c = (1f - abs(2f * l - 1f)) * sat
         val x = c * (1f - abs((h / 60f).mod(2f) - 1f))
