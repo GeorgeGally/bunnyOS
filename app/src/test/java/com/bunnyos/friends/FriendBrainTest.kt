@@ -141,6 +141,28 @@ class FriendBrainTest {
         assertNull(b.reaction)
     }
 
+    @Test fun crownDetentsWhileTurningCarryTheTurnOnAndItEndsFacingFront() {
+        val b = brain()
+        val rig = Rig()
+        var prev = 0f
+        var furthest = 0f
+        var t = 0f
+        // a detent every 110 ms for 1.5 s, as when the crown is rolled
+        var nextDetent = 0f
+        while (t < 1.5f) {
+            if (t >= nextDetent) { b.crown(1); nextDetent += .11f }
+            b.update(1f / 60f); b.apply(rig)
+            val spin = rig[Part.ROOT, Ch.RY]
+            assertTrue("turned back from $prev to $spin at $t s", spin >= prev - 1e-4f)
+            prev = spin; furthest = maxOf(furthest, spin)
+            t += 1f / 60f
+        }
+        assertTrue("kept turning past one turn, got $furthest", furthest > 2f * Math.PI.toFloat())
+        b.run(3f, rig)
+        val left = rig[Part.ROOT, Ch.RY].mod(2f * Math.PI.toFloat())
+        assertTrue("faces front again, off by $left", minOf(left, 2f * Math.PI.toFloat() - left) < .02f)
+    }
+
     @Test fun everyReactionIsFiniteAndReturnsToRest() {
         for (reaction in Reaction.entries) {
             val b = brain()
