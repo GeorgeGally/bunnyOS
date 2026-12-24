@@ -102,25 +102,27 @@ internal fun HeartPage(active: Boolean, onPage: (Int) -> Unit = {}) {
     var allowed by remember { mutableStateOf(hasPermission()) }
     var requested by rememberSaveable { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    var beats by remember { mutableStateOf<Int?>(null) }
+    var pulse by remember { mutableStateOf(Pulse()) }
+    val beats = pulse.beats
     var missing by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(active, allowed) {
         allowed = hasPermission()
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val sensor = if (active && allowed) sensors.getDefaultSensor(Sensor.TYPE_HEART_RATE) else null
+        val body = if (sensor != null) sensors.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT, true) else null
         missing = active && allowed && sensor == null
         val listener = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
-                // no contact and unreliable readings come through as numbers too
-                val good = e.accuracy > SensorManager.SENSOR_STATUS_UNRELIABLE && e.values[0] > 0f
-                beats = if (good) e.values[0].roundToInt() else null
+                val value = e.values.firstOrNull() ?: return
+                pulse = if (e.sensor.type == Sensor.TYPE_HEART_RATE) pulse.heart(value, e.accuracy) else pulse.wrist(value)
             }
             override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {
-                if (accuracy <= SensorManager.SENSOR_STATUS_UNRELIABLE) beats = null
+                if (s?.type == Sensor.TYPE_HEART_RATE) pulse = pulse.accuracy(accuracy)
             }
         }
         if (sensor != null) sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        if (body != null) sensors.registerListener(listener, body, SensorManager.SENSOR_DELAY_NORMAL)
         // a reading takes a while with nobody touching the screen, so it stays awake, but only for a minute
         val sleepAgain = Runnable { view.keepScreenOn = false }
         if (sensor != null) {
@@ -133,7 +135,7 @@ internal fun HeartPage(active: Boolean, onPage: (Int) -> Unit = {}) {
                 sensors.unregisterListener(listener)
                 view.keepScreenOn = false
             }
-            beats = null
+            pulse = Pulse()
         }
     }
 
@@ -171,7 +173,7 @@ internal fun HeartPage(active: Boolean, onPage: (Int) -> Unit = {}) {
         if (virtual.mod(2) == 1 && allowed) {
             PulseScreen(trace)
         } else {
-            HeartDial(active && page == 0, allowed, missing, beats) {
+            HeartDial(active && page == 0, allowed, missing, pulse.offWrist, beats) {
                 if (requested && activity?.shouldShowRequestPermissionRationale(permission) == false) {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
                 } else {
@@ -200,7 +202,7 @@ private fun DrawScope.blushDial() {
 }
 
 @Composable
-private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats: Int?, onEnable: () -> Unit) {
+private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, offWrist: Boolean, beats: Int?, onEnable: () -> Unit) {
     val context = LocalContext.current
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
     val heart = remember { Heart3d() }
@@ -361,7 +363,7 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, beats
         if (reading) {
             BasicText("beats a minute", Modifier.offset(y = dial * .765f), style = words(16))
         } else if (allowed) {
-            BasicText(if (missing) "No sensor here" else "Hold still…",
+            BasicText(when { missing -> "No sensor here"; offWrist -> "Not on a wrist"; else -> "Hold still…" },
                 Modifier.offset(y = dial * .755f), style = words(19))
         } else {
             Box(Modifier.offset(y = dial * .705f).sizeIn(minHeight = 48.dp).clickable(role = Role.Button, onClick = onEnable),
