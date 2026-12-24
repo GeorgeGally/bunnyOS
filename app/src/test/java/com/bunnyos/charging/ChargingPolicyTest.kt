@@ -31,6 +31,18 @@ class ChargingPolicyTest {
         assertEquals(ChargingPolicy.Glow.NIGHT, ChargingPolicy.glow(awake = false, tapped = true))
     }
 
+    @Test fun withTheScreenOffATapGoesThroughToTheWatchSoItWakes() {
+        val shown = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val untouchable = android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val asleep = ChargingPolicy.windowFlags(shown, awake = false)
+        assertEquals(untouchable, asleep and untouchable)
+        assertEquals("nothing else changes", shown, asleep and untouchable.inv())
+        assertEquals("awake again, it takes taps again", shown, ChargingPolicy.windowFlags(asleep, awake = true))
+        // shown on the plug-in with the screen turned on: as the screen goes off the window must not turn it back on
+        val woken = shown or android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+        assertEquals(0, ChargingPolicy.windowFlags(woken, awake = false) and android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+    }
+
     @Test fun alarmsAndCallsRingButMusicDoesNot() {
         val normal = AudioManager.MODE_NORMAL
         assertTrue(ChargingPolicy.isRinging(listOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_ALARM), normal))

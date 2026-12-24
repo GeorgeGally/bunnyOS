@@ -43,12 +43,12 @@ internal class ChargingOverlay(
         WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-            (if (wake) WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON else 0),
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.OPAQUE,
     ).apply {
         title = "bunnyOS charging"
         screenBrightness = glow.window
+        this.flags = ChargingPolicy.windowFlags(this.flags, awake) or (if (wake) WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON else 0)
     }
 
     fun show() {
@@ -70,7 +70,12 @@ internal class ChargingOverlay(
 
     fun setScreenOn(on: Boolean) {
         awake = on
+        // before any change to the window, so that none of them turns the screen on again
+        val flags = ChargingPolicy.windowFlags(params.flags, on)
+        val changed = flags != params.flags
+        params.flags = flags
         if (!on) setGlow(tapped = false)
+        if (changed) windows.updateViewLayout(view, params)
     }
 
     private fun setGlow(tapped: Boolean) {
