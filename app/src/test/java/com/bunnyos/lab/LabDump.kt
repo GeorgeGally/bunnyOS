@@ -2,11 +2,13 @@ package com.bunnyos.friends
 
 import java.io.DataOutputStream
 import java.io.File
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LabDump {
     @Test fun dump() {
         val dir = File("/private/tmp/claude-501/s/416080168204/scratchpad/lab").apply { mkdirs() }
+        assumeTrue("scratch dir only exists on the author machine", dir.isDirectory)
         fun save(l: Layer, name: String) {
             DataOutputStream(File(dir, "$name.raw").outputStream().buffered()).use { o ->
                 o.writeInt(l.width); o.writeInt(l.height); for (p in l.pixels) o.writeInt(p)
