@@ -60,8 +60,9 @@ internal fun TrackSign(ambient: Boolean) {
 }
 
 /**
- * Tells the child, in plain words, each time a parent switches tracking on; and asks for the permission when it is missing: first
- * location, then "all the time", which Android shows on a page of its own.
+ * Tells the child, in plain words, each time a parent switches tracking on; and asks for location when it is missing, then once for
+ * "all the time", which Android shows on a page of its own. Location while bunnyOS is in use is enough, so a no to "all the time"
+ * never asks again.
  */
 @Composable
 internal fun TrackIntro() {
@@ -69,9 +70,9 @@ internal fun TrackIntro() {
     val context = LocalContext.current
     var refused by remember { mutableStateOf(false) }
     val allowed = TrackWorld.ready
-    val always = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) TrackWorld.told(context) else refused = true }
+    val always = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { TrackWorld.told(context) }
     val here = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
-        if (got[Manifest.permission.ACCESS_FINE_LOCATION] == true) always.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else refused = true
+        if (got.values.any { it }) always.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else refused = true
     }
     val font = remember {
         runCatching { FontFamily(androidx.compose.ui.text.font.Typeface(Typeface.Builder(context.assets, "fonts/Fredoka.ttf").setFontVariationSettings("'wght' 600, 'wdth' 100").build())) }.getOrDefault(FontFamily.Default)
@@ -93,8 +94,6 @@ internal fun TrackIntro() {
                         allowed -> TrackWorld.told(context)
                         // Android asks only so often; after that its own settings page is the way.
                         refused -> { refused = false; openAppSettings(context) }
-                        context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ->
-                            always.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                         else -> here.launch(PRECISE_LOCATION)
                     }
                 }

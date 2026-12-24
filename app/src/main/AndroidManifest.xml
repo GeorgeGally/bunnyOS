@@ -11,7 +11,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <!-- A parent's Locate and location tracking work with the screen off. Asked for on the watch once a parent switches tracking on (track/TrackUi.kt), or granted over adb, see docs/plans/find-my-watch.md. -->
+    <!-- A parent's Locate works with the screen off, and location tracking starts again before the watch is next looked at. Asked for on the watch once a parent switches tracking on (track/TrackUi.kt), or granted over adb, see docs/plans/find-my-watch.md. -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Package visibility: see whether YouTube Music is installed and open it. -->

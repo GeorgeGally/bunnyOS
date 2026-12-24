@@ -1,5 +1,6 @@
 package com.bunnyos.track
 
+import android.Manifest
 import com.bunnyos.find.FindFix
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,6 +62,13 @@ internal object TrackLogic {
             else -> Plan(TrackState.STILL, true, STILL_MS)
         }
     }
+
+    /**
+     * Location while bunnyOS is in use is enough to record: bunnyOS is the watch's home, so it is in front each time the watch is
+     * looked at, and the service it starts then goes on with the screen off. All the time only lets it start again before that.
+     */
+    fun allowed(granted: (String) -> Boolean): Boolean =
+        granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)
 
     /** Further apart than both fixes could be wrong, so the watch itself moved. */
     fun moved(a: FindFix, b: FindFix): Boolean = metres(a, b) > maxOf(50.0, (a.accuracy + b.accuracy).toDouble())

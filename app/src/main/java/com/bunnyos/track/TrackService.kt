@@ -1,6 +1,7 @@
 package com.bunnyos.track
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -60,7 +61,7 @@ internal object TrackWorld {
     /** Something to tell the child, or to ask: shown over the page that is open. */
     var intro by mutableStateOf(false)
         private set
-    /** Location all the time is allowed, as of the last look. */
+    /** Location is allowed, as of the last look: while bunnyOS is in use is enough, see [TrackLogic.allowed]. */
     var ready by mutableStateOf(false)
         private set
     private var laterUntil = 0L
@@ -70,8 +71,12 @@ internal object TrackWorld {
 
     fun run(block: () -> Unit) { io.post(block) }
 
-    fun allowed(context: Context): Boolean = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        .all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    fun allowed(context: Context): Boolean = TrackLogic.allowed { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    /** Android lets a location service start only while bunnyOS is in front, unless location is allowed all the time. */
+    private fun mayStart(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
 
     /** After a start of the app, a restart of the watch or an alarm: go on with what the parent last set. */
     fun wake(context: Context, done: () -> Unit = {}) {
@@ -118,12 +123,12 @@ internal object TrackWorld {
         if (!next.enabled) { alarm(app, null); TrackService.live?.stopSelf(); return }
         val live = TrackService.live
         if (live != null) { if (changed) live.tick(); return }
-        if (ready && FindLocator.on(app)) {
+        if (ready && FindLocator.on(app) && mayStart(app)) {
             runCatching { app.startForegroundService(Intent(app, TrackService::class.java)) }
                 .onFailure { Log.w(TAG, "not started: ${it.javaClass.simpleName}"); alarm(app, TrackLogic.CHECK_MS) }
         } else {
-            // Android refuses a location service here, so the parent is told why and the watch looks again later.
-            val state = if (ready) TrackState.LOCATION_OFF else TrackState.PERMISSION
+            // Android refuses a location service here, so the parent is told why and the watch looks again later, or when it is next looked at.
+            val state = if (ready && !FindLocator.on(app)) TrackState.LOCATION_OFF else TrackState.PERMISSION
             alarm(app, TrackLogic.CHECK_MS)
             if (changed || SystemClock.elapsedRealtime() - saidAt > TrackLogic.CHECK_MS - 60_000) { saidAt = SystemClock.elapsedRealtime(); io.post { send(app, state) } }
         }
