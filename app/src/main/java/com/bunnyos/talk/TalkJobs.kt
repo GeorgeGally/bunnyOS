@@ -84,6 +84,7 @@ class TalkSendWorker(context:Context,params:WorkerParameters):Worker(context,par
             override fun waiting()=store.waiting()
             override fun gone(id:String){store.remove(id);TalkSignals.changed()}
             override fun refused(id:String){store.markFailed(id);TalkSignals.changed()}
+            override fun answered(id:String)=store.answered(id)
         }
         // one sender at a time, so notes leave in the order they were recorded
         val drained=synchronized(sendLock){TalkOutbox.drain(box){id->sendOne(store,identity,id)}}
@@ -103,7 +104,8 @@ class TalkSendWorker(context:Context,params:WorkerParameters):Worker(context,par
                 // the server took this note on an earlier try, and it has since been deleted or has run out
                 410->TalkOutbox.Sent.GONE
                 400,403,409,413,415,422->TalkOutbox.Sent.REFUSED
-                else->TalkOutbox.Sent.LATER
+                429->TalkOutbox.Sent.LATER
+                else->TalkOutbox.Sent.ANSWERED
             }
         }catch(_:Exception){TalkOutbox.Sent.LATER}
     }

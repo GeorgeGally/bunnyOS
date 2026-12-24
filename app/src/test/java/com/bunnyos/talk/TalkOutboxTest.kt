@@ -11,6 +11,8 @@ class TalkOutboxTest {
         override fun waiting() = kept.filterNot { it.id in refusedIds }
         override fun gone(id: String) { kept.removeAll { it.id == id } }
         override fun refused(id: String) { refusedIds += id }
+        val answers = mutableMapOf<String, Int>()
+        override fun answered(id: String) = (answers[id] ?: 0).plus(1).also { answers[id] = it }
     }
 
     @Test fun offlineNotesWaitThenGoOnceEachInOrder() {
@@ -42,5 +44,32 @@ class TalkOutboxTest {
         assertEquals(listOf("a", "b", "d"), server)
         assertEquals(listOf("c"), disk.kept.map { it.id })
         assertEquals(listOf("c"), disk.refusedIds)
+    }
+
+    @Test fun noteTheServerKeepsAnsweringWithAnErrorIsRefusedAndNewerNotesGo() {
+        val disk = Disk(Waiting("a", 10), Waiting("b", 20))
+        val sentIds = mutableListOf<String>()
+        fun send(id: String): TalkOutbox.Sent {
+            if (id == "a") return TalkOutbox.Sent.ANSWERED
+            sentIds += id
+            return TalkOutbox.Sent.GONE
+        }
+        repeat(TalkOutbox.MAX_ANSWERS - 1) {
+            assertEquals(TalkOutbox.Drain.LATER, TalkOutbox.drain(disk, ::send))
+            assertEquals(emptyList<String>(), disk.refusedIds)
+            assertEquals(emptyList<String>(), sentIds)
+        }
+        assertEquals(TalkOutbox.Drain.DONE, TalkOutbox.drain(disk, ::send))
+        assertEquals(listOf("a"), disk.refusedIds)
+        assertEquals(listOf("b"), sentIds)
+    }
+
+    @Test fun noConnectionNeverRefusesANote() {
+        val disk = Disk(Waiting("a", 10))
+        repeat(TalkOutbox.MAX_ANSWERS * 3) {
+            assertEquals(TalkOutbox.Drain.LATER, TalkOutbox.drain(disk) { TalkOutbox.Sent.LATER })
+        }
+        assertEquals(emptyList<String>(), disk.refusedIds)
+        assertEquals(listOf("a"), disk.waiting().map { it.id })
     }
 }

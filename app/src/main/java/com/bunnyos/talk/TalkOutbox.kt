@@ -17,6 +17,8 @@ internal object TalkOutbox {
         REFUSED,
         /** No connection, or the server is busy: this and every newer note wait. */
         LATER,
+        /** The server answered with an error: counted, and after [MAX_ANSWERS] the note is refused so newer notes go out. */
+        ANSWERED,
         /** The pairing is gone: nothing is sent until the watch is paired again. */
         STOP,
     }
@@ -27,7 +29,11 @@ internal object TalkOutbox {
         fun waiting(): List<Waiting>
         fun gone(id: String)
         fun refused(id: String)
+        /** Counts a server error for this note and returns how many it has had. */
+        fun answered(id: String): Int
     }
+
+    const val MAX_ANSWERS = 5
 
     fun next(waiting: List<Waiting>): Waiting? = waiting.minWithOrNull(compareBy({ it.created }, { it.id }))
 
@@ -39,6 +45,7 @@ internal object TalkOutbox {
             // a note the box cannot let go of is never sent twice in one round
             if (!tried.add(note.id)) return Drain.LATER
             when (send(note.id)) {
+                Sent.ANSWERED -> if (box.answered(note.id) >= MAX_ANSWERS) box.refused(note.id) else return Drain.LATER
                 Sent.GONE -> box.gone(note.id)
                 Sent.REFUSED -> box.refused(note.id)
                 Sent.LATER -> return Drain.LATER

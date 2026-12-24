@@ -92,7 +92,13 @@ internal class TalkStore(context: Context) {
     fun ids():List<String> = synchronized(lock) { outbox.listFiles()?.map { it.name.removeSuffix(".bak") }?.filter(idPattern::matches)?.distinct()?:emptyList() }
     fun failed(id:String):Boolean = File(outbox,id+".failed").exists()
     fun markFailed(id:String){require(idPattern.matches(id));File(outbox,id+".failed").writeText("failed")}
-    fun remove(id:String) = synchronized(lock) { require(idPattern.matches(id));AtomicFile(File(outbox,id)).delete();File(outbox,id+".failed").delete();Unit }
+    /** Counts one more time the server answered this note with an error; kept on the watch so restarts do not reset it. */
+    fun answered(id:String):Int = synchronized(lock) {
+        require(idPattern.matches(id))
+        val file=File(outbox,id+".answers");val n=(file.takeIf{it.exists()}?.readText()?.toIntOrNull()?:0)+1
+        file.writeText(n.toString());n
+    }
+    fun remove(id:String) = synchronized(lock) { require(idPattern.matches(id));AtomicFile(File(outbox,id)).delete();File(outbox,id+".failed").delete();File(outbox,id+".answers").delete();Unit }
     private val notePattern = Regex("^[A-Za-z0-9_-]{1,64}$")
     /** Cached voice note audio, encrypted like everything else; wiped with [clear]. */
     fun audio(id:String):ByteArray? = runCatching { require(notePattern.matches(id)); read(File(dir,"audio-$id")) }.getOrNull()
