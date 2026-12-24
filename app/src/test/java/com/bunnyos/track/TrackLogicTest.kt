@@ -1,5 +1,7 @@
 package com.bunnyos.track
 
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
+import android.Manifest.permission.ACCESS_FINE_LOCATION
 import com.bunnyos.find.FindFix
 import com.bunnyos.track.TrackLogic.MIN
 import org.json.JSONObject
@@ -50,6 +52,12 @@ class TrackLogicTest {
     @Test fun deniedOrSwitchedOffIsSaid() {
         assertEquals(TrackState.PERMISSION, plan(allowed = false).state); assertFalse(plan(allowed = false, moved = 0).record)
         assertEquals(TrackState.LOCATION_OFF, plan(location = false).state); assertFalse(plan(location = false, moved = 0).record)
+    }
+
+    @Test fun locationWhileInUseIsEnoughWithoutAllTheTime() {
+        assertTrue(TrackLogic.allowed { it == ACCESS_FINE_LOCATION || it == ACCESS_COARSE_LOCATION })
+        assertTrue(TrackLogic.allowed { it == ACCESS_COARSE_LOCATION })
+        assertFalse(TrackLogic.allowed { false })
     }
 
     @Test fun aWatchThatIsThereIsNeverCalledOffline() {
