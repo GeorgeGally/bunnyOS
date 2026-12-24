@@ -35,7 +35,7 @@ internal class Spring(freqHz: Float, zeta: Float) {
 /** What the friend can do besides breathe. */
 internal enum class Reaction(val seconds: Float) {
     TILT_HEAD(1.1f), BOUNCE(.8f), WAVE(1.5f), BLINK(.9f), EAR_WIGGLE(1.0f), JUMP(1.05f),
-    HUG(.9f), GIGGLE(1.2f), DIZZY(2.8f), STARTLE(.9f), SPIN(.9f), SWAY(1.6f), SHRUG(1.1f), LEAP(.95f),
+    HUG(.9f), GIGGLE(1.2f), DIZZY(2.8f), STARTLE(.9f), SWAY(1.6f), SHRUG(1.1f), LEAP(.95f),
 }
 
 internal enum class Zone { HEAD, BODY }
@@ -97,6 +97,10 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     private val armL = Spring(3.2f, .3f)
     private val armR = Spring(3.2f, .3f)
     private val tail = Spring(3.0f, .25f)
+    // the crown's turn: each detent asks for one more whole turn, and the spring carries on from
+    // its own angle and speed, so a detent mid-turn never starts the turn over
+    private val turn = Spring(TURN_HZ, 1f)
+    private var turnTarget = 0f
     private var prevHeadRoll = 0f
     private var prevBodyRoll = 0f
 
@@ -257,10 +261,14 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         wakeUp()
     }
 
-    /** The crown turns the friend around. */
+    /** The crown turns the friend around: one whole turn per detent, never more than [TURN_LEAD] turns ahead. */
     fun crown(dir: Int) {
         if (reaction == Reaction.DIZZY) return
-        play(if (sleep > .6f) Reaction.STARTLE else Reaction.SPIN, if (dir < 0) -1f else 1f)
+        if (sleep > .6f) play(Reaction.STARTLE, 1f)
+        else {
+            val next = turnTarget + TAU * (if (dir < 0) -1f else 1f)
+            if (abs(next - turn.x) <= TAU * TURN_LEAD) turnTarget = next
+        }
         wakeUp()
     }
 
@@ -300,6 +308,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         updateLook(dt)
         updateFidget(dt)
         updateReaction(dt)
+        updateTurn(dt)
         updateWalk(dt)
 
         val follow = 1f - sleep * .7f
@@ -336,8 +345,20 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     }
 
     private fun springsMoving(): Boolean {
-        val speed = abs(bodyRoll.v) + abs(headRoll.v) + abs(headPitch.v) + abs(headYaw.v) + abs(earL.v) + abs(armR.v)
+        val speed = abs(turn.v) + abs(bodyRoll.v) + abs(headRoll.v) + abs(headPitch.v) + abs(headYaw.v) + abs(earL.v) + abs(armR.v)
         return speed > .05f
+    }
+
+    private fun turning() = abs(turnTarget - turn.x) > .01f || abs(turn.v) > .05f
+
+    /** Follows the crown's turn; the arms lift and it hops a little with the speed of it. */
+    private fun updateTurn(dt: Float) {
+        turn.step(turnTarget, dt)
+        // facing front again: drop the whole turns so the angle stays small
+        if (!turning()) { turn.reset(); turnTarget = 0f }
+        val pace = min(1f, abs(turn.v) / TURN_PEAK)
+        oSpin += turn.x
+        oHop += .12f * pace; oArmL += .6f * pace; oArmR += .6f * pace
     }
 
     private fun sleepSlump() = sleep * .05f
@@ -368,7 +389,7 @@ internal class FriendBrain(private val random: Random = Random.Default) {
     }
 
     private fun updateFidget(dt: Float) {
-        if (engaged || sleep > .2f || reaction != null || touching) { fidgetIn = max(fidgetIn, 3f); return }
+        if (engaged || sleep > .2f || reaction != null || touching || turning()) { fidgetIn = max(fidgetIn, 3f); return }
         fidgetIn -= dt
         if (fidgetIn <= 0f) {
             fidgetIn = 7f + random.nextFloat() * 8f
@@ -473,10 +494,6 @@ internal class FriendBrain(private val random: Random = Random.Default) {
                 oHeadPitch = .22f * bell; oEarL = .35f * bell; oEarR = .35f * bell
                 oClose = if (u > .45f) bell * .5f else 0f
             }
-            Reaction.SPIN -> {
-                oSpin = tau * smooth(u) * d
-                oHop = .12f * bell; oArmL = .6f * bell; oArmR = .6f * bell
-            }
             Reaction.SWAY -> {
                 oRoll = .12f * sin(tau * 1.25f * u) * bell
                 oHeadRoll = -.08f * sin(tau * 1.25f * u) * bell
@@ -557,6 +574,12 @@ internal class FriendBrain(private val random: Random = Random.Default) {
         const val WALK_HZ = 1f
         const val WALK_HZ_MIN = .7f
         const val WALK_HZ_MAX = 1.5f
+        const val TURN_HZ = .8f
+        /** Detents past this many turns ahead are dropped, so it stops soon after the crown does. */
+        const val TURN_LEAD = 1.5f
+        /** Top speed of one turn on its own, rad/s. */
+        const val TURN_PEAK = 11f
+        private const val TAU = 2f * PI.toFloat()
 
         private fun smooth(x: Float) = x * x * (3f - 2f * x)
     }
