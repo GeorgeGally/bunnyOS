@@ -60,6 +60,16 @@ class SongLibraryTest {
         assertEquals(0, p.heldBack)
     }
 
+    @Test fun aFullLibraryComesToTheWatchWhole() {
+        // the server's limits: 120 songs, 1 GB; the list and the plan take every one of them
+        val ids = (1..120).map { "%08x-1111-4111-8111-111111111111".format(it) }
+        val size = 1024 * MB / 120
+        val raw = ids.joinToString(",", "{\"version\":120,\"songs\":[", "]}") { "{\"id\":\"$it\",\"title\":\"T\",\"size\":$size,\"sha256\":\"${"a".repeat(64)}\"}" }
+        val p = SongLibrary.plan(SongLibrary.parse(raw), emptyList(), freeBytes = 18L * 1024 * MB)
+        assertEquals(ids, p.fetch.map { it.id })
+        assertEquals(0, p.heldBack)
+    }
+
     @Test fun storageFloorHoldsBackSongsInOrder() {
         val lib = ParentLibrary(1, listOf(song(a, 300 * MB), song(b, 300 * MB), song(c, 1 * MB)))
         // 1.5 GB free, 1 GB floor: the first fits, the second would cross the floor, so it and every later song wait

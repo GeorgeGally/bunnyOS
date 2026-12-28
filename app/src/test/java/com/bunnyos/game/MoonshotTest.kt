@@ -273,4 +273,26 @@ class MoonshotTest {
         assertEquals(RacePhase.RACING, MoonshotWorld.run.phase)
         MoonshotWorld.debugStage("ready")
     }
+
+    /** The captain: "if you get it right, vibrate once, wrong longer vibrations". */
+    @Test
+    fun aRightAnswerBuzzesOnceShortAndAWrongOneLonger() {
+        MoonshotWorld.debugStage("racing")
+        try {
+            val question = checkNotNull(MoonshotWorld.question())
+            val wrong = question.choices.indexOfFirst { it != question.answer }
+            assertEquals(Answer.WRONG, MoonshotWorld.pick(wrong))
+            // taps during the pause after a wrong one are not taken, so they do not buzz
+            assertEquals(null, MoonshotWorld.pick(question.choices.indexOf(question.answer)))
+            repeat(60) { MoonshotWorld.update(0.016f) }
+            val now = checkNotNull(MoonshotWorld.question())
+            assertEquals(Answer.RIGHT, MoonshotWorld.pick(now.choices.indexOf(now.answer)))
+        } finally {
+            MoonshotWorld.debugStage("ready")
+        }
+        fun on(b: LongArray) = b.filterIndexed { i, _ -> i % 2 == 1 }
+        assertEquals("one buzz when right", 1, on(Answer.RIGHT.buzz).size)
+        assertTrue("short when right", on(Answer.RIGHT.buzz).sum() <= 60)
+        assertTrue("clearly longer when wrong", on(Answer.WRONG.buzz).all { it >= 4 * on(Answer.RIGHT.buzz).sum() })
+    }
 }

@@ -45,8 +45,8 @@ object WatchFaceAssets {
             bmp.recycle()
         }
 
-        layer("dial_analog") { dial.drawDial(it, s, analog = 1f, night = 0f) }
-        layer("dial_plain") { dial.drawDial(it, s, analog = 0f, night = 0f) }
+        // the face lays the system colour under the Dial and tints these marks, by multiplying, so they are white
+        layer("dial_analog") { dial.drawDial(it, s, analog = 1f, night = 0f, solid = android.graphics.Color.TRANSPARENT, marks = android.graphics.Color.WHITE) }
         layer("night") {
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             p.color = 0xFF2A2440.toInt(); p.alpha = (255 * 0.16f).toInt()
@@ -75,14 +75,17 @@ object WatchFaceAssets {
         val cellH = ceil(r * ClockDial.DIGIT_H + 2f * pad).toInt()
         val metrics = StringBuilder()
         // every digit has the same width, so the time does not move as the seconds count; one set for each system colour,
-        // as it reads on the cream dial, and one as it reads on the Friend's sign
+        // in its candy as it stands on the colour, and one as it reads on the Friend's sign, which is that candy too
         for ((colour, argb) in FaceColours.all) for (set in listOf("font", "sign")) {
-            Accent.paint(if (set == "font") FaceContrast.onDial(argb) else FaceContrast.signInk(argb))
+            val candy = com.bunnyos.Candy.behind(argb)
+            Accent.paint(if (set == "font") candy else FaceContrast.signInk(candy))
             for (ch in "0123456789:") {
                 val w = if (ch == ':') Glyphs.COLON_W + (2f * Glyphs.COLON_GAP - 1f) * gap else Glyphs.TAB_W + gap
                 val cellW = (w * k).roundToInt()
                 val bmp = Bitmap.createBitmap(cellW, cellH, Bitmap.Config.ARGB_8888)
                 dial.drawPuffyText(Canvas(bmp), s / NUMBERS_S, ch.toString(), cellW / 2f, cellH / 2f, NUMBERS_S, 1f, orange = true, vertical = true)
+                // a light candy close to the colour's own lightness reads by its hue and a soft edge in the colour's ink
+                if (set == "font" && FaceContrast.contrast(candy, argb) < EDGE_BELOW) edged(bmp, com.bunnyos.Candy.ink(argb), r * EDGE_R)
                 val name = "${set}_${if (ch != ':') ch else if (set == "font") "colon" else "c"}_$colour"
                 FileOutputStream(File(dir, "$name.webp")).use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, it) }
                 if (set == "font") metrics.append("$ch $name $cellW $cellH\n")
@@ -140,7 +143,9 @@ object WatchFaceAssets {
         for (colour in FaceColours.all.keys) {
             for (face in FaceChoice.entries) {
                 val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-                WornFace.load(context, face, colour, "bunny").draw(Canvas(bmp), side.toFloat(), 1f, 10, 8, 36, 0.5f)
+                val look = WornFace.load(context, face, colour, "bunny")
+                look.feel(-1.6f, 9.5f, 8.4f) // caught in a movement, so that water shows itself
+                look.draw(Canvas(bmp), side.toFloat(), 1f, 10, 8, 36, 0.5f)
                 save(bmp, face, colour)
                 bmp.recycle()
             }
@@ -163,17 +168,11 @@ object WatchFaceAssets {
             FileOutputStream(File(dir, "$name.webp")).use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 86, it) }
             bmp.recycle()
         }
-        // the Friend page's own backdrop, so the face matches the app
-        val back = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
-        Canvas(back).drawRect(0f, 0f, SIZE.toFloat(), SIZE.toFloat(), android.graphics.Paint().apply {
-            shader = android.graphics.RadialGradient(SIZE * .38f, SIZE * .32f, SIZE * .76f,
-                0xfffff9eb.toInt(), 0xfff1d8d9.toInt(), android.graphics.Shader.TileMode.CLAMP)
-        })
-        FileOutputStream(File(dir, "friend_backdrop.webp")).use { back.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }
         for (animal in com.bunnyos.friends.Animal.values()) {
             val id = animal.name.lowercase()
             for ((i, colour) in FaceColours.all) {
-                val friend = com.bunnyos.friends.SignPose.render(animal, colour, FRIEND_SIDE)
+                // the Friend wears the candy of the system colour it stands on, as on the Friend page
+                val friend = com.bunnyos.friends.SignPose.render(animal, com.bunnyos.Candy.behind(colour), FRIEND_SIDE)
                 save(friend.body, "f_${id}_${i}_a")
                 save(friend.eyes, "f_${id}_${i}_b")
                 save(friend.arm, "f_${id}_${i}_w")
@@ -182,5 +181,31 @@ object WatchFaceAssets {
                 if (i == 0) save(friend.outline, "amb_$id")
             }
         }
+    }
+
+    /** Below this contrast with the colour, a face's candy digits get a soft edge. */
+    private const val EDGE_BELOW = 2.0
+    /** The edge's width, as a part of the face's radius. */
+    private const val EDGE_R = .014f
+
+    /** Puts a soft edge of [ink] round what is drawn on [bmp], [width] pixels wide, under it. */
+    private fun edged(bmp: Bitmap, ink: Int, width: Float) {
+        val glyph = bmp.copy(Bitmap.Config.ARGB_8888, false)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+        val edge = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = android.graphics.PorterDuffColorFilter(ink, android.graphics.PorterDuff.Mode.SRC_IN)
+            alpha = 150
+        }
+        val stamp = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+        val under = Canvas(stamp)
+        for (k in 0 until 16) {
+            val a = k * Math.PI / 8
+            under.drawBitmap(glyph, (width * kotlin.math.cos(a)).toFloat(), (width * kotlin.math.sin(a)).toFloat(), null)
+        }
+        canvas.drawBitmap(stamp, 0f, 0f, edge)
+        canvas.drawBitmap(glyph, 0f, 0f, null)
+        stamp.recycle()
+        glyph.recycle()
     }
 }

@@ -44,7 +44,7 @@ import kotlin.math.sin
 
 internal const val MAZE_TITLE = "A-Maze-zing"
 
-/** A-Maze-zing's splash: the Friend at the way in to a hedge maze, the smiling star waiting at the far side. A tap starts the game. */
+/** A-Maze-zing's splash: the Friend at the way in to a hedge maze, the smiling star waiting at the far side. The game starts by itself, or at once with a tap. */
 @Composable
 internal fun MazeSplash(ctx: PageContext, onTap: () -> Unit) {
     val context = LocalContext.current
@@ -239,7 +239,7 @@ private object MazeSplashArt {
     private val starY = MazeGarden.y(MazeGarden.STAR_Z, MazeGarden.STAR_UP)
 
     fun draw(c: Canvas, s: Float, t: Float, fontScale: Float, shots: List<Bitmap>?) {
-        val stamp = "${s.toInt()}/${(fontScale * 10).toInt()}"
+        val stamp = "${s.toInt()}/${(fontScale * 10).toInt()}/${com.bunnyos.Ground.colour}"
         if (stamp != made || back == null) paintStill(s, fontScale, stamp)
         c.drawBitmap(back!!, 0f, 0f, null)
         star(c, s, t)
@@ -266,7 +266,9 @@ private object MazeSplashArt {
     }
 
     private fun sky(c: Canvas, s: Float) {
-        paint.shader = LinearGradient(0f, 0f, 0f, s * .6f, 0xFFFFC9D6.toInt(), 0xFFFFEFE2.toInt(), Shader.TileMode.CLAMP)
+        // the system colour, paling toward the garden's far hills
+        val ground = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour)
+        paint.shader = LinearGradient(0f, 0f, 0f, s * .6f, ground.base, ground.lit, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, s, s, paint)
         paint.shader = null
         // far-off rounded hills, one behind the other
@@ -439,11 +441,13 @@ private object MazeSplashArt {
         if (wide > room) text.textSize *= room / wide
         val y = s * .245f
         text.shader = null
-        text.color = Color.WHITE
-        text.alpha = 200
+        // the colour's own ink, with a soft drop away from it
+        val dark = com.bunnyos.Ground.dark
+        text.color = if (dark) Color.BLACK else Color.WHITE
+        text.alpha = if (dark) 70 else 150
         c.drawText(words, s * .5f + s * .003f, y + s * .007f, text)
         text.alpha = 255
-        text.color = INK
+        text.color = com.bunnyos.Ground.ink
         c.drawText(words, s * .5f, y, text)
     }
 

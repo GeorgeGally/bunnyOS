@@ -39,7 +39,7 @@ $ADB shell pm grant "$PKG" android.permission.RECORD_AUDIO 2>/dev/null
 TOKEN="$(head -n1 "$TOKEN_FILE" | tr -d '\r\n')"
 SQ="'"; q() { local v="${1//$SQ/$SQ\\$SQ$SQ}"; printf "'%s'" "$v"; }
 focus_ok() { $ADB shell dumpsys window | tr -d '\r' | grep mCurrentFocus | grep -q "$PKG/"; }
-home() { $ADB shell am start -W -n "$ACTIVITY" --ei page 0 --es voiceurl "$URL" --es voicetoken "$TOKEN" > /dev/null; }
+home() { $ADB shell am start -W -n "$ACTIVITY" --ei page 1 --es voiceurl "$URL" --es voicetoken "$TOKEN" > /dev/null; }
 ms() { # epoch milliseconds from a "MM-DD HH:MM:SS.mmm" logcat -v time stamp
   python3 - "$1" <<'PY'
 import sys,datetime

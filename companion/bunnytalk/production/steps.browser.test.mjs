@@ -52,7 +52,7 @@ test('Step goals at 390 px: defaults, a change reaches the watch, a wrong order 
     assert.deepEqual(await tile.locator('.goal .grow').allInnerTexts(),['Bronze','Silver','Gold']);
 
     // the layout holds at 390 px: nothing wider than the screen, every field a comfortable target, labels not squeezed
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    assert.equal(await page.evaluate(()=>document.getElementById('page').scrollWidth),390);
     const box=await tile.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390,'tile inside the screen');
     for(const f of [bronze,silver,gold]){
       const b=await f.boundingBox();assert.ok(b.height>=44&&b.width>=100,'field is a touch target');assert.ok(b.x>box.x&&b.x+b.width<box.x+box.width,'field inside the tile');

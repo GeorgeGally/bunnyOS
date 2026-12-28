@@ -118,10 +118,10 @@ internal object MoonshotWorld {
         playerSpeed = if (playerPosition == destination) 0f else nextSpeed
     }
 
-    /** The splash is showing; the race stays put until it is tapped. */
+    /** The splash is showing; the race stays put until it is over. */
     var atSplash by mutableStateOf(true); private set
 
-    /** The splash was tapped: the countdown begins. */
+    /** The splash is over: the countdown begins. */
     fun begin() {
         atSplash = false
         introTime = 0f
@@ -145,10 +145,11 @@ internal object MoonshotWorld {
         stage(run.start().copy(phase = RacePhase.READY))
     }
 
-    fun pick(choice: Int) {
-        if (!racing || wrongPause > 0f) return
-        val q = question() ?: return
-        if (choice !in q.choices.indices) return
+    /** Answers the question with [choice]: [Answer.RIGHT] or [Answer.WRONG], or null when no answer is taken now. */
+    fun pick(choice: Int): Answer? {
+        if (!racing || wrongPause > 0f) return null
+        val q = question() ?: return null
+        if (choice !in q.choices.indices) return null
         val before = run
         run = run.pick(run.questionIndex, choice, q)
         if (run.questionIndex > before.questionIndex) {
@@ -156,11 +157,12 @@ internal object MoonshotWorld {
             wrongReaction = 0f
             if (hopElapsed == HOP_SECONDS) hopElapsed = 0f else waitingHops++
             if (before.questionIndex >= run.level.questionCount) finishBoostTime = FINISH_BOOST_SECONDS
-        } else {
-            wrongChoice = choice
-            wrongReaction = 1f
-            wrongPause = WRONG_PAUSE_SECONDS
+            return Answer.RIGHT
         }
+        wrongChoice = choice
+        wrongReaction = 1f
+        wrongPause = WRONG_PAUSE_SECONDS
+        return Answer.WRONG
     }
 
     fun debugStage(name: String) {
@@ -213,7 +215,7 @@ internal fun MoonshotPage(ctx: PageContext) {
             .semantics {
                 contentDescription = description
                 customActions = controls.map { control ->
-                    CustomAccessibilityAction(control.label) { control.activate(); true }
+                    CustomAccessibilityAction(control.label) { buzz(context, control.activate()); true }
                 }
             }
             .pointerInput(ctx.active) {
@@ -230,7 +232,7 @@ internal fun MoonshotPage(ctx: PageContext) {
                         if (tryAwaitRelease() && control != null) {
                             // Check that the race still has the same controls after a held press.
                             val current = moonshotControls().firstOrNull { it.id == control.id }
-                            if (current == control) control.activate()
+                            if (current == control) buzz(context, control.activate())
                         }
                     } finally {
                         scene.pressed = null
@@ -250,6 +252,18 @@ internal fun MoonshotPage(ctx: PageContext) {
     }
 }
 
+/** How an answer went, and how it feels on the wrist: one short buzz when right, two long ones when wrong. */
+internal enum class Answer(val buzz: LongArray) {
+    RIGHT(longArrayOf(0, 45)),
+    WRONG(longArrayOf(0, 280, 120, 280)),
+}
+
+private fun buzz(context: android.content.Context, answer: Answer?) {
+    answer ?: return
+    context.getSystemService(android.os.Vibrator::class.java)
+        ?.vibrate(android.os.VibrationEffect.createWaveform(answer.buzz, -1))
+}
+
 internal data class MoonshotControl(
     val id: Int,
     val x: Float,
@@ -261,11 +275,10 @@ internal data class MoonshotControl(
 ) {
     val hitRadius get() = maxOf(radius, if (question == null) 0.105f else 0.085f)
 
-    fun activate() {
-        when (id) {
-            NEXT -> MoonshotWorld.nextRound()
-            else -> MoonshotWorld.pick(id - ANSWER)
-        }
+    /** Presses the control; for an answer, says whether it was right or wrong (null if not taken). */
+    fun activate(): Answer? = when (id) {
+        NEXT -> { MoonshotWorld.nextRound(); null }
+        else -> MoonshotWorld.pick(id - ANSWER)
     }
 
     companion object {
@@ -294,8 +307,9 @@ internal fun moonshotControls(): List<MoonshotControl> {
                 run.finalLevel -> "Race again"
                 else -> "Next round"
             }
-            val y = if (run.phase == RacePhase.LOST) 0.67f else 0.603f
-            listOf(MoonshotControl(MoonshotControl.NEXT, 0.5f, y, 0.114f, action))
+            val y = if (run.phase == RacePhase.LOST) AgainButton.CENTER_Y - .05f else 0.62f
+            // touched anywhere on the big button, which is half the dial wide
+            listOf(MoonshotControl(MoonshotControl.NEXT, 0.5f, y, AgainButton.WIDTH / 2f, action))
         }
     }
 }

@@ -1,6 +1,8 @@
 # Steps: badges and rewards
 
-The Steps page opens on a splash (a trainer in the system colour), then shows today's count with the last seven days underneath: a day letter and a prize slot each, on an arc along the dial's lower edge. Scrolling down still brings the week and month bar graphs.
+The Steps page opens on a splash (a trail of bunny paw prints and nothing else), then shows the Friend over today's count. On a day that has earned a badge the Friend wears that medal. Scrolling down brings the medal page, then the week and month bar graphs.
+
+The medal page shows the last seven days as big medals round the dial, today at the top and the days before it running back anticlockwise, each with its day letter. The middle shows the steps of the day whose letter is filled in: today, until another medal is tapped.
 
 ## Badges
 
@@ -13,7 +15,9 @@ A day earns the best badge its step total reaches.
 | Gold | 10000 steps |
 
 - A day below bronze has an empty slot. Nothing is said about it and nothing is lost.
-- Today's slot wears a ring in the system colour that fills from the badge already held to the next one. The medal pops with a few sparks, once, the moment a new badge is earned (also when it was earned while the page was closed).
+- On the medal page today's slot wears a ring in the system colour that fills from the badge already held to the next one.
+- The Friend hops with a few sparks each time the page opens on a day with a medal. A new medal pops in with a buzz, once (also when it was earned while the page was closed).
+- The medal takes the place of anything the Friend wears or holds over its tummy (camera, bell, satchel, star medal) while the Friend is on the Steps page.
 - Medal colours are fixed whatever the system colour. Gold has a scalloped edge and silver a second ring, so they differ by more than colour.
 - A badge is for keeps: it stays when the 35-day step history forgets the day and when a parent later raises the goals. Lower goals only add badges for days still in the history.
 
@@ -44,9 +48,9 @@ Badge days unlock things. Every badge day counts towards the outfits in Outfit o
 
 ## Where it lives
 
-- `steps/Badges.kt`: goals, badges, the seven-day row, how badges are stored. `steps/Rewards.kt`: the ladder. Both plain Kotlin, tested in `BadgesTest`.
+- `steps/Badges.kt`: goals, badges, the pages of the stack, the last seven days, how badges are stored. `steps/Rewards.kt`: the ladder. Both plain Kotlin, tested in `BadgesTest` and `StepsViewTest`.
 - `steps/StepHistoryStore.kt`: step counts, badges, goals and shown celebrations in the `bunny_steps` preferences.
-- `steps/PrizeRow.kt`, `steps/Medal.kt`, `steps/StepsSplash.kt`, `steps/Unlocked.kt`: the drawing.
+- `steps/MedalsPage.kt`, `steps/WalkingBunny.kt` (the Friend and its medal), `steps/Medal.kt`, `steps/StepsSplash.kt`, `steps/Unlocked.kt`: the drawing.
 - `friends/Wardrobe.kt` (the `reward` of a hat, pair of glasses or accessory), `ootd/Outfit.kt` (`rewardLooks`).
 
 ## Testing on the emulator

@@ -73,13 +73,13 @@ test('a parent invitation and a second phone show a readable code that nothing c
     await mum.locator('#add-phone').tap();await mum.locator('#invite-sheet').waitFor({state:'visible'});
     if(shots)await mum.screenshot({path:join(shots,'sheet-small-dark.png')});
     assert.equal(await uncovered(mum,'#invite'),true);assert.equal(await mum.locator('#invite-share').isHidden(),true);
-    assert.equal(await mum.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('#invite').scrollWidth<=document.querySelector('#invite').clientWidth),true,'nothing runs off the side');
+    assert.equal(await mum.evaluate(()=>document.getElementById('page').scrollWidth<=innerWidth&&document.querySelector('#invite').scrollWidth<=document.querySelector('#invite').clientWidth),true,'nothing runs off the side');
     await mum.locator('#invite-copy').scrollIntoViewIfNeeded();assert.equal(await uncovered(mum,'#invite-copy'),true);
     const second=await iphone();await join1(second,(await shown(mum)).join(' '));await settings(second);
     assert.equal(await second.locator('#identity').innerText(),'Mum');
 
     // The watch makes its own code, so here the parent types it (browser.test.mjs pairs one).
     await second.locator('#pair-form .todo').filter({hasText:'On the watch'}).waitFor();
-    if(shots){await second.locator('#add-device').evaluate(e=>window.scrollTo(0,e.getBoundingClientRect().top+scrollY-40));await second.screenshot({path:join(shots,'add-device.png')});}
+    if(shots){await second.locator('#add-device').evaluate(e=>{const b=document.getElementById('page');b.scrollTo(0,e.getBoundingClientRect().top+b.scrollTop-40);});await second.screenshot({path:join(shots,'add-device.png')});}
   }finally{await browser?.close();await close(proxy);await close(app.server);rmSync(dir,{recursive:true,force:true});}
 });

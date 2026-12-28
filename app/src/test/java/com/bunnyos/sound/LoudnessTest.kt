@@ -88,4 +88,15 @@ class LoudnessTest {
         for (chunk in listOf(1, 239, 240, 241, 4800)) assertArrayEquals(whole, stream(pcm, chunk))
         for (n in listOf(0, 1, 240, 300)) assertEquals(n, Loudness.normalise(pcm.copyOf(n), rate).size)
     }
+
+    @Test fun theFriendKeepsRoomAboveHerPeaks() {
+        val top = Loudness.amplitude(Loudness.FRIEND.ceilingDb) * 32768
+        fun said(pcm: ShortArray) = stream(pcm, 1200, SpeechNormaliser.streaming(rate, rms(pcm), Loudness.FRIEND))
+        for (db in listOf(-24.0, -4.0, 0.0)) {
+            val pcm = speech(db)
+            assertEquals("from $db", Loudness.FRIEND.targetDb, rms(said(pcm)), 1.5)
+            for (at in 5000 until pcm.size step 7001) pcm[at] = Short.MAX_VALUE
+            assertTrue("from $db", peak(said(pcm)) <= top)
+        }
+    }
 }

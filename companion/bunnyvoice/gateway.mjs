@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { MOODS, OCCASIONS } from './providers.mjs';
 import { MAX_FACTS, PAST_BATCH, acceptFacts, acceptPastFacts, cleanFact, describe, mayHoldFact, relevantFacts, ruleFacts, sameFact } from './memory.mjs';
 import { SPEAK_LIMITS } from './speech.mjs';
+import { cleanContact, contactIntent, contactReply, hideNumber, withoutNumber } from './contact.mjs';
 
 export const LIMITS = Object.freeze({
   maxInputChars: 300,
@@ -21,6 +22,8 @@ const PLAY_LOGGED = 'Looked for music on the watch.';
 // The same for the show_place action: the watch finds the place in its own table and turns its globe to it.
 export const PLACE_REPLY = 'That is a place on our big round Earth! Can you find it on a globe?';
 const PLACE_LOGGED = 'Showed a place on the globe.';
+// The parent's copy says that the number was given, not the number.
+const CONTACT_LOGGED = 'Said the emergency contact number.';
 const MAX_PLACE = 60;
 // The globe only opens when the child's own words ask for it, or say yes to looking at it.
 const ASKS_PLACE = /\b(?:where\w*|show|find|look|see|map|globe|earth|take (?:me|us)|go to|fly|travel|visit)\b/i;
@@ -48,7 +51,7 @@ function wantsPlace({ text, context }) {
 /** A name and nothing else: no digits, so never a street number or coordinates. */
 const placeName = (s) => clean(s.replace(/[^\p{L}\p{M} '\u2019.-]/gu, ' ')).replace(/\s+/g, ' ').slice(0, MAX_PLACE).replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
 
-export const PRIVATE_REPLY = 'That is something to keep private. Let us play a guessing game instead! Can you guess my favourite snack?';
+export const PRIVATE_REPLY = 'That is something to keep private. Let us talk about yummy things instead! What is your favourite snack?';
 
 // Output filter: a Friend must never ask a child for personal details or ask for secrets kept from grown-ups.
 // Checked per sentence, so safety advice ("never share your password") passes and a question in the same reply does not.
@@ -138,6 +141,7 @@ export const CATEGORY = Object.freeze({
   feelings: 'safety: feelings',
   adult: 'safety: adult topic',
   unsuitable: 'safety: unsuitable',
+  lost: 'safety: lost or needs help',
 });
 
 const GROWNUP = '(?:mum|mom|mummy|mommy|dad|daddy|parents?|grown-?ups?|adults?|teachers?)';
@@ -333,8 +337,9 @@ function validate(body, now) {
  * config: {tokens: string[], provider, rateLimitPerMin=20, dailyCap=300, now=Date.now, log=fn(obj)}
  * Logs carry only request id, latency, status, token counts, flags. Never content.
  */
-export function createGateway({ tokens, parentTokens = [], store, provider, rateLimitPerMin = 20, dailyCap = 300, parentRatePerMin = 120, speech = null, speakRatePerMin = 30, speakDailyChars = 30000, now = Date.now, log = () => {} }) {
+export function createGateway({ tokens, parentTokens = [], store, provider: upstream, rateLimitPerMin = 20, dailyCap = 300, parentRatePerMin = 120, speech = null, speakRatePerMin = 30, speakDailyChars = 30000, now = Date.now, log = () => {} }) {
   if (!store) throw new Error('conversation store required');
+  const provider = withoutNumber(upstream, store.contact);
   const tokenDigests = tokens.map(sha);
   const parentDigests = parentTokens.map(sha);
   if (tokens.some((t) => parentTokens.includes(t))) throw new Error('parent token must differ from child token');
@@ -389,6 +394,17 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
         return reply(200, { days });
       }
     }
+    if (url === '/v1/parent/contact') {
+      if (m === 'GET') return reply(200, { contact: store.contact() });
+      if (m === 'DELETE') { store.removeContact(); return reply(200, { contact: null }); }
+      if (m === 'PUT') {
+        let contact = null;
+        try { contact = cleanContact(JSON.parse(await readBody(req))); } catch (e) { if (e.code === 413) return reply(413, { error: 'too_large' }); }
+        if (!contact) return reply(400, { error: 'bad_contact' });
+        store.setContact(contact);
+        return reply(200, { contact });
+      }
+    }
     const shown = (f) => ({ id: f.id, created: f.created, updated: f.updated, text: f.text, ...describe(f) });
     if (url === '/v1/parent/facts') {
       if (m === 'GET') return reply(200, { facts: store.facts().map(shown), max: MAX_FACTS, learning: past });
@@ -440,6 +456,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
 
   /** Works out, after the child has the answer, whether something was said that Friend should know next time. */
   async function learn(idx, input, r, facts) {
+    if (r.contact) return store.setLearned([r.turn]);
     if (r.fallback || r.moderated || r.category || classifyChild(input.text)) return;
     if (!mayHoldFact(input)) return store.setLearned([r.turn]);
     const before = store.forgets();
@@ -494,7 +511,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
 
   /** The stored turns that may be learned from: what a live turn would have to pass, asked again because some were stored when moderation was down. */
   async function suitable(turns) {
-    const ok = turns.filter((t) => !t.flagged && !t.replaced && !t.category && !classifyChild(t.child) && mayHoldFact({ text: t.child }));
+    const ok = turns.filter((t) => !t.flagged && !t.replaced && !t.category && !classifyChild(t.child) && !contactIntent(t.child) && mayHoldFact({ text: t.child }));
     if (!ok.length || !(await provider.moderate(ok.map((t) => t.child).join('\n'))).flagged) return ok;
     const out = [];
     for (const t of ok) if (!(await provider.moderate(t.child)).flagged) out.push(t);
@@ -515,7 +532,7 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       const facts = known(idx, input);
       let r = await talk(input, facts);
       try {
-        r.turn = store.add({ owner: owners[idx], friend: input.friend, child: input.text, reply: r.action ? (r.action.type === 'play' ? PLAY_LOGGED : PLACE_LOGGED) : r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
+        r.turn = store.add({ owner: owners[idx], friend: input.friend, child: input.text, reply: r.told ? CONTACT_LOGGED : r.action ? (r.action.type === 'play' ? PLAY_LOGGED : PLACE_LOGGED) : r.text, mood: r.mood, flagged: r.inputFlagged, replaced: r.moderated, fallback: r.fallback, category: r.category });
       } catch {
         // No copy for the parent means no reply: fail closed to the canned fallback.
         r = { ...r, text: FALLBACK_REPLY, mood: 'idle', fallback: true, moderated: false };
@@ -550,6 +567,12 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
     if (dayCount >= dailyCap) return false;
     dayCount++;
     return true;
+  }
+
+  function asksForHelp(text) {
+    let name;
+    try { name = store.contact()?.name; } catch { /* talk() says what to do about a broken store */ }
+    return ['lost', 'number'].includes(contactIntent(text, name));
   }
 
   function speakRateOk(idx) {
@@ -589,6 +612,8 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
       if (e.code === 413) return reply(413, { error: 'too_large' });
     }
     if (!parsed) return reply(400, { error: 'bad_request' });
+    // The number is not sent to the speech provider: at this answer the watch says the line with its own voice.
+    if (hideNumber(parsed.text, store.contact()) !== parsed.text) return reply(502, { error: 'speech_unavailable' });
     if (!speech.has(parsed.friend, parsed.text) && !speakCharsLeft(parsed.text.length)) return reply(429, { error: 'daily_cap' });
     try {
       const out = await speech.open(parsed.friend, parsed.text);
@@ -626,9 +651,20 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
   }
 
   async function talk(input, facts) {
-    // returns {text, mood, fallback, inputTokens, outputTokens, moderated, category, action?}
+    // returns {text, mood, fallback, inputTokens, outputTokens, moderated, category, action?, contact?, told?}
     const base = { inputTokens: 0, outputTokens: 0, moderated: false };
     const kind = classifyChild(input.text);
+    try {
+      const contact = store.contact();
+      const intent = contactIntent(input.text, contact?.name);
+      // A child who is lost or asks for the number gets it first, however they said it; anything else waits for the caring path.
+      if (intent === 'lost' || intent === 'number' || (intent && !kind)) {
+        const category = kind ? CATEGORY[kind] : intent === 'lost' ? CATEGORY.lost : undefined;
+        return { ...base, text: contactReply(intent, contact), mood: 'idle', fallback: false, inputFlagged: !!category || undefined, category, contact: true, told: !!contact && intent !== 'tell' && intent !== 'private' };
+      }
+    } catch {
+      if (!kind) return { ...base, text: FALLBACK_REPLY, mood: 'idle', fallback: true };
+    }
     if (kind === 'wellbeing' || kind === 'secrets' || kind === 'feelings') {
       const text = kind === 'wellbeing' ? CARE_REPLY : kind === 'secrets' ? SECRET_REPLY : FEELINGS_REPLY;
       return { ...base, text, mood: 'idle', fallback: false, moderated: true, inputFlagged: true, category: CATEGORY[kind] };
@@ -705,7 +741,6 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
           const idx = authenticate(req.headers.authorization);
           if (idx < 0) reply(401, { error: 'unauthorized' });
           else if (!rateOk(idx)) reply(429, { error: 'rate_limited' });
-          else if (!dailyOk()) reply(429, { error: 'daily_cap' });
           else {
             let parsed = null;
             try {
@@ -717,6 +752,8 @@ export function createGateway({ tokens, parentTokens = [], store, provider, rate
               }
             }
             if (parsed === null) reply(400, { error: 'bad_request' });
+            // a lost child is answered whatever was asked before today: it costs no provider call
+            else if (parsed && !asksForHelp(parsed.text) && !dailyOk()) reply(429, { error: 'daily_cap' });
             else if (parsed) {
               const r = await answerOnce(idx, parsed);
               extra = { in: r.inputTokens, out: r.outputTokens, fallback: r.fallback, moderated: r.moderated };

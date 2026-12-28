@@ -15,7 +15,7 @@ internal enum class HopKind(val from: Int, val solid: Boolean = false) {
     MUD(6),
     BALL(9, solid = true),
     FROG(12, solid = true),
-    /** Too wide for a quick hop: the press is held for a leap. */
+    /** The widest water: a tap's hop just clears it, a held press's leap clears it easily. */
     POND(15),
     /** A pond crossed on stepping stones, with stones missing. */
     STONES(19),
@@ -104,7 +104,7 @@ internal class HopCourse(private val random: Random) {
 
     private fun halfWidth(kind: HopKind, at: Float): Float {
         val grown = at / (at + 20f)
-        return when (kind) {
+        val wanted = when (kind) {
             HopKind.PUDDLE -> 0.09f + 0.025f * grown * random.nextFloat()
             HopKind.MUD -> 0.1f + 0.02f * grown * random.nextFloat()
             HopKind.HEDGEHOG -> 0.085f
@@ -115,6 +115,9 @@ internal class HopCourse(private val random: Random) {
             HopKind.BRANCH -> 0.13f
             HopKind.STAR -> 0.02f
         }
+        // run under, not jumped
+        if (kind == HopKind.BRANCH || kind == HopKind.STAR) return wanted
+        return minOf(wanted, reachHalf(at))
     }
 
     companion object {
@@ -128,6 +131,22 @@ internal class HopCourse(private val random: Random) {
         const val CLOSEST = HopTrack.LEAP_SECONDS + BREATH
         /** How long the Friend runs past a wide pond: more than a quick hop lasts, well under a leap. */
         const val POND_SECONDS = 0.78f
+
+        /**
+         * The least time a plain tap's hop leaves to take off over anything that has to be jumped: a child who never
+         * holds the press, at any speed of the run, has at least this long between the earliest and the latest take-off.
+         */
+        const val TAKE_OFF_WINDOW = 0.3f
+        /** How long, in seconds of running, the widest thing to jump may take to cross. */
+        const val WIDEST_SECONDS = HopTrack.JUMP_SECONDS - TAKE_OFF_WINDOW
+
+        /** Half the widest thing that can start at [near]: crossed at the slowest pace over it, it takes [WIDEST_SECONDS]. */
+        fun reachHalf(near: Float): Float {
+            var slowest = Float.MAX_VALUE
+            // pace rises but for its easy stretches; what is jumped is never longer than this
+            for (i in 0..8) slowest = minOf(slowest, pace(near + i * 0.05f))
+            return slowest * WIDEST_SECONDS / 2f
+        }
 
         /** The run's speed at [d]: rising gently, with slow easy stretches in between. */
         fun pace(d: Float) = cruise(d) * (1f - 0.035f * (1f - cos(d * 2f * PI.toFloat() / 14f)))

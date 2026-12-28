@@ -18,7 +18,7 @@ class ZooInGamesTest {
         val ids = PageRegistry.pages.map { it.id }
         assertFalse("zoo" in ids)
         assertEquals(
-            listOf("friend", "clock", "weather", "compass", "music", "games", "little-notes", "steps", "heart", "volume"),
+            listOf("clock", "friend", "weather", "compass", "music", "games", "calculator", "little-notes", "steps", "heart"),
             ids - "bunnytalk",
         )
     }
@@ -33,7 +33,7 @@ class ZooInGamesTest {
         assertEquals(GamesWorld.ZOO, GamesWorld.page)
         assertEquals(before + 1, ZooWorld.request.seq)
         GamesWorld.scroll(1, fromSwipe = true)
-        assertEquals(GamesWorld.POCKET_MEMORY, GamesWorld.page)
+        assertEquals(GamesWorld.NOUGHTS, GamesWorld.page)
         assertFalse(GamesWorld.locked())
     }
 }

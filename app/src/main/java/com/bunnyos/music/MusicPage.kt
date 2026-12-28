@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioManager
 import android.util.Log
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -30,10 +32,13 @@ import com.bunnyos.face.rememberFrames
 import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /** The music app's state, shared so the crown can reach it from the pager. */
 object MusicWorld {
+    /** Coming back to a song by the top button: straight to the player, no splash. Spent on arrival. */
+    var straight by androidx.compose.runtime.mutableStateOf(false)
     val scene = MusicScene()
     val demo = DemoSource()
     val mine = LocalSource()
@@ -62,7 +67,7 @@ object MusicWorld {
         scene.onNote = { if (mode != MusicMode.MINE) switchTo(MusicMode.MINE) }
         if (!chosen) {
             chosen = true
-            // The last pick; else the songs on the watch, YouTube Music when it is installed, the demo tunes.
+            // The last pick, but never demo over real songs; else the songs on the watch, YouTube Music when it is installed, the demo tunes.
             val saved = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODE, null)
             use(MusicMode.initial(saved, LocalSource.hasSongs(app), YouTubeMusicSource.installed(app)))
         }
@@ -227,6 +232,21 @@ object MusicWorld {
 
     fun scroll(dir: Int) = scene.scroll(dir, source.state)
 
+    /** The top button pressed on Music: the wheel of songs and the volume arc close, the player is in front again. */
+    fun toPlayer() = scene.toPlayer()
+
+    /**
+     * The captain: "so how do we fix volume easy control". The crown turns the volume while a song plays (the big
+     * volume arc shows it); paused or stopped, or with the wheel of songs open, it goes through the songs.
+     */
+    fun crown(dir: Int) {
+        val s = source.state
+        when (MusicCrown.of(s.playing, scene.isQueueOpen)) {
+            MusicCrown.VOLUME -> scene.crownVolume(dir)
+            MusicCrown.SONGS -> scene.scroll(dir, s)
+        }
+    }
+
     fun vertical() = scene.vertical(source.state)
 
     /**
@@ -278,8 +298,8 @@ object MusicWorld {
 }
 
 /**
- * The Music page. Taps and the volume drag are the page's own; the crown and vertical swipes
- * scroll the up-next wheel (wired by the page registry); the side button is never used here.
+ * The Music page. Taps, the volume drag and a finger on the open wheel of songs are the page's own; the crown, and the
+ * vertical swipe that opens the wheel, come from the page registry; the side button is never used here.
  */
 @Composable
 fun MusicPage(ctx: PageContext) {
@@ -291,6 +311,7 @@ fun MusicPage(ctx: PageContext) {
     scene.haptic = { strong ->
         view.performHapticFeedback(if (strong) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK)
     }
+    BackHandler(ctx.active && scene.isQueueOpen) { scene.closeQueue() }
     DisposableEffect(ctx.active) {
         val source = MusicWorld.source
         if (ctx.active) source.start(context)
@@ -313,8 +334,10 @@ fun MusicPage(ctx: PageContext) {
     }
     // the splash greets every arrival, then makes way by itself (a tap hurries it); leaving the page brings it back
     var started by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(ctx.active) {
+    // keyed on straight too: the top button pressed on Music itself takes the splash away at once
+    androidx.compose.runtime.LaunchedEffect(ctx.active, MusicWorld.straight) {
         if (!ctx.active) started = false
+        else if (MusicWorld.straight) { started = true; MusicWorld.straight = false }
         else if (!started) { delay(com.bunnyos.alarms.SPLASH_MS); started = true }
     }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
@@ -341,16 +364,30 @@ fun MusicPage(ctx: PageContext) {
                         return@awaitEachGesture
                     }
                     // anything else: a tap unless the finger travels (then the pager has it)
-                    var moved = false
+                    val caught = scene.isWheelRunning
+                    if (caught) scene.grabWheel()
+                    var moved = caught
+                    var turning = caught
+                    val speed = VelocityTracker()
+                    speed.addPosition(down.uptimeMillis, down.position)
                     var last = down.position
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (hypot(ch.position.x - down.position.x, ch.position.y - down.position.y) > slop) moved = true
+                        speed.addPosition(ch.uptimeMillis, ch.position)
+                        val dx = ch.position.x - down.position.x
+                        val dy = ch.position.y - down.position.y
+                        if (!moved && hypot(dx, dy) > slop) {
+                            moved = true
+                            // up or down turns the open wheel; sideways is the pager's
+                            if (scene.isQueueOpen && !ch.isConsumed && abs(dy) > abs(dx)) { turning = true; scene.grabWheel() }
+                        }
+                        if (turning) { scene.dragWheel(ch.position.y - last.y, w); ch.consume() }
                         last = ch.position
                         if (!ch.pressed) break
                         if (moved) scene.cancel()
                     }
+                    if (turning) scene.releaseWheel(speed.calculateVelocity().y, w)
                     if (!moved) scene.tap(last.x, last.y, w, MusicWorld.source, context) else scene.cancel()
                 }
             }
@@ -358,6 +395,16 @@ fun MusicPage(ctx: PageContext) {
         @Suppress("UNUSED_EXPRESSION") frame
         drawIntoCanvas { c -> scene.draw(c.nativeCanvas, size.minDimension) }
     }
-    if (!started) MusicSplash(running = ctx.active) { started = true }
+    // back to a song by the top button: the player at once
+    if (!started && !MusicWorld.straight) MusicSplash(running = ctx.active) { started = true }
+    }
+}
+
+/** What a turn of the crown does on the player. */
+internal enum class MusicCrown {
+    VOLUME, SONGS;
+
+    companion object {
+        fun of(playing: Boolean, wheelOpen: Boolean) = if (playing && !wheelOpen) VOLUME else SONGS
     }
 }

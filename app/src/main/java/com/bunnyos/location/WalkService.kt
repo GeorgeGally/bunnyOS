@@ -83,7 +83,9 @@ class WalkService : Service() {
         val now = SystemClock.elapsedRealtime()
         val away = now - leftAt
         val still = now - maxOf(leftAt, DrawWorld.movedAt)
-        val over = if (away < CHECK_MS) power.isInteractive else still > MAX_STILL_MS || away > MAX_AWAY_MS
+        // on the charger nobody is walking: GPS drift there kept a walk (GPS and a wake lock) going for the whole charge
+        val charging = getSystemService(android.os.BatteryManager::class.java)?.isCharging == true
+        val over = if (away < CHECK_MS) power.isInteractive || charging else charging || still > MAX_STILL_MS || away > MAX_AWAY_MS
         if (over) stopSelf() else main.postDelayed(check, CHECK_MS)
     }
 
@@ -112,7 +114,7 @@ class WalkService : Service() {
         private const val CHECK_MS = 30_000L
         /** With the page out of sight: standing still this long, or away this long, ends the walk. */
         private const val MAX_STILL_MS = 10 * 60_000L
-        private const val MAX_AWAY_MS = 2 * 60 * 60_000L
+        private const val MAX_AWAY_MS = 45 * 60_000L
 
         private var live: WalkService? = null
         private var onPage = false

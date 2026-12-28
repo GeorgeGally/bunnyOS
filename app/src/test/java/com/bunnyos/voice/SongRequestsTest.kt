@@ -117,7 +117,7 @@ class SongRequestsTest {
         val wrong = mutableListOf<String>()
         for (t in PhraseTable.TARGETS) {
             if (t.effect == LocalEffect.OpenPage("music")) continue
-            val name = t.label.removePrefix("the ").removePrefix("your ").let { if (it == "where you are") "location" else it }
+            val name = t.label.removePrefix("the ").removePrefix("your ").let { when (it) { "where you are" -> "location"; "friend" -> "my friend"; else -> it } }
             for (lead in listOf("give me the", "give me", "show me the", "open the", "open", "I want the", "I want", "can I have the", "take me to the", "go to the", "play the", "play")) for (r in listOf(band, tricky)) {
                 val got = r.route("$lead $name")
                 if ((got as? RouteResult.Local)?.effect != t.effect) wrong += "$lead $name -> $got"

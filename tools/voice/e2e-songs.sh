@@ -19,7 +19,7 @@ $ADB reverse tcp:$PORT tcp:$PORT > /dev/null
 trap 'kill $GW 2>/dev/null; $ADB reverse --remove tcp:$PORT > /dev/null 2>&1; $ADB shell am force-stop $PKG' EXIT
 $ADB shell pm clear "$PKG" > /dev/null; $ADB shell pm grant "$PKG" android.permission.RECORD_AUDIO
 $ADB shell input keyevent KEYCODE_WAKEUP
-home() { $ADB shell am start -W -n "$ACT" --ei page 0 --es voiceurl "http://127.0.0.1:$PORT" --es voicetoken mock-token > /dev/null; }
+home() { $ADB shell am start -W -n "$ACT" --ei page 1 --es voiceurl "http://127.0.0.1:$PORT" --es voicetoken mock-token > /dev/null; }
 # "PLAYING Title" of this app's music session ($1: "my music" or "demo")
 music() { $ADB shell dumpsys media_session | tr -d '\r' | awk -v p="bunnyOS $1 $PKG/" 'index($0,p){on=1} on&&/state=PlaybackState/{match($0,/state=[A-Z]+\([0-9]\)/); s=substr($0,RSTART+6,RLENGTH-9)} on&&/description=/{sub(/.*description=/,""); sub(/, .*/,""); print s, $0; exit}'; }
 voice() { $ADB logcat -d -s VoiceSession:D | tr -d '\r' | grep 'state=' | tail -1 | sed 's/.*state=//'; }

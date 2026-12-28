@@ -31,6 +31,23 @@ class GreetingTest {
         names = emptyList(); assertNull(greeting.next())
     }
 
+    /** The captain: "clicking on friend used to have a hi bunny, hi [her name], chosen from the names". */
+    @Test fun aTapSaysHiByNameEvenJustAfterAGreetingAndTheNamesTakeTurns() {
+        names = listOf("Pip", "Lulu")
+        greeting.next()!!; greeting.greeted() // she said hello by herself on arrival
+        now += 1_000; assertNull("not by herself again", greeting.next())
+        assertNull("a quick second tap waits", greeting.next(tapped = true))
+        val heard = (1..4).map {
+            now += Greeting.TAP_GAP_MS
+            val line = greeting.next(tapped = true)!!
+            greeting.greeted()
+            line
+        }
+        assertTrue(heard.all { "Pip" in it || "Lulu" in it })
+        assertTrue("both names", heard.any { "Pip" in it } && heard.any { "Lulu" in it })
+        assertTrue("Hi in each", heard.all { it.contains("Hi") || it.contains("Hello") })
+    }
+
     @Test fun theNameStaysOnTheWatchAndAPressCutsTheGreetingOff() {
         val speaker = FakeSpeaker(); val mic = FakeRecognizer(); var heard = 0
         val s = VoiceSession(CoroutineScope(Dispatchers.Unconfined), FriendFaceController(), mic, speaker, { RouteResult.Cloud }, { "bunny" },
@@ -40,7 +57,7 @@ class GreetingTest {
         s.press()
         assertEquals(VoiceState.LISTENING, s.state); assertEquals(0, heard)
         s.greet("Hi, Nicky!") { heard++ }
-        assertEquals("never over the child", 1, speaker.here.size)
+        assertEquals("never over the child", 1, speaker.here.count { it == "Hi, Nicky!" })
         s.cancel(); s.greet("Hi, Nicky!") { heard++ }; speaker.done()
         assertEquals(1, heard)
     }

@@ -93,8 +93,10 @@ fun Scenery(land: Land, night: Boolean, travel: () -> Float) {
     val backdrop = if (night) land.night else land.day
     val dusk = if (night) ColorFilter.lighting(Color(0xFF5A64A0), Color.Black) else null
     val haze = if (night) NIGHT_HAZE else DAY_HAZE
-    val sky = lerp(backdrop.sky, haze, 0.45f)
-    val ground = lerp(backdrop.ground, haze, 0.5f)
+    // the watch's own colour, softened, so the Zoo sits in the same place as everything else
+    val own = com.bunnyos.Ground.color
+    val sky = lerp(lerp(own, backdrop.sky, 0.25f), haze, if (night) 0.6f else 0.5f)
+    val ground = lerp(lerp(own, backdrop.ground, 0.4f), haze, if (night) 0.5f else 0.35f)
     val wash = Brush.verticalGradient(0f to sky, backdrop.horizon - 0.02f to sky, backdrop.horizon + 0.05f to ground, 1f to ground)
     Canvas(Modifier.fillMaxSize()) {
         drawRect(wash)

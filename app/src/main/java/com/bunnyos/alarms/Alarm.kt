@@ -88,22 +88,6 @@ internal enum class DayPart(val label: String, val sunny: Boolean) {
     }
 }
 
-/** The pale plate every alarm page is drawn on. */
-internal const val PLATE = 0xFFFFF6F0.toInt()
-
-/**
- * A system colour for marks drawn straight on the plate (the lit digits, arrows, dots): the colour itself when it
- * stands out 3:1, else deepened step by step until it does, so a pale choice such as Vanilla still reads.
- */
-internal fun markOnPlate(accent: Int): Int {
-    var c = accent
-    repeat(24) {
-        if (contrast(c, PLATE) >= 3.0) return c
-        c = (0xFF shl 24) or ((c shr 16 and 0xFF) * 9 / 10 shl 16) or ((c shr 8 and 0xFF) * 9 / 10 shl 8) or ((c and 0xFF) * 9 / 10)
-    }
-    return c
-}
-
 internal fun contrast(a: Int, b: Int): Double {
     fun lum(c: Int): Double {
         fun lin(v: Int): Double { val x = v / 255.0; return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }

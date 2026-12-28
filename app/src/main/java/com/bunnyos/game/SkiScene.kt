@@ -173,10 +173,7 @@ internal class SkiScene(private val game: SkiGame) {
         for (tree in stand) if (tree.d + scroll >= SkiTuning.PLAYER_Y) drawPine(s, tree, tree.d + scroll, shade = false)
         sparks(s)
         val score = if (home) best else game.score
-        ink.textSize = s * 0.065f
-        ink.textAlign = Paint.Align.LEFT
-        ink.color = 0xFF72C7D6.toInt()
-        drawIntoCanvas { it.nativeCanvas.drawText(score.toString().padStart(4, '0'), s * .195f, s * .171f, ink) }
+        drawScore(s, score)
         when {
             home -> action(s, "Ski")
             game.phase == SkiPhase.CRASHED && game.crashT > SkiTuning.CRASH_SECONDS -> action(s, "Ski again")
@@ -255,17 +252,48 @@ internal class SkiScene(private val game: SkiGame) {
         }
     }
 
+    /**
+     * The captain: "on ski game - hard to see the score. put it top center". Big white digits on a dark plate at the
+     * top middle of the round screen, readable on the snow and over a pine.
+     */
+    private fun DrawScope.drawScore(s: Float, score: Int) {
+        val text = score.toString().padStart(4, '0')
+        ink.textSize = s * ScorePlate.TEXT
+        ink.textAlign = Paint.Align.CENTER
+        val w = ink.measureText(text) + s * ScorePlate.PAD * 2f
+        val h = s * ScorePlate.HEIGHT
+        val top = s * ScorePlate.TOP
+        drawRoundRect(
+            Color(0xE61F3550),
+            Offset(s * .5f - w / 2f, top),
+            androidx.compose.ui.geometry.Size(w, h),
+            androidx.compose.ui.geometry.CornerRadius(h / 2f),
+        )
+        ink.color = android.graphics.Color.WHITE
+        val baseline = top + h / 2f - (ink.descent() + ink.ascent()) / 2f
+        drawIntoCanvas { it.nativeCanvas.drawText(text, s * .5f, baseline, ink) }
+    }
+
     private fun DrawScope.action(s: Float, label: String) {
-        val w = s * (if (label == "Ski") .24f else .36f)
-        val h = s * .105f
+        // every game's play-again button is the same big, child-sized one; the first "Ski" is the same height, narrower
+        val w = s * (if (label == "Ski") AgainButton.WIDTH * .7f else AgainButton.WIDTH)
+        val h = s * AgainButton.HEIGHT
         val x = (s - w) * .5f
-        val y = .829f * s
+        val y = AgainButton.CENTER_Y * s - h / 2f
         drawRoundRect(Color(0xFFF2E7DF), Offset(x, y + s * .005f), Size(w, h), CornerRadius(h / 2))
         drawRoundRect(Color(0xFFFFFCF7), Offset(x, y), Size(w, h), CornerRadius(h / 2))
-        ink.textSize = s * .042f
+        ink.textSize = s * AgainButton.TEXT
         ink.textAlign = Paint.Align.CENTER
         ink.color = 0xFF386B6A.toInt()
         val baseline = y + (h - ink.ascent() - ink.descent()) / 2
         drawIntoCanvas { it.nativeCanvas.drawText(label, s * .5f, baseline, ink) }
     }
+}
+
+/** The score plate at the top middle, in dial widths: its top, height, digit size and side padding. */
+internal object ScorePlate {
+    const val TOP = .055f
+    const val HEIGHT = .115f
+    const val TEXT = .085f
+    const val PAD = .045f
 }

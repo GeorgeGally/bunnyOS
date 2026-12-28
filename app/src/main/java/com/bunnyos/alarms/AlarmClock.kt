@@ -41,22 +41,26 @@ private fun DrawScope.bell(cx: Float, cy: Float, r: Float, tilt: Float) {
 
 /** Seconds since [running] turned true, for an icon's own little motion; 0 while it rests. */
 @Composable
-internal fun heroTime(running: Boolean): State<Float> {
+internal fun heroTime(running: Boolean, until: Float = Float.POSITIVE_INFINITY): State<Float> {
     val time = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(running) {
         time.floatValue = 0f
         if (!running) return@LaunchedEffect
         val start = withFrameNanos { it }
-        while (true) time.floatValue = (withFrameNanos { it } - start) / 1_000_000_000f
+        // a splash that waits for a tap plays its little act once, then rests and asks for no more frames
+        do {
+            val t = (withFrameNanos { it } - start) / 1_000_000_000f
+            time.floatValue = minOf(t, until)
+        } while (t < until)
     }
     return time
 }
 
 /** An old twin-bell alarm clock, drawn as smooth clay-like vectors at any size; [ringing] gives the gentle ring-shake. */
 @Composable
-internal fun AlarmClockHero(modifier: Modifier = Modifier, ringing: Boolean = false, hour: Int = 7, minute: Int = 0) {
+internal fun AlarmClockHero(modifier: Modifier = Modifier, ringing: Boolean = false, hour: Int = 7, minute: Int = 0, once: Boolean = false) {
     val body = orange
-    val time by heroTime(ringing && LocalAlarmActive.current)
+    val time by heroTime(ringing && LocalAlarmActive.current, if (once) SPLASH_MS / 1000f else Float.POSITIVE_INFINITY)
     Canvas(modifier) {
         val w = size.width; val h = size.height
         val s = minOf(w, h * 1.04f)

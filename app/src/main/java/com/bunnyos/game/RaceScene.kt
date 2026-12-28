@@ -23,7 +23,9 @@ import kotlin.random.Random
 
 private const val PAPER = 0xffffedcf.toInt()
 private const val KERB_RED = 0xffd45443.toInt()
-private const val TRACK_WIDTH = 1000f
+internal const val TRACK_WIDTH = 1000f
+/** The painted lines the hero leaves behind its back wheels. */
+internal const val TRAIL = 0xffefddc5.toInt()
 private const val EDGE = RaceTrack.LEFT * TRACK_WIDTH - RaceTrack.CAR_WIDTH * TRACK_WIDTH / 2f - 6f
 private const val SEGMENT = 32f
 private const val POINTS_BEZEL_START = 221f
@@ -39,14 +41,15 @@ internal class RaceScene(private val game: RaceGame) {
     var onStart: () -> Unit = {}
     var haptic: (Boolean) -> Unit = {}
 
-    private lateinit var hero: Bitmap
-    private lateinit var rivals: List<Bitmap>
+    // the splash draws with the same art, track and type
+    lateinit var hero: Bitmap; private set
+    lateinit var rivals: List<Bitmap>; private set
     private lateinit var shadow: Bitmap
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val path = Path()
     private val rect = RectF()
     private val marks = ArrayDeque<TyreMark>()
-    private val headline = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
+    val headline: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
     private val caption = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val instrumentOuterEdge = RectF(32f, 32f, 968f, 968f)
     private val instrumentInnerEdge = RectF(195f, 195f, 805f, 805f)
@@ -115,9 +118,7 @@ internal class RaceScene(private val game: RaceGame) {
             val distance = if (home) 0f else game.distance * TRACK_WIDTH
             drawTrack(canvas, distance)
             drawTrail(canvas, home, distance)
-            paint.shader = grain
-            canvas.drawRect(0f, 0f, 1000f, 1000f, paint)
-            paint.shader = null
+            drawGrain(canvas)
             if (home) {
                 drawCar(canvas, hero, 500f, 605f, 253f, 380f, 0f)
                 label(canvas, "RACE", 300f, 126f, headline)
@@ -149,7 +150,7 @@ internal class RaceScene(private val game: RaceGame) {
     }
 
     // The course and its kerbs share one world coordinate, so a painted block stays on its bend.
-    private fun bend(y: Float, distance: Float) = 23f * sin((y - distance) * 0.0035f)
+    fun bend(y: Float, distance: Float) = 23f * sin((y - distance) * 0.0035f)
 
     private fun band(canvas: Canvas, left: Float, right: Float, start: Float, end: Float, distance: Float, color: Int) {
         path.rewind()
@@ -173,7 +174,7 @@ internal class RaceScene(private val game: RaceGame) {
         canvas.drawPath(path, paint)
     }
 
-    private fun drawTrack(canvas: Canvas, distance: Float) {
+    fun drawTrack(canvas: Canvas, distance: Float) {
         canvas.drawColor(0xff77262b.toInt())
         // Oblique paint on the outer runoff, visible only in the margins of the round face.
         paint.color = 0xff8b3535.toInt()
@@ -201,9 +202,15 @@ internal class RaceScene(private val game: RaceGame) {
         }
     }
 
+    fun drawGrain(canvas: Canvas) {
+        paint.shader = grain
+        canvas.drawRect(0f, 0f, 1000f, 1000f, paint)
+        paint.shader = null
+    }
+
     private fun drawTrail(canvas: Canvas, home: Boolean, distance: Float) {
         val y = RaceTrack.PLAYER_Y * TRACK_WIDTH
-        paint.color = 0xffefddc5.toInt()
+        paint.color = TRAIL
         for (side in -1..1 step 2) {
             if (home) {
                 val x = 500f + side * 61f
@@ -229,7 +236,7 @@ internal class RaceScene(private val game: RaceGame) {
         path.lineTo(mark.x * TRACK_WIDTH + bend(markY, distance) + edge, markY + 68f)
     }
 
-    private fun drawCar(
+    fun drawCar(
         canvas: Canvas, bitmap: Bitmap, x: Float, y: Float, w: Float, h: Float, angle: Float,
     ) {
         canvas.save()
@@ -294,7 +301,7 @@ internal class RaceScene(private val game: RaceGame) {
         canvas.drawTextOnPath(unit, baseline, (fittedWidth + gap) / 2f, 0f, instrumentPaint)
     }
 
-    private fun label(canvas: Canvas, text: String, baseline: Float, size: Float, face: Typeface) {
+    fun label(canvas: Canvas, text: String, baseline: Float, size: Float, face: Typeface) {
         paint.color = PAPER
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = size

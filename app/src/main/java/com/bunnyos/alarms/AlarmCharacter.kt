@@ -12,7 +12,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 
 internal val cream = Color(0xFFFFF4EF)
-internal val orange get() = Color(com.bunnyos.Accent.base)
+/** Alarm figures stand on the system colour, so they wear the Friend's candy. */
+internal val orange get() = com.bunnyos.Ground.candyColor
 internal val muted = Color(0xFF7A5A53)
 internal val charcoal = Color(0xFF24211E)
 

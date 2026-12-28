@@ -73,15 +73,15 @@ private fun staged(settle: Float, i: Int, n: Int): Float {
 
 /**
  * The day's decoration behind the Friend. [settle] runs from 0 to 1 once as the page arrives (snow falls, lights come on,
- * balloons rise) and then everything is still: nothing here loops.
+ * balloons rise) and then everything is still: nothing here loops. [ground] lays the snow under the Friend's feet.
  */
-internal fun DrawScope.occasionBackdrop(moment: Moment?, eggs: EggHunt.State, settle: Float, accent: Int) {
+internal fun DrawScope.occasionBackdrop(moment: Moment?, eggs: EggHunt.State, settle: Float, accent: Int, ground: Boolean = true) {
     val ink = Color(FestiveInk.ink(accent))
     val radius = size.minDimension / 2f
     when (moment?.occasion) {
         Occasion.FESTIVE -> snow(7, settle, ink, radius)
         Occasion.CHRISTMAS -> {
-            snowGround(radius, ink)
+            if (ground) snowGround(radius, ink)
             fairyLights(settle, ink, radius)
             snow(SPOTS.size, settle, ink, radius)
         }
@@ -399,5 +399,8 @@ internal fun DrawScope.occasionRim(occasion: Occasion, accent: Int) {
 
 /** The clock page's way in. */
 internal object Rim {
+    /** Off: every watch face stays plain on special days. */
+    val shown = false
+
     fun DrawScope.draw(occasion: Occasion, accent: Int) = occasionRim(occasion, accent)
 }

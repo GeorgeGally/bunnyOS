@@ -33,6 +33,10 @@ class Figure(private val assets: AssetManager, val m: Manifest, private val ward
     fun compose(o: Outfit, angle: Int = REST_ANGLE): Bitmap =
         paint(wardrobe.layers(o), angle, intArrayOf(0, 0, m.canvasW, m.canvasH))
 
+    /** A square of [o] facing front: [side] canvas pixels from ([left], [top]). */
+    @Synchronized
+    fun square(o: Outfit, left: Int, top: Int, side: Int): Bitmap = paint(wardrobe.layers(o), 0, intArrayOf(left, top, left + side, top + side))
+
     @Synchronized
     fun itemBitmap(item: Item, worn: Worn): Bitmap {
         val layers = buildList {

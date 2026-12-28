@@ -73,4 +73,14 @@ class TrackListTest {
         assertEquals(listOf("d", "b", "a", "c", "e", "f", "g"), TrackList.arranged(songs, listOf("d", "gone", "b")) { it.id }.map { it.id })
         assertEquals(songs, TrackList.arranged(songs, emptyList()) { it.id })
     }
+
+    // a press of a button that shows Play must never pause: wanted but waiting for the Friend, or still loading, it plays
+    @Test
+    fun aPressPausesOnlyASongThatIsSounding() {
+        assertTrue(TrackList.pressPauses(wantPlay = true, prepared = true, hushed = false))
+        assertFalse(TrackList.pressPauses(wantPlay = true, prepared = true, hushed = true))
+        assertFalse(TrackList.pressPauses(wantPlay = true, prepared = false, hushed = false))
+        assertFalse(TrackList.pressPauses(wantPlay = false, prepared = true, hushed = false))
+        assertFalse(TrackList.pressPauses(wantPlay = false, prepared = false, hushed = false))
+    }
 }

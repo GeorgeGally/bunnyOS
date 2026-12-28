@@ -135,7 +135,13 @@ private fun notesFrom(raw:String?):List<TalkNote> = runCatching {
         TalkNote(n.getString("id"),n.getString("sender"),dest,n.getInt("durationMs"),receipt,rs.length()>0&&!rs.getJSONObject(0).isNull("received"),rs.length()>0&&!rs.getJSONObject(0).isNull("listened"),n.optLong("created",0L))
     }
 }.getOrDefault(emptyList())
-private fun name(id:String)=when(id){"parent-a"->"Dad";"parent-b"->"Mum";else->"You"}
+internal object TalkNet {
+    fun connected(context:android.content.Context):Boolean = runCatching{
+        val cm=context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)==true
+    }.getOrDefault(false)
+}
+private fun name(id:String)=TalkNoticeLogic.name(id)?:"You"
 private const val SENT_MS=1800L
 
 @Composable
@@ -212,8 +218,8 @@ internal fun TalkPage(ctx:PageContext){
         scope.launch{
             try{
                 val raw=withContext(Dispatchers.IO){
-                    val value=String(TalkApi.request("messages",who.token),Charsets.UTF_8)
-                    store.snapshot(value,who.id);TalkUnread.ensureLoaded(store);TalkUnread.snapshot(store,value);com.bunnyos.voice.VoiceSettings.sync(context);com.bunnyos.game.GamesCurfew.sync(context);com.bunnyos.occasions.OccasionWorld.sync(context);value
+                    val asked=System.currentTimeMillis();val value=String(TalkApi.request("messages",who.token),Charsets.UTF_8)
+                    check(TalkInboxSync.apply(context,store,who,value,asked,signal=false)){"not a messages list"};com.bunnyos.voice.VoiceSettings.sync(context);com.bunnyos.game.GamesCurfew.sync(context);com.bunnyos.occasions.OccasionWorld.sync(context);value
                 }
                 if(g==generation&&activeNow&&store.identity()?.id==who.id){
                     notes=notesFrom(raw);notes.filter{it.sender!="child"&&!it.received}.forEach{TalkJobs.receipt(context,it.id,"received",who.id)};prefetch(who,notes)
@@ -347,7 +353,8 @@ internal fun TalkPage(ctx:PageContext){
     LaunchedEffect(autoPlay,notes,available){
         if(!autoPlay||!available)return@LaunchedEffect
         val unheard=TalkQueue.unread(notes)
-        if(unheard.isNotEmpty()){autoPlay=false;playQueue(unheard)}else{delay(8000);autoPlay=false}
+        // straight to the voice message: its own screen, playing
+        if(unheard.isNotEmpty()){autoPlay=false;inbox=true;playQueue(unheard)}else{delay(8000);autoPlay=false}
     }
     fun skipBy(delta:Int){
         val list=queue;if(list.isEmpty()||playingId==null)return
@@ -412,21 +419,30 @@ internal fun TalkPage(ctx:PageContext){
             if(result==3)while(true){val c=awaitPointerEvent().changes.firstOrNull{it.id==down.id};if(c==null||c.changedToUp())break;c.consume()}
             return@awaitEachGesture
         }
+        val gone=last.position-down.position
+        if(!TalkTap.talks(gone.x,gone.y,viewConfiguration.touchSlop*com.bunnyos.friends.HoldGesture.SLOP_FACTOR)){
+            while(true){
+                val c=awaitPointerEvent().changes.firstOrNull{it.id==down.id}
+                if(c==null||c.isConsumed)break
+                val d=c.position-down.position
+                if(InboxSwipe.opens(d.x,d.y,c.uptimeMillis-down.uptimeMillis,swipePx)){openNow();break}
+                if(c.changedToUp())break
+            }
+            return@awaitEachGesture
+        }
+        // from here the finger is talking: wherever it slides, the page stays
         if(!beginNow(true))return@awaitEachGesture
-        var away=false;var released=false;var swiped=false
+        var away=false;var released=false
         try{
             while(true){
                 val change=awaitPointerEvent().changes.firstOrNull{it.id==down.id}?:break
-                val moved=change.position-down.position
-                if(InboxSwipe.opens(moved.x,moved.y,change.uptimeMillis-down.uptimeMillis,swipePx)){swiped=true;change.consume();break}
                 if(change.changedToUp()){released=true;break}
                 val far=(change.position-down.position).getDistance()>awayPx
                 if(far!=away){away=far;slideAway=far}
                 change.consume()
             }
         }catch(e:CancellationException){cancelNow();throw e}
-        if(swiped){cancelNow();status="";openNow()}
-        else if(released&&!away)stopNow(true)else{cancelNow();if(released)status="Cancelled"}
+        if(released&&!away)stopNow(true)else{cancelNow();if(released)status="Cancelled"}
     }}
     fun pair(){
         if(busy||challenge!=null)return
@@ -437,19 +453,30 @@ internal fun TalkPage(ctx:PageContext){
     }
     // BunnyTalk refused the old pairing: go straight to a fresh code, once each time the page comes up
     LaunchedEffect(available,identity?.id){if(available&&identity==null&&TalkApi.configured()&&withContext(Dispatchers.IO){store.needsRepair()})pair()}
+    // the top light: blue while the watch is on the network (and paired), dark when notes would have to wait
+    val online by produceState(TalkNet.connected(context)){
+        val cm=context.getSystemService(android.net.ConnectivityManager::class.java)
+        val cb=object:android.net.ConnectivityManager.NetworkCallback(){
+            override fun onAvailable(network:android.net.Network){value=true}
+            override fun onLost(network:android.net.Network){value=TalkNet.connected(context)}
+        }
+        runCatching{cm.registerDefaultNetworkCallback(cb)}
+        awaitDispose{runCatching{cm.unregisterNetworkCallback(cb)}}
+    }
     val sentAgo=if(sentId!=null)((SystemClock.elapsedRealtime()-sentAt)/1000f).coerceAtLeast(0f) else -1f
     val problem=listOf("Offline","Could not","unavailable","not allowed","Unable","Ask a parent","Too many","Try again","not sent").any{status.contains(it)}
     val live=TalkUi(
         mode=when{!TalkApi.configured()->TalkMode.SETUP_NEEDED;challenge!=null->TalkMode.CODE;identity==null->TalkMode.PAIR;inbox->TalkMode.INBOX;else->TalkMode.HOME},
         recording=recording,away=slideAway,levels=levels,elapsed=elapsed.toFloat(),sentAgo=sentAgo,pending=pending,failed=failed,waiting=(pending-failed).coerceAtLeast(0),
         unread=unread,unreadCount=unreadCount,hasNotes=notes.isNotEmpty(),envelopes=envs.toMap(),wave=playingId?.let{envs[it]?:TalkEnvelope.fallback(it)}?:emptyList(),playing=playingId!=null&&!paused,progress=if(playingId!=null)progress else -1f,playingId=playingId,code=challenge?.code?:"",codeLeft=challenge?.let{(leftSec*1000f/it.ttlMs).coerceIn(0f,1f)}?:1f,
-        status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem)
+        status=status,notes=notes,deleteNote=deleteNote,busy=busy,error=problem,online=online&&!status.startsWith("Offline"))
     val actions=TalkActions(
         playUnread={playQueue(TalkQueue.unread(notes))},openInbox={inbox=true;refresh()},closeInbox={inbox=false;stopQueue()},
         discardFailed={store.ids().filter(store::failed).forEach(store::remove);pending=store.ids().size;failed=0;status="Discarded"},
         pair=::pair,
         cancelPair={challenge=null;status=""},
         playNote=::playFrom,askDelete={deleteNote=it.id},
+        openUnread={inbox=true;refresh();playQueue(TalkQueue.unread(notes))},
         confirmDelete={note->val who=identity;if(who!=null){busy=true;deleteNote=null;scope.launch{try{withContext(Dispatchers.IO){TalkApi.request("messages/"+note.id,who.token,"DELETE")};notes=notes.filterNot{it.id==note.id};status="Deleted"}catch(_:Exception){status="Unable to delete offline"}finally{busy=false;refresh()}}}},
     )
     Box(Modifier.fillMaxSize()){

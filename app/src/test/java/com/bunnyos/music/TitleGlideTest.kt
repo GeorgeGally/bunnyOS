@@ -54,4 +54,18 @@ class TitleGlideTest {
         assertEquals(0f, TitleGlide.travelled(5f, 0f, speed), 0f)
         assertTrue(TitleGlide.resting(5f, 0f, speed))
     }
+
+    // the captain's report: the song title's first letters looked blurred. At rest the start is fully solid, and while
+    // the title glides the letters leaving on the left soften over less than a quarter of a letter, so the first
+    // letters in view are drawn whole (the old fade was 0.9 of a letter, two letters half see-through most of the time)
+    @Test fun `the first letters are sharp at rest and barely soften while leaving`() {
+        val size = 20f
+        val trip = 260f
+        val fade = size * TitleGlide.LEFT_FADE
+        assertEquals(1f, TitleGlide.leftEdge(0f, trip, fade), 0f)
+        assertEquals(1f, TitleGlide.leftEdge(trip, trip, fade), 0f)
+        assertTrue(TitleGlide.LEFT_FADE <= .25f)
+        // a letter that has moved a quarter letter past the edge is already gone, not lingering half drawn
+        assertEquals(0f, TitleGlide.leftEdge(size * .25f, trip, fade), 0f)
+    }
 }

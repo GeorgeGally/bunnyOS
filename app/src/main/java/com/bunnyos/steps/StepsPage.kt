@@ -59,7 +59,9 @@ import java.text.NumberFormat
 import java.time.LocalDate
 import kotlin.math.abs
 
-private val ink = Color(ClockPalette.INK)
+/** The Steps page sits on the system colour, solid, and the words on it read on it; the Friend walking there wears candy. */
+private val ground get() = Color(com.bunnyos.Accent.base)
+private val ink get() = Color(com.bunnyos.Ground.ink)
 private val accent get() = Color(ClockPalette.ORANGE)
 private const val permission = Manifest.permission.ACTIVITY_RECOGNITION
 
@@ -78,7 +80,7 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
     val badges by store.badges.collectAsState()
     val goals by store.goals.collectAsState()
     val celebrated by store.celebrated.collectAsState()
-    // the trainer greets every arrival, then makes way by itself (a tap hurries it); leaving the page brings it back
+    // a trail of bunny paw prints greets every arrival, then makes way by itself (a tap hurries it); leaving the page brings it back
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(active) {
         if (!active) started = false
@@ -117,12 +119,12 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
         }
     }
 
-    val pager = rememberPagerState(initialPage = 3000) { 6000 }
+    val pager = rememberPagerState(initialPage = 4000) { 8000 }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     var rotary by remember { mutableFloatStateOf(0f) }
-    val page = pager.currentPage.mod(3)
-    SideEffect { if (active) onPage(page) }
+    val page = StepsView.of(pager.currentPage)
+    SideEffect { if (active) onPage(page.ordinal) }
     LaunchedEffect(active) { if (active) focus.requestFocus() }
     Box(Modifier.fillMaxSize()) {
     VerticalPager(pager, Modifier.fillMaxSize().onRotaryScrollEvent {
@@ -135,12 +137,15 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
         }
         true
     }.focusRequester(focus).focusable(active), userScrollEnabled = allowed && started) { virtual ->
-        val level = virtual.mod(3)
-        if (level != 0 && allowed) {
-            StepStatsPage(history, today, monthly = level == 2)
-        } else {
-            val row = remember(badges, history, goals, today) { prizeRow(badges, history, goals, today) }
-            TodaySteps(active && started && page == 0, allowed, failed, history[today]?.count, row) {
+        val view = if (allowed) StepsView.of(virtual) else StepsView.TODAY
+        when (view) {
+            StepsView.WEEK, StepsView.MONTH -> StepStatsPage(history, today, monthly = view == StepsView.MONTH)
+            StepsView.MEDALS -> {
+                val days = remember(badges, history, goals, today) { prizeRow(badges, history, goals, today) }
+                MedalsPage(days, active && started && page == StepsView.MEDALS)
+            }
+            StepsView.TODAY -> TodaySteps(active && started && page == StepsView.TODAY, allowed, failed, history[today]?.count,
+                today, badges[today] ?: Badge.NONE) {
                 if (allowed) retry++
                 else if (requested && activity?.shouldShowRequestPermissionRationale(permission) == false) {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
@@ -155,47 +160,48 @@ internal fun StepsPage(active: Boolean, onPage: (Int) -> Unit = {}) {
     val pending = remember(badges, celebrated) { Reward.toCelebrate(BadgeTally.of(badges), celebrated) }
     val next = pending.firstOrNull()
     if (active && started && next != null) key(next) { UnlockCelebration(next) { store.markCelebrated(next) } }
-    if (!started) com.bunnyos.alarms.PageSplash("Steps", onSkip = { started = true }) { TrainerHero(it, running = active) }
+    if (!started) StepsSplash(running = active) { started = true }
     }
 }
 
 @Composable
-private fun TodaySteps(active: Boolean, allowed: Boolean, failed: Boolean, count: Long?, row: List<PrizeDay>, onEnable: () -> Unit) {
+private fun TodaySteps(active: Boolean, allowed: Boolean, failed: Boolean, count: Long?, today: LocalDate, badge: Badge, onEnable: () -> Unit) {
     val context = LocalContext.current
     val number = remember(java.util.Locale.getDefault()) { NumberFormat.getIntegerInstance() }
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
     val clock = remember { ClockDial() }
     val displayCount = count.takeIf { allowed && !failed }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(ground), contentAlignment = Alignment.TopCenter) {
         val dial = minOf(maxWidth, maxHeight)
         val unit = with(LocalDensity.current) { dial.toSp() } / 200
+        // without a count a label and a button need the room, so the Friend is smaller
+        val friend = if (displayCount != null) .56f else .42f
         Canvas(Modifier.size(dial)) {
             val d = size.minDimension
-            drawIntoCanvas { clock.drawDial(it.nativeCanvas, d, 0f, 0f) }
-            val feet = Offset(d * .50f, d * .405f)
+            val feet = Offset(d * .50f, d * (.035f + friend * .965f))
             scale(1f, .16f, pivot = feet) {
                 drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .16f), Color.Transparent),
-                    center = feet, radius = d * .103f), d * .103f, feet)
+                    center = feet, radius = d * friend * .27f), d * friend * .27f, feet)
             }
         }
-        WalkingBunny(active, Modifier.offset(y = dial * .035f).size(dial * .385f))
+        WalkingBunny(active, today, badge, Modifier.offset(y = dial * .05f).size(dial * friend))
 
         if (displayCount != null) {
             val digits = displayCount.toString()
             val label = "${number.format(displayCount)} steps today"
-            Canvas(Modifier.offset(y = dial * .425f).fillMaxWidth().height(dial * .18f)
+            Canvas(Modifier.offset(y = dial * .63f).fillMaxWidth().height(dial * .2f)
                 .semantics { contentDescription = label }) {
-                drawStepNumber(clock, dial.toPx(), digits, .7f)
+                drawStepNumber(clock, dial.toPx(), digits, .8f, dial.toPx() * .62f)
             }
-            PrizeRow(row, active, Modifier.size(dial))
         } else {
-            Column(Modifier.offset(y = dial * .5f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.offset(y = dial * .48f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 BasicText(if (failed && allowed) "Steps unavailable" else "Steps today",
                     style = TextStyle(color = ink, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = unit * 20))
                 if (allowed && !failed) {
                     BasicText("Waiting for watch", style = TextStyle(color = ink, fontFamily = font, fontSize = unit * 15))
                     return@Column
                 }
+                Spacer(Modifier.height(dial * .04f))
                 Box(Modifier.sizeIn(minHeight = 48.dp).clickable(role = Role.Button, onClick = onEnable),
                     contentAlignment = Alignment.Center) {
                     BasicText(if (allowed) "Retry" else "Allow activity", Modifier.clip(CircleShape).background(accent)
@@ -208,10 +214,12 @@ private fun TodaySteps(active: Boolean, allowed: Boolean, failed: Boolean, count
 }
 
 internal fun DrawScope.drawStepNumber(
-    clock: ClockDial, d: Float, text: String, maxScale: Float
+    clock: ClockDial, d: Float, text: String, maxScale: Float, maxWidth: Float = d * .76f
 ) {
     val widthAtFullSize = (Glyphs.width(text, ClockDial.DIGIT_GAP, tabular = true) *
         ClockDial.DIGIT_H / 10 + .1f) * d / 2
-    val scale = minOf(maxScale, d * .76f / widthAtFullSize)
+    val scale = minOf(maxScale, maxWidth / widthAtFullSize)
+    // on the system colour: ink on a light one, white on a dark one
+    clock.ground = com.bunnyos.Accent.base
     drawIntoCanvas { clock.drawPuffyText(it.nativeCanvas, d, text, center.x, center.y, scale, 1f) }
 }

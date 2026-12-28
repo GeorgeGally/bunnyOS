@@ -2,6 +2,7 @@ package com.bunnyos.charging
 
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.view.WindowManager
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -33,6 +34,17 @@ internal object ChargingPolicy {
 
     fun glow(awake: Boolean, tapped: Boolean): Glow = if (awake && tapped) Glow.LIT else Glow.NIGHT
 
+    /**
+     * The charging window's flags with the screen [awake] or off. With the screen off a tap has to wake the watch,
+     * which only the watch's own charging screen under this window can do, so the window lets every touch through
+     * to it then; awake, it takes them again. Turning the screen on is for the plug-in alone: left on, every later
+     * change to the window would turn the screen straight back on as it went off.
+     */
+    fun windowFlags(flags: Int, awake: Boolean): Int {
+        val kept = flags and WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON.inv()
+        return if (awake) kept and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv() else kept or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+    }
+
     /** How often the clock, battery and drift are redrawn. A once-a-second tick would be wasted work. */
     const val REDRAW_MILLIS = 1000L
     const val DOZE_REDRAW_MILLIS = 60_000L
@@ -46,12 +58,36 @@ internal object ChargingPolicy {
     /** After a ring ends, wait this long before covering the screen again. */
     const val AFTER_RING_MILLIS = 3000L
 
+    /** Going to bunnyOS from the charging screen: the longest ours stays up waiting for bunnyOS to be drawn. */
+    const val LEAVE_COVER_MILLIS = 3000L
+    /** After bunnyOS's first frame, a moment for it to reach the screen before ours goes. */
+    const val AFTER_DRAWN_MILLIS = 120L
+
     /**
-     * Shown for the whole charge, except after the wearer leaves it (until the next plug-in) and while
+     * Shown for the whole charge, except after the wearer leaves it (see [stillLeft]) and while
      * something is ringing: the window lies above every app, so it would hide the alarm or call.
      */
     fun shouldShow(plugged: Boolean, dismissedThisCharge: Boolean, ringing: Boolean): Boolean =
         plugged && !dismissedThisCharge && !ringing
+
+    enum class Moment { PLUGGED, UNPLUGGED, SCREEN_OFF, GOOGLE_SCREEN, OTHER }
+
+    /**
+     * Leaving lasts only while the watch is in use. A minute after the screen goes off Google starts its
+     * own charging screen again, so if leaving lasted the whole charge, the next look would show Google's.
+     */
+    fun stillLeft(left: Boolean, moment: Moment): Boolean = left && moment == Moment.OTHER
+
+    /**
+     * The app started again during a charge (an update, or the system restarting it). Leaving carries over only while
+     * bunnyOS itself is on screen: otherwise Google's charging screen is, and its coming up was missed while the app was
+     * gone. With the watch set to stay awake on the charger the screen never goes off either, so nothing else would
+     * bring ours back for the rest of the charge.
+     */
+    fun leftAfterRestart(left: Boolean, bunnyInFront: Boolean): Boolean = left && bunnyInFront
+
+    /** How long after starting again to look: bunnyOS, if it was in use, is back on screen by then. */
+    const val RESTART_LOOK_MILLIS = 2000L
 
     /** Alarms, timers, Find, incoming calls and calls in progress; not music, speech or message chimes. */
     fun isRinging(activeUsages: Collection<Int>, audioMode: Int): Boolean =
@@ -84,8 +120,6 @@ internal object ChargingPolicy {
 
     fun starsLit(percent: Int): Int = percent.coerceIn(0, 100) * STARS.size / 100
 
-    /** Lit share of the moon's disc. An empty watch still shows a sliver, so the moon never vanishes. */
-    fun moonLit(percent: Int): Float = percent.coerceIn(4, 100) / 100f
 
     /** A star's brightness, 0.44..1, each on its own slow rhythm. */
     fun twinkle(star: Int, seconds: Double): Float = .72f + .28f * sin(seconds * 2 * PI / (5 + star % 4) + star * 1.7).toFloat()
@@ -121,4 +155,28 @@ internal object ChargingPolicy {
         val b = ((argb and 0xff) * k).toInt()
         return 0xff shl 24 or (r shl 16) or (g shl 8) or b
     }
+}
+
+/**
+ * Leaving the charging screen for bunnyOS (the crown went home, or the wearer tapped out). Google's charging screen waits
+ * under ours and bunnyOS takes a moment to be drawn, so ours goes only once bunnyOS has drawn a frame (and
+ * [ChargingPolicy.AFTER_DRAWN_MILLIS] more), or after [ChargingPolicy.LEAVE_COVER_MILLIS] at most. Times are uptime ms.
+ */
+internal class LeaveCover {
+    private var since: Long? = null
+    private var drawnAt: Long? = null
+    val leaving: Boolean get() = since != null
+
+    fun start(now: Long) { if (since == null) { since = now; drawnAt = null } }
+
+    fun drawn(now: Long) { if (since != null && drawnAt == null) drawnAt = now }
+
+    /** How long ours stays up from [now], or null when not leaving. */
+    fun waitFrom(now: Long): Long? {
+        val start = since ?: return null
+        val until = drawnAt?.let { it + ChargingPolicy.AFTER_DRAWN_MILLIS } ?: (start + ChargingPolicy.LEAVE_COVER_MILLIS)
+        return maxOf(0L, minOf(until, start + ChargingPolicy.LEAVE_COVER_MILLIS) - now)
+    }
+
+    fun done() { since = null; drawnAt = null }
 }

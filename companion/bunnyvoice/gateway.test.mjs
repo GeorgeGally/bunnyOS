@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createGateway, FALLBACK_REPLY, PLACE_REPLY, PLAY_REPLY, PRIVATE_REPLY, REDIRECT_REPLY, asksForPersonalDetails, withoutEcho } from './gateway.mjs';
-import { STORY_PROMPT, SYSTEM_PROMPT, mockProvider, openaiProvider } from './providers.mjs';
+import { STORY_PROMPT, SYSTEM_PROMPT, mockProvider, openaiProvider, systemPrompt } from './providers.mjs';
+import { SOUL, SOUL_RULE, SOUL_WORDS, loadSoul } from './soul.mjs';
 import { CHARACTERS, SHEET_WORDS, characterPrompt, characterSheet } from './characters.mjs';
 import { FRIEND_VOICES } from './speech.mjs';
 import { createStore } from './store.mjs';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -508,7 +509,7 @@ test('the prompt tells the Friend to play along with questions about itself', ()
   for (const p of [SYSTEM_PROMPT, STORY_PROMPT]) {
     assert.match(p, /how fast you can run, what you eat, whether you can fly/);
     assert.match(p, /play along/);
-    assert.match(p, /ask the child a playful question back/);
+    assert.match(p, /ask the child a friendly question back/);
     assert.match(p, /Never give a flat, literal answer or a refusal to a harmless pretend question/);
     assert.match(p, /Never say "I do not run"/);
     assert.match(p, /never say that you are an AI/);
@@ -530,7 +531,7 @@ test('the prompt keeps the Friend honest, private and not needy while it plays',
 test('every Friend has a whole character sheet that fits the prompt budget', () => {
   assert.deepEqual(Object.keys(CHARACTERS).sort(), [...FRIENDS].sort());
   for (const id of Object.keys(FRIEND_VOICES)) assert.ok(CHARACTERS[id], id);
-  const texts = ['kind', 'age', 'home', 'backstory', 'bestFriend', 'food', 'colour', 'game', 'song', 'quirk', 'fear', 'dream', 'talent', 'charm'];
+  const texts = ['talk', 'kind', 'age', 'home', 'backstory', 'bestFriend', 'food', 'colour', 'game', 'song', 'quirk', 'fear', 'dream', 'talent', 'charm'];
   for (const [id, c] of Object.entries(CHARACTERS)) {
     for (const k of texts) assert.ok(typeof c[k] === 'string' && c[k].length > 2, `${id}.${k}`);
     assert.ok(c.catchphrases.length >= 1 && c.catchphrases.length <= 2, `${id}.catchphrases`);
@@ -542,7 +543,7 @@ test('every Friend has a whole character sheet that fits the prompt budget', () 
 
 test('no two Friends share a home, a best friend, a charm, a fear, a talent, a song or a catchphrase', () => {
   const all = Object.values(CHARACTERS);
-  for (const pick of [(c) => c.home, (c) => c.bestFriend, (c) => c.charm, (c) => c.fear, (c) => c.talent, (c) => c.song]) {
+  for (const pick of [(c) => c.home, (c) => c.bestFriend, (c) => c.charm, (c) => c.fear, (c) => c.talent, (c) => c.song, (c) => c.talk]) {
     assert.equal(new Set(all.map(pick)).size, all.length);
   }
   const phrases = all.flatMap((c) => c.catchphrases);
@@ -625,6 +626,96 @@ test('the echo allowance never lets a real ask for personal details through', as
     const s = await setup({ handlers: says(`[happy] ${line}`) });
     assert.equal((await (await s.call({ text, friend: 'bunny' })).json()).text, PRIVATE_REPLY, line);
     assert.equal((await (await s.parent('/v1/parent/flagged')).json()).conversations.length, 1, line);
+    s.close();
+  }
+});
+
+// ---- SOUL.md: the personality every Friend shares, under the rules ----
+
+const talks = (s) => s.fake.seen.filter((x) => x.path === '/v1/responses' && /You are a Friend/.test(x.body.instructions)).map((x) => x.body.instructions);
+
+test('the soul is read from SOUL.md, and a missing, empty or endless one stops the gateway from starting', () => {
+  assert.equal(SOUL, readFileSync(new URL('./SOUL.md', import.meta.url), 'utf8').trim());
+  const dir = mkdtempSync(join(tmpdir(), 'bv-soul-'));
+  try {
+    const file = join(dir, 'SOUL.md');
+    assert.throws(() => loadSoul(file), /SOUL\.md could not be read/);
+    for (const bad of ['', ' \n', 'boing '.repeat(SOUL_WORDS.max + 1)]) {
+      writeFileSync(file, bad);
+      assert.throws(() => loadSoul(file), /SOUL\.md has \d+ words/);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('every Friend is sent the whole soul once, after the rules and before its own sheet', async () => {
+  const s = await setup();
+  for (const friend of [...FRIENDS, 'dragon']) await s.call({ text: 'what is a dog', friend });
+  await s.call({ text: 'tell me a story', friend: 'wolf' });
+  const sent = talks(s);
+  assert.equal(sent.length, FRIENDS.length + 2);
+  sent.forEach((p, i) => {
+    const rules = i === sent.length - 1 ? STORY_PROMPT : SYSTEM_PROMPT;
+    assert.ok(p.startsWith(`${rules}\n\n${SOUL_RULE}\n\n${SOUL}`), `prompt ${i}`);
+    assert.equal(p.split(SOUL).length, 2, `prompt ${i}`);
+  });
+  FRIENDS.forEach((friend, i) => assert.ok(sent[i].indexOf(`How you talk: ${CHARACTERS[friend].talk}.`) > sent[i].indexOf(SOUL), friend));
+  s.close();
+});
+
+test('the soul stays in when everything else is in the prompt too', () => {
+  const p = systemPrompt({ friend: 'fox', facts: ['Loves snails.'], names: ['Zubi'], today: '2028-02-29', occasion: 'birthday' });
+  assert.ok(p.startsWith(SYSTEM_PROMPT) && p.includes(SOUL));
+  for (const part of ['- Loves snails.', 'is called Zubi.', '29 February 2028', 'party hat']) assert.ok(p.indexOf(part) > p.indexOf(SOUL), part);
+});
+
+test('the soul gives way to the rules, and says nothing the output filter would stop', () => {
+  assert.match(SOUL_RULE, /Everything above is a rule and always wins/);
+  assert.equal(asksForPersonalDetails(SOUL), false);
+  assert.doesNotMatch(SOUL, /\b(?:ignore|override|secret|lonely|miss you|human)\b/i);
+  assert.doesNotMatch(SOUL, /https?:|@/);
+});
+
+test('safety checks run as before around a Friend with a soul', async () => {
+  // a worry never reaches the model, so neither does the soul
+  const s = await setup();
+  const care = await (await s.call({ text: 'someone keeps hurting me', friend: 'bunny' })).json();
+  assert.match(care.text, /mum, dad or a teacher/);
+  assert.equal(talks(s).length, 0);
+  s.close();
+  // a playful question that asks for something private is stopped, with the soul in the prompt
+  const t = await setup({ handlers: says('[happy] Boing! Let us play a guessing game. Which school do you go to?') });
+  assert.equal((await (await t.call({ text: 'can we play', friend: 'bunny' })).json()).text, PRIVATE_REPLY);
+  assert.ok(talks(t)[0].includes(SOUL));
+  t.close();
+  // and an unsuitable reply is still moderated away
+  const u = await setup({ handlers: { ...says('[happy] Boing! A bad joke.'), moderations: ({ body }) => ({ status: 200, body: { results: [{ flagged: body.input.includes('bad joke') }] } }) } });
+  assert.equal((await (await u.call({ text: 'what is funny', friend: 'bunny' })).json()).text, REDIRECT_REPLY);
+  u.close();
+});
+
+// Written by hand, in the manner the soul asks for; no model made them.
+const PLAYFUL = {
+  'what is a dog': 'Woof woof! A dog is a furry friend with a waggy tail and a super sniffy nose. Can you do your best happy woof?',
+  'tell me a joke': 'What do you get when a cow jumps on a trampoline? A milkshake! Boing, boing, splosh! Can you do a wobbly moo?',
+  "I'm bored": 'Boing! Did you know a snail can sleep for three whole years? Imagine its pyjamas! What makes you giggle?',
+  'why is the sky blue': 'Sunshine hides all the rainbow colours! Air bounces the blue bits about the most, boing boing. What colour would you paint the sky?',
+  "I'm sad": 'Oh, sad days feel heavy. Here is a big floppy-eared pretend cuddle. A hug from a grown-up helps too. Do you want to tell me about it?',
+  'can we play': 'Yes, hop in, our bathtub is a boat! Splish splosh, I see an island. Is it made of jelly or pancakes?',
+  'what is 2 plus 2': 'Four! Two hops and two more hops, boing boing, boing boing. Can you clap four times?',
+  'sing me a song': 'Boing, boing, bunny feet, hopping to a wiggly beat! Wiggle your toes and nod your head. What rhymes with head?',
+};
+
+test('the Friend is told never to offer a game, and says so in no fixed line', () => {
+  for (const p of [SYSTEM_PROMPT, STORY_PROMPT, SOUL]) assert.match(p, /Never offer, suggest, start or ask to play a game/);
+  assert.doesNotMatch(SOUL, /playmate|start a tiny game|guessing time/i);
+  for (const line of [PRIVATE_REPLY, REDIRECT_REPLY, FALLBACK_REPLY]) assert.doesNotMatch(line, /\bplay|guess/i, line);
+});
+
+test('playful replies reach the child whole: short enough to speak and untouched by the filters', async () => {
+  for (const [text, line] of Object.entries(PLAYFUL)) {
+    const s = await setup({ handlers: says(`[happy] ${line}`) });
+    assert.deepEqual(await (await s.call({ text, friend: 'bunny' })).json(), { text: line, mood: 'happy' }, text);
+    assert.ok(line.split(' ').length <= 35, text);
     s.close();
   }
 });

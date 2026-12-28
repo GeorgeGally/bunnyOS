@@ -26,17 +26,57 @@ import android.graphics.*
 import com.bunnyos.face.Glyphs
 import com.bunnyos.music.MusicType
 
-internal val alarmInk = Color(0xFF714D47)
-internal val alarmPink get() = Color(com.bunnyos.Accent.base)
-/** The accent, deepened so the colon stays visible on the pale plate in every system colour. */
-internal val alarmColon get() = Color(com.bunnyos.Accent.base).let { Color(markOnPlate(Color(it.red * .72f, it.green * .72f, it.blue * .72f).toArgb())) }
-/** The system colour where it is drawn straight on the plate, deepened when it is too pale to read there. */
-internal val alarmMark get() = Color(markOnPlate(com.bunnyos.Accent.base))
-private const val IVORY = PLATE
-private const val BLUSH = 0xFFF7E4E2.toInt()
-private val ROSE get() = com.bunnyos.Accent.base
-private val ROSE_SHADE get() = com.bunnyos.Accent.shade
-private val ROSE_LIT get() = com.bunnyos.Accent.lit
+/** Writing on the plate, which is the system colour: white on a dark one, ink on a light one. */
+internal val alarmInk get() = com.bunnyos.Ground.inkColor
+/** What stood out in the accent stands on it now, so it wears the Friend's candy. */
+internal val alarmPink get() = com.bunnyos.Ground.candyColor
+internal val alarmColon get() = Color(candyTints.shade)
+/** Marks drawn straight on the plate: the Friend's candy. */
+internal val alarmMark get() = com.bunnyos.Ground.candyColor
+private val groundTints get() = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour)
+private val candyTints get() = com.bunnyos.Accent.tints(com.bunnyos.Ground.candy)
+/** The plate, moulded from the system colour: lit at the top left, its shade at the rim. */
+private val IVORY get() = groundTints.lit
+private val BLUSH get() = groundTints.shade
+private val ROSE get() = candyTints.base
+private val ROSE_SHADE get() = candyTints.shade
+private val ROSE_LIT get() = candyTints.lit
+
+/** The pale moulded card that list rows and quiet buttons are made of, the same on every system colour. */
+internal const val CARD_LIT = 0xFFFFFCF9.toInt()
+internal const val CARD = 0xFFF7EFEA.toInt()
+internal const val CARD_SHADE = 0xFFE6DAD3.toInt()
+/** Words and marks on a card take the card's own ink, never the ground's: white on Blue would vanish on it. */
+internal val cardInk get() = Color(com.bunnyos.Candy.ink(CARD))
+/** Words on a candy (primary) surface. */
+internal val onCandy get() = Color(com.bunnyos.Candy.ink(com.bunnyos.Ground.candy))
+
+/** Lit digits wear the Friend's candy where it reads on [background], else the background's own ink. */
+internal fun digitColour(background: Int): Int {
+    val candy = com.bunnyos.Ground.candy
+    return if (com.bunnyos.faces.FaceContrast.contrast(candy, background) >= DIGIT_CONTRAST) candy else com.bunnyos.Candy.ink(background)
+}
+internal const val DIGIT_CONTRAST = 2.2
+
+/**
+ * A value that is not picked (the other hours and minutes in a wheel) on [background]: on a dark colour, white let
+ * down into it; on a light one, a deeper shade of the colour's own hue, darkened until it can be told from it but never
+ * so far that a warm colour turns brown or olive. Never a fixed brown, never a grey.
+ */
+internal fun restColour(background: Int): Int {
+    if (com.bunnyos.faces.FaceContrast.isDark(background)) return com.bunnyos.faces.FaceContrast.mix(0xFFFFFFFF.toInt(), background, 45)
+    val (h, s, l) = com.bunnyos.Accent.toHsl(background)
+    val sat = maxOf(s, .62f)
+    var best = com.bunnyos.Accent.fromHsl(h, sat, l - .12f)
+    var light = l - .12f
+    while (com.bunnyos.faces.FaceContrast.contrast(best, background) < REST_CONTRAST && light > .2f) {
+        val next = com.bunnyos.Accent.fromHsl(h, sat, light - .03f)
+        if (com.bunnyos.Candy.muddy(next)) break
+        light -= .03f; best = next
+    }
+    return best
+}
+internal const val REST_CONTRAST = 1.8
 
 private fun Paint.softShadow(radius: Float, color: Int) {
     shader = null; this.color = color
@@ -60,13 +100,13 @@ internal fun AlarmPlate(modifier: Modifier = Modifier, rings: Boolean = false) {
             }
             disc(r, IVORY, BLUSH)
             if (rings) {
-                paint.softShadow(r*.026f, 0x5588504E)
+                paint.softShadow(r*.026f, 0x33000000)
                 c.drawCircle(x+r*.008f,y+r*.014f,r*.926f,paint)
                 disc(r*.927f, ROSE_LIT, ROSE_SHADE)
-                paint.softShadow(r*.018f, 0x559A4D63)
+                paint.softShadow(r*.018f, 0x33000000)
                 c.drawCircle(x,y-r*.018f,r*.872f,paint)
-                disc(r*.866f, 0xFFFFFAF6.toInt(), 0xFFECC3C7.toInt())
-                paint.softShadow(r*.025f, 0x558F5B55)
+                disc(r*.866f, groundTints.soft, groundTints.base)
+                paint.softShadow(r*.025f, 0x33000000)
                 c.drawCircle(x+r*.006f,y+r*.016f,r*.812f,paint)
                 disc(r*.807f, IVORY, BLUSH)
             }
@@ -116,7 +156,7 @@ internal fun AlarmText(
 }
 
 @Composable
-internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false, alignStart: Boolean = false, colonColor: Color = alarmColon) {
+internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: Boolean = false, alignStart: Boolean = false, colonColor: Color? = null, onCard: Boolean = false, wheel: Boolean = false) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style=Paint.Style.STROKE; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
     } }
@@ -124,10 +164,18 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
     val dots = remember { FloatArray(3) }
     val part = remember { Path() }
     val colonGap = 3.0f
-    // the lit pair keeps the system colour's own light and shade while that reads on the plate
-    val mark = markOnPlate(com.bunnyos.Accent.base)
-    val markLit = if (mark == com.bunnyos.Accent.base) ROSE_LIT else mark
-    val markShade = if (mark == com.bunnyos.Accent.base) ROSE_SHADE else alarmMark.let { Color(it.red * .8f, it.green * .8f, it.blue * .8f).toArgb() }
+    // lit digits are the Friend's candy where it reads on what they sit on; resting ones are that surface's own ink
+    val under = if (onCard) CARD else com.bunnyos.Ground.colour
+    val lit = digitColour(under)
+    val litTints = com.bunnyos.Accent.tints(lit)
+    val markLit = if (lit == com.bunnyos.Ground.candy) ROSE_LIT else lit
+    val markShade = if (lit == com.bunnyos.Ground.candy) ROSE_SHADE else litTints.shade
+    val restInk = com.bunnyos.Candy.ink(under)
+    // a value not picked in a wheel is let down; a time that is the thing shown is written in full
+    val rest = if (wheel) restColour(under) else restInk
+    val restLit = if (wheel) com.bunnyos.Accent.tints(rest).lit else com.bunnyos.faces.FaceContrast.mix(restInk, under, 12)
+    val restShade = rest
+    val colon = colonColor ?: if (lit == com.bunnyos.Ground.candy) alarmColon else Color(restInk)
     val groups = text.split(':')
     val paired = groups.size == 2
     Canvas(modifier.semantics { contentDescription = text }) {
@@ -153,11 +201,11 @@ internal fun AlarmDigits(text: String, modifier: Modifier = Modifier, selected: 
             c.save(); c.translate(h*.015f,h*.06f); c.drawPath(path,paint); c.restore()
             paint.maskFilter=null; paint.alpha=255
             paint.shader=LinearGradient(0f,center.y-h*.5f,0f,center.y+h*.6f,
-                if(selected) markLit else 0xFF967169.toInt(),
-                if(selected) markShade else 0xFF67433F.toInt(),Shader.TileMode.CLAMP)
+                if(selected) markLit else restLit,
+                if(selected) markShade else restShade,Shader.TileMode.CLAMP)
             c.drawPath(path,paint); paint.shader=null
             if (!dots[0].isNaN()) {
-                paint.style=Paint.Style.FILL; paint.color=colonColor.toArgb()
+                paint.style=Paint.Style.FILL; paint.color=colon.toArgb()
                 c.drawCircle(dots[0],dots[1],h*.09f,paint)
                 c.drawCircle(dots[0],dots[2],h*.09f,paint)
                 paint.style=Paint.Style.STROKE
@@ -184,9 +232,9 @@ internal fun MouldedSurface(primary: Boolean, modifier: Modifier = Modifier, rou
             c.drawRoundRect(rect,bend,bend,paint); c.restore()
             paint.maskFilter=null; paint.alpha=255
             paint.shader=LinearGradient(x-hw,y-hh,x+hw*.3f,y+hh,
-                intArrayOf(if(primary) ROSE_LIT else IVORY,
-                    if(primary) ROSE else 0xFFF9E7E3.toInt(),
-                    if(primary) ROSE_SHADE else 0xFFE7C9C4.toInt()),
+                intArrayOf(if(primary) ROSE_LIT else CARD_LIT,
+                    if(primary) ROSE else CARD,
+                    if(primary) ROSE_SHADE else CARD_SHADE),
                 floatArrayOf(0f,.6f,1f),Shader.TileMode.CLAMP)
             c.drawRoundRect(rect,bend,bend,paint); paint.shader=null
             paint.style=Paint.Style.STROKE; paint.strokeWidth=lift*.035f

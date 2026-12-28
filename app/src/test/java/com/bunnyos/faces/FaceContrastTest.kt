@@ -1,5 +1,6 @@
 package com.bunnyos.faces
 
+import com.bunnyos.Candy
 import com.bunnyos.face.ClockPalette
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -56,6 +57,9 @@ class FaceContrastTest {
     private fun FaceNode.inks() = all().map { it["color"] }.filter { it.isNotEmpty() && (it.length == 7 || it.startsWith("#ff")) }.map { it.rgb() }.toList()
     private fun FaceNode.fonts() = all().filter { it.tag == "BitmapFont" }.map { it["family"] }.toList()
 
+    /** WCAG's floor for large text: every figure on a face is bold and at least 26 of the face's 450 units. */
+    private val large = 3.0
+
     @Test fun `faces that lie on the system colour are white on a dark one and ink on a light one`() {
         for (face in listOf(FaceChoice.AMBER, FaceChoice.BLOCKS, FaceChoice.ROWS)) for ((i, c) in FaceColours.all) {
             val scene = scene(face, i)
@@ -64,48 +68,50 @@ class FaceContrastTest {
             val dark = FaceContrast.isDark(c)
             assertEquals("${face.mode} $i", dark, top.child("PartDraw") != null)
             val shown = if (dark) top.inks() else layers.filter { it !== layers.last { l -> l.tag == "ListConfiguration" } }.flatMap { it.inks() }
-            val back = shown.first()
-            assertEquals("${face.mode} $i", if (dark) FaceContrast.darkened(c, white) else c, back)
-            for (ink in shown.drop(1)) assertTrue("${face.mode} $i", FaceContrast.contrast(ink, back) >= FaceContrast.MIN)
+            // the system colour itself, never a shade of it
+            assertEquals("${face.mode} $i", c, shown.first())
+            for (ink in shown.drop(1)) assertTrue("${face.mode} $i", FaceContrast.contrast(ink, c) >= large)
             assertEquals("${face.mode} $i", setOf(if (dark) "blkw" else "blk"), (if (dark) top.fonts() else scene.fonts()).toSet())
         }
     }
 
-    @Test fun `faces on black, on the dial and round the orbit keep their distance in every colour`() {
+    @Test fun `the other faces stand on the system colour, with their figures in its candy and their writing readable`() {
         for ((i, c) in FaceColours.all) {
-            val dark = FaceContrast.isDark(c)
-            fun far(face: FaceChoice, ink: Int, back: Int) = FaceContrast.contrast(ink, back).let { assertTrue("${face.mode} $i: $it", it >= FaceContrast.MIN) }
+            val candy = Candy.behind(c)
+            fun read(face: FaceChoice, ink: Int, back: Int) = FaceContrast.contrast(ink, back).let { assertTrue("${face.mode} $i: $it", it >= large) }
+            fun FaceNode.ground() = all().first { it.tag == "Fill" }["color"].rgb()
 
-            scene(FaceChoice.BIG, i).inks().let { inks ->
-                val back = if (dark) inks.first() else black
-                assertEquals(if (dark) FaceContrast.darkened(c, white) else black, back)
-                inks.drop(if (dark) 1 else 0).forEach { far(FaceChoice.BIG, it, back) }
+            for (face in listOf(FaceChoice.BIG, FaceChoice.NIGHT)) scene(face, i).let { s ->
+                assertEquals("${face.mode} $i", c, s.ground())
+                s.all().filter { it.tag == "Font" && it["color"].isNotEmpty() }.forEach { read(face, it["color"].rgb(), c) }
             }
-            scene(FaceChoice.NIGHT, i).inks().forEach { far(FaceChoice.NIGHT, it, black) }
+            assertEquals("the moon $i", candy, scene(FaceChoice.NIGHT, i).all().single { it.tag == "PartImage" && it.child("Image")?.get("resource") == "night_moon" }["tintColor"].rgb())
             scene(FaceChoice.ORBIT, i).let { orbit ->
-                val discs = orbit.all().filter { it.tag == "Ellipse" }.map { it.child("Fill")!!["color"].rgb() }.toList()
-                val bars = orbit.all().filter { it.tag == "Arc" }.map { it.child("Stroke")!!["color"].rgb() }.toList()
-                for (bar in bars) for (track in discs.take(3)) far(FaceChoice.ORBIT, bar, track)
+                assertEquals(c, orbit.ground())
+                val bars = orbit.all().filter { it.tag == "Arc" }.map { it.child("Stroke")!!["color"].rgb() }.toSet()
+                assertTrue("orbit $i: $bars", candy in bars)
             }
             scene(FaceChoice.MONDRIAN, i).let { mond ->
+                assertEquals(c, mond.ground())
                 val time = mond.all().single { it.tag == "TimeText" }.child("Font")!!["color"].rgb()
-                far(FaceChoice.MONDRIAN, time, if (dark) FaceContrast.darkened(c, white) else black)
+                // the strip is black under a light candy, and a deep shade of a dark one under white
+                val deep = FaceContrast.isDark(candy)
+                assertEquals("mondrian $i", if (deep) white else FaceContrast.lightened(candy, black), time)
+                read(FaceChoice.MONDRIAN, time, if (deep) FaceContrast.darkened(candy, white) else black)
             }
             scene(FaceChoice.GRADIENT, i).let { bowl ->
-                val wedge = bowl.all().single { it.tag == "Arc" }.child("Stroke")!!["color"].rgb()
-                // a light colour's bowl is a pale tint of it, 79 parts white to 21
-                far(FaceChoice.GRADIENT, wedge, if (dark) bowl.inks().first() else FaceContrast.mix(c, white, 79))
-                assertEquals(dark, FaceContrast.luminance(wedge) > .5)
+                assertEquals(c, bowl.ground())
+                assertEquals("gradient $i", candy, bowl.all().single { it.tag == "Arc" }.child("Stroke")!!["color"].rgb())
             }
         }
     }
 
-    /** The app draws its own Dial and exports the digits; the rest is coloured by tools/face_contrast.py. */
-    @Test fun `the app and the generator agree on the colour of a mark on the dial`() {
+    /** The app draws its own Dial and its second hand; the generator draws the rest. Both take the Friend's candy. */
+    @Test fun `the app and the generator agree on the colour of the second hand`() {
         for ((i, c) in FaceColours.all) {
             val second = scene(FaceChoice.DIAL, i).all().single { it.tag == "SecondHand" && it["tintColor"].isNotEmpty() }["tintColor"].rgb()
-            assertEquals("$i", FaceContrast.onDial(c), second)
-            assertTrue("$i", FaceContrast.onDial(c) in scene(FaceChoice.NUMBERS, i).inks())
+            assertEquals("$i", Candy.behind(c), second)
+            assertTrue("$i", Candy.behind(c) in scene(FaceChoice.NUMBERS, i).inks())
         }
     }
 }

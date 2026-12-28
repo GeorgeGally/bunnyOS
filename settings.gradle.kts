@@ -17,3 +17,5 @@ dependencyResolutionManagement {
 rootProject.name = "bunnyOS"
 include(":app")
 include(":watchface")
+include(":helper")
+include(":pushface")

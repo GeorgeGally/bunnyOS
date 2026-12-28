@@ -185,21 +185,22 @@ internal fun HeartPage(active: Boolean, onPage: (Int) -> Unit = {}) {
     }
 }
 
-private val plum = Color(0xFF6E2531)
-private val blush = Color(0xFFFFF1EC)
-private val rose = Color(0xFFF7C6C4)
 private val face = Color(0xFF3A1219)
 private val cheekPink = Color(0xFFFF9FB4)
 
-/** The pink clay dial both heart screens sit on: lit from the top left, with a pressed groove. */
+/** The clay dial both heart screens sit on, in the system colour: lit from the top left, with a pressed groove. */
 private fun DrawScope.blushDial() {
     val r = size.minDimension / 2f
-    drawCircle(Brush.radialGradient(0f to blush, 0.6f to Color(0xFFFCE0DC), 1f to rose,
+    val g = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour)
+    drawCircle(Brush.radialGradient(0f to Color(g.lit), 0.6f to Color(g.base), 1f to Color(g.shade),
         center = center - Offset(r * .35f, r * .45f), radius = r * 1.7f), r)
-    drawCircle(Brush.radialGradient(0.88f to Color.Transparent, 1f to plum.copy(alpha = .22f), radius = r), r)
-    drawCircle(plum.copy(alpha = .07f), r * .87f, style = Stroke(r * .035f))
-    drawCircle(Color.White.copy(alpha = .75f), r * .87f, center + Offset(0f, r * .022f), style = Stroke(r * .012f))
+    drawCircle(Brush.radialGradient(0.88f to Color.Transparent, 1f to Color.Black.copy(alpha = .16f), radius = r), r)
+    drawCircle(Color(g.shade).copy(alpha = .35f), r * .87f, style = Stroke(r * .035f))
+    drawCircle(Color.White.copy(alpha = .35f), r * .87f, center + Offset(0f, r * .022f), style = Stroke(r * .012f))
 }
+
+/** Words on the dial, in the colour's own ink. */
+private val heartInk get() = com.bunnyos.Ground.inkColor
 
 @Composable
 private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, offWrist: Boolean, beats: Int?, onEnable: () -> Unit) {
@@ -289,7 +290,7 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, offWr
             val floor = Offset(c.x + d * .03f, c.y + w * .99f)
             scale(1f, .16f, pivot = floor) {
                 val spread = w * .95f * (1f + squash * 1.5f)
-                drawCircle(Brush.radialGradient(listOf(plum.copy(alpha = .30f), Color.Transparent), floor, spread), spread, floor)
+                drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = .24f), Color.Transparent), floor, spread), spread, floor)
             }
 
             val feet = c + Offset(0f, w * .86f)
@@ -357,7 +358,7 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, offWr
                 }
             })
 
-        fun words(size: Int, color: Color = plum) = TextStyle(color = color, fontFamily = font,
+        fun words(size: Int, color: Color = heartInk) = TextStyle(color = color, fontFamily = font,
             fontWeight = FontWeight.Bold, fontSize = unit * size)
 
         if (reading) {
@@ -368,8 +369,8 @@ private fun HeartDial(active: Boolean, allowed: Boolean, missing: Boolean, offWr
         } else {
             Box(Modifier.offset(y = dial * .705f).sizeIn(minHeight = 48.dp).clickable(role = Role.Button, onClick = onEnable),
                 contentAlignment = Alignment.Center) {
-                BasicText("Allow sensor", Modifier.clip(CircleShape).background(plum)
-                    .padding(horizontal = 16.dp, vertical = 6.dp), style = words(15, color = blush))
+                BasicText("Allow sensor", Modifier.clip(CircleShape).background(com.bunnyos.Ground.candyColor)
+                    .padding(horizontal = 16.dp, vertical = 6.dp), style = words(15, color = Color(com.bunnyos.Candy.ink(com.bunnyos.Ground.candy))))
             }
         }
     }
@@ -449,7 +450,7 @@ private fun PulseScreen(trace: List<Int>) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
         val dial = minOf(maxWidth, maxHeight)
         val unit = with(LocalDensity.current) { dial.toSp() } / 200
-        fun words(size: Int, bold: Boolean = false) = TextStyle(color = plum, fontFamily = font,
+        fun words(size: Int, bold: Boolean = false) = TextStyle(color = heartInk, fontFamily = font,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontSize = unit * size)
         Canvas(Modifier.size(dial)) { blushDial() }
         BasicText("Last minute", Modifier.offset(y = dial * .15f), style = words(17, bold = true))
@@ -485,9 +486,11 @@ private fun PulseLine(trace: List<Int>, modifier: Modifier) {
             lineTo(point(0).x, size.height)
             close()
         }
-        drawPath(fill, Brush.verticalGradient(listOf(Color(0xFFE8433B).copy(alpha = .28f), Color.Transparent)))
-        drawPath(line, Color(0xFFE8433B), style = Stroke(thick, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawCircle(Color(0xFFE8433B), thick * 1.3f, point(trace.lastIndex))
+        // the line is in the Friend's candy, so it shows on every system colour (a red line vanished on Cherry)
+        val pen = com.bunnyos.Ground.candyColor
+        drawPath(fill, Brush.verticalGradient(listOf(pen.copy(alpha = .35f), Color.Transparent)))
+        drawPath(line, pen, style = Stroke(thick, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawCircle(pen, thick * 1.3f, point(trace.lastIndex))
         drawCircle(Color.White, thick * .5f, point(trace.lastIndex))
     }
 }

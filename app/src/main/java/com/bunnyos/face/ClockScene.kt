@@ -19,9 +19,14 @@ class ClockScene {
     val hands = ClockHands()
     private val dial = ClockDial()
     /** The watch face chosen for the analog clock; null is the moulded dial. */
-    internal var look: com.bunnyos.faces.WornFace? = null
+    internal var look: com.bunnyos.faces.ClockLook? = null
     /** The chosen look is still loading: the analog clock waits for it rather than showing the dial in its place. */
     @Volatile internal var awaiting = false
+    /**
+     * Faces whose splash is still to come over them (the timer's and the stopwatch's): they are not drawn under it, so the
+     * slide in shows the splash and never its digits first.
+     */
+    internal val veiled = BooleanArray(FACES)
 
     /** Unbounded step count through the stack; it loops, so stopwatch goes on to analog. */
     private var goal = ANALOG
@@ -116,7 +121,8 @@ class ClockScene {
     internal val stretch get() = pop.x
 
     /** The stopwatch is showing, stopped, and everything around it has settled: the next frame would look the same. */
-    val still get() = mode == STOPWATCH && !Chrono.swRunning && abs(goal - p) < 0.0005f && abs(pv) < 0.005f &&
+    // a veiled stopwatch keeps drawing, so its digits come the frame its splash leaves
+    val still get() = mode == STOPWATCH && !veiled[STOPWATCH] && !Chrono.swRunning && abs(goal - p) < 0.0005f && abs(pv) < 0.005f &&
         pop.settled && squash.settled && (night < 0.002f || night > 0.998f)
 
     /** Signed distance of face [i] from the stack's position, around the loop. */
@@ -139,7 +145,14 @@ class ClockScene {
         val look = look
         val waiting = look == null && awaiting
         if (waiting && wA > 0.99f) canvas.drawColor(android.graphics.Color.BLACK)
-        else dial.drawDial(canvas, size, if (look == null && !waiting) wA else 0f, night)
+        else {
+            // the clock's plate is the system colour, solid, with its marks in ink and the second hand in its candy
+            val base = com.bunnyos.Accent.base
+            dial.secondColour = com.bunnyos.Candy.behind(base)
+            // stopwatch, timer and alarm writing then reads on it too: white on a dark colour, ink on a light one
+            dial.ground = base
+            dial.drawDial(canvas, size, if (look == null && !waiting) wA else 0f, night)
+        }
         if (wA > 0.01f && !waiting) {
             if (look != null) look.draw(canvas, size, wA, h, m, s, secFrac)
             else dial.drawHands(canvas, size, hands, wA, seconds = true)
@@ -147,7 +160,7 @@ class ClockScene {
 
         fun slide(i: Int, block: () -> Unit) {
             val w = weight(i)
-            if (w <= 0.01f) return
+            if (w <= 0.01f || veiled[i]) return
             canvas.save()
             canvas.translate(0f, offset(i) * r * 0.32f)
             block()
@@ -313,7 +326,21 @@ class ClockScene {
 
     /** Low-power ambient clock. Drift is in layout units (60 across). */
     fun drawAmbient(canvas: Canvas, size: Float, hour: Int, minute: Int, driftX: Float, driftY: Float) {
-        dial.drawAmbient(canvas, size, hour, minute, driftX, driftY)
+        canvas.drawColor(android.graphics.Color.BLACK)
+        // a sleeping screen is lit so little that a thin grey line cannot be seen: the same lines, brighter and thicker
+        val step = size * SLEEP_LINE
+        for (i in 0 until 4) {
+            val layer = canvas.saveLayer(0f, 0f, size, size, sleepPaint)
+            canvas.drawColor(android.graphics.Color.BLACK)
+            canvas.translate(if (i % 2 == 0) 0f else step, if (i < 2) 0f else step)
+            if (look?.drawAmbient(canvas, size, hour, minute, driftX, driftY) != true) dial.drawAmbient(canvas, size, hour, minute, driftX, driftY)
+            canvas.restoreToCount(layer)
+        }
+    }
+
+    private val sleepPaint = android.graphics.Paint().apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.LIGHTEN)
+        colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setScale(1.7f, 1.7f, 1.7f, 1f) })
     }
 
     companion object {
@@ -324,6 +351,8 @@ class ClockScene {
         private const val SW_LAP_Y = -0.58f
         private const val SW_Y = -0.24f
         private const val SW_MS_Y = 0.135f
+        /** How much the sleeping clock's lines are thickened, in dial widths: about two pixels. */
+        private const val SLEEP_LINE = 0.0045f
         const val ANALOG = 0
         const val ALARMS = 1
         const val TIMER = 2

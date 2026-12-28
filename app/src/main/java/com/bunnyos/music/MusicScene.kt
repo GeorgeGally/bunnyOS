@@ -13,6 +13,9 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.bunnyos.face.ClockDial
 import com.bunnyos.face.ClockPalette.DIAL
 import com.bunnyos.face.ClockPalette.DIAL_LIT
@@ -55,7 +58,8 @@ internal class Spring(var x: Float = 0f) {
  * The music page, drawn on one plate in the system colour (see docs/design/music-art-direction.md):
  * a turning record, fat rounded title and artist, an inflated candy play button between cream
  * previous/next buttons, and a thin candy progress ring just inside the edge of the full-bleed plate.
- * The crown scrolls a wheel of the songs; tapping the record reveals the volume arc.
+ * The crown scrolls a wheel of the songs, and tapping the song's name or the songs button opens it;
+ * tapping the record reveals the volume arc.
  */
 class MusicScene {
     /** The page stands on the system colour, solid; words and marks are white or near-black on it, buttons its candy. */
@@ -80,13 +84,15 @@ class MusicScene {
     var haptic: (strong: Boolean) -> Unit = {}
 
     // ---- state the input changes
-    private var queueOpen = false
+    /** Compose state, so that the page takes the back button while the wheel is open. */
+    private var queueOpen by mutableStateOf(false)
     /** Song of the queue the wheel is on. */
     internal var cursor = 0
         private set
     /** The queue and the playing song at the last [update], to keep the wheel on its song when either changes. */
     private var queueWas: List<Track> = emptyList()
     private var playingWas: String? = null
+    private val touch = WheelTouch()
     private var volumeOpen = false
     private var idle = 0f
     private var pressed = NONE
@@ -100,6 +106,7 @@ class MusicScene {
     private val squish = Spring()
     private val sidePress = Spring()
     private val discPress = Spring()
+    private val namePress = Spring()
     private val slide = Spring()
     private val bounce = Spring()
     private val arm = Spring()
@@ -159,7 +166,7 @@ class MusicScene {
     // ------------------------------------------------------------------ input
 
     /**
-     * Crown detent or vertical swipe. The first one, either way, opens the wheel on the song that is
+     * Crown detent, or the vertical swipe that opens the wheel (open, it follows the finger: [grabWheel]). The first one, either way, opens the wheel on the song that is
      * playing; then +1 goes down the songs and -1 up. Past either end comes the now-playing view again.
      * Silent: a buzz for every song on the way to one is too much.
      */
@@ -169,15 +176,56 @@ class MusicScene {
         val rows = rows(state)
         if (rows <= 1) return
         if (!queueOpen) { openQueue(state); return }
+        touch.stop()
         val next = cursor + dir
         if (next in 0 until rows) cursor = next else queueOpen = false
     }
 
-    /** The song list, on the song that is playing. */
+    /** A crown detent while a song plays: one volume step up or down, the volume arc open to show it. */
+    fun crownVolume(dir: Int) {
+        idle = 0f
+        if (!volumeOpen) { volumeOpen = true; vol.snap(readVolume()) }
+        val level = (readVolume() * com.bunnyos.volume.VolumeLogic.STEPS).roundToInt()
+        val next = com.bunnyos.volume.VolumeLogic.step(level, dir)
+        val f = next.toFloat() / com.bunnyos.volume.VolumeLogic.STEPS
+        vol.snap(f)
+        volCache = f
+        volAge = 0f
+        writeVolume(f)
+        // a tick for each step, a firmer one at either end so the child feels it stop
+        haptic(next == level)
+    }
+
+    /** The wheel is still running from a push, so a touch catches it and is no tap. */
+    val isWheelRunning get() = queueOpen && touch.moving
+
+    /** A finger takes hold of the open wheel. */
+    fun grabWheel() { if (queueOpen) { idle = 0f; pressed = NONE; touch.grab(cur.x) } }
+
+    /** The finger moved by [dy] pixels on a page of [size]. */
+    fun dragWheel(dy: Float, size: Float) = touch.drag(-dy / (size / 2f * ROW_GAP), stateNow.queue.lastIndex)
+
+    /** The finger let go, moving at [vy] pixels a second. */
+    fun releaseWheel(vy: Float, size: Float) {
+        if (touch.release(-vy / (size / 2f * ROW_GAP), stateNow.queue.lastIndex)) queueOpen = false
+    }
+
     private fun openQueue(state: MusicState) {
+        touch.stop()
         queueOpen = true
         cursor = state.playingIndex().coerceAtLeast(0)
         cur.snap(cursor.toFloat())
+    }
+
+    /** Back from the wheel: the now-playing view again. */
+    fun closeQueue() { queueOpen = false }
+
+    /** Back up to the player from anywhere on the page: the wheel stopped and closed, the volume arc closed. */
+    fun toPlayer() {
+        touch.stop()
+        queueOpen = false
+        volumeOpen = false
+        pressed = NONE
     }
 
     private fun rows(state: MusicState) = if (state.track == null || state.status != SourceStatus.READY) 0 else state.queue.size
@@ -206,7 +254,7 @@ class MusicScene {
             PREV -> if (s.canPrevious) { lastAction = -1; source.previous(); haptic(false) }
             NEXT -> if (s.canNext) { lastAction = 1; source.next(); haptic(false) }
             DISC -> { volumeOpen = true; vol.snap(readVolume()); haptic(false) }
-            LIST -> if (rows(s) > 1) { openQueue(s); haptic(false) }
+            NAME, LIST -> if (rows(s) > 1) { openQueue(s); haptic(false) }
             PILL -> { onStart(); source.openMusic(context); haptic(true) }
             SWITCH -> { onSwitch(); haptic(true) }
             NOTE -> { onNote(); haptic(false) }
@@ -272,10 +320,14 @@ class MusicScene {
         }
         fun near(px: Float, py: Float, rad: Float) = hypot(x - px, y - py) < rad
         return when {
+            near(c, c + r * ROW_Y, r * PLAY_R) -> PLAY
             rows(s) > 1 && near(c, c + r * LIST_Y, r * 0.16f) -> LIST
-            near(c, c + r * ROW_Y, r * 0.22f) -> PLAY
-            near(c - r * SIDE_X, c + r * ROW_Y, r * 0.17f) -> PREV
-            near(c + r * SIDE_X, c + r * ROW_Y, r * 0.17f) -> NEXT
+            near(c, c + r * ROW_Y, r * (PLAY_R + 0.05f)) -> PLAY
+            near(c - r * SIDE_X, c + r * ROW_Y, r * SIDE_HIT) -> PREV
+            near(c + r * SIDE_X, c + r * ROW_Y, r * SIDE_HIT) -> NEXT
+            // title and artist, from the record's edge down to the tops of the buttons; the round play button is tested
+            // first, so it keeps all of itself and the name has the rest (at least 48 dp tall); nothing to open with one song
+            rows(s) > 1 && abs(x - c) < r * TITLE_W / 2f && y > c + r * (DISC_Y + DISC_R) && y < c + r * (ROW_Y - SIDE_HIT) -> NAME
             near(c, c + r * DISC_Y, r * (DISC_R + 0.05f)) -> DISC
             else -> NONE
         }
@@ -292,12 +344,13 @@ class MusicScene {
         val playing = s.playingIndex()
         val playingId = s.queue.getOrNull(playing)?.id
         val here = queueWas.getOrNull(cursor)?.id
-        val to = if (here != null && here == playingWas && playingId != null) playing
+        // a next song does not pull the wheel out from under a finger
+        val to = if (!touch.moving && here != null && here == playingWas && playingId != null) playing
             else if (here != null && s.queue.getOrNull(cursor)?.id != here) s.queue.indexOfFirst { it.id == here }
             else cursor
         if (to >= 0 && to != cursor) {
             // the same song in a new place does not roll the wheel
-            if (s.queue[to].id == here) cur.snap(cur.x + to - cursor)
+            if (s.queue[to].id == here) { cur.snap(cur.x + to - cursor); touch.shift(to - cursor) }
             cursor = to
         }
         queueWas = s.queue
@@ -316,6 +369,7 @@ class MusicScene {
         val titleRests = !s.playing && s.track != null && r > 0f && MusicType.glideResting(s.track.title, r * TITLE_SIZE, r * TITLE_W, titleAge)
         if (!titleRests) titleAge += dt
         if (volumeOpen && idle > 3f && pressed == NONE) volumeOpen = false
+        if (touch.moving) idle = 0f
         if (queueOpen && idle > 8f) queueOpen = false
         if (queueOpen) follow(s) else { queueWas = s.queue; playingWas = s.queue.getOrNull(s.playingIndex())?.id }
         val rows = s.queue.size
@@ -339,12 +393,18 @@ class MusicScene {
         lastTrack = s.track ?: lastTrack
 
         qp.update(if (queueOpen) 1f else 0f, dt, 140f, 0.86f)
-        cur.update(cursor.toFloat(), dt, 190f, 0.78f)
+        if (!queueOpen) touch.stop()
+        if (touch.moving) {
+            touch.update(dt, rows - 1)
+            cur.snap(touch.x)
+            cursor = touch.x.roundToInt().coerceIn(0, rows - 1)
+        } else cur.update(cursor.toFloat(), dt, 190f, 0.78f)
         vp.update(if (volumeOpen) 1f else 0f, dt, 220f, 0.8f)
         if (!volumeOpen || pressed != VOLUME) vol.update(readVolumeCached(dt), dt, 120f, 0.9f)
         squish.update(if (pressed == PLAY) 1f else 0f, dt, 900f, 0.32f)
         sidePress.update(if (pressed == PREV || pressed == NEXT) 1f else 0f, dt, 900f, 0.36f)
         discPress.update(if (pressed == DISC || pressed == PILL) 1f else 0f, dt, 700f, 0.4f)
+        namePress.update(if (pressed == NAME) 1f else 0f, dt, 700f, 0.4f)
         slide.update(0f, dt, 120f, 0.9f)
         bounce.update(0f, dt, 300f, 0.5f)
         // the arm lifts while records swap and drops back onto the new one
@@ -365,7 +425,7 @@ class MusicScene {
         noteWas = noteNow
         still = same && titleRests && s.status == SourceStatus.READY && spin == 0f &&
             !queueOpen && !volumeOpen && pressed == NONE &&
-            qp.at(0f) && vp.at(0f) && squish.at(0f) && sidePress.at(0f) && discPress.at(0f) &&
+            qp.at(0f) && vp.at(0f) && squish.at(0f) && sidePress.at(0f) && discPress.at(0f) && namePress.at(0f) &&
             slide.at(0f) && bounce.at(0f) && arm.at(0f) && progress.at(p)
     }
 
@@ -471,8 +531,12 @@ class MusicScene {
     }
 
     private fun drawTitles(canvas: Canvas, r: Float, cx: Float, c: Float, track: Track, a: Float) {
+        val press = 1f - 0.05f * namePress.x
+        canvas.save()
+        canvas.scale(press, press, cx, c + r * (TITLE_Y + ARTIST_Y) / 2f)
         MusicType.draw(canvas, track.title, cx, c + r * TITLE_Y, r * TITLE_SIZE, titleTone, a, r * TITLE_W, titleAge)
         MusicType.draw(canvas, track.artist, cx, c + r * ARTIST_Y, r * 0.095f, softTone, a * softAlpha, r * 1.2f)
+        canvas.restore()
     }
 
     private fun drawTransport(canvas: Canvas, r: Float, c: Float, s: MusicState, a: Float) {
@@ -743,12 +807,13 @@ class MusicScene {
         val rise = (1f - q) * r * 0.9f
         for ((k, track) in s.queue.withIndex()) {
             val d = k - cur.x
-            if (abs(d) > 2.6f) continue
+            if (abs(d) > 3.2f) continue
             val y = c + d * r * ROW_GAP + rise + bounce.x * r * 0.012f
-            val sc = 1f - 0.3f * min(abs(d), 1.4f)
-            val a = ((q - 0.35f) / 0.65f).coerceIn(0f, 1f) * (1f - 0.5f * min(abs(d), 1.7f))
-            val dr = r * 0.2f * sc
-            val size = r * 0.155f * sc
+            // tight rows, so five or six songs show at once while looking for one; the near ones barely shrink or fade
+            val sc = 1f - 0.12f * min(abs(d), 2f)
+            val a = ((q - 0.35f) / 0.65f).coerceIn(0f, 1f) * (1f - 0.26f * min(abs(d), 2.6f))
+            val dr = r * 0.115f * sc
+            val size = r * 0.115f * sc
             val half = sqrt(max(0f, (r * PLATE) * (r * PLATE) - (y - c) * (y - c)))
             val maxW = half * 2f - r * 0.3f - dr * 2f
             val title = MusicType.fit(track.title, size, maxW)
@@ -853,7 +918,8 @@ class MusicScene {
         const val ROW = 7
         const val SWITCH = 8
         const val NOTE = 9
-        const val LIST = 10
+        const val NAME = 10
+        const val LIST = 11
 
         private const val ICON_PLAY = 0
         private const val ICON_PAUSE = 1
@@ -874,8 +940,11 @@ class MusicScene {
         /** Turns of the rings a second: each takes about two and a half seconds to go out. */
         private const val WAVE_TURNS = 0.4f
         private const val ARTIST_Y = 0.255f
-        private const val ROW_Y = 0.535f
-        private const val PLAY_R = 0.175f
+        private const val ROW_Y = 0.54f
+        /** The touch circle of the previous and next buttons. */
+        private const val SIDE_HIT = 0.17f
+        /** Play and pause: the one big button, easy to find and hit while a song plays. */
+        private const val PLAY_R = 0.21f
         private const val SIDE_R = 0.118f
         private const val SIDE_X = 0.43f
         private const val PILL_Y = 0.48f
@@ -883,7 +952,8 @@ class MusicScene {
         /** The songs button, in the gap the progress ring leaves at the bottom. */
         private const val LIST_Y = 0.86f
         private const val NOTE_Y = -0.8f
-        private const val ROW_GAP = 0.58f
+        /** Song rows of the wheel apart, as a share of the radius: a row is still a big target for a finger. */
+        private const val ROW_GAP = 0.32f
         /** Progress band: starts just left of the bottom and leaves a gap for the page dots. */
         private const val RING_START = 90f + 24f
         private const val RING_SWEEP = 360f - 48f

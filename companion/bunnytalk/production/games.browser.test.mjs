@@ -99,7 +99,7 @@ test('Games settings: switch, times, school days, holidays and an hour of games,
     for(const width of [360,390,430])for(const colorScheme of ['light','dark']){
       await page.setViewportSize({width,height:844});await page.emulateMedia({colorScheme});
       const bad=await page.evaluate(()=>{
-        const out=[];if(document.documentElement.scrollWidth>innerWidth)out.push('page scrolls sideways');
+        const out=[];if(document.getElementById('page').scrollWidth>innerWidth)out.push('page scrolls sideways');
         for(const e of document.querySelectorAll('#games-limits *')){const b=e.getBoundingClientRect();if(b.width>1&&(b.left<0||b.right>innerWidth))out.push(e.id||e.className||e.tagName);}
         for(const e of document.querySelectorAll('#games-limits button,#games-limits input')){const b=e.getBoundingClientRect();if(b.width&&(b.height<46||b.width<38))out.push('small '+(e.id||e.getAttribute('aria-label')));}
         return out;});

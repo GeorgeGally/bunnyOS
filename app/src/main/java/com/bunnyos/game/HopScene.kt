@@ -548,13 +548,16 @@ internal class HopScene(private val game: HopGame) {
         }
         text.alpha = 255
         if (game.splashT > RETRY_AFTER) {
+            // a big, child-sized button, the same as every game's play-again (the scene is 400 across)
+            val w = AgainButton.WIDTH * 400f; val h = AgainButton.HEIGHT * 400f
+            val left = 200f - w / 2f; val top = AgainButton.CENTER_Y * 400f - h / 2f
             fill.color = 0x33B03A6A
-            c.drawRoundRect(136f, 334f, 264f, 369f, 17.5f, 17.5f, fill)
+            c.drawRoundRect(left, top + 4f, left + w, top + h + 4f, h / 2f, h / 2f, fill)
             fill.color = BERRY
-            c.drawRoundRect(136f, 331f, 264f, 366f, 17.5f, 17.5f, fill)
-            text.textSize = 18f
+            c.drawRoundRect(left, top, left + w, top + h, h / 2f, h / 2f, fill)
+            text.textSize = AgainButton.TEXT * 400f
             text.color = Color.WHITE
-            c.drawText("Hop again", 200f, 354.5f, text)
+            c.drawText("Hop again", 200f, top + h / 2f - (text.ascent() + text.descent()) / 2f, text)
         }
     }
 

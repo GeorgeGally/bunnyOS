@@ -93,7 +93,7 @@ internal fun FriendsPage(active: Boolean, onClose: () -> Unit, onFriendTap: () -
             Pose(yaw, dragging, previewSize)
         }
         Canvas(Modifier.fillMaxSize()) {
-            toyBackdrop()
+            friendBackdrop()
             val side = size.width * previewSize
             val y = size.height * previewY
             val floor = Offset(center.x, y + side * .475f)

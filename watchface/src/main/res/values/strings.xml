@@ -12,6 +12,17 @@
     <string name="mode_orbit">Orbit</string>
     <string name="mode_analog">Dial</string>
     <string name="mode_digital">Numbers</string>
+    <string name="mode_water">Water</string>
+    <string name="mode_egg">Egg</string>
+    <string name="mode_peek">Bunny</string>
+    <string name="mode_garden">Caterpillar</string>
+    <string name="mode_fish">Fish</string>
+    <string name="mode_paws">Paws</string>
+    <string name="mode_roman">Roman</string>
+    <string name="mode_dot">Dot</string>
+    <string name="mode_rings">Rings</string>
+    <string name="mode_waterhands">Water hands</string>
+    <string name="mode_googly">Googly</string>
     <string name="mode_friend">Friend</string>
     <string name="friend_label">Friend</string>
     <string name="colour_label">Colour</string>
@@ -35,6 +46,6 @@
     <string name="colour_7">Blue</string>
     <string name="colour_8">Violet</string>
     <string name="colour_9">Peach</string>
-    <string name="colour_10">Cocoa</string>
+    <string name="colour_10">Cherry</string>
     <string name="colour_12">Vanilla</string>
 </resources>

@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import com.bunnyos.Candy
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -129,29 +130,38 @@ class ClockDial {
      * numerals) faded by `analog`. No bezel band: rings and gauges sit on the cream just inside
      * the edge.
      */
-    fun drawDial(canvas: Canvas, size: Float, analog: Float, night: Float) {
+    /**
+     * The dial: the moulded cream plate, or with [solid] a flat fill of that colour (transparent leaves the canvas as it
+     * is), and the marks in [marks].
+     */
+    fun drawDial(canvas: Canvas, size: Float, analog: Float, night: Float, solid: Int? = ground, marks: Int = if (ground != null) write else ClockPalette.INK) {
         ensure(size)
         val r = size / 2f
         val c = size / 2f
         val plate = r
         fill.maskFilter = null; stroke.maskFilter = null
 
-        canvas.drawColor(Color.BLACK)
-        fill.shader = plateShader
-        canvas.drawCircle(c, c, plate, fill)
-        fill.shader = rimShader
-        canvas.drawCircle(c, c, plate, fill)
-        fill.shader = null
-        // a soft gloss on the top-left shoulder of the dome
-        stroke.color = Color.WHITE; stroke.alpha = 150; stroke.strokeWidth = r * 0.012f
-        val gi = plate - r * 0.035f
-        oval.set(c - gi, c - gi, c + gi, c + gi)
-        canvas.drawArc(oval, 198f, 56f, false, stroke)
-        stroke.alpha = 255
+        if (solid != null) {
+            if (Color.alpha(solid) > 0) canvas.drawColor(solid)
+        } else {
+            canvas.drawColor(Color.BLACK)
+            fill.shader = plateShader
+            canvas.drawCircle(c, c, plate, fill)
+            fill.shader = rimShader
+            canvas.drawCircle(c, c, plate, fill)
+            fill.shader = null
+            // a soft gloss on the top-left shoulder of the dome
+            stroke.color = Color.WHITE; stroke.alpha = 150; stroke.strokeWidth = r * 0.012f
+            val gi = plate - r * 0.035f
+            oval.set(c - gi, c - gi, c + gi, c + gi)
+            canvas.drawArc(oval, 198f, 56f, false, stroke)
+            stroke.alpha = 255
+        }
+        markInk = marks
 
         val a = (analog.coerceIn(0f, 1f) * 255).toInt()
         if (a > 2) {
-            stroke.color = ClockPalette.INK; stroke.alpha = a; stroke.strokeWidth = r * 0.038f
+            stroke.color = markInk; stroke.alpha = a; stroke.strokeWidth = r * 0.038f
             for (i in 0 until 12) {
                 if (i % 3 == 0) continue
                 val deg = i * 30f
@@ -174,9 +184,39 @@ class ClockDial {
         }
     }
 
+    private var markInk = ClockPalette.INK
+    private val HAND_CHALK_SHADE = 0xFFDCD6CE.toInt()
+
+    /** The second hand and its dot; by default the system colour as it shows on the cream plate. */
+    var secondColour: Int? = null
+
+    /**
+     * Set to a screen's system colour to draw on that colour itself: the dial is a flat fill of it, the trail, beads,
+     * main buttons and coloured numerals wear the Friend's candy, and writing is in the colour's ink. Null: the cream dial.
+     */
+    var ground: Int? = null
+    private var candyFor = 0
+    private var candyTints: com.bunnyos.AccentTints? = null
+    private fun candy(): com.bunnyos.AccentTints? {
+        val g = ground ?: return null
+        if (candyFor != g || candyTints == null) { candyFor = g; candyTints = com.bunnyos.Accent.tints(Candy.behind(g)) }
+        return candyTints
+    }
+    private val figure get() = candy()?.base ?: ClockPalette.ORANGE
+    private val figureLit get() = candy()?.lit ?: ClockPalette.ORANGE_LIT
+    private val figureShade get() = candy()?.shade ?: ClockPalette.ORANGE_SHADE
+    private val onFigure get() = candy()?.let { Candy.ink(it.base) } ?: com.bunnyos.Accent.onBase
+    /** Whether the Friend's candy stands out enough on the ground to carry numerals. */
+    private val candyReads get() = ground.let { g -> g == null || com.bunnyos.faces.FaceContrast.contrast(candy()!!.base, g) >= 2.0 }
+    private val onDark get() = ground?.let { com.bunnyos.faces.FaceContrast.isDark(it) } == true
+    /** Writing in ink, or on a dark system colour in white. */
+    private val write get() = if (onDark) 0xFFF6F3EE.toInt() else ClockPalette.INK
+    private val writeLit get() = if (onDark) Color.WHITE else ClockPalette.INK_LIT
+    private val secondInk get() = secondColour ?: ClockPalette.ON_DIAL
+
     private fun numeral(canvas: Canvas, text: String, cx: Float, cy: Float, h: Float, a: Int) {
         Glyphs.path(path, text, cx, cy, h, 3.6f)
-        stroke.color = ClockPalette.INK; stroke.alpha = a
+        stroke.color = markInk; stroke.alpha = a
         canvas.drawPath(path, stroke)
     }
 
@@ -226,9 +266,9 @@ class ClockDial {
             canvas.restore()
         }
         if ((parts and PART_SECOND) != 0) {
-            stroke.color = ClockPalette.ON_DIAL; stroke.alpha = a; stroke.strokeWidth = r * 0.02f
+            stroke.color = secondInk; stroke.alpha = a; stroke.strokeWidth = r * 0.02f
             canvas.drawLine(polarX(c, -r * 0.16f, deg), polarY(c, -r * 0.16f, deg), polarX(c, r * 0.74f, deg), polarY(c, r * 0.74f, deg), stroke)
-            fill.color = ClockPalette.ON_DIAL; fill.alpha = a
+            fill.color = secondInk; fill.alpha = a
             canvas.drawCircle(polarX(c, -r * 0.15f, deg), polarY(c, -r * 0.15f, deg), r * 0.034f, fill)
         }
         if ((parts and PART_RIVET) != 0) {
@@ -240,7 +280,7 @@ class ClockDial {
             fill.shader = null
             stroke.color = ClockPalette.INK; stroke.alpha = (a * 0.18f).toInt(); stroke.strokeWidth = r * 0.008f
             canvas.drawCircle(c, c, r * 0.1f, stroke)
-            fill.color = if ((parts and PART_SECOND) != 0 || parts == PART_RIVET) ClockPalette.ON_DIAL else ClockPalette.INK; fill.alpha = a
+            fill.color = if ((parts and PART_SECOND) != 0 || parts == PART_RIVET) secondInk else ClockPalette.INK; fill.alpha = a
             canvas.drawCircle(c, c, r * 0.024f, fill)
         }
         stroke.alpha = 255; fill.alpha = 255
@@ -280,7 +320,8 @@ class ClockDial {
             half.close()
             canvas.clipPath(half)
             val light = if (side == 0) 1f - leftLight else leftLight
-            handPaint.color = lerpColor(ClockPalette.INK, ClockPalette.INK_LIT, light)
+            // on a dark system colour the hands are chalk-white, like the writing
+            handPaint.color = if (onDark) lerpColor(HAND_CHALK_SHADE, Color.WHITE, light) else lerpColor(ClockPalette.INK, ClockPalette.INK_LIT, light)
             handPaint.alpha = a
             canvas.drawPath(p, handPaint)
             canvas.restore()
@@ -296,9 +337,10 @@ class ClockDial {
         shadowStroke.strokeWidth = sw
         canvas.save(); canvas.translate(r * 0.018f * s, r * 0.036f * s); canvas.drawPath(path, shadowStroke); canvas.restore()
 
-        // body: lit from the top left
-        val lit = if (orange) ClockPalette.ORANGE_LIT else ClockPalette.INK_LIT
-        val dark = if (orange) ClockPalette.ORANGE_SHADE else ClockPalette.INK
+        // body: lit from the top left; coloured numerals that would be faint on a light system colour are written in ink
+        val coloured = orange && candyReads
+        val lit = if (coloured) figureLit else writeLit
+        val dark = if (coloured) figureShade else write
         stroke.shader = if (vertical) LinearGradient(c, cy - h * 0.6f, c, cy + h * 0.6f, lit, dark, Shader.TileMode.CLAMP)
             else LinearGradient(c - r * 0.3f * s, cy - h * 0.6f, c + r * 0.2f * s, cy + h * 0.6f, lit, dark, Shader.TileMode.CLAMP)
         stroke.alpha = a; stroke.strokeWidth = sw
@@ -309,7 +351,7 @@ class ClockDial {
         shadowStroke.maskFilter = softBlur
         shadowStroke.color = 0xFF9C948A.toInt(); shadowStroke.alpha = (a * 0.55f).toInt()
         shadowStroke.strokeWidth = sw * 0.3f
-        if (orange) { shadowStroke.color = com.bunnyos.Accent.glint; shadowStroke.alpha = (a * 0.6f).toInt() }
+        if (coloured) { shadowStroke.color = com.bunnyos.Accent.glint; shadowStroke.alpha = (a * 0.6f).toInt() }
         canvas.save(); canvas.translate(-sw * 0.16f, -sw * 0.19f); canvas.drawPath(path, shadowStroke); canvas.restore()
 
         // colon dots
@@ -321,9 +363,9 @@ class ClockDial {
                 fill.color = Color.BLACK; fill.alpha = (a * 0.22f).toInt(); fill.maskFilter = softBlur
                 canvas.drawCircle(cx + r * 0.012f, yy + r * 0.024f, cr, fill)
                 fill.maskFilter = null
-                fill.color = lerpColor(ClockPalette.ORANGE_SHADE, ClockPalette.ORANGE, 0.6f + 0.4f * colonGlow); fill.alpha = a
+                fill.color = lerpColor(figureShade, figure, 0.6f + 0.4f * colonGlow); fill.alpha = a
                 canvas.drawCircle(cx, yy, cr, fill)
-                fill.color = ClockPalette.ORANGE_LIT; fill.alpha = (a * (0.5f + 0.5f * colonGlow)).toInt()
+                fill.color = figureLit; fill.alpha = (a * (0.5f + 0.5f * colonGlow)).toInt()
                 canvas.drawCircle(cx - cr * 0.3f, yy - cr * 0.32f, cr * 0.38f, fill)
             }
         }
@@ -351,8 +393,8 @@ class ClockDial {
         fill.maskFilter = blur; fill.shader = null; fill.color = Color.BLACK; fill.alpha = (a * (0.3f - 0.12f * press)).toInt()
         canvas.drawCircle(cx + r * 0.014f, cy + r * 0.03f * (1f - press * 0.6f), radius, fill)
         fill.maskFilter = null
-        val lit = if (primary) ClockPalette.ORANGE_LIT else ClockPalette.DIAL_LIT
-        val dark = if (primary) ClockPalette.ORANGE_SHADE else ClockPalette.DIAL_SHADE
+        val lit = if (primary) figureLit else ClockPalette.DIAL_LIT
+        val dark = if (primary) figureShade else ClockPalette.DIAL_SHADE
         fill.shader = RadialGradient(cx - radius * 0.4f, cy - radius * 0.5f + sink, radius * 1.7f, lit, dark, Shader.TileMode.CLAMP)
         fill.alpha = a
         canvas.drawCircle(cx, cy + sink, radius, fill)
@@ -362,7 +404,7 @@ class ClockDial {
         canvas.drawArc(oval, 200f, 60f, false, stroke)
         stroke.color = ClockPalette.INK; stroke.alpha = (a * 0.16f).toInt(); stroke.strokeWidth = r * 0.008f
         canvas.drawCircle(cx, cy + sink, radius, stroke)
-        val ic = if (primary) com.bunnyos.Accent.onBase else ClockPalette.INK
+        val ic = if (primary) onFigure else ClockPalette.INK
         icon(canvas, icon, cx, cy + sink, radius * 0.42f, ic, a)
         stroke.alpha = 255; fill.alpha = 255
     }
@@ -404,7 +446,7 @@ class ClockDial {
         if (a < 3) return
         Glyphs.path(path, label, cx, cy, radius * 0.95f, DIGIT_GAP)
         stroke.shader = null; stroke.maskFilter = null
-        stroke.color = if (selected) com.bunnyos.Accent.onBase else ClockPalette.INK; stroke.alpha = a; stroke.strokeWidth = radius * 0.24f
+        stroke.color = if (selected) onFigure else ClockPalette.INK; stroke.alpha = a; stroke.strokeWidth = radius * 0.24f
         canvas.drawPath(path, stroke)
         stroke.alpha = 255
     }
@@ -416,7 +458,7 @@ class ClockDial {
         fill.shader = null; fill.maskFilter = blur; fill.color = Color.BLACK; fill.alpha = 70
         canvas.drawCircle(cx + r * 0.01f, cy + r * 0.02f, radius, fill)
         fill.maskFilter = null
-        fill.shader = RadialGradient(cx - radius * 0.4f, cy - radius * 0.5f, radius * 1.7f, ClockPalette.ORANGE_LIT, ClockPalette.ORANGE_SHADE, Shader.TileMode.CLAMP)
+        fill.shader = RadialGradient(cx - radius * 0.4f, cy - radius * 0.5f, radius * 1.7f, figureLit, figureShade, Shader.TileMode.CLAMP)
         fill.alpha = 255
         canvas.drawCircle(cx, cy, radius, fill)
         fill.shader = null; fill.color = Color.WHITE; fill.alpha = 200
@@ -434,11 +476,11 @@ class ClockDial {
         trail.strokeWidth = width
         trail.shader = null; trail.maskFilter = softBlur; trail.color = Color.BLACK; trail.alpha = 60
         canvas.save(); canvas.translate(r * 0.008f, r * 0.018f); canvas.drawPath(path, trail); canvas.restore()
-        trail.maskFilter = null; trail.color = ClockPalette.ORANGE_SHADE; trail.alpha = 255
+        trail.maskFilter = null; trail.color = figureShade; trail.alpha = 255
         canvas.drawPath(path, trail)
-        trail.color = ClockPalette.ORANGE; trail.strokeWidth = width * 0.78f
+        trail.color = figure; trail.strokeWidth = width * 0.78f
         canvas.save(); canvas.translate(-width * 0.06f, -width * 0.08f); canvas.drawPath(path, trail); canvas.restore()
-        trail.color = ClockPalette.ORANGE_LIT; trail.alpha = 200; trail.strokeWidth = width * 0.22f
+        trail.color = figureLit; trail.alpha = 200; trail.strokeWidth = width * 0.22f
         canvas.save(); canvas.translate(-width * 0.18f, -width * 0.22f); canvas.drawPath(path, trail); canvas.restore()
         trail.alpha = 255
     }
@@ -454,7 +496,7 @@ class ClockDial {
         ensure(size)
         oval.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
         fill.shader = null; fill.maskFilter = null
-        fill.color = ClockPalette.DIAL_SHADE; fill.alpha = a
+        if (ground == null) { fill.color = ClockPalette.DIAL_SHADE; fill.alpha = a } else { fill.color = write; fill.alpha = (a * .16f).toInt() }
         canvas.drawRoundRect(oval, halfH, halfH, fill)
         fill.color = ClockPalette.INK; fill.alpha = (a * 0.12f).toInt()
         oval.set(cx - halfW, cy - halfH, cx + halfW, cy - halfH + halfH * 0.5f)
@@ -469,10 +511,10 @@ class ClockDial {
         ensure(size)
         val r = size / 2f
         stroke.shader = null; stroke.maskFilter = null
-        stroke.color = ClockPalette.ORANGE; stroke.alpha = a; stroke.strokeWidth = r * 0.022f
+        stroke.color = figure; stroke.alpha = a; stroke.strokeWidth = r * 0.022f
         canvas.drawCircle(cx, cy, radius, stroke)
         fill.shader = null; fill.maskFilter = null
-        fill.color = ClockPalette.ORANGE; fill.alpha = a
+        fill.color = figure; fill.alpha = a
         canvas.drawCircle(cx, cy, r * 0.018f, fill)
         stroke.alpha = 255; fill.alpha = 255
     }
@@ -496,9 +538,9 @@ class ClockDial {
         if (sweep > 0.5f) {
             shadowStroke.maskFilter = softBlur; shadowStroke.color = Color.BLACK; shadowStroke.alpha = (a * 0.45f).toInt(); shadowStroke.strokeWidth = w
             canvas.save(); canvas.translate(r * 0.008f, r * 0.016f); canvas.drawArc(oval, start, sweep, false, shadowStroke); canvas.restore()
-            stroke.color = lerpColor(ClockPalette.ORANGE, ClockPalette.ORANGE_LIT, pulse); stroke.alpha = a; stroke.strokeWidth = w
+            stroke.color = lerpColor(figure, figureLit, pulse); stroke.alpha = a; stroke.strokeWidth = w
             canvas.drawArc(oval, start, sweep, false, stroke)
-            stroke.color = ClockPalette.ORANGE_LIT; stroke.alpha = (a * 0.8f).toInt(); stroke.strokeWidth = w * 0.3f
+            stroke.color = figureLit; stroke.alpha = (a * 0.8f).toInt(); stroke.strokeWidth = w * 0.3f
             val ri = rr - w * 0.18f
             oval.set(c - ri, c - ri, c + ri, c + ri)
             canvas.drawArc(oval, start, sweep, false, stroke)

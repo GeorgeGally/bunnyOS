@@ -3,6 +3,7 @@
 //
 //   node tools/voice/mock-gateway.mjs [--port 8789] [--host 127.0.0.1] [--token-file F | --token T]
 //        [--mode normal|slow|fail|flagged|error] [--delay-ms 6000] [--speak-delay-ms 0]
+//        [--speak-gap-ms 40] [--speak-stall-ms 0]   a slow network: wait between pieces of 0.2 s of sound, and one long stall a second or so in
 //
 // Protocol (same as companion/bunnyvoice):
 //   POST /v1/talk  Authorization: Bearer <token>
@@ -34,6 +35,8 @@ const host = opt('host', '127.0.0.1');
 const defaultMode = opt('mode', 'normal');
 const delayMs = Number(opt('delay-ms', 6000));
 const speakDelayMs = Number(opt('speak-delay-ms', 0));
+const speakGapMs = Number(opt('speak-gap-ms', 40));
+const speakStallMs = Number(opt('speak-stall-ms', 0));
 const speechMock = mockSpeechProvider();
 const tokenFile = opt('token-file', process.env.BUNNYVOICE_TOKEN_FILE);
 const tokens = (tokenFile ? readFileSync(tokenFile, 'utf8') : opt('token', 'mock-token')).split('\n').map((s) => s.trim()).filter(Boolean);
@@ -91,7 +94,8 @@ const server = createServer(async (req, res) => {
           const out = await speechMock.open({ text: b.text, voice: v.voice, speed: v.speed });
           status = 200;
           res.writeHead(200, { 'content-type': PCM_TYPE });
-          for await (const c of out.chunks) { res.write(c); await sleep(40); }
+          let sent = 0;
+          for await (const c of out.chunks) { res.write(c); await sleep(++sent === 8 && speakStallMs ? speakStallMs : speakGapMs); }
           res.end();
         }
       }

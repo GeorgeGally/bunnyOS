@@ -52,6 +52,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.bunnyos.settings.SettingsNav
+import com.bunnyos.settings.SettingsStep
+import com.bunnyos.settings.WatchSystem
 import com.bunnyos.face.ClockDial
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
@@ -145,7 +148,7 @@ fun LocationScreen(active: Boolean) {
             return
         }
         if (!scene.buttonHit(at.x, at.y, size)) return
-        if (granted) context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (granted) { if (WatchSystem.setLocation(context, true)) enabled = true else SettingsNav.open(SettingsStep.SETUP) }
         else if (scene.asked) openAppSettings(context)
         else { scene.asked = true; ask.launch(PRECISE_LOCATION) }
     }
@@ -270,6 +273,8 @@ class LocationScene {
 
     fun draw(canvas: Canvas, size: Float, t: Float) {
         val r = size / 2f
+        // the system colour itself, with the button in the Friend's candy
+        dial.ground = com.bunnyos.Accent.base
         dial.drawDial(canvas, size, analog = 0f, night = 0f)
         // soft pills where the numbers would be, and the button breathing below them
         dial.drawSlot(canvas, size, r, r - r * LINE_GAP, r * 0.62f, r * 0.07f, 0.35f)

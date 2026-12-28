@@ -61,10 +61,11 @@ enum class MusicMode(val key: String, val label: String) {
 
         /**
          * The mode to start in: the last one picked, otherwise the person's own songs when there
-         * are any, then YouTube Music when it is on the watch, then the demo tunes.
+         * are any, then YouTube Music when it is on the watch, then the demo tunes. Demo tunes picked
+         * earlier give way to real songs.
          */
         fun initial(saved: String?, hasSongs: Boolean, youtubeInstalled: Boolean): MusicMode =
-            fromKey(saved) ?: when {
+            fromKey(saved)?.takeUnless { it == DEMO && hasSongs } ?: when {
                 hasSongs -> MINE
                 youtubeInstalled -> YOUTUBE
                 else -> DEMO

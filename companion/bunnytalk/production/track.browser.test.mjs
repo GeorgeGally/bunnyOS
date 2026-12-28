@@ -47,7 +47,7 @@ test('tracking: off by default, on, trail, offline banner, day picker, clear; 39
     context.setDefaultTimeout(8000);const page=await context.newPage(),bad=[];page.on('pageerror',e=>bad.push(e.message));page.on('console',m=>{if(m.type()==='error')bad.push(m.text());});
     const shot=async(name,full=true)=>{if(process.env.SHOTS)await page.screenshot({path:join(process.env.SHOTS,name+'.png'),fullPage:full});};
     const again=async()=>{await page.locator('#tab-talk').click();await page.locator('#tab-find').click();};
-    const fits=async what=>{const r=await page.evaluate(()=>({wide:document.documentElement.scrollWidth>innerWidth,out:[...document.querySelectorAll('#find-panel *')].filter(e=>!e.closest('.map')).map(e=>[String(e.className),e.getBoundingClientRect()]).filter(([,b])=>b.width&&(b.left<0||b.right>innerWidth)).map(([c])=>c)}));assert.deepEqual(r,{wide:false,out:[]},what);};
+    const fits=async what=>{const r=await page.evaluate(()=>({wide:document.getElementById('page').scrollWidth>innerWidth,out:[...document.querySelectorAll('#find-panel *')].filter(e=>!e.closest('.map')).map(e=>[String(e.className),e.getBoundingClientRect()]).filter(([,b])=>b.width&&(b.left<0||b.right>innerWidth)).map(([c])=>c)}));assert.deepEqual(r,{wide:false,out:[]},what);};
     await page.goto(origin+'/app/');await page.locator('#code').fill(app.invite('parent-a'));await page.locator('#family').waitFor({state:'visible'});
     bad.length=0;await page.locator('#tab-find').click();await page.locator('#find .empty-note').waitFor();assert.equal(await page.locator('#track').isVisible(),false,'nothing to switch on without a watch');
 

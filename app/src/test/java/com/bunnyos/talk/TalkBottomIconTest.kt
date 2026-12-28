@@ -27,10 +27,10 @@ class TalkBottomIconTest {
 
     @Test fun theBottomIsALightNotAnIcon() {
         for (state in TalkLed.State.entries) {
-            val calls = record { messageLed(center, 384f, state, 0f, -1f, 0f) }
+            val calls = record { messageLed(center, 384f, state, 0f) }
             assertEquals("no icon, $state", 0, calls.count { it.first == "drawPath" })
-            // a socket, a bead and its shine; a lit bead has a glow and an edge too
-            assertEquals("light, $state", if (state == TalkLed.State.OFF) 3 else 5, calls.count { it.first == "drawCircle" })
+            // a dark housing and its rim, a bead and its shine; a lit bead adds its glow, a deeper edge and a hot middle
+            assertEquals("light, $state", if (state == TalkLed.State.OFF) 4 else 7, calls.count { it.first == "drawCircle" })
         }
     }
 

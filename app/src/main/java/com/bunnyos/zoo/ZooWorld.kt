@@ -22,7 +22,7 @@ object ZooWorld {
     private var instance: Zoo? = null
     private var pics: Pictures? = null
 
-    /** Its splash in the games stack has been tapped. */
+    /** Its splash in the games stack is over. */
     var open by mutableStateOf(false)
         private set
 
@@ -55,7 +55,8 @@ class Zoo(private val store: SharedPreferences, private val sounds: Sounds) {
     private val pets = Animal.entries.associateWith { kind ->
         saved?.optJSONObject(kind.name)?.let { petFrom(kind, it) } ?: Pet(kind)
     }.toMutableMap()
-    private val due = Animal.entries.associateWith { 0.0 }.toMutableMap()
+    private var due = 0.0
+    private var unsaved = 0.0
 
     var current by mutableStateOf(Animal.entries[store.getInt("current", 0).coerceIn(0, Animal.entries.size - 1)])
         private set
@@ -75,12 +76,12 @@ class Zoo(private val store: SharedPreferences, private val sounds: Sounds) {
 
     fun petOf(kind: Animal): Pet = pets.getValue(kind)
 
-    /** Catches up on the time the section was away. */
+    /** Lives through the time the Zoo was away: needs keep changing while it is closed. */
     fun wake() {
         val at = store.getLong("at", 0L)
         val now = System.currentTimeMillis()
-        if (at > 0) pets.values.forEach { it.catchUp(at, now, ::hourAt) }
-        due.keys.forEach { due[it] = 0.0 }
+        if (at in 1 until now) pets.values.forEach { it.catchUp(at, now, ::hourAt) }
+        due = 0.0
         version++
         save()
     }
@@ -89,6 +90,7 @@ class Zoo(private val store: SharedPreferences, private val sounds: Sounds) {
         val json = JSONObject()
         pets.forEach { (kind, pet) -> json.put(kind.name, pet.toJson()) }
         store.edit().putString("pets", json.toString()).putInt("current", current.ordinal).putLong("at", System.currentTimeMillis()).apply()
+        unsaved = 0.0
     }
 
     fun step(by: Int) {
@@ -98,56 +100,53 @@ class Zoo(private val store: SharedPreferences, private val sounds: Sounds) {
     }
 
     fun act(what: Act) {
-        show(pet.act(what))
+        show(pet.act(what, System.currentTimeMillis()))
         version++
         save()
     }
 
     /** Picks up the one mess lying at [spot]. */
     fun scoop(spot: Int) {
-        show(pet.scoop(spot))
+        show(pet.scoop(spot, System.currentTimeMillis()))
         version++
         save()
     }
 
-    fun restart() {
-        pets[current] = Pet(current)
-        show(listOf(Seen.HAPPY))
-        version++
-        save()
-    }
-
-    /** Called often while the screen is on. */
+    /** Called often while the screen is on: needs move on once a second. */
     fun pass(seconds: Double) {
-        val night = isNight(hourAt(System.currentTimeMillis()))
-        val every = if (night) NIGHT_TICK else DAY_TICK
-        for ((kind, pet) in pets) {
-            var waited = due.getValue(kind) + seconds
-            while (waited >= every) {
-                waited -= every
-                val seen = pet.tick(night)
+        due += seconds
+        if (due >= 1.0) {
+            val now = System.currentTimeMillis()
+            val night = isNight(hourAt(now))
+            for ((kind, pet) in pets) {
+                val seen = pet.live(due / 3600, night, now)
                 if (kind == current) show(seen)
-                version++
-                save()
+                if (seen.isNotEmpty()) unsaved = SAVE_EVERY
             }
-            due[kind] = waited
+            unsaved += due
+            due = 0.0
+            version++
+            if (unsaved >= SAVE_EVERY) save()
         }
-        if (doing != null && System.currentTimeMillis() - startedAt > 2600) doing = null
+        if (doing != null && System.currentTimeMillis() - startedAt > (if (doing == Seen.GROW) 4200 else 2600)) doing = null
     }
 
-    /** The one thing worth showing out of what just happened: a refusal beats the food that caused it. */
+    /** The one thing worth showing out of what just happened: growing beats the care that caused it. */
     private fun show(seen: List<Seen>) {
-        val next = listOf(Seen.DEAD, Seen.ANGRY, Seen.FULL, Seen.MEDICINE, Seen.GRUMPY, Seen.EAT, Seen.PLAY, Seen.LOVE, Seen.SCOOP, Seen.HAPPY, Seen.WAKE, Seen.POO)
+        val next = listOf(Seen.GROW, Seen.FULL, Seen.SLEEPY, Seen.WASH, Seen.EAT, Seen.PLAY, Seen.LOVE, Seen.SCOOP, Seen.WAKE, Seen.SLEEP, Seen.POO)
             .firstOrNull { it in seen } ?: return
         doing = next
         startedAt = System.currentTimeMillis()
-        sounds.play(
-            when (next) {
-                Seen.ANGRY, Seen.GRUMPY, Seen.HAPPY, Seen.DEAD -> current.name.lowercase()
-                Seen.FULL, Seen.MEDICINE, Seen.POO -> "beep"
-                else -> "beep2"
-            },
-        )
+        when (next) {
+            Seen.GROW, Seen.LOVE, Seen.WAKE -> current.name.lowercase()
+            Seen.FULL, Seen.SLEEPY, Seen.POO -> "beep"
+            Seen.SLEEP -> null
+            else -> "beep2"
+        }?.let(sounds::play)
+    }
+
+    private companion object {
+        const val SAVE_EVERY = 10.0
     }
 }
 
@@ -181,12 +180,27 @@ class Pictures(private val assets: AssetManager) {
 fun hourAt(time: Long): Int = Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.HOUR_OF_DAY)
 
 fun Pet.toJson(): JSONObject = JSONObject()
-    .put("alive", alive).put("sleeping", sleeping).put("health", health).put("healthRate", healthRate)
-    .put("happy", happy).put("calories", calories).put("poo", poo).put("mess", mess).put("pooWait", pooWait)
-    .put("sleep", sleep).put("piggy", piggy).put("age", age).put("weight", weight)
+    .put("food", food).put("clean", clean).put("play", play).put("rest", rest).put("sleeping", sleeping)
+    .put("mess", mess).put("messWait", messWait).put("careDays", careDays).put("day", day).put("cared", cared).put("wokeAt", wokeAt)
 
-fun petFrom(kind: Animal, json: JSONObject) = Pet(
-    kind, json.getBoolean("alive"), json.getBoolean("sleeping"), json.getDouble("health"), json.getDouble("healthRate"),
-    json.getDouble("happy"), json.getDouble("calories"), json.optInt("mess", firstSpots(json.getInt("poo"))), json.getDouble("pooWait"),
-    json.getDouble("sleep"), json.getInt("piggy"), json.getDouble("age"), json.getDouble("weight"),
-)
+/** Reads a saved pet. An older save, from before the animals had needs, keeps its animal, its messes and how far it had grown. */
+fun petFrom(kind: Animal, json: JSONObject): Pet {
+    if (json.has("food")) return Pet(
+        kind, json.getDouble("food"), json.getDouble("clean"), json.getDouble("play"), json.getDouble("rest"),
+        json.optBoolean("sleeping"), json.optInt("mess") and firstSpots(SPOTS), json.optDouble("messWait", 0.0),
+        json.optInt("careDays"), json.optLong("day"), json.optInt("cared"), json.optLong("wokeAt"),
+    )
+    // the first Zoo counted calories, happiness and age, and an animal could be lost; every one comes back well
+    val poo = json.optInt("mess", -1).let { if (it < 0) json.optInt("poo") else it.countOneBits() }
+    fun part(name: String, of: Double) = (json.optDouble(name, of / 2) / of).coerceIn(0.4, 1.0)
+    return Pet(
+        kind,
+        food = part("calories", 100.0),
+        clean = (1.0 - 0.2 * poo).coerceIn(0.4, 1.0),
+        play = part("happy", 100.0),
+        rest = 0.8,
+        sleeping = json.optBoolean("alive", true) && json.optBoolean("sleeping"),
+        mess = firstSpots(poo),
+        careDays = json.optDouble("age", 0.0).toInt().coerceIn(0, Stage.GROWN.from),
+    )
+}

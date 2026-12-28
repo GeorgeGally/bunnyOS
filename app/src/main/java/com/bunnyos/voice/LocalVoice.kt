@@ -13,7 +13,7 @@ internal enum class LocalLine { GREETING, DIDNT_HEAR, OFFLINE, GOODBYE }
  */
 internal object LocalVoice {
     private val common = mapOf(
-        LocalLine.GREETING to listOf("Hello! Shall we play?", "Hi there! I am so happy to see you."),
+        LocalLine.GREETING to listOf("Hello! It is so good to see you.", "Hi there! I am so happy to see you."),
         LocalLine.DIDNT_HEAR to listOf("Hmm, I did not hear that. Can you say it again?", "Oops, say that one more time?"),
         LocalLine.OFFLINE to listOf("My thinking cap is asleep right now. Let us play instead!", "I cannot think that far right now, but I am still here."),
         LocalLine.GOODBYE to listOf("Bye bye! See you soon.", "See you later!"),
@@ -29,7 +29,7 @@ internal object LocalVoice {
         Animal.CALICO to mapOf(LocalLine.GREETING to listOf("Hello, sweet friend. Purr purr.")),
         Animal.PEAR to mapOf(LocalLine.GREETING to listOf("Hello! I saved some seeds for you.")),
         Animal.SPROUT to mapOf(LocalLine.GREETING to listOf("Hello! I am growing tall today.")),
-        Animal.FOX to mapOf(LocalLine.GREETING to listOf("Hello! I have a secret game to show you.")),
+        Animal.FOX to mapOf(LocalLine.GREETING to listOf("Hello! I have been chasing leaves all day.")),
     )
 
     /** Every line a friend can say for [line]; [pick] chooses among them. */

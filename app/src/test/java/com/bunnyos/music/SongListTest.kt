@@ -43,4 +43,43 @@ class SongListTest {
         // an index that points at the wrong song loses to the song itself
         assertEquals(4, playing(4).copy(queueIndex = 5).playingIndex())
     }
+
+    /** The watch is 454 px across at 2 px per dp. */
+    private val size = 454f
+    private fun down(scene: MusicScene, x: Float, y: Float) = scene.down(size / 2f + x, size / 2f + y, size)
+
+    @Test fun `the song's name is a 48 dp target that leaves the record and the buttons alone`() {
+        val scene = MusicScene()
+        scene.update(0.016f, playing(2))
+
+        // clear of the round play button the whole height is the name's
+        val tall = (-227..227).count { down(scene, -60f, it.toFloat()) == MusicScene.NAME }
+        assertTrue("$tall px tall", tall >= 96)
+        for (x in listOf(-145f, 0f, 145f)) assertEquals(MusicScene.NAME, down(scene, x, 23f))
+        assertEquals("the artist goes with it", MusicScene.NAME, down(scene, 0f, 58f))
+
+        assertEquals(MusicScene.DISC, down(scene, 0f, -84f))
+        assertEquals("the record's bottom edge", MusicScene.DISC, down(scene, 0f, -18f))
+        assertEquals("the play button's top edge", MusicScene.PLAY, down(scene, 0f, 83f))
+        assertEquals(MusicScene.PREV, down(scene, -97f, 121f))
+        assertEquals(MusicScene.NEXT, down(scene, 97f, 121f))
+
+        // one song has no list: the name does nothing
+        scene.update(0.016f, playing(0, songs.take(1)))
+        assertEquals(MusicScene.NONE, down(scene, 0f, 23f))
+    }
+
+    @Test fun `a tap on the name opens the list on the playing song, and back closes it`() {
+        val scene = MusicScene()
+        val source = object : MusicSource by DemoSource() { override val state = playing(3) }
+        scene.update(0.016f, source.state)
+        scene.tap(size / 2f, size / 2f + 23f, size, source, android.content.ContextWrapper(null))
+        assertTrue(scene.isQueueOpen)
+        assertEquals(3, scene.cursor)
+        assertEquals("the list has the whole page", MusicScene.ROW, down(scene, 0f, 23f))
+
+        scene.closeQueue()
+        assertFalse(scene.isQueueOpen)
+        assertEquals(MusicScene.NAME, down(scene, 0f, 23f))
+    }
 }

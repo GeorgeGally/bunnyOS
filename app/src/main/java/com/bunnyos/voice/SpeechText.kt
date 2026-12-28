@@ -36,6 +36,7 @@ internal object SpeechText {
     private val ADDRESS = setOf(
         "bunny", "cat", "kitty", "bear", "wolf", "cub", "calico", "pear", "sprout", "fox", "friend", "buddy", "pal",
     )
+    private val OWNED = setOf("my", "the", "your")
     private const val MAX_WORDS = 14
 
     private val ACCENTS = Regex("\\p{M}+")
@@ -124,7 +125,8 @@ internal object SpeechText {
         var kept = removePhrases(words.filterNot { it in DROP })
         val stripped = ArrayList(kept)
         while (stripped.isNotEmpty() && (stripped.first() in WAKE || stripped.first() in ADDRESS)) stripped.removeAt(0)
-        while (stripped.isNotEmpty() && stripped.last() in ADDRESS) stripped.removeAt(stripped.lastIndex)
+        // "my friend", "the friend": a name after one of these is the thing asked for, not who is being spoken to
+        while (stripped.isNotEmpty() && stripped.last() in ADDRESS && stripped.getOrNull(stripped.lastIndex - 1) !in OWNED) stripped.removeAt(stripped.lastIndex)
         if (stripped.isEmpty()) {
             // "hello bunny": the greeting is the whole request.
             val noName = kept.filterNot { it in ADDRESS }

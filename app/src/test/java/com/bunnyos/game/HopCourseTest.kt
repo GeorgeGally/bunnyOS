@@ -29,12 +29,15 @@ class HopCourseTest {
     }
 
     @Test
-    fun everyObstacleLeavesAnEasyMomentToTakeOff() {
+    fun everythingToJumpIsClearedByAPlainTapWithTimeToSpare() {
+        // the captain: "theres 1 big puddle that we cant jump over - seems impossible" (the pond, which needed a held press)
         for (seed in 1L..300L) for ((_, o) in run(seed)) {
-            if (o.kind == HopKind.BRANCH) continue
-            val air = if (o.kind == HopKind.POND) HopTrack.LEAP_SECONDS else HopTrack.JUMP_SECONDS
-            val window = air - (o.far - o.near) / HopCourse.pace(o.near)
-            assertTrue("seed $seed: ${o.kind} at ${o.d} leaves $window s", window >= 0.28f)
+            if (o.kind == HopKind.BRANCH || o.kind == HopKind.STAR) continue
+            // the slowest the run goes while crossing it, from the game's own pace
+            val slowest = (0..20).minOf { HopCourse.pace(o.near + (o.far - o.near) * it / 20f) }
+            // a tap's hop covers JUMP_SECONDS of running: the feet must leave before the near edge and land past the far one
+            val window = HopTrack.JUMP_SECONDS - (o.far - o.near) / slowest
+            assertTrue("seed $seed: ${o.kind} at ${o.d} is ${o.far - o.near} wide and leaves $window s", window >= 0.29f)
         }
     }
 

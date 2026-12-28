@@ -20,7 +20,7 @@ Start a child sentence with a tag to force a case, no restart needed:
 | `[flag]` | moderated kind redirect |
 | `[error]` | HTTP 500 |
 
-`POST /v1/speak` streams short speech-like 24 kHz PCM (the same mock the gateway tests use). `--speak-delay-ms 3000` holds it past the watch's 2.5 s limit so the offline voice takes that sentence.
+`POST /v1/speak` streams short speech-like 24 kHz PCM (the same mock the gateway tests use). `--speak-gap-ms 250` sends it slower than it plays and `--speak-stall-ms 1500` stops once in the middle, like a phone hotspot. `--speak-delay-ms 3000` holds it past the watch's 2.5 s limit so the offline voice takes that sentence.
 
 `--mode slow|fail|flagged|error` makes that the default. A wrong token returns 401, a bad body 400. The log shows method, path, status and mode, never text.
 
@@ -32,6 +32,12 @@ tools/voice/check-gateway.sh /etc/bunnyvoice/token https://bunnyvoice.example.in
 ```
 
 Prints `OK healthz=200 talk=200 ...` or `FAIL`. The token is never printed.
+
+To hear what a gateway really sends, save it untouched as a 16-bit WAV, with its peak, RMS, clipping and byte order checked:
+
+```sh
+tools/voice/speak-wav.py /path/to/token-file https://bunnyvoice.example.invalid out.wav "An invented sentence." bunny
+```
 
 ## 2. Emulator
 
@@ -152,7 +158,7 @@ Pitches, rates and slots are in `FriendVoices.kt`. Men's voices are ranked last 
 
 ## Natural voices (text-to-speech)
 
-The watch asks `POST /v1/speak {text, friend}` for audio of the Friend saying the reply. The gateway streams raw 24 kHz mono 16-bit PCM as OpenAI makes it; the watch starts playing from the first chunk and moves the mouth with the loudness of what it is playing. The connection to the gateway is opened ahead when the Friend page opens. Without the network, a token, voice on, or if the first audio takes longer than 2 s, that sentence is said with the offline Android voice instead. Two failures in a row rest the cloud voice for a minute. Repeated lines (jokes, greetings) are cached on the watch and in the gateway, and a few common ones are fetched ahead when the Friend page opens.
+The watch asks `POST /v1/speak {text, friend}` for audio of the Friend saying the reply. The gateway streams raw 24 kHz mono 16-bit PCM as OpenAI makes it; the watch starts playing once enough is in hand for the pace it arrives at (at least 0.4 s), pauses softly to refill if it would run dry, and moves the mouth with the loudness of what it is playing. The connection to the gateway is opened ahead when the Friend page opens. Without the network, a token, voice on, or if the first audio takes longer than 2 s, that sentence is said with the offline Android voice instead. Two failures in a row rest the cloud voice for a minute. Repeated lines (jokes, greetings) are cached on the watch and in the gateway, and a few common ones are fetched ahead when the Friend page opens.
 
 Owner setup, in the gateway env (see `companion/bunnyvoice/deploy/production.env.example`):
 
@@ -169,7 +175,9 @@ Offline fallback: the watch ranks its installed offline English voices (quality,
 
 ### Loudness
 
-Every voice (natural, offline, walkie notes) is brought to about -14 dBFS RMS with no peak over -1 dBFS (`sound/Loudness.kt`). `adb logcat -s CloudSpeaker TtsSpeaker TalkAudio | grep loudness` prints the level before and after. Live offline speech is played by the engine itself, so there the log shows the boost given and the engine's own level.
+Every voice (natural, offline, walkie notes) is brought to about -14 dBFS RMS with no peak over -1 dBFS (`sound/Loudness.kt`). `adb logcat -s CloudSpeaker TtsSpeaker TalkAudio | grep loudness` prints the level before and after. The Friend, in either voice, is held lower: about -17 dBFS RMS with no peak over -3 dBFS, so a tiny speaker has room and the limiter hardly ever has to act. The offline engine only makes the sound; the app levels and plays it, with no audio effect.
+
+For a voice that crackles, `adb logcat -s TtsSpeaker CloudSpeaker` says which voice spoke: `speaking with <voice> quality= locale= pitch= rate= stream n/max` is the watch's own, `played at` from CloudSpeaker is the natural one. `gaps=` counts the times the sound ran dry while playing (0 is clean), `pauses=` the times it waited for a slow network, and `made X ms of speech in Y ms` shows how fast the watch makes it.
 
 ## 3. Short notices
 

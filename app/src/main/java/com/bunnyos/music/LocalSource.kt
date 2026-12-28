@@ -114,8 +114,9 @@ class LocalSource : MusicSource {
         this.context = app
         if (session == null) session = MediaSession(app, "bunnyOS my music").apply {
             setCallback(object : MediaSession.Callback() {
-                override fun onPlay() { if (!isPlaying()) playPause() }
-                override fun onPause() { if (isPlaying()) playPause() }
+                // a headset or the system asks for one or the other, never a toggle
+                override fun onPlay() { if (entries.isNotEmpty() && !TrackList.pressPauses(wantPlay, prepared, hushed)) play() }
+                override fun onPause() { if (isPlaying()) pause() }
                 override fun onSkipToNext() = next()
                 override fun onSkipToPrevious() = previous()
                 override fun onSkipToQueueItem(id: Long) = playQueueItem(id.toInt())
@@ -185,7 +186,7 @@ class LocalSource : MusicSource {
 
     override fun playPause() {
         if (entries.isEmpty()) return
-        if (wantPlay) pause() else play()
+        if (TrackList.pressPauses(wantPlay, prepared, hushed)) pause() else play()
     }
 
     private fun play() {
@@ -397,6 +398,10 @@ class LocalSource : MusicSource {
         /** Cheap count for choosing a starting mode: no tag reading. */
         fun hasSongs(context: Context): Boolean = TrackList.audioFiles(folder(context).listFiles()).isNotEmpty()
 
+        /** Tags already read, by path, length and date: each song that arrives looks at the folder again, and a large library must not be read whole every time. */
+        private val tagged = java.util.concurrent.ConcurrentHashMap<String, Track>()
+        private fun stamp(f: File) = "${f.path}:${f.length()}:${f.lastModified()}"
+
         private fun scan(context: Context): List<Entry> {
             val mmr = MediaMetadataRetriever()
             try {
@@ -404,21 +409,28 @@ class LocalSource : MusicSource {
                 // songs a parent sent carry the title and artist the parent gave them, and come after hand-pushed files, oldest first
                 val named = SongLibrary.readIndex(runCatching { File(dir, SongLibrary.INDEX).readText() }.getOrNull())
                 val files = TrackList.audioFiles(dir.listFiles()).sortedWith(compareBy({ SongLibrary.idOf(it.name) != null }, { named[SongLibrary.idOf(it.name)]?.order ?: 0 }))
+                tagged.keys.retainAll(files.mapTo(HashSet()) { stamp(it) })
                 return files.map { f ->
-                    val (nameTitle, nameArtist) = TrackList.namesFromFile(f.name)
-                    var title = nameTitle; var artist = nameArtist; var album = ""; var dur = 0L
-                    runCatching {
-                        mmr.setDataSource(f.path)
-                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it.trim() }
-                        (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
-                            ?.takeIf { it.isNotBlank() }?.let { artist = it.trim() }
-                        album = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty()
-                        dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                    }
-                    named[SongLibrary.idOf(f.name)]?.let { n -> if (n.title.isNotBlank()) title = n.title; artist = n.artist }
-                    Entry(f, Track(f.name, title, artist, dur, album = album))
+                    val own = tagged.getOrPut(stamp(f)) { readTags(mmr, f) }
+                    val given = named[SongLibrary.idOf(f.name)]
+                    Entry(f, if (given == null) own else own.copy(title = given.title.ifBlank { own.title }, artist = given.artist))
                 }
             } finally { runCatching { mmr.release() } }
+        }
+
+        /** Title, artist, album and length from the file's tags, or its name when it has none. */
+        private fun readTags(mmr: MediaMetadataRetriever, f: File): Track {
+            val (nameTitle, nameArtist) = TrackList.namesFromFile(f.name)
+            var title = nameTitle; var artist = nameArtist; var album = ""; var dur = 0L
+            runCatching {
+                mmr.setDataSource(f.path)
+                mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it.trim() }
+                (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
+                    ?.takeIf { it.isNotBlank() }?.let { artist = it.trim() }
+                album = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty()
+                dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            }
+            return Track(f.name, title, artist, dur, album = album)
         }
 
         private fun readArt(file: File): Bitmap? {

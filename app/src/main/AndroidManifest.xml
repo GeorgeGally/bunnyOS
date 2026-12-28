@@ -1,4 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Watch Face Push needs Wear OS 6; faces/FacePush.kt checks for it before every use. -->
+    <uses-sdk tools:overrideLibrary="androidx.wear.watchface.push" />
     <uses-feature android:name="android.hardware.type.watch" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -18,6 +21,11 @@
     <queries>
         <package android:name="com.google.android.wearable.healthservices" />
         <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.bunnyos.helper" />
+        <!-- Package visibility: whether the system can ask its yes or no when headphones pair. -->
+        <intent>
+            <action android:name="android.bluetooth.device.action.PAIRING_REQUEST" />
+        </intent>
         <intent>
             <action android:name="com.android.settings.panel.action.MEDIA_OUTPUT" />
         </intent>
@@ -26,6 +34,13 @@
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -35,11 +50,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Put the bunnyOS face on the watch from inside the app. -->
+    <uses-permission android:name="com.google.wear.permission.PUSH_WATCH_FACES" />
+    <uses-permission android:name="com.google.wear.permission.SET_PUSHED_WATCH_FACE_AS_ACTIVE" />
     <application
         android:name=".talk.TalkApplication"
         android:allowBackup="false"
         android:label="bunnyOS"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <uses-library android:name="wear-sdk" android:required="false" tools:replace="android:required" />
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="true" />
@@ -75,28 +94,20 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <activity android:name=".steps.StepsActivity" android:exported="true"
-            android:label="@string/bunny_steps" android:icon="@drawable/steps_icon">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+        <!-- Steps and Alarms are parts of bunnyOS, never apps of their own: no LAUNCHER filter on either. -->
+        <activity android:name=".steps.StepsActivity" android:exported="true">
             <intent-filter>
                 <action android:name="vnd.google.fitness.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="vnd.google.fitness.data_type/com.google.step_count.cumulative" />
             </intent-filter>
         </activity>
-        <activity android:name=".alarms.AlarmsActivity" android:exported="true"
-            android:label="Alarms" android:icon="@drawable/alarm_icon">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+        <activity android:name=".alarms.AlarmsActivity" android:exported="true" />
         <activity android:name=".alarms.AlarmRingingActivity" android:exported="false"
             android:excludeFromRecents="true" android:launchMode="singleTop" />
         <!-- Find the watch: a parent rings or locates it from BunnyTalk. -->
+        <activity android:name=".talk.TalkNoticeActivity" android:exported="false"
+            android:excludeFromRecents="true" android:launchMode="singleTop" android:taskAffinity="com.bunnyos.notice" />
         <activity android:name=".find.FindRingActivity" android:exported="false"
             android:excludeFromRecents="true" android:launchMode="singleTop" android:taskAffinity="com.bunnyos.find" />
         <service android:name=".find.FindRingService" android:exported="false"
@@ -166,8 +177,14 @@
                 android:value="0" />
             <meta-data
                 android:name="android.support.wearable.complications.SAFE_WATCH_FACES"
-                android:value="com.bunnyos.watchface" />
+                android:value="com.bunnyos.watchface,com.bunnyos.watchfacepush.clock" />
         </service>
+        <!-- The parent's PIN pad (two quick presses of the side button), and the way to set the PIN from a computer:
+             it answers adb and nobody else. -->
+        <activity android:name=".parent.ParentPadActivity" android:exported="false"
+            android:excludeFromRecents="true" android:launchMode="singleTop" android:taskAffinity="com.bunnyos.parent" />
+        <provider android:name=".parent.ParentPinProvider" android:exported="true"
+            android:authorities="${applicationId}.parent" />
         <!-- Only lets bunnyOS read the YouTube Music media session; notifications are ignored. -->
         <service
             android:name=".music.MusicListenerService"

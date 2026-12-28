@@ -38,4 +38,14 @@ class StopwatchStillTest {
         Chrono.stopwatchToggle()
         assertFalse(scene.still)
     }
+
+    // the captain: scrolling from the timer to the stopwatch showed its numbers before the splash
+    @Test fun aStopwatchUnderItsSplashKeepsDrawingUntilTheSplashGoes() {
+        repeat(200) { frame() }
+        assertTrue(scene.still)
+        scene.veiled[ClockScene.STOPWATCH] = true
+        assertFalse("the frame its splash leaves must still be drawn", scene.still)
+        scene.veiled[ClockScene.STOPWATCH] = false
+        assertTrue(scene.still)
+    }
 }

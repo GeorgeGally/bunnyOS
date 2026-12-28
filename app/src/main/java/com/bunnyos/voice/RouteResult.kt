@@ -55,8 +55,20 @@ enum class MusicCommand { PAUSE, RESUME, NEXT, PREVIOUS, LOUDER, QUIETER }
 enum class DressSlot { HAT, GLASSES, ACCESSORY }
 
 sealed class RouteResult {
-    /** Handled on the watch. An empty [reply] means say nothing. [whole]: half of it is no answer, see [Speaker.speakWhole]. */
-    data class Local(val reply: String, val effect: LocalEffect?, val whole: Boolean = false) : RouteResult()
+    /**
+     * Handled on the watch. An empty [reply] means say nothing. [whole]: half of it is no answer, see [Speaker.speakWhole].
+     */
+    data class Local(val reply: String, val effect: LocalEffect?, val whole: Boolean = false) : RouteResult() {
+        /**
+         * The question and its answer go into the chat, so a next question to the cloud ("and tomorrow?") makes sense.
+         * Only for the time and date, the weather, places and songs; nothing else the watch answers leaves it.
+         * Not part of what the answer is, so not in [equals], and a [copy] forgets it.
+         */
+        var remember = false
+            private set
+
+        fun remembered(): Local = copy().also { it.remember = true }
+    }
 
     /** No rule matched: the caller may send the text to the gateway. */
     object Cloud : RouteResult() {

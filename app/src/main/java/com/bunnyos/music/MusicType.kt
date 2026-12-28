@@ -139,11 +139,12 @@ object MusicType {
         canvas.restore()
         canvas.restore()
         if (gliding) {
-            val fade = size * 0.9f
-            // the left edge only fades while words are moving past it, so the title is whole at its start
-            val leftAlpha = (255 * (1f - (kotlin.math.min(travelled, sw + gap - travelled) / fade).coerceIn(0f, 1f))).toInt()
+            val leftFade = size * TitleGlide.LEFT_FADE
+            val rightFade = size * TitleGlide.RIGHT_FADE
+            // the left edge only softens while words are moving past it, so the title is whole and sharp at its start
+            val leftAlpha = (255 * TitleGlide.leftEdge(travelled, sw + gap, leftFade)).toInt()
             mask.shader = LinearGradient(left, 0f, right, 0f,
-                intArrayOf(leftAlpha shl 24, -0x1000000, -0x1000000, 0), floatArrayOf(0f, fade / maxW, 1f - fade / maxW, 1f), Shader.TileMode.CLAMP)
+                intArrayOf(leftAlpha shl 24, -0x1000000, -0x1000000, 0), floatArrayOf(0f, leftFade / maxW, 1f - rightFade / maxW, 1f), Shader.TileMode.CLAMP)
             canvas.drawRect(left, top, right, bottom, mask)
             mask.shader = null
         }

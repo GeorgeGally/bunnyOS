@@ -59,10 +59,10 @@ private class TileFx {
     var shakeT = -1f
 }
 
-private val Plate = Color(0xFFFCF0EB)
-private val Shade = Color(0xFFD9A58C)
+/** The board is the system colour itself; a piece's soft shade, the colour's own shade. */
+private val Plate get() = com.bunnyos.Ground.color
+private val Shade get() = Color(com.bunnyos.Accent.tints(com.bunnyos.Ground.colour).shade)
 private val Ring = Color(0xFFFF708A)
-private val Cocoa = Color(0xFF6B4A4E)
 
 /**
  * Everything Peekaboo draws and feels: a cloud peeking over a board of clay tiles. There are no
@@ -215,8 +215,7 @@ class PocketMemoryScene(private val game: PocketMemoryGame) {
     fun draw(scope: DrawScope) = with(scope) {
         val a = art ?: return
         val s = size.minDimension
-        drawRect(Color.Black)
-        drawCircle(Plate, s / 2f)
+        drawRect(Plate)
         if (introRunning()) intro(a, s) else board(a, s)
     }
 
@@ -362,7 +361,7 @@ class PocketMemoryScene(private val game: PocketMemoryGame) {
             drawIntoCanvas { canvas ->
                 val paint =
                     Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = android.graphics.Color.rgb((Cocoa.red * 255).toInt(), (Cocoa.green * 255).toInt(), (Cocoa.blue * 255).toInt())
+                        color = com.bunnyos.Ground.ink
                         textAlign = Paint.Align.CENTER
                         typeface = Typeface.create("sans-serif-rounded", Typeface.BOLD)
                         textSize = s * 0.1f * name

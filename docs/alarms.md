@@ -1,6 +1,6 @@
 # bunnyOS alarms
 
-Open **Alarms** from the watch launcher or by moving to the Alarms page immediately after Clock with the side button or a horizontal swipe. The splash shows briefly (a tap skips it), then the alarms open on the list.
+Alarms is part of the clock, not an app of its own in the watch's app list: open bunnyOS, go to the Clock page and scroll down to **Alarms**. The splash shows briefly (a tap skips it), then the alarms open on the list.
 
 **The list** leads with when the next alarm rings ("In 5 h 20 min", "Tomorrow", "On Mon", or "All off"), beside a little clock set to that time. Each alarm is a card with its time, its days and a big switch; an alarm that is off is pale. A round plus at the end makes a new one. With no alarms there is only a sleeping bunny over the plus. The list scrolls under the finger and the crown; a drag or a turn past either end moves on to the next face of the clock stack.
 

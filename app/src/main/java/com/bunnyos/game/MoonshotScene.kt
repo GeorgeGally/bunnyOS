@@ -29,17 +29,29 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
     private val finishTurn = -0.087f
     private val rect = RectF()
     private val path = Path()
-    private val ink = 0xFF563B35.toInt()
-    private val softInk = 0xFF82524F.toInt()
-    private val confettiColors = intArrayOf(0xFFE476A1.toInt(), 0xFFB45AA3.toInt(), 0xFFF2B65E.toInt(), 0xFFF8A9A2.toInt(), 0xFFAA5B83.toInt())
-    private val back = 0xFFFFEBEF.toInt()
-    private val lip = Clay(0xFFFFFCF8.toInt(), 0xFFFFE8E5.toInt(), 0xFFF2BFBA.toInt())
+    // the race stands on the system colour: its raised rings are moulded from it, the track in them is the Friend's
+    // candy, and the words in the middle are in the colour's own ink; the answer caps stay cream, with dark words
+    private val ground get() = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour)
+    private val candy get() = com.bunnyos.Accent.tints(com.bunnyos.Ground.candy)
+    private val ink get() = com.bunnyos.Ground.ink
+    private val softInk get() = com.bunnyos.faces.FaceContrast.mix(ink, com.bunnyos.Ground.colour, 25)
+    private val capInk = 0xFF563B35.toInt()
+    private val confettiColors get() = intArrayOf(candy.base, candy.lit, ground.lit, 0xFFFFFFFF.toInt(), candy.shade)
+    private val back get() = com.bunnyos.Ground.colour
+    private val lip get() = Clay(ground.lit, ground.base, ground.shade)
     private val cap = Clay(0xFFFFFCF9.toInt(), 0xFFFFE9E4.toInt(), 0xFFE8B5A6.toInt())
-    private val pink = Clay(0xFFFFC2D4.toInt(), 0xFFF497B5.toInt(), 0xFFD65F81.toInt())
     private val bunny = Clay(0xFFFFFFF8.toInt(), 0xFFFFE8E2.toInt(), 0xFFE9AFA1.toInt())
     private val rival = Clay(0xFFFFECFC.toInt(), 0xFFF0B5E5.toInt(), 0xFFD483BA.toInt())
-    private val dial by lazy { bitmap(512) { drawDial(it) } }
-    private val racerShadow by lazy { bitmap(96) { shadow(it, 0.5f, 0.5f, 0.5f, 0x69A54557) } }
+    private var dialFor = 0
+    private var dialPicture: Bitmap? = null
+    /** The rings, drawn again only when the system colour changes. */
+    private val dial: Bitmap get() {
+        val g = com.bunnyos.Ground.colour
+        val made = dialPicture
+        if (made != null && dialFor == g) return made
+        return bitmap(512) { drawDial(it) }.also { dialPicture = it; dialFor = g }
+    }
+    private val racerShadow by lazy { bitmap(96) { shadow(it, 0.5f, 0.5f, 0.5f, 0x55000000) } }
     private val button by lazy { bitmap(160) { drawButtonCap(it) } }
     private val playerBunny by lazy { bitmap(144) { it.drawBitmap(friendHead(), null, RectF(0f, 0f, 1f, 1f), Paint(Paint.FILTER_BITMAP_FLAG)) } }
     private val rivalBunny by lazy { bitmap(144) { drawRival(it) } }
@@ -104,13 +116,13 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
     }
 
     private fun drawDial(c: Canvas) {
-        shadow(c, 0.5f, 0.516f, 0.501f, 0x62AA5B68)
+        shadow(c, 0.5f, 0.516f, 0.501f, 0x48000000)
         raisedDisc(c, 0.489f, lip)
-        groove(c, 0.453f, pink)
-        shadow(c, 0.5f, 0.519f, 0.421f, 0x94B14162.toInt())
+        groove(c, 0.453f, Clay(candy.lit, candy.base, candy.shade))
+        shadow(c, 0.5f, 0.519f, 0.421f, 0x55000000)
         raisedDisc(c, 0.401f, lip)
-        groove(c, 0.368f, Clay(0xFFFFD2E1.toInt(), 0xFFF8ACCA.toInt(), 0xFFD87EA3.toInt()))
-        shadow(c, 0.5f, 0.515f, 0.329f, 0x8AAF4E76.toInt())
+        groove(c, 0.368f, Clay(candy.glint, candy.lit, candy.base))
+        shadow(c, 0.5f, 0.515f, 0.329f, 0x50000000)
         raisedDisc(c, 0.314f, lip)
         finishLine(c)
     }
@@ -123,12 +135,12 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
         c.save()
         c.translate(0.5f, 0.5f)
         c.rotate(finishTurn * 360f - 90f)
-        rounded(c, innerEdge, -1.15f * cell, outerEdge, 1.15f * cell, cell * 0.45f, 0xFFFFE9E7.toInt())
+        rounded(c, innerEdge, -1.15f * cell, outerEdge, 1.15f * cell, cell * 0.45f, 0xFFFFFFFF.toInt())
         repeat(columns) { column ->
             val left = innerEdge + column * cell
             val top = if (column % 2 == 0) -cell else 0f
             val inset = cell * 0.08f
-            rounded(c, left + inset, top + inset, left + cell - inset, top + cell - inset, cell * 0.13f, 0xFFA8506A.toInt())
+            rounded(c, left + inset, top + inset, left + cell - inset, top + cell - inset, cell * 0.13f, 0xFF2A2622.toInt())
         }
         c.restore()
     }
@@ -139,7 +151,7 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
         c.drawCircle(0.5f, 0.5f, radius, paint)
         val surface = radius * 0.982f
         gradient(RadialGradient(0.36f, 0.24f, radius * 2f,
-            intArrayOf(0xFFFFF7F3.toInt(), tint.base, 0xFFF9D5D0.toInt()),
+            intArrayOf(com.bunnyos.faces.FaceContrast.mix(tint.light, 0xFFFFFFFF.toInt(), 25), tint.base, com.bunnyos.faces.FaceContrast.mix(tint.base, tint.shade, 40)),
             floatArrayOf(0.02f, 0.69f, 1f), Shader.TileMode.CLAMP))
         c.drawCircle(0.5f, 0.5f - radius * 0.004f, surface, paint)
     }
@@ -149,7 +161,7 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
             intArrayOf(tint.shade, tint.base, tint.light), floatArrayOf(0f, 0.25f, 1f), Shader.TileMode.CLAMP))
         c.drawCircle(0.5f, 0.5f, radius, paint)
         gradient(RadialGradient(0.5f, 0.507f, radius * 1.025f,
-            intArrayOf(0x00A53655, 0x00A53655, 0x42A53655), floatArrayOf(0f, 0.935f, 1f), Shader.TileMode.CLAMP))
+            intArrayOf(0x00000000, 0x00000000, 0x33000000), floatArrayOf(0f, 0.935f, 1f), Shader.TileMode.CLAMP))
         c.drawCircle(0.5f, 0.5f, radius, paint)
     }
 
@@ -204,7 +216,7 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
         val left = 0.5f - (prompt.total - 1) * spacing / 2f
         repeat(prompt.total) { i ->
             val x = left + i * spacing
-            val color = if (i < prompt.shaded) 0xFFE487A6.toInt() else 0xFFF3CDCB.toInt()
+            val color = if (i < prompt.shaded) candy.base else com.bunnyos.alarms.restColour(ground.base)
             rounded(c, x - 0.02f, 0.422f, x + 0.02f, 0.466f, 0.012f, color)
         }
     }
@@ -215,14 +227,16 @@ internal class MoonshotScene(assets: AssetManager, private val friendHead: () ->
         val x = control.x + wobble * 0.023f
         val y = control.y + if (down) 0.012f else 0f
         val size = control.radius * 2f
-        val width = size * 1.24f
-        val height = if (control.question == null) width * 0.68f else width
+        // the play-again button is the same big one every game has; answers stay round
+        val again = control.question == null
+        val width = if (again) AgainButton.WIDTH else size * 1.24f
+        val height = if (again) AgainButton.HEIGHT * 1.3f else width
         c.save()
         c.rotate(wobble * 10f, x, y)
         stamp(c, button, x, y, width, height)
         val numberSize = if ('/' in control.label) 0.060f else 0.090f
-        val fontSize = if (control.question == null) 0.046f else numberSize
-        text(c, control.label, x, y, fontSize, size * 0.91f, if (control.missed) 0xFF963B59.toInt() else ink)
+        val fontSize = if (again) AgainButton.TEXT else numberSize
+        text(c, control.label, x, y, fontSize, if (again) AgainButton.WIDTH * .82f else size * 0.91f, if (control.missed) 0xFF963B59.toInt() else capInk)
         c.restore()
     }
 

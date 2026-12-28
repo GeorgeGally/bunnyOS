@@ -42,6 +42,33 @@ M1 now has a pinned Kotlin/Compose Wear OS app, a debug APK build, and an ADB HO
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The release variant omits the diagnostics overlay.
 
+### Settings without Wear OS
+
+bunnyOS has its own settings: swipe up from the Friend to its options, then on to Volume, Bluetooth, Wi-Fi and Brightness. They need a one-time set-up per watch, over adb, with bunnyOS installed:
+
+```sh
+./gradlew --no-daemon --max-workers=2 :helper:assembleRelease
+tools/setup-watch.sh
+```
+
+This installs the bunnyOS helper (`helper/`, no screen: it holds the Wi-Fi and Bluetooth switches Android keeps from newer apps) and gives bunnyOS the right to change settings. Both must be signed with the same key. While `tools/lockdown.sh` has the Wear Settings app disabled, new headphones cannot pair, because Android's own yes or no belongs to that app.
+
+### The watch face
+
+On Wear OS 6 and later the app carries the bunnyOS face (`pushface/`, the `watchface/` face under the name Watch Face Push asks for) and puts it on the watch when a face is picked in bunnyOS. Do not install `watchface/` there as well: it would be a second bunnyOS clock in the watch's list. The build runs Google's checker on the face and stops if the watch would refuse it.
+
+The system lets an app put its face on once. It then stays through every later pick and every update of the app. If someone changes to another maker's face by hand, only the watch's own list brings bunnyOS back, and the chooser says so. Before Wear OS 6 an app cannot put a face on at all: install `watchface/` and pick it once.
+
+### The parent's PIN
+
+Two quick presses of the side button open a PIN pad, and the right PIN opens the watch's own settings, for a parent. Nothing happens until a PIN of 4 to 6 digits has been set, once per watch, over adb. Typed this way it is not shown and stays out of the shell's history:
+
+```sh
+read -rs PIN && adb shell content call --uri content://com.bunnyos.parent --method set --arg "$PIN"; unset PIN
+```
+
+The watch keeps only a salted hash. Run it again for a new PIN. Five wrong tries close the pad for a minute. Presses are seen by `StemKeyAccessibilityService`, so it must be on (`tools/lockdown.sh`).
+
 ### Server address
 
 The Friend's voice server is not in the repository. Set it in `local.properties` (ignored by git):

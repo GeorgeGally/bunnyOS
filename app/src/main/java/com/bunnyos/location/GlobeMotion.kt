@@ -46,6 +46,21 @@ class GlobeMotion {
     private var toLat = 0f
     private var byLon = 0f
 
+    /**
+     * How far the clouds have slipped from where the ground would carry them, in degrees: they lag
+     * behind a turn of the globe, then catch up again, so they float over it instead of being painted on.
+     */
+    var cloudLat = 0f; private set
+    var cloudLon = 0f; private set
+    private var lastLat = START_LAT
+    private var lastLon = START_LON
+
+    /** Seconds since the position was first known on this visit, while nothing else is shown. */
+    var hereFor = 0f; private set
+
+    /** "You are here": comes on, stays a moment and fades away by itself, once a visit. */
+    val here get() = hereAlpha(hereFor)
+
     /** The zoom with its ease applied. */
     val depth get() = smooth(zoom)
 
@@ -69,6 +84,9 @@ class GlobeMotion {
         if (age < ALREADY_KNOWN) {
             this.lat = level(lat.toFloat())
             this.lon = wrap(lon.toFloat())
+            // opened straight on it: the clouds were never left behind
+            lastLat = this.lat
+            lastLon = this.lon
         } else face(level(lat.toFloat()), FACE_TIME)
     }
 
@@ -142,6 +160,23 @@ class GlobeMotion {
     /** Moves on by [dt] seconds. [calm] keeps it still unless touched, and skips the zoom's travel. */
     fun step(dt: Float, calm: Boolean = false) {
         age += dt
+        if (placed && shown == null && (hereFor > 0f || zoom == 0f)) hereFor += dt
+        move(dt, calm)
+        slip(dt, calm)
+    }
+
+    private fun slip(dt: Float, calm: Boolean) {
+        val k = if (calm) 0f else CLOUD_LAG
+        cloudLon = (cloudLon - wrap(lon - lastLon) * k).coerceIn(-CLOUD_SLIP, CLOUD_SLIP)
+        cloudLat = (cloudLat - (lat - lastLat) * k).coerceIn(-CLOUD_SLIP, CLOUD_SLIP)
+        lastLat = lat
+        lastLon = lon
+        val back = exp(-dt * CLOUD_RETURN)
+        cloudLon *= back
+        cloudLat *= back
+    }
+
+    private fun move(dt: Float, calm: Boolean) {
         val goal = if (zoomedIn) 1f else 0f
         val by = if (calm) 1f else dt / ZOOM_TIME
         zoom = if (zoom < goal) (zoom + by).coerceAtMost(goal) else (zoom - by).coerceAtLeast(goal)
@@ -192,6 +227,21 @@ class GlobeMotion {
 
     companion object {
         const val ZOOM_TIME = 0.4f
+        /** The share of a turn the clouds hold back from, the most they can be behind, and how fast they catch up. */
+        const val CLOUD_LAG = 0.3f
+        const val CLOUD_SLIP = 24f
+        const val CLOUD_RETURN = 0.7f
+        private const val HERE_IN = 0.5f
+        private const val HERE_HOLD = 2.2f
+        private const val HERE_OUT = 0.9f
+
+        fun hereAlpha(s: Float): Float = when {
+            s <= 0f -> 0f
+            s < HERE_IN -> smooth(s / HERE_IN)
+            s < HERE_IN + HERE_HOLD -> 1f
+            else -> 1f - smooth((s - HERE_IN - HERE_HOLD) / HERE_OUT)
+        }
+
         const val MAX_TILT = 55f
         /** Degrees a second when left alone: once round in about a minute. */
         const val DRIFT = 6f

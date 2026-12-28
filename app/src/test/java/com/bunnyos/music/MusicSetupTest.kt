@@ -50,8 +50,10 @@ class MusicSetupTest {
     }
 
     @Test
-    fun aSavedPickWinsAndJunkIsIgnored() {
-        assertEquals(MusicMode.DEMO, MusicMode.initial("demo", hasSongs = true, youtubeInstalled = true))
+    fun aSavedPickWinsExceptDemoOverRealSongsAndJunkIsIgnored() {
+        assertEquals(MusicMode.MINE, MusicMode.initial("demo", hasSongs = true, youtubeInstalled = true))
+        assertEquals(MusicMode.DEMO, MusicMode.initial("demo", hasSongs = false, youtubeInstalled = true))
+        assertEquals(MusicMode.YOUTUBE, MusicMode.initial("youtube", hasSongs = true, youtubeInstalled = true))
         assertEquals(MusicMode.MINE, MusicMode.initial("nonsense", hasSongs = true, youtubeInstalled = false))
     }
 

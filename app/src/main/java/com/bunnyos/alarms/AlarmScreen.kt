@@ -105,7 +105,7 @@ private val buttonHeight = 46.dp
 private fun BigButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, size: Int = 20) {
     MouldedPress(label, onClick, modifier.height(buttonHeight)) {
         MouldedSurface(primary, Modifier.fillMaxSize())
-        AlarmText(label, size, if (primary) Color(com.bunnyos.Accent.onBase) else alarmInk, Modifier.padding(horizontal = 12.dp))
+        AlarmText(label, size, if (primary) onCandy else cardInk, Modifier.padding(horizontal = 12.dp))
     }
 }
 
@@ -165,7 +165,7 @@ private fun StepDots(dot: Int?, modifier: Modifier = Modifier) {
     val shown by animateFloatAsState(if (dot != null) 1f else 0f, tween(160), label = "alarm-dots")
     Canvas(modifier.size(40.dp, 8.dp).alpha(shown).semantics { if (dot != null) contentDescription = "Step ${dot + 1} of ${AlarmWizard.DOTS}" }) {
         fun x(i: Float) = center.x + (i - (AlarmWizard.DOTS - 1) / 2f) * 10.dp.toPx()
-        for (i in 0 until AlarmWizard.DOTS) drawCircle(muted.copy(alpha = .3f), 2.4.dp.toPx(), Offset(x(i.toFloat()), center.y))
+        for (i in 0 until AlarmWizard.DOTS) drawCircle(alarmInk.copy(alpha = .3f), 2.4.dp.toPx(), Offset(x(i.toFloat()), center.y))
         drawCircle(alarmColon, 3.dp.toPx(), Offset(x(at), center.y))
     }
 }
@@ -411,7 +411,7 @@ private fun PlusButton(modifier: Modifier, onClick: () -> Unit) {
         Canvas(Modifier.fillMaxSize()) {
             val arm = size.minDimension * .17f
             val stroke = size.minDimension * .085f
-            val color = Color(com.bunnyos.Accent.onBase)
+            val color = onCandy
             drawLine(color, center - Offset(arm, 0f), center + Offset(arm, 0f), stroke, StrokeCap.Round)
             drawLine(color, center - Offset(0f, arm), center + Offset(0f, arm), stroke, StrokeCap.Round)
         }
@@ -428,8 +428,8 @@ private fun AlarmRow(alarm: Alarm, now: Long, onEdit: () -> Unit, onSwitch: (Boo
         Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onEdit)
                 .semantics { contentDescription = "Change alarm ${alarm.timeText}" }.alpha(fade), verticalArrangement = Arrangement.Center) {
-                AlarmDigits(alarm.timeText, Modifier.fillMaxWidth().height(34.dp).clearAndSetSemantics {}, alignStart = true, colonColor = alarmInk)
-                AlarmText(if (alarm.snoozedUntil > now) "Snoozed" else alarm.repeatText, 16, alarmInk,
+                AlarmDigits(alarm.timeText, Modifier.fillMaxWidth().height(34.dp).clearAndSetSemantics {}, alignStart = true, onCard = true)
+                AlarmText(if (alarm.snoozedUntil > now) "Snoozed" else alarm.repeatText, 16, cardInk,
                     Modifier.fillMaxWidth().height(20.dp).clearAndSetSemantics {}, align = TextAlign.Start)
             }
             AlarmSwitch(on, Modifier.size(58.dp, 56.dp).toggleable(on, role = Role.Switch, onValueChange = onSwitch)
@@ -501,8 +501,8 @@ private fun TimeWheel(label: String, value: Int, active: Boolean, onActivate: ()
                 CustomAccessibilityAction("Decrease $label") { step(-1); true })
         }) {
         AlarmDigits("%02d".format(value), Modifier.fillMaxSize().padding(vertical = 14.dp).clearAndSetSemantics {}
-            .graphicsLayer { translationY = -nudge.value * 4.dp.toPx() }, selected = active)
-        val arrow = if (active) alarmMark else muted.copy(alpha = .55f)
+            .graphicsLayer { translationY = -nudge.value * 4.dp.toPx() }, selected = active, wheel = true)
+        val arrow = if (active) alarmMark else alarmInk.copy(alpha = .45f)
         Canvas(Modifier.fillMaxSize()) {
             val w = 9.dp.toPx(); val h = 6.5.dp.toPx(); val edge = 5.dp.toPx()
             for (up in listOf(true, false)) {
@@ -549,7 +549,7 @@ private fun TurnArrow(dir: Int, modifier: Modifier, onClick: () -> Unit) {
         Canvas(Modifier.fillMaxSize()) {
             val w = 6.dp.toPx() * dir; val h = 10.dp.toPx(); val x = center.x - w / 2f - dir * 4.dp.toPx()
             drawPath(Path().apply { moveTo(x, center.y - h); lineTo(x + w, center.y); lineTo(x, center.y + h) },
-                muted.copy(alpha = .7f), style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                alarmInk.copy(alpha = .7f), style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
@@ -574,7 +574,7 @@ private fun SoundArt(sound: AlarmSound, playing: Boolean) {
         Box(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 4.dp).size(30.dp)) {
             MouldedSurface(true, Modifier.fillMaxSize(), round = true)
             Canvas(Modifier.fillMaxSize()) {
-                val s = size.minDimension; val mark = Color(com.bunnyos.Accent.onBase)
+                val s = size.minDimension; val mark = onCandy
                 if (playing) drawRoundRect(mark, center - Offset(s * .12f, s * .12f), Size(s * .24f, s * .24f), androidx.compose.ui.geometry.CornerRadius(s * .05f))
                 else drawPath(Path().apply {
                     moveTo(center.x - s * .09f, center.y - s * .15f); lineTo(center.x + s * .16f, center.y); lineTo(center.x - s * .09f, center.y + s * .15f); close()
@@ -595,7 +595,7 @@ private fun WeekArt(days: Set<DayOfWeek>, pick: Boolean) {
             val a = (i * 360.0 / dayOrder.size - 90.0) * Math.PI / 180.0
             Box(Modifier.offset((kotlin.math.cos(a) * 34).dp, (kotlin.math.sin(a) * 34).dp).size(32.dp), contentAlignment = Alignment.Center) {
                 MouldedSurface(day in days, Modifier.fillMaxSize(), round = true)
-                AlarmText(day.name.take(1), 16, if (day in days) Color(com.bunnyos.Accent.onBase) else alarmInk)
+                AlarmText(day.name.take(1), 16, if (day in days) onCandy else cardInk)
             }
         }
         if (pick) Canvas(Modifier.size(26.dp)) {
@@ -617,7 +617,7 @@ private fun DayPicker(days: Set<DayOfWeek>, onToggle: (DayOfWeek) -> Unit) {
                 Box(Modifier.size(48.dp).clip(CircleShape).toggleable(chosen, role = Role.Checkbox) { onToggle(day) }
                     .semantics { contentDescription = day.name.lowercase().replaceFirstChar(Char::uppercase) }, contentAlignment = Alignment.Center) {
                     MouldedSurface(chosen, Modifier.fillMaxSize().scale(pop), round = true)
-                    AlarmText(day.short(), 16, if (chosen) Color(com.bunnyos.Accent.onBase) else alarmInk, Modifier.clearAndSetSemantics {})
+                    AlarmText(day.short(), 16, if (chosen) onCandy else cardInk, Modifier.clearAndSetSemantics {})
                 }
             }
         }
@@ -640,7 +640,7 @@ private fun SavedPage(alarm: Alarm, onDone: () -> Unit) {
                 Canvas(Modifier.fillMaxSize()) {
                     val s = size.width
                     drawPath(Path().apply { moveTo(s * .32f, s * .52f); lineTo(s * .45f, s * .64f); lineTo(s * .69f, s * .38f) },
-                        Color(com.bunnyos.Accent.onBase), style = Stroke(s * .1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        onCandy, style = Stroke(s * .1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
         }
@@ -656,7 +656,7 @@ private fun EditPage(alarm: Alarm, onAsk: (AlarmStep) -> Unit, onDelete: () -> U
     Column(Modifier.fillMaxSize().padding(top = 21.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         MouldedPress("Time ${alarm.timeText}", { onAsk(AlarmStep.TIME) }, Modifier.size(140.dp, 54.dp)) {
             MouldedSurface(false, Modifier.fillMaxSize(), corner = 24.dp)
-            AlarmDigits(alarm.timeText, Modifier.size(120.dp, 46.dp).clearAndSetSemantics {})
+            AlarmDigits(alarm.timeText, Modifier.size(120.dp, 46.dp).clearAndSetSemantics {}, onCard = true)
         }
         Row(Modifier.height(54.dp), verticalAlignment = Alignment.CenterVertically) {
             MouldedPress("Sound ${alarm.sound.label}", { onAsk(AlarmStep.SOUND) }, Modifier.size(62.dp, 54.dp)) {
@@ -665,7 +665,7 @@ private fun EditPage(alarm: Alarm, onAsk: (AlarmStep) -> Unit, onDelete: () -> U
             }
             MouldedPress("Repeat ${alarm.repeatText}", { onAsk(AlarmStep.REPEAT) }, Modifier.size(104.dp, 54.dp)) {
                 MouldedSurface(false, Modifier.fillMaxSize(), corner = 20.dp)
-                AlarmText(alarm.repeatText, 17, alarmInk, Modifier.width(88.dp).clearAndSetSemantics {})
+                AlarmText(alarm.repeatText, 17, cardInk, Modifier.width(88.dp).clearAndSetSemantics {})
             }
         }
         Spacer(Modifier.height(2.dp))
@@ -673,10 +673,10 @@ private fun EditPage(alarm: Alarm, onAsk: (AlarmStep) -> Unit, onDelete: () -> U
             MouldedSurface(false, Modifier.fillMaxSize(), round = true)
             Canvas(Modifier.size(22.dp)) {
                 val s = size.minDimension; val ink = Stroke(s * .1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                drawLine(alarmInk, Offset(s * .14f, s * .26f), Offset(s * .86f, s * .26f), s * .1f, StrokeCap.Round)
-                drawLine(alarmInk, Offset(s * .4f, s * .12f), Offset(s * .6f, s * .12f), s * .1f, StrokeCap.Round)
-                drawPath(Path().apply { moveTo(s * .25f, s * .3f); lineTo(s * .31f, s * .9f); lineTo(s * .69f, s * .9f); lineTo(s * .75f, s * .3f) }, alarmInk, style = ink)
-                drawLine(alarmInk, Offset(s * .5f, s * .46f), Offset(s * .5f, s * .74f), s * .08f, StrokeCap.Round)
+                drawLine(cardInk, Offset(s * .14f, s * .26f), Offset(s * .86f, s * .26f), s * .1f, StrokeCap.Round)
+                drawLine(cardInk, Offset(s * .4f, s * .12f), Offset(s * .6f, s * .12f), s * .1f, StrokeCap.Round)
+                drawPath(Path().apply { moveTo(s * .25f, s * .3f); lineTo(s * .31f, s * .9f); lineTo(s * .69f, s * .9f); lineTo(s * .75f, s * .3f) }, cardInk, style = ink)
+                drawLine(cardInk, Offset(s * .5f, s * .46f), Offset(s * .5f, s * .74f), s * .08f, StrokeCap.Round)
             }
         }
     }
@@ -694,11 +694,11 @@ internal fun AlarmRingingScreen(alarm: Alarm, onSnooze: () -> Unit, onDismiss: (
                 Spacer(Modifier.height(2.dp))
                 MouldedPress("I'm up!", onDismiss, Modifier.size(140.dp, 50.dp)) {
                     MouldedSurface(true, Modifier.fillMaxSize())
-                    AlarmText("I'm up!", 22, Color(com.bunnyos.Accent.onBase))
+                    AlarmText("I'm up!", 22, onCandy)
                 }
                 MouldedPress("Snooze for 5 minutes", onSnooze, Modifier.size(108.dp, 42.dp)) {
                     MouldedSurface(false, Modifier.fillMaxSize())
-                    AlarmText("Snooze", 17, alarmInk, Modifier.clearAndSetSemantics {})
+                    AlarmText("Snooze", 17, cardInk, Modifier.clearAndSetSemantics {})
                 }
             }
         }

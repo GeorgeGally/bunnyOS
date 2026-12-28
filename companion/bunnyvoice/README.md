@@ -6,7 +6,7 @@ Small Node 24 service, no npm dependencies. The watch turns speech into text, po
 
 - Built at the owner's request for a simple cloud brain without waiting for OpenAI Zero Data Retention (ZDR) approval. `docs/specs/2026-12-17-bunnyvoice.md` requires ZDR approval before child traffic. **That gate is not met by this service.** Treat it as adult and family-pilot only until ZDR is verified or the owner accepts the risk in writing.
 - Safeguards built in: `store:false` on every provider call, text only (no audio), at most 6 prior turns, no device ids, tokens, IPs, clock times or time zones sent upstream (only today's date), no names beyond what the child says and what the parent lets the Friend call them (`names`), moderation on input and reply, fixed child-safe system prompt, logs carry no content.
-- **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. The same database holds the facts under "What Friend knows". Nothing else is written to disk.
+- **Parent copy.** The owner (parent) requires a copy of every conversation. It is kept in an encrypted SQLite database, see "Conversation copy" below. The same database holds the facts under "What Friend knows" and the emergency contact. Nothing else is written to disk.
 - OpenAI may still retain abuse-monitoring data under default terms. `store:false` does not equal ZDR.
 - Caring path: when a child's words point to self-harm, being hurt, feeling very sad or unsafe, a stranger asking to meet, or a secret from grown-ups, the gateway skips the model and the "something fun" deflection and answers with a fixed warm reply that says they matter and to tell mum, dad or a teacher right now (never methods or advice about harm). It works even when the provider is down. Moderation self-harm categories take the same path. Violence, weapons and other unsuitable topics keep the deflection.
 - Parent flag labels (`category` on a turn, shown on BunnyTalk's Friend chats page): `safety: wellbeing` and `safety: secrets` (strong), `safety: feelings` (anger at a sibling, calm reply, mild), `safety: adult topic` (sexual, undressed-picture, cigarette/alcohol questions: answered safely and flagged), `safety: unsuitable` (moderation or reply replaced by the deflection).
@@ -64,13 +64,35 @@ A turn is `{id,created,friend,child,reply,mood,flagged,replaced,fallback,categor
 
 Do not expose `/v1/parent/*` through Caddy. The Caddy snippet routes only `/v1/talk` and `/healthz`.
 
+## The soul every Friend shares
+
+`SOUL.md` is the personality of every Friend: how it talks to a small child, how it plays and how it cares. It is plain text for the model and the only copy. `soul.mjs` reads it once at start-up, so edit it and restart the gateway to change how the Friends talk. The gateway refuses to start when it is missing, empty or over 800 words, because it goes out with every question.
+
+`systemPrompt` in `providers.mjs` puts the prompt together: the rules (`SYSTEM_PROMPT`), then the soul, then the character sheet, then the date, names, special day and facts. The soul is told that the rules always win. It never touches the checks in `gateway.mjs`: the caring path, moderation of question and reply, and the personal-details filter run as before, whatever the soul says. Keep real names, places and anything about a real child out of it.
+
 ## Who each Friend is
 
-`characters.mjs` holds one fixed character sheet for each of the ten Friends the watch can send as `friend` (`bunny`, `hopper`, `cat`, `bear`, `wolf`, `cub`, `calico`, `pear`, `sprout`, `fox`): an age, a home, a short backstory, a best friend, a favourite food, colour, game and song, a funny quirk, a silly fear, a dream, a talent, a lucky charm, one or two catchphrases and a few little stories. Each is 120 to 250 words, and only the sheet of the Friend being talked to goes into the system prompt. It is all fiction about the character, with invented names only, and none of it is the child's data.
+`characters.mjs` holds one fixed character sheet for each of the ten Friends the watch can send as `friend` (`bunny`, `hopper`, `cat`, `bear`, `wolf`, `cub`, `calico`, `pear`, `sprout`, `fox`): an age, a home, a short backstory, a best friend, a favourite food, colour, game and song, a funny quirk, a silly fear, a dream, a talent, a lucky charm, its own way of talking, one or two catchphrases and a few little stories. Each is 120 to 250 words, and only the sheet of the Friend being talked to goes into the system prompt. It is all fiction about the character, with invented names only, and none of it is the child's data.
 
-The system prompt (`PLAY_RULES` in `providers.mjs`) tells the Friend to play along when a child asks about it ("how fast can you run", "how old are you", "where do you sleep"), to answer in a cheerful child-sized way and to ask a playful question back. It never answers "I do not run" or says it is an AI. It also never says it is a human or a real person, never says it can see or find the child, never says it is lonely or asks the child to come back, and when sincerely asked whether it is real it says "I am your friend who lives in your watch!".
+The system prompt (`PLAY_RULES` in `providers.mjs`) tells the Friend to play along when a child asks about it ("how fast can you run", "how old are you", "where do you sleep"), to answer in a cheerful child-sized way and, when it fits, to ask a friendly question back. No Friend offers, starts or asks to play a game; it answers when the child brings one up. It never answers "I do not run" or says it is an AI. It also never says it is a human or a real person, never says it can see or find the child, never says it is lonely or asks the child to come back, and when sincerely asked whether it is real it says "I am your friend who lives in your watch!".
 
 The question back is never the child's age, name, home or school. If the model asks the child's own question back anyway ("I am six! How old are you?"), the gateway drops that one sentence and keeps the answer. Any other ask for personal details still replaces the whole reply.
+
+## Emergency contact
+
+One grown-up's name and phone number, so a child who is lost can ask the Friend for it. Only a parent sets it, in BunnyTalk under Settings, **Emergency contact**. A number the child says is always refused and never kept (`tell` below).
+
+- `contact.mjs` hears it in the gateway, before any provider call, and answers with fixed lines: `lost` ("I'm lost", "I can't find my mommy", "I need help") and `number` ("what is mommy's number") say the number one figure at a time in small groups, twice, and then to tell a grown-up and call for help if in danger. `private` (a game, somebody else's grown-up, somebody else asking) and `tell` never say it. With nothing set the Friend says that a grown-up can set it up.
+- It answers when the provider is down and past the daily cap. It does need the gateway: a watch with no internet cannot say the number.
+- The contact is sealed with the data key in the `meta` table. It is never logged, and the parent copy of the chat says "Said the emergency contact number." instead. A lost child is flagged `safety: lost or needs help`.
+- It never goes to the model or to moderation: `withoutNumber` takes it out of everything sent to the provider, including what the watch sends back as earlier turns. `POST /v1/speak` answers 502 for a line with the number in it, so the watch says that line with its own offline voice and the speech provider never gets it.
+- The gateway cannot tell who is speaking. Anyone holding the watch who asks the way a child would is told the number.
+
+| Route (parent token) | Result |
+|---|---|
+| `GET /v1/parent/contact` | `{contact:{name,number}}`, or `{contact:null}` |
+| `PUT /v1/parent/contact` `{"name":"Mommy","number":"555-0100"}` | `{contact}`, or 400 `bad_contact`. Name: 24 letters, spaces, hyphens or apostrophes. Number: 6 to 15 digits, `+`, spaces, dots, dashes and brackets allowed |
+| `DELETE /v1/parent/contact` | `{contact:null}` |
 
 ## What Friend knows
 
@@ -137,7 +159,7 @@ curl -s -X POST 127.0.0.1:8789/v1/talk -H 'authorization: Bearer smoke-token' -d
 ## Deploy runbook (owner)
 
 1. `useradd --system --no-create-home --shell /usr/sbin/nologin bunnyvoice`
-2. Copy `main.mjs gateway.mjs providers.mjs characters.mjs memory.mjs speech.mjs store.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
+2. Copy `main.mjs gateway.mjs providers.mjs characters.mjs soul.mjs SOUL.md memory.mjs contact.mjs speech.mjs store.mjs package.json` to `/opt/bunnyvoice/` (root-owned, world-readable).
 3. `install -d -m 0750 -o root -g bunnyvoice /etc/bunnyvoice`
 4. Copy the OpenAI key root-only:
    `install -m 0640 -o root -g bunnyvoice /path/to/openai-key /etc/bunnyvoice/openai-key`

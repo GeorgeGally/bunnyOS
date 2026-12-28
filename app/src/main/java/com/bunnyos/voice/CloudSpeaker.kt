@@ -26,12 +26,12 @@ import java.util.concurrent.Executors
 
 /**
  * The natural voice. Asks the gateway for audio of the Friend saying the sentence and plays it as it
- * arrives (a tenth of a second in hand starts it), moving the mouth with the loudness of the audio being
+ * arrives ([HeadStart] decides when there is enough in hand, [Refill] pauses it before it would run dry), moving the mouth with the loudness of the audio being
  * played (the AudioTrack's own position is the clock).
  *
  * The offline [fallback] says the sentence instead when voice is off, there is no token or network, the
  * cloud has just failed twice, the request errors, or the first audio is slower than
- * [CloudVoicePolicy.FIRST_AUDIO_MS]. When the audio breaks off in the middle (the watch often loses Wi-Fi) it says the
+ * [CloudVoicePolicy.FIRST_AUDIO_MS], or the rest comes too slowly to play. When the audio breaks off in the middle (the watch often loses Wi-Fi) it says the
  * sentence again from the start, so the child never gets half an answer. Repeated lines come from [cache] with no wait at all, and
  * [prefetch] fetches the few common lines ahead, once.
  *
@@ -58,6 +58,12 @@ internal class CloudSpeaker(
     }
 
     override fun onFirstAudio(listener: () -> Unit) { firstAudio = listener; fallback.onFirstAudio(listener) }
+
+    override fun readyMs(text: String): Long {
+        if (!enabled()) return -1
+        val pcm = cache.get(cache.key(VoiceWorld.slug(friend().name), text.trim())) ?: return -1
+        return (pcm.size / 2 * 1000L / (SpeakClient.DEFAULT_RATE * FriendVoices.of(friend()).lift)).toLong()
+    }
     private val audio = app.getSystemService(AudioManager::class.java)
     private val network = app.getSystemService(ConnectivityManager::class.java)
     private val breaker = CloudBreaker(now)
@@ -80,11 +86,17 @@ internal class CloudSpeaker(
         var beginPosted = false
         val held = ByteArrayOutputStream()     // everything received, for the cache
         val waiting = ByteArrayOutputStream()  // received before playback started
-        var carry = -1                         // a lone byte left by an odd-sized chunk
+        val join = PcmJoin()
+        val voice = FriendVoices.of(friend())
+        val lift = PitchLift(voice.lift)
+        val start = HeadStart(text.length, voice.lift.toFloat())
+        val refill = Refill()
+        var arriving = false
         @Volatile var written = 0L
         var started = false
         val watch = PlayWatch()
-        var done = false
+        @Volatile var gaps = 0
+        @Volatile var done = false
         var fromCache = false
         var envelope: StreamingEnvelope? = null
         val slug = VoiceWorld.slug(friend().name)
@@ -101,9 +113,9 @@ internal class CloudSpeaker(
                 val head = t.playbackHeadPosition.toLong() and 0xffffffffL
                 when (watch.look(SystemClock.uptimeMillis(), head, written, done)) {
                     PlayWatch.Now.PLAYING -> main.postDelayed(this, POLL_MS)
-                    PlayWatch.Now.FINISHED -> finish(this@Turn)
+                    PlayWatch.Now.FINISHED -> { Log.d(TAG, "played ${held.size()} bytes at ${t.sampleRate} Hz, gaps=$gaps pauses=${refill.pauses}, ${Volume.describe()}"); finish(this@Turn) }
                     PlayWatch.Now.STALLED -> { Log.w(TAG, "audio output stalled, ending the sentence"); finish(this@Turn) }
-                    PlayWatch.Now.STARVED -> { Log.w(TAG, "cloud voice ran dry, saying it again offline"); breaker.failed(); useOffline(this@Turn) }
+                    PlayWatch.Now.STARVED -> { Log.w(TAG, "cloud voice ran dry after ${held.size()} bytes, gaps=$gaps pauses=${refill.pauses}, saying it again offline"); breaker.failed(); useOffline(this@Turn) }
                 }
             }
         }
@@ -154,17 +166,26 @@ internal class CloudSpeaker(
 
     /**
      * More audio for [turn], on the network thread: once the voice has started it goes straight into the
-     * AudioTrack, so a busy main thread cannot starve it. Before that it is kept until a tenth of a second
-     * is in hand, then the main thread starts the voice; a [Turn.whole] sentence waits for all of it ([complete]).
+     * AudioTrack, so a busy main thread cannot starve it. Before that it is kept until [HeadStart] is content,
+     * then the main thread starts the voice; a [Turn.whole] sentence waits for all of it ([complete]).
      */
     private fun feed(turn: Turn, bytes: ByteArray) {
         var start = false
+        var first = false
         synchronized(turn) {
             if (turn.cancelled || turn.finished) return
             turn.held.write(bytes)
             if (turn.started) return push(turn, bytes)
             turn.waiting.write(bytes)
-            if (!turn.whole && turn.waiting.size() >= PREBUFFER_BYTES && !turn.beginPosted) { turn.beginPosted = true; start = true }
+            if (!turn.arriving) { turn.arriving = true; first = true }
+            val ms = (turn.waiting.size() / 2 * 1000L / (turn.rate * turn.voice.lift)).toLong()
+            if (!turn.whole && !turn.beginPosted && turn.start.ready(ms, SystemClock.elapsedRealtime())) { turn.beginPosted = true; start = true }
+        }
+        // the cloud has answered in time: now it is given a while to send enough
+        if (first && !turn.whole) main.post {
+            if (current !== turn || turn.finished || turn.started || turn.done || !turn.race.open) return@post
+            main.removeCallbacks(turn.timeout)
+            main.postDelayed(turn.timeout, CloudVoicePolicy.GATHER_MS)
         }
         if (start) main.post {
             if (current !== turn || turn.finished || turn.started) return@post
@@ -174,7 +195,7 @@ internal class CloudSpeaker(
         }
     }
 
-    /** The stream ended ([ok]) or broke. A clip too short to fill the prebuffer starts here. */
+    /** The stream ended ([ok]) or broke. A clip too short for a head start starts here. */
     private fun complete(turn: Turn, key: String, ok: Boolean, store: Boolean) {
         turn.done = true
         main.removeCallbacks(turn.timeout)
@@ -191,8 +212,7 @@ internal class CloudSpeaker(
     }
 
     private fun begin(turn: Turn) {
-        // played a little fast, which lifts the pitch: a smaller, cuter voice
-        val rate = (turn.rate * CUTE).toInt()
+        val rate = turn.rate
         val player = try {
             AudioTrack.Builder()
                 .setAudioAttributes(attrs)
@@ -216,37 +236,63 @@ internal class CloudSpeaker(
             val first = turn.waiting.toByteArray()
             turn.waiting.reset()
             // a clip that is all here is measured first; one still arriving starts from how loud this Friend was last time
-            turn.loud = if (turn.done) SpeechNormaliser.fixed(rate, Loudness.gainFor(Loudness.measure(samples(first), rate).rmsDb))
-                else SpeechNormaliser.streaming(rate, heardAt[turn.slug] ?: SpeechNormaliser.EXPECTED_DB)
+            turn.loud = if (turn.done) SpeechNormaliser.fixed(rate, Loudness.gainFor(Loudness.measure(PcmJoin().samples(first), rate).rmsDb, aim = Loudness.FRIEND), Loudness.FRIEND)
+                else SpeechNormaliser.streaming(rate, heardAt[turn.slug] ?: SpeechNormaliser.EXPECTED_DB, Loudness.FRIEND)
             push(turn, first)
             if (turn.done) end(turn)
             // the buffer holds a whole sentence, and by default Android plays nothing until it is full: on a real watch
             // every sentence stayed silent until the stall check ended it
-            if (android.os.Build.VERSION.SDK_INT >= 31) player.setStartThresholdInFrames(turn.written.toInt().coerceIn(1, PREBUFFER_BYTES / 2))
+            if (android.os.Build.VERSION.SDK_INT >= 31) player.setStartThresholdInFrames(turn.written.toInt().coerceIn(1, START_FRAMES))
             turn.started = true
         }
         turn.face.setState(FaceState.SPEAKING)
         val head = PlaybackClock { (player.playbackHeadPosition.toLong() and 0xffffffffL) * 1000 / rate }
         turn.face.speak(env, rate, head)
         player.play()
+        io.execute { keepAhead(turn) }
         firstAudio()
         main.postDelayed(turn.poll, POLL_MS)
+    }
+
+    /** Pauses and goes on as [Refill] says until the sentence ends. Off the main thread, which is often too busy drawing to notice in time. */
+    private fun keepAhead(turn: Turn) {
+        while (true) {
+            synchronized(turn) {
+                val t = turn.track ?: return
+                val head = t.playbackHeadPosition.toLong() and 0xffffffffL
+                if (head < turn.written || !turn.done) turn.gaps = t.underrunCount
+                val ahead = (turn.written - head) * 1000 / t.sampleRate
+                when (turn.refill.look(ahead, turn.done)) {
+                    Refill.Do.PAUSE -> { t.pause(); Log.d(TAG, "waiting for the network: $ahead ms in hand, gaps=${turn.gaps}") }
+                    Refill.Do.RESUME -> {
+                        Log.d(TAG, "going on: $ahead ms in hand")
+                        // the last scrap of a sentence may be shorter than the usual start
+                        if (android.os.Build.VERSION.SDK_INT >= 31) t.setStartThresholdInFrames(1)
+                        t.play()
+                    }
+                    Refill.Do.NOTHING -> Unit
+                }
+            }
+            Thread.sleep(REFILL_MS)
+        }
     }
 
     /** Caller holds the turn's lock. */
     private fun push(turn: Turn, bytes: ByteArray) {
         val t = turn.track ?: return
-        var data = bytes
-        if (turn.carry >= 0) { data = byteArrayOf(turn.carry.toByte()) + data; turn.carry = -1 }
-        if (data.size % 2 == 1) { turn.carry = data.last().toInt() and 0xff; data = data.copyOf(data.size - 1) }
-        val raw = samples(data)
-        turn.before?.add(raw)
-        play(turn, t, turn.loud?.process(raw) ?: raw)
+        say(turn, t, turn.join.samples(bytes).let(turn.lift::process))
+    }
+
+    private fun say(turn: Turn, t: AudioTrack, voice: ShortArray) {
+        turn.before?.add(voice)
+        play(turn, t, turn.loud?.process(voice) ?: voice)
     }
 
     /** All the audio is in: plays what the normaliser held back. Caller holds the turn's lock. */
     private fun end(turn: Turn) {
         val t = turn.track ?: return
+        if (turn.loud == null) return
+        say(turn, t, turn.lift.flush())
         play(turn, t, turn.loud?.flush() ?: return)
         turn.loud = null
         turn.envelope?.finish()
@@ -254,9 +300,6 @@ internal class CloudSpeaker(
         if (before.rmsDb > Loudness.SILENT_DB) heardAt[turn.slug] = before.rmsDb
         Log.d(TAG, "loudness before $before after ${turn.after?.level()}")
     }
-
-    private fun samples(data: ByteArray) =
-        ShortArray(data.size / 2) { ((data[it * 2].toInt() and 0xff) or (data[it * 2 + 1].toInt() shl 8)).toShort() }
 
     private fun play(turn: Turn, t: AudioTrack, shorts: ShortArray) {
         if (shorts.isEmpty()) return
@@ -286,7 +329,7 @@ internal class CloudSpeaker(
                 complete = lines.all { line ->
                     val file = PhraseAudio.key(slug, line)
                     val kept = store.phrase(file, PhraseAudio.STALE_MS)
-                    if (kept != null) { cache.put(cache.key(slug, line), kept); true }
+                    if (kept != null) { cache.put(cache.key(slug, line), PcmEdges.trim(kept, SpeakClient.DEFAULT_RATE)); true }
                     else fetchLine(gw, slug, line.trim())?.also { runCatching { store.savePhrase(file, it) } } != null
                 }
             } finally { gate.end(slug, complete, SystemClock.elapsedRealtime()) }
@@ -302,7 +345,7 @@ internal class CloudSpeaker(
         val ok = runCatching { SpeakClient(gw.first, gw.second).stream(text, slug, { false }, {}, { all.write(it) }) }.isSuccess
         Log.d(TAG, "prefetch ${if (ok) "ok" else "failed"} ${all.size()}B")
         if (!ok || all.size() == 0) return null
-        return all.toByteArray().also { cache.put(cache.key(slug, text), it) }
+        return PcmEdges.trim(all.toByteArray(), SpeakClient.DEFAULT_RATE).also { cache.put(cache.key(slug, text), it) }
     }
 
     private fun useOffline(turn: Turn) {
@@ -379,14 +422,14 @@ internal class CloudSpeaker(
     private companion object {
         const val TAG = "CloudSpeaker"
         const val POLL_MS = 40L
-        const val CUTE = 1.08
+        const val REFILL_MS = 20L
         /** Shared by every speaker the page makes, so scrolling away and back never fetches a line again. */
         val kept = AudioCache()
         val gate = PrefetchGate()
         /** How loud each Friend's natural voice arrived last time. */
         val heardAt = ConcurrentHashMap<String, Double>()
         const val MAX_SECONDS = 20
-        /** 0.1 s of 24 kHz mono 16-bit audio: enough to start without a stutter, small enough to feel instant. */
-        const val PREBUFFER_BYTES = 4_800
+        /** A tenth of a second in the track starts the sound; what is in hand by then is far more. */
+        const val START_FRAMES = 2_400
     }
 }

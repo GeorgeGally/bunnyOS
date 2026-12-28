@@ -161,40 +161,12 @@ internal fun GrilleFace(ui: TalkUi, t: Float, modifier: Modifier = Modifier, ext
             drawArc(talkInk.copy(alpha = .2f), -90f, 360f, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f))
             drawArc(talkCandy, -90f, 360f * ui.progress, false, c - Offset(ringR, ringR), Size(ringR * 2, ringR * 2), style = Stroke(d * .007f, cap = StrokeCap.Round))
         }
-        // the status dot only has a job on the home screen: pairing and setup have nothing to report
-        if (ui.mode == TalkMode.HOME) {
-            val tint = if (ui.error) talkInk.copy(alpha = .5f) else talkCandy
-            // status dot at the top: pulses for a waiting note, blinks once a note is sent
-            val top = Offset(c.x, c.y - r * .84f)
-            val dr = d * .017f
-            val pulse = if (ui.unread != null) 1f + .38f * (.5f + .5f * sin(t * 5f)) else 1f
-            // a note of the child's that has not gone yet: a little bubble at the top whose dots take turns, until it has
-            if (ui.waiting > 0 && !sending) waitingBubble(top, d, t) else {
-                if (ui.unread != null) drawCircle(tint.copy(alpha = .22f * (1.4f - (pulse - 1f) * 2f).coerceIn(0f, 1f)), dr * pulse * 2.1f, top)
-                drawCircle(tint.copy(alpha = Grille.blink(if (sending) ui.sentAgo else -1f)), dr * pulse, top)
-            }
-            // one small dot per waiting note
-            val waiting = ui.unreadCount.coerceAtMost(5)
-            for (k in 0 until waiting) drawCircle(tint, d * .0085f, Offset(c.x + (k - (waiting - 1) / 2f) * d * .034f, top.y + d * .068f))
-        }
-        if (ui.progress >= 0f && ui.wave.isNotEmpty()) playWave(c, d, ui.wave, ui.progress)
+        // the top light shows only when something is wrong: red while the walkie is offline, nothing while it is connected
+        if (TalkLed.offline(ui)) offlineLed(Offset(c.x, c.y - r * .84f), d)
         extras(c, d)
     }
 }
 
-/** The bubble of a note still to send, centred on [c], its three dots rising one after another. */
-private fun DrawScope.waitingBubble(c: Offset, d: Float, t: Float) {
-    val k = d * .0034f
-    withTransform({ translate(c.x - 16f * k, c.y - 15f * k); scale(k, k, Offset.Zero) }) {
-        drawPath(msgBubble, talkCandy)
-        drawPath(msgBubble, talkCandyShade, style = Stroke(1.1f))
-        for (i in 0..2) {
-            drawCircle(talkOnCandy, 1.9f, Offset(11f + i * 5f, 15f - Grille.waitingLift(t, i) * 2.2f))
-        }
-    }
-}
-
-/** The six pairing digits as big soft numerals on a plate over the grille; the ring around the edge counts the time down. */
 internal fun DrawScope.codeNumerals(code: String, left: Float) {
     val d = size.minDimension; val c = center; val rr = d / 2 - d * .035f
     drawArc(talkInk.copy(alpha = .22f), -90f, 360f, false, c - Offset(rr, rr), Size(rr * 2, rr * 2), style = Stroke(d * .012f, cap = StrokeCap.Round))

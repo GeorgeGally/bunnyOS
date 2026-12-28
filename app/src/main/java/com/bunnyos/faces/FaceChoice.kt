@@ -23,7 +23,18 @@ internal enum class FaceChoice(val value: Int, val mode: String, val label: Stri
     GRADIENT(9, "gradient", "Gradient"),
     ORBIT(10, "orbit", "Orbit"),
     DIAL(11, "analog", "Dial"),
-    NUMBERS(12, "digital", "Numbers");
+    NUMBERS(12, "digital", "Numbers"),
+    WATER(13, "water", "Water"),
+    EGG(14, "egg", "Egg"),
+    PEEK(15, "peek", "Bunny"),
+    GARDEN(16, "garden", "Caterpillar"),
+    FISH(17, "fish", "Fish"),
+    PAWS(18, "paws", "Paws"),
+    ROMAN(19, "roman", "Roman"),
+    DOT(20, "dot", "Dot"),
+    RINGS(21, "rings", "Rings"),
+    WATER_HANDS(22, "waterhands", "Water hands"),
+    GOOGLY(23, "googly", "Googly");
 
     /** The asset with this look's picture in system colour [colour]. */
     fun preview(colour: Int) = "faces/${name.lowercase()}_$colour.webp"
@@ -43,7 +54,7 @@ internal object FaceColours {
     val all = mapOf(
         0 to Accent.DEFAULT, 1 to Accent.SORBET, 2 to Accent.ROSE, 3 to 0xFF85CEFF.toInt(), 4 to 0xFFC3A3FA.toInt(),
         5 to 0xFFFFD36C.toInt(), 6 to 0xFF2FAE5B.toInt(), 7 to 0xFF2E7DE6.toInt(), 8 to 0xFF8E5BE8.toInt(),
-        9 to 0xFFFFB388.toInt(), 10 to 0xFFBE896E.toInt(), 12 to 0xFFFFDBAD.toInt(),
+        9 to 0xFFFFB388.toInt(), 10 to com.bunnyos.Accent.CHERRY, 12 to 0xFFFFDBAD.toInt(),
     )
 
     /** What the face adds its colour number to, to tell it from the plain end of the range older versions sent. */
@@ -67,17 +78,35 @@ internal class FaceChoiceStore(private val prefs: SharedPreferences) {
 
     /** [FaceChoice.DEFAULT] until something is chosen, and for a saved name this version no longer has (Auto, once). The old digital clock is Numbers. */
     var choice: FaceChoice
-        get() = prefs.getString(CHOICE, null).let { name ->
-            if (name == "DIGITAL") FaceChoice.NUMBERS else FaceChoice.entries.firstOrNull { it.name == name }
-        } ?: FaceChoice.DEFAULT
+        get() = chosen ?: FaceChoice.DEFAULT
         set(value) { prefs.edit().putString(CHOICE, value.name).apply() }
 
-    /** True while the face's slot is bound to the app, which the system does only for the active watch face. */
+    /**
+     * What the watch face is told: the look chosen in the app, or 0, which leaves the look picked in the watch's own
+     * picker on show. Never [FaceChoice.DEFAULT] for want of a choice: that drew the dial over whatever was picked.
+     */
+    val sent: Int get() = chosen?.value ?: 0
+
+    private val chosen: FaceChoice?
+        get() = prefs.getString(CHOICE, null).let { name ->
+            if (name == "DIGITAL") FaceChoice.NUMBERS else FaceChoice.entries.firstOrNull { it.name == name }
+        }
+
+    /**
+     * True while the face's slot is bound to the app, which the system does only for the active watch face. Not to be
+     * trusted from Wear OS 6, which does not say when another face takes over: there [FacePush.active] knows.
+     */
     var active: Boolean
         get() = prefs.getBoolean(ACTIVE, false)
         set(value) { prefs.edit().putBoolean(ACTIVE, value).apply() }
 
+    /** The token of the face last put on the watch by [FacePush], which changes with the face; null before the first. */
+    var pushed: String?
+        get() = prefs.getString(PUSHED, null)
+        set(value) { prefs.edit().putString(PUSHED, value).apply() }
+
     private companion object {
+        const val PUSHED = "pushed"
         const val CHOICE = "choice"
         const val ACTIVE = "active"
     }

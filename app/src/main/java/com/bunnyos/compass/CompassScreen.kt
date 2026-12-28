@@ -76,6 +76,7 @@ private object Palette {
     val north get() = Color(now.north)
     val northLit get() = Color(now.northLit)
     val northShade get() = Color(now.northShade)
+    val northEdge get() = now.northEdge?.let { Color(it) }
     val south get() = Color(now.south)
     val southLit get() = Color(now.southLit)
     val lime = Color(0xFFC5F23C)
@@ -402,6 +403,8 @@ private fun DrawScope.drawNeedle(g: CompassGeometry, degrees: Float) {
         val right = c.x + g.needleHalfWidth + r * 0.06f
         clipRect(left, top, c.x, c.y) { drawPath(g.needleOutline, lerp(Palette.northShade, Palette.northLit, leftLight)) }
         clipRect(c.x, top, right, c.y) { drawPath(g.needleOutline, lerp(Palette.northShade, Palette.northLit, 1f - leftLight)) }
+        // a pale north on a pale plate keeps its shape with a thin dark edge
+        Palette.northEdge?.let { edge -> clipRect(left, top, right, c.y) { drawPath(g.needleOutline, edge, style = Stroke(r * 0.014f, join = StrokeJoin.Round)) } }
         clipRect(left, c.y, c.x, bottom) { drawPath(g.needleOutline, lerp(Palette.south, Palette.southLit, leftLight)) }
         clipRect(c.x, c.y, right, bottom) { drawPath(g.needleOutline, lerp(Palette.south, Palette.southLit, 1f - leftLight)) }
     }

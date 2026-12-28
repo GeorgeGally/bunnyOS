@@ -16,7 +16,7 @@ It keeps playing when you leave the page, the song and position are remembered a
 
 ## Songs from a parent
 
-A parent adds songs on the Music tab of the family page (Bunny, `companion/bunnytalk/production/web`), from a phone or a computer: mp3, m4a, aac, wav or ogg, up to 25 MB each, 40 songs and 500 MB per family. Only songs the family owns. Titles and artists come from the file's tags, or its file name (`Artist - Title.mp3`); the parent can rename or delete a song there.
+A parent adds songs on the Music tab of the family page (Bunny, `companion/bunnytalk/production/web`), from a phone or a computer: mp3, m4a, aac, wav or ogg, up to 25 MB each, 120 songs and 1 GB per family (the server's `BUNNY_SONGS_MAX` and `BUNNY_SONGS_MB`). The watch has no song limit of its own: it takes the whole library. Only songs the family owns. Titles and artists come from the file's tags, or its file name (`Artist - Title.mp3`); the parent can rename or delete a song there.
 
 The server decodes each song in the same sandbox as voice notes (anything that is not audio is refused), stores it as AAC (44.1 kHz stereo, 128 kbps, the format watches decode in hardware) sealed with the database key, and pushes the new library version to the paired watch over FCM. Only the watch's own token can download a song.
 

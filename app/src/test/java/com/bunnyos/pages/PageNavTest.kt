@@ -18,6 +18,9 @@ class PageNavTest {
         val stale = PageNav.request
         PageNav.start()
         assertEquals(PageRegistry.HOME, PageNav.request.app)
+        // home is the watch face, and the Friend is the next page along
+        assertEquals("clock", PageRegistry.pages[PageNav.request.app].id)
+        assertEquals("friend", PageRegistry.pages[PageRegistry.HOME + 1].id)
         assertTrue(PageNav.take(PageNav.request))
         assertFalse(PageNav.take(stale))
     }

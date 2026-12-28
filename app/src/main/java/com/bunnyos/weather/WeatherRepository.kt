@@ -57,6 +57,20 @@ fun Fix.toWhere(): Where = when (this) {
  * a fresh or last-known fix from the watch, the last coordinates that worked, then the
  * parent-set [WeatherConfig.PARENT_LOCATION]. With none of those the state says why.
  */
+private val NO_FIX_RETRY_MS = longArrayOf(60_000L, 300_000L, 1_800_000L)
+private val FAILED_RETRY_MS = longArrayOf(60_000L, 120_000L, 300_000L, 600_000L, WeatherConfig.REFRESH_AFTER_MS)
+
+/**
+ * How long to wait before the next try, after [misses] tries in a row that did not bring a fresh forecast. With no
+ * fix yet (a cold GPS can be slow) it looks again after 1, 5, then 30 minutes; with no forecast, or offline, after
+ * 1, 2, 5, 10, then 30 minutes; with a fresh forecast, after [WeatherConfig.REFRESH_AFTER_MS].
+ */
+internal fun retryAfter(state: WeatherUiState, misses: Int): Long = when {
+    state.where == Where.NO_FIX -> NO_FIX_RETRY_MS[minOf(misses, NO_FIX_RETRY_MS.lastIndex)]
+    state.offline || state.forecast == null -> FAILED_RETRY_MS[minOf(misses, FAILED_RETRY_MS.lastIndex)]
+    else -> WeatherConfig.REFRESH_AFTER_MS
+}
+
 class WeatherRepository(
     context: Context,
     private val locate: suspend () -> Fix = DeviceLocation(context)::locate,

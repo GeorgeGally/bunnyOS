@@ -37,7 +37,10 @@ import androidx.compose.ui.unit.sp
 
 object Pal {
     val backdrops = listOf(0xFFDDEBE4, 0xFFFBE3D6, 0xFFE6DEF5, 0xFFFBF0C6, 0xFFD9ECF7, 0xFFF8DCE5).map(::Color)
-    val stage = Color(0xFFF6F1EC)
+    /** Every screen of the dress-up stands on the system colour. */
+    val stage: Color get() = com.bunnyos.Ground.color
+    /** Writing and marks straight on the stage: white on a dark system colour, near-black on a light one. */
+    val stageInk: Color get() = Color(com.bunnyos.Ground.ink)
     val ink = Color(0xFF211F26)
     val button = Color(0xFFFDFBF9)
     val buttonDim = Color(0xFFEBE3D2)
@@ -58,9 +61,12 @@ fun fontFace(context: Context): AndroidTypeface = face ?: (
 
 fun fontFamily(context: Context): FontFamily = fredoka ?: FontFamily(Typeface(fontFace(context))).also { fredoka = it }
 
+/** The smallest a button answers to, whatever it looks like: a child's finger on a watch. */
+val MIN_HIT = 52.dp
+
 /**
- * A big round tap target. 48dp is the floor; most are 46 to 52 with the full circle as the hit area.
- * Presses squash a little so a child sees it took.
+ * A big round tap target: drawn [size] across, answering to at least [MIN_HIT]. Presses squash the picture, never the
+ * place it answers to, so a press near its edge is not lost while it squashes.
  */
 @Composable
 fun RoundButton(
@@ -69,6 +75,7 @@ fun RoundButton(
     modifier: Modifier = Modifier,
     fill: Color = Pal.button,
     faceScale: Float = 1f,
+    hit: Dp = MIN_HIT,
     onClick: () -> Unit,
     content: DrawScope.(Float) -> Unit,
 ) {
@@ -77,14 +84,13 @@ fun RoundButton(
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "press")
     Box(
         modifier
-            .size(size)
-            .scale(s)
+            .size(maxOf(size, hit))
             .clip(CircleShape)
             .semantics { contentDescription = description; role = Role.Button }
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(size * faceScale)) {
+        Canvas(Modifier.size(size * faceScale).scale(s)) {
             drawCircle(Pal.shadow, radius = this.size.minDimension / 2, center = center.copy(y = center.y + 1.dp.toPx()))
             drawCircle(fill, radius = this.size.minDimension / 2)
             content(this.size.minDimension)
@@ -93,8 +99,8 @@ fun RoundButton(
 }
 
 @Composable
-fun IconButton(kind: String, size: Dp, description: String, modifier: Modifier = Modifier, fill: Color = Pal.button, ink: Color = Pal.ink, faceScale: Float = 1f, onClick: () -> Unit) {
-    RoundButton(size, description, modifier, fill, faceScale, onClick) { s ->
+fun IconButton(kind: String, size: Dp, description: String, modifier: Modifier = Modifier, fill: Color = Pal.button, ink: Color = Pal.ink, faceScale: Float = 1f, hit: Dp = MIN_HIT, onClick: () -> Unit) {
+    RoundButton(size, description, modifier, fill, faceScale, hit, onClick) { s ->
         val inner = s * 0.54f
         val pad = (s - inner) / 2
         translate(pad, pad) { icon(kind, ink, inner, fill) }
@@ -102,7 +108,7 @@ fun IconButton(kind: String, size: Dp, description: String, modifier: Modifier =
 }
 
 @Composable
-fun Label(text: String, family: FontFamily, size: Int = 26, color: Color = Pal.ink) {
+fun Label(text: String, family: FontFamily, size: Int = 26, color: Color = Pal.stageInk) {
     BasicText(text, style = TextStyle(fontFamily = family, fontSize = size.sp, fontWeight = FontWeight.SemiBold, color = color))
 }
 

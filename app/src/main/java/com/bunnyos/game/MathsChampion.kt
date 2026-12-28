@@ -48,7 +48,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Maths Champion's splash. A tap starts the race ([MoonshotPage]); a tap on the Friend makes it
+ * Maths Champion's splash. The race ([MoonshotPage]) starts by itself, or at once with a tap; a tap on the Friend makes it
  * jump and cheer first.
  */
 @Composable
@@ -143,7 +143,6 @@ internal object Podium {
 private object ChampionArt {
     const val CHEER_TIME = .75f
 
-    private const val INK = 0xFF563B35.toInt()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -181,7 +180,7 @@ private object ChampionArt {
 
     /** [age] is the time since the podium started to build. */
     fun draw(c: Canvas, s: Float, t: Float, age: Float, fontScale: Float, shots: List<Bitmap>?, cheerAge: Float) {
-        val stamp = "${s.toInt()}/${(fontScale * 10).toInt()}"
+        val stamp = "${s.toInt()}/${(fontScale * 10).toInt()}/${com.bunnyos.Ground.colour}"
         if (stamp != made || back == null) paintStill(s, fontScale, stamp)
         c.drawBitmap(back!!, 0f, 0f, null)
         val cheer = cheerAge in 0f..CHEER_TIME
@@ -208,9 +207,11 @@ private object ChampionArt {
     private fun sky(c: Canvas, s: Float) {
         paint.color = Color.WHITE
         paint.alpha = 255
-        paint.shader = LinearGradient(0f, 0f, 0f, s, 0xFFFFF8EE.toInt(), 0xFFFDE2CF.toInt(), Shader.TileMode.CLAMP)
+        // the system colour, lit a little from above, with a soft glow behind the podium
+        val ground = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour)
+        paint.shader = LinearGradient(0f, 0f, 0f, s, ground.lit, ground.base, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, s, s, paint)
-        paint.shader = RadialGradient(s * .5f, s * .72f, s * .55f, 0xAAFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        paint.shader = RadialGradient(s * .5f, s * .72f, s * .55f, 0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, s, s, paint)
         paint.shader = null
     }
@@ -271,11 +272,13 @@ private object ChampionArt {
         lines.forEachIndexed { i, line ->
             val y = first + i * leading
             text.shader = null
-            text.color = Color.WHITE
-            text.alpha = 190
+            // the colour's own ink, with a soft drop away from it
+            val dark = com.bunnyos.Ground.dark
+            text.color = if (dark) Color.BLACK else Color.WHITE
+            text.alpha = if (dark) 70 else 150
             c.drawText(line, s * .5f + s * .003f, y + s * .007f, text)
             text.alpha = 255
-            text.color = INK
+            text.color = com.bunnyos.Ground.ink
             c.drawText(line, s * .5f, y, text)
         }
     }

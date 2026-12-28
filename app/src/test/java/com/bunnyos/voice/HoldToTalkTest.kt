@@ -1,5 +1,6 @@
 package com.bunnyos.voice
 
+import android.speech.SpeechRecognizer
 import com.bunnyos.friends.Animal
 import com.bunnyos.friends.face.FaceState
 import com.bunnyos.friends.face.FriendFaceController
@@ -30,7 +31,7 @@ class HoldToTalkTest {
 
     @After fun end() = scope.cancel()
 
-    @Test fun aHoldListensAtOnceAndSaysNothing() {
+    @Test fun aHoldListensAtOnceAndAsksTheCloudForNothing() {
         val s = session()
         s.press()
         assertEquals(listOf(VoiceState.LISTENING), states)
@@ -85,6 +86,97 @@ class HoldToTalkTest {
         assertEquals("she is ready for the next try at once", VoiceState.LISTENING, s.state)
     }
 
+    /**
+     * The captain: "the holding down to speak it kind of unresponsive. and then u let go because u think it isn't working - then it
+     * says 'i didn't quite catch that'". On the watch the recogniser once took 4.5 s to open; a hold let go before then heard nothing
+     * because nothing listened, and that is never the child's fault.
+     */
+    @Test fun lettingGoBeforeTheMicrophoneOpensIsNotBlamedOnTheChild() {
+        mic.opens = false
+        val s = session()
+        val hints = VoiceWorld.nothingHeard
+        s.press(); now = 2_700; s.release(); mic.error(VoiceSession.NOTHING_HEARD)
+        assertTrue("nothing said aloud", speaker.said.isEmpty())
+        assertEquals(hints + 1, VoiceWorld.nothingHeard); assertTrue(VoiceWorld.tooEarly)
+        assertEquals(VoiceState.IDLE, s.state)
+    }
+
+    /** The captain: "what if we hold down and the friend says hi". */
+    @Test fun aHoldIsAnsweredWithHiAndHerHelloIsNeverTakenForTheQuestion() {
+        speaker.ready[VoiceSession.HI] = 420
+        mic.opens = false
+        val s = session()
+        s.press()
+        assertEquals(listOf(VoiceSession.HI), speaker.said)
+        assertEquals(VoiceState.LISTENING, s.state)
+        // the microphone opened while she was still saying it
+        now = 300; mic.ear(Ear.OPEN)
+        mic.final("Hi why is the sky blue")
+        assertEquals(listOf("why is the sky blue"), sent)
+        s.cancel()
+    }
+
+    @Test fun aHiTheChildSaysAfterHersIsKept() {
+        speaker.ready[VoiceSession.HI] = 420
+        mic.opens = false
+        val s = session()
+        s.press()
+        now = 1_000; mic.ear(Ear.OPEN)
+        mic.final("hi friend")
+        assertEquals(listOf("hi friend"), sent)
+        s.cancel()
+    }
+
+    @Test fun aMicrophoneThatHeardSilenceForHerHelloKeepsEveryWord() {
+        speaker.ready[VoiceSession.HI] = 420
+        mic.hushes = true
+        val s = session()
+        s.press()
+        assertEquals(listOf(420 + VoiceSession.ECHO_MS), mic.hushed)
+        mic.final("hi friend")
+        assertEquals("her hello was never recorded, so the child's hi is theirs", listOf("hi friend"), sent)
+        s.cancel()
+    }
+
+    /** The captain: "when u hold down friend it doesn't give a greeting still". */
+    @Test fun aHiNotOnTheWatchIsSaidInTheWatchsOwnVoiceAndFetchedForNextTime() {
+        mic.hushes = true
+        val s = session()
+        s.press()
+        assertTrue("no waiting on a network", speaker.said.isEmpty())
+        assertEquals(listOf(VoiceSession.HI), speaker.here)
+        assertEquals(listOf(VoiceSession.HI), speaker.preloaded)
+        assertEquals(listOf(VoiceSession.HI_HERE_MS + VoiceSession.ECHO_MS), mic.hushed)
+        s.cancel()
+    }
+
+    /** On the watch her "Hi!" came back 73,432 bytes long: 1.37 s at 24 kHz and the cute speed-up, more than the old 0.9 s limit. */
+    @Test fun herHiAsTheWatchKeptItIsSaidInHerVoice() {
+        speaker.ready[VoiceSession.HI] = 73_432L / 2 * 1000 / (24_000 * 112 / 100)
+        val s = session()
+        s.press()
+        assertEquals(listOf(VoiceSession.HI), speaker.said)
+        assertTrue(speaker.here.isEmpty())
+        s.cancel()
+    }
+
+    @Test fun onlyAHiAtTheVeryFrontIsTakenOff() {
+        assertEquals("why is the sky blue", VoiceSession.withoutHi("Hi! why is the sky blue"))
+        assertEquals("tell me a joke", VoiceSession.withoutHi("hey, tell me a joke"))
+        assertEquals("high five", VoiceSession.withoutHi("high five"))
+        assertEquals("say hi to mum", VoiceSession.withoutHi("say hi to mum"))
+    }
+
+    @Test fun aRecogniserThatFailsAfterAnEarlyReleaseIsNotBlamedEither() {
+        mic.opens = false
+        val s = session()
+        s.press(); now = 2_700; s.release(); mic.error("recognizer error 11")
+        assertTrue(speaker.said.isEmpty()); assertTrue(VoiceWorld.tooEarly)
+        mic.opens = true
+        s.press(); now = 6_000; s.release(); mic.error(VoiceSession.NOTHING_HEARD)
+        assertEquals("once it listened, silence is silence", listOf(VoiceSession.DID_NOT_HEAR), speaker.said)
+    }
+
     /** The captain's report, from the watch log: three loud sentences came back with no words and each got "I didn't hear you". */
     @Test fun didNotHearIsOnlyForSilence() {
         val s = session()
@@ -113,8 +205,9 @@ class HoldToTalkTest {
 
     /** Also from the log: the microphone opened 0.86 s into a 1.3 s hold, and closed again before the child was done. */
     @Test fun theMicrophoneStaysOpenWhileTheChildIsStillTalking() {
+        mic.opens = false
         val s = session(tail = 20, tailMax = 60_000)
-        s.press(); assertFalse("not open yet, so no cue", VoiceWorld.micOpen)
+        s.press(); assertFalse("not open yet: the ring says not yet", VoiceWorld.micOpen)
         now = 856; mic.ear(Ear.OPEN); assertTrue(VoiceWorld.micOpen)
         now = 1_339; s.release(); Thread.sleep(200)
         assertEquals("opened late: still listening", 0, mic.stops)
@@ -128,8 +221,27 @@ class HoldToTalkTest {
         val s = session()
         s.press()
         repeat(VoiceSession.MAX_REOPEN + 1) { mic.error("recognizer error 11") }
-        assertEquals(listOf(VoiceSession.EARS_STUCK), speaker.said)
-        assertEquals(VoiceSession.EARS_STUCK, VoiceWorld.trouble.line)
+        assertEquals(1, speaker.said.size); assertTrue(speaker.said.single() in VoiceSession.EARS_STUCK)
+        assertEquals(speaker.said.single(), VoiceWorld.trouble.line)
+    }
+
+    @Test fun brokenListeningIsNeverExcusedTheSameWayTwiceRunning() {
+        val chat = Conversation()
+        repeat(VoiceSession.EARS_STUCK.size * 2 + 1) {
+            // a new session each time: the page goes away with the screen between two questions
+            val s = VoiceSession(scope, face, mic, speaker, { RouteResult.Cloud }, { "bunny" }, { _, _, _ -> reply() }, conversation = chat)
+            s.listen(); mic.error("recognizer error 11"); s.cancel()
+        }
+        assertTrue(speaker.said.zipWithNext().all { (a, b) -> a != b })
+        assertEquals(VoiceSession.EARS_STUCK.toSet(), speaker.said.toSet())
+    }
+
+    @Test fun aWatchWithoutTheWordsSaysSoAtOnceInsteadOfTryingAgain() {
+        val s = session()
+        s.press(); mic.error(describe(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE))
+        assertEquals(1, mic.starts)
+        assertEquals(listOf(VoiceSession.NO_WORDS), speaker.said)
+        assertEquals(VoiceNotice.NO_MIC, VoiceNotice.of(VoiceWorld.trouble.line))
     }
 
     @Test fun aGatewayFailureIsSaidAndShown() {
@@ -156,7 +268,8 @@ class HoldToTalkTest {
     }
 
     @Test fun thePrefetchedSetIsSmall() {
-        for (a in Animal.values()) assertTrue(a.name, CloudPrefetch.lines(a).size <= 7)
+        // seven common lines, and the "Hi!" a hold starts with
+        for (a in Animal.values()) assertTrue(a.name, CloudPrefetch.lines(a).size <= 8)
     }
 
     @Test fun aKeptLineIsFiledWithoutItsWords() {

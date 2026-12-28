@@ -1,5 +1,6 @@
 package com.bunnyos.volume
 
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Pure volume rules: five chunky steps, never above [CAP] of what the speaker can do. */
@@ -12,6 +13,9 @@ object VolumeLogic {
     /** The loudest a child can set, as a share of the device's own maximum. */
     const val CAP = 0.8f
 
+    /** An alarm is never quieter than this share of the device's maximum. */
+    const val ALARM_FLOOR = 0.6f
+
     fun clamp(level: Int) = level.coerceIn(MIN_LEVEL, STEPS)
 
     /** The loudest stream index allowed on a stream whose maximum is [max]; always at least 1. */
@@ -22,6 +26,10 @@ object VolumeLogic {
         val cap = capIndex(max)
         return (clamp(level).toFloat() / STEPS * cap).roundToInt().coerceIn(1, cap)
     }
+
+    /** The alarm's index for [level]: it follows the one volume, but never drops too low to wake anyone. */
+    fun alarmIndexFor(level: Int, max: Int): Int =
+        maxOf(ceil(max * ALARM_FLOOR).toInt(), (clamp(level) * max / STEPS.toFloat()).roundToInt()).coerceIn(1, max.coerceAtLeast(1))
 
     /** The step that best matches a stream [index], so a volume set elsewhere still shows true. */
     fun levelFor(index: Int, max: Int): Int {
@@ -38,6 +46,16 @@ object VolumeLogic {
 
     /** True when the stream is louder than a child may have it. */
     fun overCap(index: Int, max: Int) = index > capIndex(max)
+
+    /** How long the crown keeps owning volume after a sound ends or the volume changed, so a turn does not jump pages. */
+    const val HOLD_MS = 2500L
+
+    /**
+     * True when a turn of the crown changes the volume instead of the page: only for a short sound (a Friend reply, a
+     * walkie message) or just after a change. A song can play for an hour, so while one goes the crown stays the page's.
+     */
+    fun crownIsVolume(soundPlaying: Boolean, songGoing: Boolean, sinceChangeMs: Long) =
+        !songGoing && (soundPlaying || sinceChangeMs < HOLD_MS)
 
     /** One step up or down from [level], held inside the range. */
     fun step(level: Int, dir: Int) = clamp(level + dir.coerceIn(-1, 1))

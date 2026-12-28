@@ -42,7 +42,7 @@ class ActionRouter internal constructor(
     fun route(text: String): RouteResult {
         val wasOffered = offered
         offered = false
-        return (if (wasOffered) SongRequests.answer(text) else null) ?: understand(text).also { noteOffer(it) }
+        return (if (wasOffered) SongRequests.answer(text)?.kept() else null) ?: understand(text).also { noteOffer(it) }
     }
 
     /** The chat heard a request for music in what the child said: [query] is what to look for. An app's own name still opens the app. */
@@ -65,20 +65,23 @@ class ActionRouter internal constructor(
         if (tokens.isEmpty()) return local(pick(RouterContent.DID_NOT_HEAR))
         if (SpeechText.tooLong(tokens)) return RouteResult.Cloud
         PhraseTable.intent(tokens)?.let { return answer(it) }
-        forecasts.answer(tokens)?.let { return it }
-        dates.answer(tokens)?.let { return RouteResult.Local(it, null, whole = true) }
+        forecasts.answer(tokens)?.let { return it.kept() }
+        dates.answer(tokens)?.let { return RouteResult.Local(it, null, whole = true).remembered() }
         val songs = songs()
-        SongRequests.understand(text, tokens, songs)?.let { return it }
+        SongRequests.understand(text, tokens, songs)?.let { return it.kept() }
         PhraseTable.target(tokens)?.let { return local(open(it.label), it.effect) }
-        PlaceQuestions.parse(tokens)?.let { return shown(it.place) }
+        PlaceQuestions.parse(tokens)?.let { return shown(it.place).kept() }
         cancelTimer(tokens)?.let { return it }
         timer(tokens)?.let { return it }
         cancelAlarm(tokens)?.let { return it }
         alarm(tokens)?.let { return it }
         wardrobe(tokens)?.let { return it }
-        SongRequests.named(text, tokens, songs)?.let { return it }
+        SongRequests.named(text, tokens, songs)?.let { return it.kept() }
         return RouteResult.Cloud
     }
+
+    private fun RouteResult.kept(): RouteResult = if (this is RouteResult.Local) kept() else this
+    private fun RouteResult.Local.kept() = remembered()
 
     /** [text] will be answered from the forecast, so a fresh one is worth a short wait. */
     fun asksForecast(text: String) = WeatherQuestions.parse(SpeechText.clean(text)) != null
@@ -107,8 +110,8 @@ class ActionRouter internal constructor(
     private fun flavour() = RouterContent.FLAVOUR[friend().uppercase(Locale.ROOT)] ?: RouterContent.GENERIC
 
     private fun answer(intent: Intent): RouteResult = when (intent) {
-        Intent.TIME -> RouteResult.Local(timeReply(), null, whole = true)
-        Intent.DATE -> RouteResult.Local(dateReply(), null, whole = true)
+        Intent.TIME -> RouteResult.Local(timeReply(), null, whole = true).remembered()
+        Intent.DATE -> RouteResult.Local(dateReply(), null, whole = true).remembered()
         Intent.JOKE -> local(joke())
         Intent.HELLO -> local(flavour().hello)
         Intent.GOODBYE -> local(flavour().bye)
@@ -122,7 +125,7 @@ class ActionRouter internal constructor(
         Intent.CHEER -> local(pick(RouterContent.CHEER))
         Intent.ACK -> local(pick(RouterContent.ACK))
         Intent.PRESENT -> local("I am here! What would you like?")
-        Intent.BORED -> local("Let us play a game!", LocalEffect.OpenPage("games"))
+        Intent.BORED -> local(joke()) // never a game: the Friend does not offer them
     }
 
     private fun nameReply(): String {

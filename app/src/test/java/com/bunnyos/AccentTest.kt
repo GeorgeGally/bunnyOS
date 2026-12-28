@@ -30,7 +30,8 @@ class AccentTest {
         assertEquals(Accent.choices.toList(), Accent.choices.map { Accent.snap(it) })
         assertEquals(Accent.snap(0xFF7CDEC3.toInt()), Accent.SORBET)
         assertEquals(0xFFFFD36C.toInt(), Accent.snap(0xFFF2A81D.toInt()))
-        assertEquals(Accent.DEFAULT, Accent.snap(0xFFD6343A.toInt()))
+        // the old Red is Cherry now
+        assertEquals(Accent.CHERRY, Accent.snap(0xFFD6343A.toInt()))
         assertTrue(Accent.snap(0xFF14A6A6.toInt()) in Accent.choices)
         assertTrue(Accent.snap(0xFFEE4C8B.toInt()) in Accent.choices)
         assertEquals(Accent.DEFAULT, Accent.snap(0xFF000000.toInt()))

@@ -82,8 +82,9 @@ internal fun UnlockCelebration(reward: Reward, onDone: () -> Unit) {
     val time by heroTime(true)
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", context.assets)) }
     val clock = remember { ClockDial() }
-    val ink = Color(ClockPalette.INK)
-    val accent = Color(ClockPalette.ORANGE)
+    val ground = Color(com.bunnyos.Accent.base)
+    val ink = Color(com.bunnyos.Ground.ink)
+    val accent = Color(com.bunnyos.Candy.behind(com.bunnyos.Accent.base))
     val metal = reward.badge.metal
     val line = "You unlocked ${reward.label}!"
     BoxWithConstraints(
@@ -96,7 +97,7 @@ internal fun UnlockCelebration(reward: Reward, onDone: () -> Unit) {
         val unit = with(LocalDensity.current) { d.toSp() } / 200
         Canvas(Modifier.size(d)) {
             val s = size.minDimension
-            drawIntoCanvas { clock.drawDial(it.nativeCanvas, s, 0f, 0f) }
+            drawRect(ground)
             // confetti: small strips falling from the top, each with its own speed and turn
             val colours = listOf(metal.base, accent, metal.lit, Color(0xFFFF8FB3), Color(0xFF6FD3C4))
             for (i in 0 until 26) {

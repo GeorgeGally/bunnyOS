@@ -22,7 +22,7 @@ object WeatherConfig {
 
     const val FORECAST_DAYS = 7
 
-    /** Never refresh more often than this, including retries after a failed request. */
+    /** How often a good forecast is refreshed; a failed or missing one is retried sooner (see retryAfter). */
     const val REFRESH_AFTER_MS = 30L * 60 * 1000
 
     /** Past this age the current conditions are no longer trusted. */

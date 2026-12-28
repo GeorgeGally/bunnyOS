@@ -7,6 +7,12 @@ import java.io.File
 object TrackList {
     val EXTENSIONS = setOf("mp3", "m4a", "ogg", "flac", "wav", "aac", "opus")
 
+    /**
+     * Whether a press of the play button pauses: only when the song is really sounding, which is when the button shows
+     * Pause. Wanted but still loading, or waiting while the Friend talks, the button shows Play, so a press plays.
+     */
+    fun pressPauses(wantPlay: Boolean, prepared: Boolean, hushed: Boolean): Boolean = wantPlay && prepared && !hushed
+
     /** How far into a song Previous still restarts it instead of going back a song. */
     const val RESTART_AFTER_MS = 3000L
 

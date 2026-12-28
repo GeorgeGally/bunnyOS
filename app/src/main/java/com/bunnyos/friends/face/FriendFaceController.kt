@@ -243,13 +243,15 @@ internal class FriendFaceController(val brain: FriendBrain = FriendBrain()) {
         for (eye in Part.EYE_L..Part.EYE_R) {
             rig[eye, Ch.TX] += think.gazeX * w
             rig[eye, Ch.TY] += think.gazeY * w
+            rig[eye, Ch.SY] *= 1f - think.blink * w
         }
         rig[Part.HEAD, Ch.RZ] += pose[FaceState.ROLL] + .03f * sway + think.roll * w
         rig[Part.HEAD, Ch.RX] += pose[FaceState.PITCH] - .05f * energy * voice + think.pitch * w
-        rig[Part.HEAD, Ch.RY] += pose[FaceState.YAW] + .05f * turn
+        rig[Part.HEAD, Ch.RY] += pose[FaceState.YAW] + .05f * turn + think.yaw * w
+        rig[Part.HEAD, Ch.TY] += think.bob * w
         rig[Part.BODY, Ch.RX] += pose[FaceState.LEAN]
         rig[Part.EAR_L, Ch.RZ] += pose[FaceState.EARS] + think.earL * w
-        rig[Part.EAR_R, Ch.RZ] -= pose[FaceState.EARS]
+        rig[Part.EAR_R, Ch.RZ] -= pose[FaceState.EARS] + think.earR * w
         if (w > 0f) {
             // the arm that is free: the fox holds a wand in its left, the sprout waves its right
             val right = rig.armSwingR >= rig.armSwingL

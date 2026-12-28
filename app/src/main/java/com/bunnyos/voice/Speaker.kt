@@ -23,4 +23,7 @@ internal interface Speaker {
 
     /** Fetch [text] ahead so a following [speak] of it starts at once; may do nothing. */
     fun preload(text: String) {}
+
+    /** How long [text] lasts if it is already here to play at once in the Friend's own voice, or -1 when it would have to be fetched. */
+    fun readyMs(text: String): Long = -1
 }

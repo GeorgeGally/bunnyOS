@@ -37,7 +37,10 @@ internal fun StepStatsPage(history: StepHistory, today: LocalDate, monthly: Bool
     val assets = LocalContext.current.assets
     val font = remember { FontFamily(Font("fonts/Fredoka.ttf", assets)) }
     val clock = remember { ClockDial() }
-    val ink = Color(ClockPalette.INK)
+    // the system colour is the page, solid; words in whichever ink reads on it, today's bar in the Friend's candy
+    val ground = Color(com.bunnyos.Accent.base)
+    val ink = Color(com.bunnyos.Ground.ink)
+    val candy = Color(com.bunnyos.Candy.behind(com.bunnyos.Accent.base))
     val title = if (monthly) "This month" else "This week"
     val dates = period.counts.indices.map { period.start.plusDays(it.toLong()) }
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("MMM d", locale) }
@@ -45,13 +48,10 @@ internal fun StepStatsPage(history: StepHistory, today: LocalDate, monthly: Bool
         period.counts[i]?.let { "${day.format(dateFormat)}, ${format.format(it)} steps" }
     }.joinToString(". ")
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(ground), contentAlignment = Alignment.TopCenter) {
         val d = minOf(maxWidth, maxHeight)
         val unit = with(LocalDensity.current) { d.toSp() } / 200
         val small = TextStyle(color = ink.copy(alpha = .77f), fontFamily = font, fontSize = unit * 10)
-        Canvas(Modifier.size(d)) {
-            drawIntoCanvas { clock.drawDial(it.nativeCanvas, size.minDimension, 0f, 0f) }
-        }
         BasicText(title, Modifier.offset(y = d * .095f), style = small.copy(color = ink, fontSize = unit * 16,
             fontWeight = FontWeight.Medium))
         val countLabel = if (period.recorded > 0) "${format.format(period.total)} steps" else "No steps recorded yet"
@@ -70,7 +70,7 @@ internal fun StepStatsPage(history: StepHistory, today: LocalDate, monthly: Bool
             dates.forEachIndexed { index, date ->
                 val x = slot * (index + .5f)
                 val value = period.counts[index]
-                val color = if (date == today) Color(ClockPalette.ORANGE) else ink
+                val color = if (date == today) candy else ink
                 if (value != null) {
                     val top = baseline - (baseline - stroke / 2) * (value.toDouble() / peak).toFloat()
                     drawLine(color, Offset(x, baseline), Offset(x, top - .01f), stroke, StrokeCap.Round)

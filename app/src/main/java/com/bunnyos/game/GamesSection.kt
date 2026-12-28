@@ -22,8 +22,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import com.bunnyos.alarms.AlarmPlaybackService
+import com.bunnyos.alarms.TimerRingService
 import com.bunnyos.eightball.EightBallWorld
 import com.bunnyos.eightball.MagicEightBall
+import com.bunnyos.location.rememberResumed
 import com.bunnyos.ootd.DressUp
 import com.bunnyos.ootd.OotdArt
 import com.bunnyos.ootd.OotdWorld
@@ -32,14 +35,14 @@ import com.bunnyos.orbit.OrbitWorld
 import com.bunnyos.pages.Loop
 import com.bunnyos.pages.PageContext
 import com.bunnyos.pages.Vertical
+import com.bunnyos.track.TrackWorld
 import com.bunnyos.zoo.ZooPage
 import com.bunnyos.zoo.ZooWorld
 import kotlin.math.abs
 
 /**
  * The Games section: one vertical stack that loops (swipe up and down, or turn the crown), a
- * splash screen per game. A game that is not in play shows its splash and a tap starts it. While a
- * game is in play, swipes and crown turns belong to it.
+ * splash screen per game. A game that is not in play shows its splash, and starts when it is tapped. While a game is in play, swipes and crown turns belong to it.
  */
 object GamesWorld {
     const val POCKET_MEMORY = 0
@@ -52,15 +55,19 @@ object GamesWorld {
     const val ORBIT = 7
     const val EIGHT_BALL = 8
     const val ZOO = 9
-    const val PAGES = 10
+    const val NOUGHTS = 10
+    const val PAGES = 11
 
     /** Unbounded step count; the shown page is [goal] modulo [PAGES]. */
     var goal by mutableIntStateOf(POCKET_MEMORY)
         private set
+    /** The section's own splash is up: every arrival at Games shows it until it is tapped. */
+    var atSplash by mutableStateOf(true)
 
     val page get() = goal.mod(PAGES)
 
-    fun show(page: Int) { goal = Loop.nearest(goal, page, PAGES) }
+    /** Straight to one game (asked of the Friend, say): its own splash greets, not the section's. */
+    fun show(page: Int) { goal = Loop.nearest(goal, page, PAGES); atSplash = false }
 
     /** A game is in play: swipes and the crown belong to it, not to paging. */
     fun playing(): Boolean = if (GamesCurfew.block != null) false else when (page) {
@@ -77,7 +84,8 @@ object GamesWorld {
 
     /** Crown detent or vertical swipe. In play the crown steers the game; otherwise it pages, looping. */
     fun scroll(dir: Int, fromSwipe: Boolean) {
-        if (GamesCurfew.block != null) return
+        // nothing moves behind the section's splash
+        if (GamesCurfew.block != null || atSplash) return
         // Peekaboo only needs taps, so swipes always leave it; the crown still moves its focus ring
         if (!fromSwipe && page == POCKET_MEMORY && PocketMemoryWorld.game.phase == MemPhase.PLAYING) {
             PocketMemoryWorld.scroll(dir)
@@ -103,7 +111,7 @@ object GamesWorld {
     }
 
     /** The stack, or null while games are asleep and there is nothing to turn through. */
-    fun vertical(): Vertical? = if (GamesCurfew.block != null) null else Vertical(PAGES, page)
+    fun vertical(): Vertical? = if (GamesCurfew.block != null || atSplash) null else Vertical(PAGES, page)
 
     /** The games have been on screen since the app started. */
     internal var opened = false
@@ -122,6 +130,7 @@ object GamesWorld {
         OrbitWorld.leave()
         EightBallWorld.leave()
         ZooWorld.leave()
+        NoughtsWorld.leave()
     }
 }
 
@@ -137,9 +146,12 @@ fun GamesSection(ctx: PageContext) {
         while (ctx.active && GamesCurfew.block != null) { GamesCurfew.syncSoon(context, 20_000); delay(20_000) }
     }
     GamesCurfew.block?.let { GamesAsleepPage(ctx, it); return }
+    // every arrival at Games starts on its own splash (the captain: "wheres my games splash?"), unless a game is in play
+    LaunchedEffect(ctx.active) { if (!ctx.active && !GamesWorld.playing()) GamesWorld.atSplash = true }
+    if (GamesWorld.atSplash) { GamesSplash(running = ctx.active) { GamesWorld.atSplash = false }; return }
     GamesWorld.opened = true
     val p by animateFloatAsState(GamesWorld.goal.toFloat(), spring(dampingRatio = 0.8f, stiffness = 300f), label = "games-stack")
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(com.bunnyos.Ground.color)) {
         val h = constraints.maxHeight.toFloat()
         // each game only exists (and only runs) while it is on screen
         @Composable
@@ -181,6 +193,9 @@ fun GamesSection(ctx: PageContext) {
         layer(GamesWorld.ZOO) {
             GameLayer(it, Splash.ZOO, init = {}, idle = { !ZooWorld.open }, start = ZooWorld::begin, onLeave = ZooWorld::leave) { ZooPage(it) }
         }
+        layer(GamesWorld.NOUGHTS) {
+            GameLayer(it, Splash.NOUGHTS, init = NoughtsWorld::init, idle = { NoughtsWorld.atSplash }, start = NoughtsWorld::begin, onLeave = NoughtsWorld::leave) { NoughtsPage(it) }
+        }
     }
 }
 
@@ -212,5 +227,10 @@ private fun GameLayer(
         }
     }
     DisposableEffect(Unit) { onDispose(onLeave) }
-    if (showSplash) GameSplash(ctx, splash, onTap = start) else page(ctx)
+    // looked at: on screen, the app in front and nothing ringing or asking over it
+    val look = ctx.active && rememberResumed() && AlarmPlaybackService.ringing == null &&
+        !TimerRingService.state.audible && !TrackWorld.intro
+    // the splash stays until it is tapped: nothing starts by itself behind it (the captain: "games should have a
+    // splash screen"); turning the crown or swiping still moves on past it
+    if (showSplash) GameSplash(ctx.copy(active = look), splash, onTap = { if (idle()) start() }) else page(ctx)
 }

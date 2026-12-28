@@ -27,14 +27,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -112,8 +111,8 @@ private fun systemAccent(context: Context): Int =
     if (android.os.Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_200) else 0xffffd79a.toInt()
 
 /**
- * A night sky over the sleeping Friend. The moon is the battery: it waxes from a sliver to full as the
- * watch charges, and one star comes out for every ten percent. Everything moves only when [now] does.
+ * A night sky over the sleeping Friend under a crescent moon. One star comes out for every ten percent, and the
+ * percentage itself is big and bright enough to read on the dimmed charger. Everything moves only when [now] does.
  */
 @Composable
 private fun NightScene(awake: Boolean, glow: ChargingPolicy.Glow, now: Long, is24: Boolean, accent: Int, battery: Battery, alarmAt: Long) {
@@ -127,12 +126,14 @@ private fun NightScene(awake: Boolean, glow: ChargingPolicy.Glow, now: Long, is2
         val range = w * .045f
         Box(Modifier.fillMaxSize().offset(range * dx, range * dy)) {
             Sky(glow, accent, battery.percent, if (awake) now / 1000.0 else null)
-            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .362f)) {
+            Box(Modifier.align(Alignment.TopCenter).offset(y = w * .3f)) {
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                        Bolt(w * .058f, bright, battery.charging)
-                        BasicText("${battery.percent}%", Modifier.offset(x = 3.dp),
-                            style = TextStyle(color = bright, fontSize = (w.value * .082f).sp, fontWeight = FontWeight.Medium))
+                        // the battery is what the charger is for: at full strength whatever the glow, and the largest text here
+                        val full = Color(ChargingPolicy.dim(accent, 1f))
+                        Bolt(w * .085f, full, battery.charging)
+                        BasicText("${battery.percent}%", Modifier.offset(x = 4.dp),
+                            style = TextStyle(color = full, fontSize = (w.value * .13f).sp, fontWeight = FontWeight.Bold))
                     }
                     androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                         BasicText(
@@ -178,30 +179,17 @@ private fun Sky(glow: ChargingPolicy.Glow, accent: Int, percent: Int, seconds: D
             drawCircle(Color(ChargingPolicy.dim(accent, glow.time * shine)), r * .3f, at)
         }
 
-        val c = Offset(w * .5f, w * .215f)
-        val r = w * .125f
-        drawCircle(Brush.radialGradient(listOf(Color(accent).copy(alpha = .16f * glow.time), Color.Transparent), c, r * 1.75f), r * 1.75f, c)
-        drawCircle(Color(ChargingPolicy.dim(accent, glow.detail * .34f)), r, c)
-        rotate(-24f, c) {
-            // Right half of the disc, closed by the terminator: an ellipse that crosses the middle at half charge.
-            val k = 1f - 2f * ChargingPolicy.moonLit(percent)
-            val moon = Path().apply {
-                moveTo(c.x, c.y - r)
-                arcTo(Rect(c.x - r, c.y - r, c.x + r, c.y + r), -90f, 180f, false)
-                val half = kotlin.math.abs(k) * r
-                if (half < 1f) lineTo(c.x, c.y - r)
-                else arcTo(Rect(c.x - half, c.y - r, c.x + half, c.y + r), 90f, if (k > 0) -180f else 180f, false)
-                close()
-            }
-            drawPath(moon, Color(ChargingPolicy.dim(accent, glow.time)))
-            clipPath(moon) {
-                val crater = Color(ChargingPolicy.dim(accent, glow.time * .8f))
-                drawCircle(crater, r * .2f, Offset(c.x + r * .38f, c.y - r * .34f))
-                drawCircle(crater, r * .13f, Offset(c.x + r * .58f, c.y + r * .3f))
-                drawCircle(crater, r * .16f, Offset(c.x - r * .3f, c.y + r * .36f))
-                drawCircle(crater, r * .1f, Offset(c.x - r * .42f, c.y - r * .4f))
-            }
+        // a soft crescent: the disc less a slightly smaller one set off up and to the right
+        val c = Offset(w * .5f, w * .17f)
+        val r = w * .078f
+        drawCircle(Brush.radialGradient(listOf(Color(accent).copy(alpha = .14f * glow.time), Color.Transparent), c, r * 2.2f), r * 2.2f, c)
+        val disc = Path().apply { addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }
+        val bite = Path().apply {
+            val b = Offset(c.x + r * .5f, c.y - r * .28f)
+            val br = r * .86f
+            addOval(Rect(b.x - br, b.y - br, b.x + br, b.y + br))
         }
+        drawPath(Path.combine(PathOperation.Difference, disc, bite), Color(ChargingPolicy.dim(accent, glow.time)))
 
         drawOval(Color(ChargingPolicy.dim(accent, glow.detail * .8f)), Offset(w * .27f, w * .7f), Size(w * .46f, w * .2f))
     }
