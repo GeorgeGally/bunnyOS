@@ -28,6 +28,14 @@ internal object RaceTrack {
     const val CAR_LENGTH = 0.208f
     /** How far behind the player a passed car is clear of the bottom edge. */
     const val OUT_OF_SIGHT = 1f - PLAYER_Y + CAR_LENGTH / 2f
+    /** Screens a second at the start, gained each second, and the most. */
+    const val START_SPEED = 0.68f
+    const val SPEED_GAIN = 0.03f
+    const val TOP_SPEED = 2.6f
+    /** Open road after a pass before the next car, at the start and at the closest, in screens. */
+    const val GAP_START = 1.65f
+    const val GAP_LEAST = 0.85f
+    const val GAP_SHRINK = 0.025f
 }
 
 /** One run of the race. Positions and distances are measured in screen widths. */
@@ -39,7 +47,13 @@ internal class RaceGame {
     var targetX = x; private set
     var lean = 0f; private set
     var crashTime = 0f; private set
-    val speed get() = 0.68f + 0.45f * (1f - exp(-distance / 38f))
+    /** Seconds on the road this run. */
+    var time = 0f; private set
+    /**
+     * The captain: "it should go faster and faster". Speed climbs the whole run, by about twice the start speed after
+     * 25 s and on up to [RaceTrack.TOP_SPEED].
+     */
+    val speed get() = (RaceTrack.START_SPEED + RaceTrack.SPEED_GAIN * time).coerceAtMost(RaceTrack.TOP_SPEED)
     val speedKmh get() = if (phase == CircuitPhase.PLAYING) (speed * RaceTrack.METRES_PER_SCREEN * 3.6f).roundToInt() else 0
     val score get() = (distance * RaceTrack.METRES_PER_SCREEN / RaceTrack.METRES_PER_POINT).toInt()
     var rival: TrafficCar? = null; private set
@@ -65,6 +79,7 @@ internal class RaceGame {
         targetX = x
         lean = 0f
         crashTime = 0f
+        time = 0f
         rowIndex = 0
         rival = spawnRival(0.98f)
     }
@@ -88,19 +103,29 @@ internal class RaceGame {
         val before = x
         x += (targetX - x) * (1f - exp(-12f * dt))
         lean = ((x - before) / dt).coerceIn(-1f, 1f)
+        time += dt
         val travel = speed * dt
         distance += travel
         val car = checkNotNull(rival)
         car.advance(travel)
         if (car.distance < distance - RaceTrack.OUT_OF_SIGHT) {
             // Leave some open road after the pass before the next driver comes into view.
-            rival = spawnRival(distance + 1.65f + random.nextFloat() * 0.30f)
+            // and the traffic comes closer together the longer she lasts
+            rival = spawnRival(distance + gap() + random.nextFloat() * 0.30f)
             return
         }
         if (ghost) return
         val dx = abs(car.x - x) / (RaceTrack.CAR_WIDTH * 0.86f)
         val dy = abs(car.distance - distance) / (RaceTrack.CAR_LENGTH * 0.86f)
         if (dx < 1f && dy < 1f && dx + dy < 1.64f) phase = CircuitPhase.CRASHED
+    }
+
+    /** Open road before the next car: less and less as the run goes on. */
+    fun gap() = (RaceTrack.GAP_START - RaceTrack.GAP_SHRINK * time).coerceAtLeast(RaceTrack.GAP_LEAST)
+
+    /** Leaving mid-run (a swipe up or down, or the crown pressed): the run ends where it is, back to the start. */
+    fun quit() {
+        if (phase != CircuitPhase.HOME) home()
     }
 
     private fun spawnRival(atDistance: Float): TrafficCar {

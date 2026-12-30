@@ -24,7 +24,7 @@ internal fun reddish(fur: Int): Boolean {
  */
 internal fun ToyParts.seasonalHat(occasion: Occasion, fur: Int, longEars: Boolean): Boolean {
     when (occasion) {
-        Occasion.FESTIVE, Occasion.CHRISTMAS -> santaHat(SANTA_RED)
+        Occasion.FESTIVE, Occasion.CHRISTMAS -> santaHat(SANTA_RED, SNOW)
         Occasion.BIRTHDAY -> hat(Hat.PARTY)
         Occasion.HALLOWEEN -> hat(Hat.WITCH)
         Occasion.NEW_YEAR -> starryCone()
@@ -32,21 +32,6 @@ internal fun ToyParts.seasonalHat(occasion: Occasion, fur: Int, longEars: Boolea
         Occasion.VALENTINES -> return false
     }
     return true
-}
-
-/** A floppy hat with a fur band and a bobble, the tip drooping over to one side. */
-private fun ToyParts.santaHat(felt: Int) {
-    // the path of the hat's middle: up from the brow, over, and down to the bobble
-    fun at(u: Float, from: Float, over: Float, to: Float) = (1f - u) * (1f - u) * from + 2f * u * (1f - u) * over + u * u * to
-    fun slope(u: Float, from: Float, over: Float, to: Float) = 2f * (1f - u) * (over - from) + 2f * u * (to - over)
-    val x = floatArrayOf(0f, .02f, .63f)
-    val y = floatArrayOf(-.74f, -1.5f, -.96f)
-    cord(felt, .45f, rows = 36, sides = 30) { u ->
-        val tilt = atan2(slope(u, y[0], y[1], y[2]), slope(u, x[0], x[1], x[2])) + PI_F / 2f
-        Bend(at(u, x[0], x[1], x[2]), at(u, y[0], y[1], y[2]), .262f - .04f * u, tilt, (1f - u).pow(1.25f) + .1f)
-    }
-    oval(0f, -.748f, .262f, .515f, .112f, .47f, SNOW, rings = 20)
-    oval(.645f, -.935f, .225f, .125f, .125f, .125f, SNOW, rings = 14)
 }
 
 /** New Year: a midnight cone with gold stars round it and a gold bobble. */

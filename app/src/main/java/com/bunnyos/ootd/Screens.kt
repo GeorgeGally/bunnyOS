@@ -87,7 +87,7 @@ private fun DrawScope.swatch(colour: Color, selected: Boolean, s: Float) {
     drawCircle(colour, s / 2)
     drawCircle(Color.White.copy(alpha = 0.35f), s / 2, style = Stroke(1.2.dp.toPx()))
     if (selected) {
-        drawCircle(Pal.ink, s / 2 + 3.dp.toPx(), style = Stroke(2.6.dp.toPx()))
+        drawCircle(Pal.stageInk, s / 2 + 3.dp.toPx(), style = Stroke(2.6.dp.toPx()))
     }
 }
 
@@ -153,7 +153,8 @@ fun ColourScreen(st: DressUpState, family: FontFamily) {
                     }
                 }
             }
-            IconButton("tick", s * 0.2f, "done", Modifier.offset(0.dp, s * 0.385f), Pal.ok, Color.White) { st.back() }
+            // in the ring's gap: as big as the gap lets it be without taking the swatches beside it
+            IconButton("tick", s * 0.2f, "done", Modifier.offset(0.dp, s * 0.385f), Pal.ok, Color.White, hit = s * 0.2f) { st.back() }
         }
     }
 }
@@ -172,14 +173,22 @@ private fun Portrait(st: DressUpState, diameter: Dp, modifier: Modifier) {
     }
 }
 
-/** Ten swatches around the screen, leaving a gap at the bottom for the tick. */
+/**
+ * Ten swatches around the screen, leaving a gap at the bottom for the tick. Each answers to as much of the ring as is
+ * its own, up to [MIN_HIT], and never to its neighbour's: a tap between two lands on the nearer one.
+ */
 @Composable
 private fun ring(colours: IntArray, current: Int, s: Dp, pick: (Int) -> Unit) {
+    val r = s * 0.38f
+    val hit = minOf(MIN_HIT, ringHit(r, colours.size))
     colours.forEachIndexed { i, c ->
-        val at = polar(s * 0.38f, 120f + 300f / (colours.size - 1) * i)
-        Dot(at, s * 0.14f, 46.dp, "colour", { pick(c) }) { d -> swatch(Color(c), c == current, d) }
+        val at = polar(r, 120f + 300f / (colours.size - 1) * i)
+        Dot(at, s * 0.14f, hit, "colour", { pick(c) }) { d -> swatch(Color(c), c == current, d) }
     }
 }
+
+/** The gap between neighbouring swatches of a ring of [n] spread over 300 degrees at radius [r]. */
+internal fun ringHit(r: Dp, n: Int): Dp = r * (2f * sin(Math.toRadians(150.0 / (n - 1)).toFloat()))
 
 /** Renaming Pim: a keypad of big letters, scrolling. */
 @Composable
@@ -204,7 +213,8 @@ fun NameScreen(st: DressUpState, family: FontFamily) {
         ) {
             items(letters) { ch ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    RoundButton(s * 0.205f, ch.toString(), onClick = {
+                    // a key answers to its own cell of the grid, not its neighbour's
+                    RoundButton(s * 0.205f, ch.toString(), hit = s * 0.245f, onClick = {
                         if (name.length < 8) name = (name + ch).lowercase().replaceFirstChar { it.uppercase() }
                     }) {
                         // letters are drawn, not typeset, so they stay crisp and big on any density
@@ -311,7 +321,7 @@ private fun LookTile(st: DressUpState, look: Screen.Look) {
 
 @Composable
 fun LookScreen(st: DressUpState, look: Screen.Look) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(Pal.backdrops[look.backdrop % Pal.backdrops.size])) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Pal.stage)) {
         val s = minOf(maxWidth, maxHeight)
         val img by produceState<ImageBitmap?>(null, look) {
             value = withContext(Dispatchers.Default) { st.figure.compose(look.outfit).asImageBitmap() }
@@ -320,7 +330,7 @@ fun LookScreen(st: DressUpState, look: Screen.Look) {
             Image(it, look.outfit.name, Modifier.align(Alignment.Center).size(s * .69f, s * .92f),
                 contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium)
         }
-        IconButton("left", s * .2f, "back", Modifier.align(Alignment.Center).offset(-s * .36f, 0.dp), faceScale = .77f) { st.back() }
+        IconButton("left", s * .2f, "back", Modifier.align(Alignment.Center).offset(-s * .36f, -s * .07f), faceScale = .77f) { st.back() }
         look.saved?.let { saved ->
             IconButton("bin", s * .2f, "forget", Modifier.align(Alignment.Center).offset(-s * .324f, s * .224f), faceScale = .77f) { st.forget(saved) }
         }

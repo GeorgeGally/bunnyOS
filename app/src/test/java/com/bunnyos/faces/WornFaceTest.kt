@@ -21,6 +21,19 @@ class WornFaceTest {
         }
     }
 
+    /** Asleep the watch must show the time in every look, never an empty black screen. */
+    @Test fun `every look tells the time when the watch sleeps`() {
+        for (face in FaceChoice.entries) {
+            val file = File("../watchface/src/main/res/raw/watchface.xml").inputStream().use { FaceFile.read(it, face.mode, 0) }
+            val nodes = file.sleep.all().toList()
+            assertTrue(face.mode, nodes.any { it.tag == "DigitalClock" || it.tag == "AnalogClock" } || nodes.count { "[MINUTE]" in it["value"] } > 0)
+            for (node in nodes) {
+                assertTrue("${node.tag} asleep in ${face.mode}", node.tag in DRAWN)
+                for (source in listOf(node["value"].takeIf { node.tag == "Transform" }, node.text.takeIf { node.tag == "Expression" })) source?.let(FaceFormula::parse)
+            }
+        }
+    }
+
     @Test fun `every look changes with the system colour`() {
         fun parts(face: FaceChoice, colour: Int): List<String> {
             val file = File("../watchface/src/main/res/raw/watchface.xml").inputStream().use { FaceFile.read(it, face.mode, colour) }
@@ -51,10 +64,32 @@ class WornFaceTest {
         }
     }
 
+    @Test fun `the Hands hour's sleeve and cuff are gone while the minute's lie over them, at every overlap`() {
+        val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
+        // every copy: each colour, awake and always-on, as a system pick and as the app's choice
+        val formulas = Regex("<Group name=\"hour_cuff\"[^>]*><Transform target=\"alpha\" value=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.toList()
+        assertEquals(2 * (FaceColours.all.size + 1), formulas.size)
+        val awake = FaceFile.read(xml.byteInputStream(), "hands", 0).scene.all().single { it["name"] == "hour_cuff" }
+        assertEquals(listOf("hands_hour_arm", "hands_hour_cuff"), awake.all().filter { it.tag == "HourHand" }.map { it["resource"] }.toList())
+        for (source in formulas.toSet()) {
+            val alpha = FaceFormula.parse(source)
+            for (h in 0..23) for (m in 0..59) for (s in if ("SECOND" in source) 0..59 else 0..0) {
+                val minute = m + s / 60.0
+                val turn = (h % 12 * 30 + minute / 2 - minute * 6).mod(360.0)
+                val apart = minOf(turn, 360 - turn)
+                val shown = alpha(mapOf("HOUR_0_23" to h.toDouble(), "MINUTE" to m.toDouble(), "SECOND" to s.toDouble()))
+                // slivers show up to 11 degrees apart
+                if (apart <= 12) assertEquals("$h:$m:$s", 0.0, shown, 1e-6)
+                else if (apart >= 13) assertEquals("$h:$m:$s", 255.0, shown, 1e-6)
+                else assertTrue("$h:$m:$s $shown", shown in 0.0..255.0)
+            }
+        }
+    }
+
     @Test fun `every look with numbers has the seconds on the line of the time, in its size and colour, and none always-on`() {
         val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
-        // the Friend's sign has room for big hours and minutes only
-        val faces = FaceChoice.entries - listOf(FaceChoice.FRIEND, FaceChoice.HANDS, FaceChoice.GRADIENT, FaceChoice.ORBIT, FaceChoice.DIAL)
+        // the Friend's sign has room for big hours and minutes only, and so have the fat digits of the pictures and the Water
+        val faces = FaceChoice.entries - listOf(FaceChoice.FRIEND, FaceChoice.HANDS, FaceChoice.PAWS, FaceChoice.ROMAN, FaceChoice.DOT, FaceChoice.RINGS, FaceChoice.GRADIENT, FaceChoice.ORBIT, FaceChoice.DIAL, FaceChoice.WATER, FaceChoice.WATER_HANDS, FaceChoice.GOOGLY) - PICTURES
         // one TimeText is one line, one size and one colour
         for (face in faces) {
             // on a dark colour the Amber, Blocks and Rows scenes are drawn over in white: the last time is the one seen
@@ -68,9 +103,11 @@ class WornFaceTest {
                 assertEquals(times[1].children.single()["size"], ink["size"])
             }
             when (face) {
-                FaceChoice.BIG, FaceChoice.MONDRIAN -> assertEquals("white on Violet", "#ffffffff", ink["color"])
+                FaceChoice.BIG -> assertEquals("white on Violet", "#ffffffff", ink["color"])
+                // Violet's candy, on the black strip
+                FaceChoice.MONDRIAN -> assertEquals("lime", "#ffb6f23a", ink["color"])
                 FaceChoice.NUMBERS -> assertEquals(face.mode, "puffy_8", ink["family"])
-                FaceChoice.NIGHT -> assertTrue("a pale tint of the system colour", FaceContrast.contrast(ink.color(), 0xFF000000.toInt()) >= FaceContrast.MIN)
+                FaceChoice.NIGHT -> assertEquals("white on Violet", "#ffffffff", ink["color"])
                 // the whole face is the system colour, a dark one, so its digits are white
                 else -> assertEquals(face.mode, setOf("blkw"), times.map { it.children.single()["family"] }.toSet())
             }
@@ -89,7 +126,7 @@ class WornFaceTest {
             assertEquals("sign_8", time.children.single()["family"])
             assertTrue((sign.all() + scene.all()).filter { it.tag == "Image" }.map { it["resource"] }.toSet()
                 .containsAll(listOf("friend_sign_8", "f_${animal}_8_a", "f_${animal}_8_b", "f_${animal}_8_w", "f_${animal}_8_l", "f_${animal}_8_r")))
-            fun at(second: Double) = mapOf("SECOND" to second.toInt().toDouble(), "SECOND_MILLISECOND" to second % 1 * 1000)
+            fun at(second: Double) = mapOf("SECOND" to second.toInt().toDouble(), "MILLISECOND" to second % 1 * 1000)
             fun moved(name: String, target: String, second: Double) = scene.all().single { it["name"] == name }.children
                 .single { it.tag == "Transform" && it["target"] == target }.let { FaceFormula.parse(it["value"])(at(second)) }
             // a hop every six seconds, and still in between
@@ -119,11 +156,13 @@ class WornFaceTest {
     private fun FaceNode.color() = this["color"].removePrefix("#").toLong(16).toInt()
 
     private companion object {
+        /** The picture faces have room for big hours and minutes only: PictureFacesTest. */
+        val PICTURES = setOf(FaceChoice.EGG, FaceChoice.PEEK, FaceChoice.GARDEN, FaceChoice.FISH)
         val DRAWN = setOf(
             "Group", "Variant", "ListConfiguration", "ListOption", "Condition", "Expressions", "Expression", "Compare", "Default",
             "PartImage", "Image", "PartDraw", "Rectangle", "RoundRectangle", "Ellipse", "Arc", "Fill", "Stroke", "Transform",
             "PartText", "Text", "Font", "Template", "Parameter", "DigitalClock", "TimeText", "BitmapFont",
-            "AnalogClock", "HourHand", "MinuteHand", "SecondHand", "Tick", "Launch",
+            "AnalogClock", "HourHand", "MinuteHand", "SecondHand", "Tick", "Sweep", "Launch", "Animation",
         )
     }
 }

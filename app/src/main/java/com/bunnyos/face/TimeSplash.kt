@@ -32,14 +32,13 @@ import com.bunnyos.alarms.heroInk
 import com.bunnyos.alarms.heroTime
 import com.bunnyos.alarms.mix
 import com.bunnyos.alarms.steel
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * The timer's and the stopwatch's splash: the same one as the alarms'. It slides in with its face of
- * the clock stack, stays [SPLASH_MS] or until a tap, and is back on the next visit.
+ * the clock stack, stays until it is tapped, and is back on the next visit. Turning the crown or swiping still moves on.
  *
  * @param settled the clock is the page being looked at
  * @param here its face is the one asked for
@@ -50,16 +49,19 @@ import kotlin.math.sin
 @Composable
 internal fun TimeSplash(
     title: String, settled: Boolean, here: Boolean, weight: Float, offset: Float, idle: Boolean,
+    veil: (Boolean) -> Unit,
     hero: @Composable (Modifier, running: Boolean) -> Unit,
 ) {
     var done by remember { mutableStateOf(false) }
     val active = settled && here
-    LaunchedEffect(active, idle) {
-        if (active) { if (idle) delay(SPLASH_MS); done = true }
-    }
+    // nothing under way: wait for the tap. A clock already going is never covered
+    LaunchedEffect(active, idle) { if (active && !idle) done = true }
     // put back only once the face is out of sight, so leaving does not flash it
     val gone = !settled || (!here && weight <= 0.01f)
     LaunchedEffect(gone) { if (gone) done = false }
+    // while the splash is still to come, the face under it is not drawn: it slides in as the splash, digits never first
+    val covering = !done && idle
+    androidx.compose.runtime.SideEffect { veil(covering) }
     if (done || !idle || weight <= 0.01f) return
     Box(
         Modifier.fillMaxSize().graphicsLayer {
@@ -76,11 +78,11 @@ private val faceLit = Color(0xFFFFFDFA)
 private val faceMid = Color(0xFFFFF1EA)
 private val faceDeep = Color(0xFFF0D9D1)
 
-/** A pocket stopwatch in the system colour, the alarm clock's sibling: its crown clicks and the hand sweeps round. */
+/** A pocket stopwatch in the Friend's candy, the alarm clock's sibling: its crown clicks and the hand sweeps round. */
 @Composable
 internal fun StopwatchHero(modifier: Modifier = Modifier, running: Boolean) {
-    val body = Color(com.bunnyos.Accent.base)
-    val time by heroTime(running)
+    val body = com.bunnyos.Ground.candyColor
+    val time by heroTime(running, SPLASH_MS / 1000f)
     Canvas(modifier) {
         val s = size.minDimension
         val cx = size.width / 2f
@@ -133,11 +135,11 @@ private fun sweep(time: Float): Float {
     return .12f + .76f * (1f - (1f - t) * (1f - t))
 }
 
-/** An hourglass in the system colour for the timer: the sand runs down while it is looked at. */
+/** An hourglass in the Friend's candy for the timer: the sand runs down while it is looked at. */
 @Composable
 internal fun HourglassHero(modifier: Modifier = Modifier, running: Boolean) {
-    val body = Color(com.bunnyos.Accent.base)
-    val time by heroTime(running)
+    val body = com.bunnyos.Ground.candyColor
+    val time by heroTime(running, SPLASH_MS / 1000f)
     Canvas(modifier) {
         val s = size.minDimension
         val cx = size.width / 2f

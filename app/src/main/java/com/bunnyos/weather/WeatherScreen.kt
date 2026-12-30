@@ -79,14 +79,18 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.launch
-
-private val NO_FIX_RETRY_MS = longArrayOf(60_000L, 300_000L, 1_800_000L)
 
 /**
  * The weather module: today as one clay character on a cream field; swipe up
  * (or turn the crown) for the next days. Fetches live Open-Meteo data for where the watch is,
- * refreshing at most every 30 minutes, and keeps the last good forecast for offline use.
+ * refreshing every 30 minutes once it has one, and keeps the last good forecast for offline use. Without a
+ * forecast, or when the last try failed, it tries again sooner, and at once when a network comes up.
  *
  * Asks for coarse location once. While it looks for a fix the page says "Finding you"; if it
  * cannot, it says why (no permission, location off, no fix) and offers a town to pin the
@@ -103,6 +107,9 @@ fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
     var searching by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    // a fetch is under way, and whether a network came up during it (so a failure is tried again at once)
+    val refreshing = remember { booleanArrayOf(false, false) }
+    fun retryNow(networkUp: Boolean = false) { if (!refreshing[0]) attempt++ else if (networkUp) refreshing[1] = true }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { attempt++ }
     DisposableEffect(active) { onDispose { if (active) WeatherNav.wanted = null } }
     // only once the page is really on screen: the pager composes its neighbours ahead of time
@@ -115,11 +122,30 @@ fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
     // Try again whenever the page comes back on screen and the weather still has no place.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
+        // the first resume is the page opening, which the loop below already fetches for
+        var opened = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && (state.forecast == null || state.where != Where.KNOWN)) attempt++
+            if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
+            if (opened && (state.forecast == null || state.where != Where.KNOWN)) retryNow()
+            opened = true
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+    // A network coming up (Wi-Fi joined, or back in range) is a reason to try at once rather than at the next retry.
+    DisposableEffect(context) {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val online = mutableSetOf<Network>()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (validated && online.add(network) && (state.offline || state.forecast == null)) retryNow(networkUp = true)
+                if (!validated) online.remove(network)
+            }
+            override fun onLost(network: Network) { online.remove(network) }
+        }
+        runCatching { connectivity?.registerDefaultNetworkCallback(callback, Handler(Looper.getMainLooper())) }
+        onDispose { runCatching { connectivity?.unregisterNetworkCallback(callback) } }
     }
     // Only while the page is on screen: off-screen the loop (and its GPS search) stops.
     LaunchedEffect(repository, attempt, active) {
@@ -128,17 +154,15 @@ fun WeatherModule(modifier: Modifier = Modifier, active: Boolean = true) {
         while (true) {
             if (attempt > 0 || state.offline || state.forecast == null || repository.needsRefresh(state)) {
                 searching = state.forecast == null && state.town == null && location.allowed()
-                state = repository.refresh()
+                refreshing[0] = true; refreshing[1] = false
+                try { state = repository.refresh() } finally { refreshing[0] = false }
                 searching = false
+                if (refreshing[1] && (state.offline || state.forecast == null)) { refreshing[1] = false; continue }
             }
-            // no fix yet (a cold GPS can be slow): look again after 1, 5, then 30 minutes
-            if (state.where == Where.NO_FIX) {
-                delay(NO_FIX_RETRY_MS[minOf(misses, NO_FIX_RETRY_MS.lastIndex)])
-                misses++
-            } else {
-                misses = 0
-                delay(WeatherConfig.REFRESH_AFTER_MS)
-            }
+            val wait = retryAfter(state, misses)
+            val good = !state.offline && state.forecast != null && state.where == Where.KNOWN
+            misses = if (good) 0 else misses + 1
+            delay(wait)
         }
     }
     Box(modifier.fillMaxSize()) {
@@ -272,7 +296,7 @@ private fun Label(text: String, y: Float, r: Dp, size: TextUnit, color: Color = 
     )
 }
 
-private val Porcelain = Color(0xFFFFF6ED)
+private val Porcelain get() = com.bunnyos.Ground.color
 
 @Composable
 private fun Page(
@@ -381,7 +405,7 @@ private fun LocationPage(where: Where, r: Dp, onAsk: () -> Unit, onPickTown: () 
     }
 }
 
-private val Orange get() = Color(com.bunnyos.Accent.base)
+private val Orange get() = com.bunnyos.Ground.candyColor
 
 @Composable
 private fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -394,7 +418,7 @@ private fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier:
     ) {
         BasicText(
             text,
-            style = TextStyle(color = if (selected) Color(com.bunnyos.Accent.onBase) else Toy.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = if (selected) Color(com.bunnyos.Candy.ink(com.bunnyos.Ground.candy)) else Toy.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold),
         )
     }
 }

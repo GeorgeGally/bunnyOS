@@ -13,33 +13,56 @@ class RaceGameTest {
             val game = RaceGame().apply { start(seed); ghost = true }
             var previous = requireNotNull(game.rival)
             var encounters = 1
-            repeat(3600) {
+            var firstHalf = 0
+            repeat(3600) { frame ->
+                if (frame == 1800) firstHalf = encounters
                 val before = previous.distance
                 game.update(1f / 60f)
                 val car = requireNotNull(game.rival)
                 if (car !== previous) {
                     encounters++
-                    assertTrue("next car should enter from beyond the horizon", car.distance - game.distance > 1.6f)
+                    assertTrue("next car should enter from beyond the top of the screen", car.distance - game.distance > RaceTrack.PLAYER_Y + RaceTrack.CAR_LENGTH / 2f)
                     previous = car
                 } else {
                     assertTrue("rival drives forward", car.distance > before)
                 }
             }
-            assertTrue("seed $seed had $encounters rivals in one minute", encounters in 9..16)
+            // the captain: "it should go faster and faster": the traffic comes thicker the longer she lasts
+            assertTrue("seed $seed: $firstHalf rivals in the first 30 s, ${encounters - firstHalf} in the next", encounters - firstHalf > firstHalf)
         }
     }
 
     @Test
-    fun startsBrisklyAndContinuesToBuildSpeed() {
+    fun startsBrisklyAndGoesFasterAndFaster() {
         val game = RaceGame().apply { start(7L); ghost = true }
         assertEquals(61, game.speedKmh)
         assertEquals(0.68f, game.speed, 0.001f)
-        repeat(600) { game.update(1f / 60f) }
-        assertEquals(17, game.score)
-        assertTrue(game.speedKmh in 66..70)
-        assertTrue("speed after ten seconds: ${game.speed}", game.speed in 0.74f..0.78f)
-        repeat(3000) { game.update(1f / 60f) }
-        assertTrue("speed after one minute: ${game.speed}", game.speed in 0.99f..1.07f)
+        // the captain: "it should go faster and faster", clearly felt within 20 to 30 seconds
+        repeat(25 * 60) { game.update(1f / 60f) }
+        assertTrue("speed after 25 s: ${game.speed}", game.speed >= 0.68f * 1.8f)
+        val at25 = game.speed
+        repeat(25 * 60) { game.update(1f / 60f) }
+        assertTrue("still faster after 50 s: ${game.speed}", game.speed > at25 * 1.3f)
+    }
+
+    @Test
+    fun leavingMidRunEndsTheRunBackAtTheStart() {
+        val game = RaceGame().apply { start(3L); ghost = true }
+        repeat(300) { game.update(1f / 60f) }
+        game.quit()
+        assertEquals(CircuitPhase.HOME, game.phase)
+        assertEquals(0, game.score)
+        assertEquals(0, game.speedKmh)
+    }
+
+    @Test
+    fun aClearSwipeUpOrDownLeavesButASteerDoesNot() {
+        val w = 384f
+        assertTrue(RaceExit.isExit(10f, -120f, w))
+        assertTrue(RaceExit.isExit(-20f, 110f, w))
+        assertTrue("a steer to the side", !RaceExit.isExit(150f, -30f, w))
+        assertTrue("a slanted steer", !RaceExit.isExit(90f, -100f, w))
+        assertTrue("a short wobble", !RaceExit.isExit(0f, -40f, w))
     }
 
     @Test

@@ -29,7 +29,7 @@ import com.bunnyos.voice.TtsSpeaker
  *   ... --es animal FOX --es viseme A
  *   ... --es animal FOX --es say "Hello, shall we play a game?"
  *   ... --es animal FOX --ez blink true      (stops in the middle of a blink)
- *   ... --es animal FOX --es speak "Any words" [--ez loop true] [--ez envelope true]   (the real offline voice; see TtsSpeaker)
+ *   ... --es animal FOX --es speak "Any words" [--ez loop true]   (the real offline voice; see TtsSpeaker)
  *   ... --es hat SUN --es glasses HEART --es extra SCARF
  * Speech is a silent AudioTrack: no voice, but the mouth really follows a player's position.
  */
@@ -146,7 +146,7 @@ class FaceLabActivity : Activity() {
         }
 
         private fun voice(text: String) {
-            val speaker = voice ?: TtsSpeaker(context, friend = { animal }).also { it.usesEnvelope = intent.getBooleanExtra("envelope", false); voice = it }
+            val speaker = voice ?: TtsSpeaker(context, friend = { animal }).also { voice = it }
             caption = "Speaking"
             until = Long.MAX_VALUE
             speaker.speak(text, face) {

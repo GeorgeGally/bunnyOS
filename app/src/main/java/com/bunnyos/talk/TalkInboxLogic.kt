@@ -2,6 +2,7 @@ package com.bunnyos.talk
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.cos
 
 /** The vertical swipes of the Talk page: up on the grille opens old messages, down on the list closes it. */
@@ -34,6 +35,9 @@ internal fun agoLabel(now: Long, created: Long): String {
 /** A short tap on the grille never records: recording needs the finger to stay down. */
 internal object TalkTap {
     const val HOLD_MS = 220L
+
+    /** At [HOLD_MS]: a finger still within [slop] of where it landed is talking; further off, it is on its way somewhere. */
+    fun talks(dx: Float, dy: Float, slop: Float) = hypot(dx, dy) <= slop
 
     enum class Action { START_UNREAD, PAUSE, RESUME, NOTHING }
 
@@ -106,7 +110,7 @@ internal object TalkSync {
 /** The light under the grille opens the messages when any message exists; an unsent note never takes its place. */
 internal object InboxPeek {
     /** How far the light's centre sits below the disc centre, as a fraction of the disc: clear of the talk button. */
-    const val CENTRE_DROP = .43f
+    const val CENTRE_DROP = .40f
 
     fun visible(ui: TalkUi): Boolean = ui.hasNotes && idle(ui)
 
@@ -114,30 +118,32 @@ internal object InboxPeek {
         ui.mode == TalkMode.HOME && !ui.recording && ui.sentAgo < 0f && !ui.ambient && ui.progress < 0f
 }
 
-/** The walkie's light under the grille, like the one on a real walkie-talkie. */
+/**
+ * The walkie's two lights, like a real walkie-talkie's: the big one at the bottom flashes green while a note from Mum or
+ * Dad waits to be heard, and is dark otherwise; the one at the top is there only when the walkie is offline, and is red.
+ */
 internal object TalkLed {
-    enum class State { OFF, TALKING, SENT, NEW }
+    enum class State { OFF, NEW }
 
-    /** Lit while the child talks, flashing as a note goes, breathing while a family note is unplayed, and off otherwise. */
-    fun state(ui: TalkUi): State = when {
-        ui.mode != TalkMode.HOME || ui.ambient -> State.OFF
-        ui.recording -> State.TALKING
-        ui.sentAgo >= 0f -> State.SENT
-        MessageGlow.lit(ui) -> State.NEW
-        else -> State.OFF
-    }
+    fun state(ui: TalkUi): State = if (ui.mode == TalkMode.HOME && !ui.ambient && MessageGlow.lit(ui)) State.NEW else State.OFF
+
+    /** The top light: red when the walkie cannot reach anyone (notes wait then); connected, there is no top light at all. */
+    fun offline(ui: TalkUi): Boolean = ui.mode == TalkMode.HOME && !ui.ambient && !ui.online
 }
 
 /** The message light breathes while a family note is unplayed and goes calm once the last one has been heard. */
 internal object MessageGlow {
-    /** Seconds from calm to brightest and back. */
-    const val PERIOD = 2f
+    /** Seconds from calm to brightest and back: a flash a second, like a walkie's message light. */
+    const val PERIOD = 1.1f
 
     fun lit(ui: TalkUi): Boolean = ui.unreadCount > 0
 
-    /** 0..1 through the swell at [t] seconds; 0 when nothing is new or motion is [reduced], which still leaves the icon lit. */
+    /**
+     * 0..1 through the flash at [t] seconds: a blink, not a breath, so it holds full and holds dark with quick ramps between.
+     * 0 when nothing is new or motion is [reduced], which still leaves the light lit.
+     */
     fun pulse(ui: TalkUi, t: Float, reduced: Boolean): Float =
-        if (reduced || !lit(ui)) 0f else .5f - .5f * cos(2f * PI.toFloat() * t / PERIOD)
+        if (reduced || !lit(ui)) 0f else (.5f - 1.5f * cos(2f * PI.toFloat() * t / PERIOD)).coerceIn(0f, 1f)
 }
 
 /** How long ago, in words a child can read: just now, 5 minutes ago, 1 hour ago, yesterday, 2 days ago. */

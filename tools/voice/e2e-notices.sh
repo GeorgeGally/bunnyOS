@@ -29,7 +29,7 @@ hold_for() { # words name [seconds]
   if [[ "$ok" == 1 ]]; then shot "$2"; else bad "$2: '$1' never showed"; shot "$2-MISSING"; fi
   $ADB shell input motionevent UP 227 227
 }
-fresh() { $ADB shell am force-stop "$PKG"; $ADB shell input keyevent KEYCODE_HOME; sleep 1; $ADB shell pm clear "$PKG" > /dev/null; $ADB shell pm grant "$PKG" android.permission.RECORD_AUDIO 2> /dev/null; $ADB shell input keyevent KEYCODE_WAKEUP; $ADB shell am start -S -W -n "$ACT" --ei page 0 "$@" > /dev/null; sleep 8; }
+fresh() { $ADB shell am force-stop "$PKG"; $ADB shell input keyevent KEYCODE_HOME; sleep 1; $ADB shell pm clear "$PKG" > /dev/null; $ADB shell pm grant "$PKG" android.permission.RECORD_AUDIO 2> /dev/null; $ADB shell input keyevent KEYCODE_WAKEUP; $ADB shell am start -S -W -n "$ACT" --ei page 1 "$@" > /dev/null; sleep 8; }
 for scale in 1.0 1.3; do
   $ADB shell settings put system font_scale "$scale"; tag="x${scale/./}"
   fresh --ez voiceoff true; hold_for "Ask a grown-up" "02-voice-off-$tag"
@@ -37,7 +37,7 @@ for scale in 1.0 1.3; do
   hold_for "I can't hear you" "03-cannot-hear-$tag"
   for attempt in 1 2; do   # the first check after a fresh pairing is sometimes slow: try once more before failing
     fresh --es talkid 11111111-1111-1111-1111-111111111111 --es talktoken watch-token-0123456789abcdef
-    $ADB shell am start -n "$ACT" --ei page 0 --es talkid 11111111-1111-1111-1111-111111111111 --es talktoken watch-token-0123456789abcdef > /dev/null; sleep 2   # pairing is sometimes lost on the first launch: say it again
+    $ADB shell am start -n "$ACT" --ei page 1 --es talkid 11111111-1111-1111-1111-111111111111 --es talktoken watch-token-0123456789abcdef > /dev/null; sleep 2   # pairing is sometimes lost on the first launch: say it again
     $ADB shell cmd connectivity airplane-mode enable; sleep 5
     before=$fail; hold_for "No wifi!" "04-no-wifi-$tag"
     $ADB shell cmd connectivity airplane-mode disable

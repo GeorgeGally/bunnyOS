@@ -15,7 +15,7 @@ private const val TANGERINE = 0xff7a2e
 internal class FriendModel(private val look: Look, private val sleeping: Boolean = false) : ToyParts() {
     private val festiveHat = look.occasion != null && !look.keepHat && look.occasion != com.bunnyos.occasions.Occasion.VALENTINES
     /** Something that covers the top of the head; the sports band and the flower crown go round it and leave it free. */
-    private val hasHat = look.hat !in listOf(Hat.NONE, Hat.SPORT_BAND, Hat.FLOWER_CROWN) || festiveHat
+    private val hasHat = FriendDress.hatOn(look)
     private val hopper = look.animal == Animal.HOPPER
     private val bunny = look.animal == Animal.BUNNY || hopper
     private val cat = look.animal == Animal.CAT
@@ -43,14 +43,14 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
         val patterned = cat || wolf || calico || fox
         mesh.sweep(if (patterned) 64 else 40, if (patterned) 112 else 72) { t, a, b ->
             val v = -cos(t * PI_F)
-            val radius = sin(t * PI_F).pow(.81f)
+            val radius = HeadShape.fullness(v)
             val cheek = if (wolf) {
                 val tuft = max(0f, 1f - abs(v - .25f) * 4f) + max(0f, 1f - abs(v - .57f) * 6f)
                 .095f * tuft * a.pow(6)
             } else 0f
             val x = a * radius * (1f + .13f * v + cheek)
-            val y = .79f * v
-            val z = .735f * b * radius
+            val y = HeadShape.HEIGHT * v
+            val z = HeadShape.DEPTH * b * radius
             var color = fur(x, y)
             if ((cat || fox) && b > 0) {
                 val dx = (abs(x) - .36f) / .38f
@@ -99,13 +99,18 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
         val inner = if (cat && rose) 0x8ce4ce else if (hopper) PEACH_EAR else 0xffa6b5
         when (look.animal) {
             Animal.BUNNY, Animal.HOPPER -> {
+                // Under a Christmas hat the ears lean apart from their roots, clear of the cone between them.
+                val (rootX, rootY) = earRoot(look.animal)
+                val splay = if (look.santaHat) side * SantaFit.EAR_SPLAY else 0f
                 // Roll the rim into the recessed pink part of the ear.
                 mesh.sweep(38, 60) { t, a, b ->
                     val v = -cos(PI_F * t)
                     val r = sin(PI_F * t).pow(.84f)
                     val u = .213f * a * r * (1f - .08f * v)
                     val inset = if (b > 0) (1f - (u / .134f).pow(2) - (v / .81f).pow(2)).coerceAtLeast(0f) else 0f
-                    Point(side * (.392f - .105f * v) + u, -.85f + .33f * v, .169f * r * b + .055f - .061f * inset,
+                    val x = side * (.392f - .105f * v) + u - side * rootX
+                    val y = -.85f + .33f * v - rootY
+                    Point(side * rootX + x * cos(splay) - y * sin(splay), rootY + x * sin(splay) + y * cos(splay), .169f * r * b + .055f - .061f * inset,
                         mix(outer, mix(0xe37e9b, inner, inset * 1.7f), inset * 5f))
                 }
             }
@@ -329,9 +334,13 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
 
     private fun headphones() {
         val aqua = 0x30cfc7
-        cord(aqua, .076f, rows = 38, sides = 12) { t ->
+        // Under a hat (the Christmas one too) the band is worn beneath it: a little thinner and drawn in close to the
+        // head, so the hat covers it wherever the two meet and it shows only where the hat does not reach. Drawn over
+        // the crown at its full size, it cut across the front of the hat as if the hat sat behind the headphones.
+        val band = FriendDress.headband(hasHat)
+        cord(aqua, band.radius, rows = 38, sides = 12) { t ->
             val angle = PI_F * t
-            Bend(-1.024f * cos(angle), .087f - .94f * sin(angle), .175f + .155f * sin(angle), angle - PI_F)
+            Bend(-band.across * cos(angle), .087f - band.up * sin(angle), band.forward + .155f * sin(angle), angle - PI_F)
         }
         for (s in listOf(-1f, 1f)) {
             oval(.968f * s, .116f, .148f, .156f, .297f, .255f, 0x30385a, rings = 14)
@@ -526,7 +535,7 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
             return mesh
         }
         when (look.animal) {
-            Animal.WOLF -> if (look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL, Accessory.STAR_MEDAL)) pendant()
+            Animal.WOLF -> if (look.accessory !in overTheTummy) pendant()
             Animal.FOX -> starFox(portrait = false)
             Animal.CALICO -> if (look.accessory != Accessory.SATCHEL) apron()
             else -> Unit
@@ -542,7 +551,7 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
         eyewear(if (day == com.bunnyos.occasions.Occasion.VALENTINES && look.glasses == Glasses.NONE) Glasses.HEART else look.glasses, wolf)
         // what she holds on the day takes the place of anything else in front of her tummy
         val holding = day != null && day != com.bunnyos.occasions.Occasion.FESTIVE
-        if (!holding || look.accessory !in listOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL, Accessory.STAR_MEDAL)) accessory()
+        if (!holding || look.accessory !in overTheTummy) accessory()
         if (holding) {
             mesh.part = Part.BODY
             seasonalProp(day!!, look.fur)
@@ -550,4 +559,22 @@ internal class FriendModel(private val look: Look, private val sleeping: Boolean
         mesh.shadeContacts()
         return mesh
     }
+}
+
+/** The pure rules of what a Friend wears together. */
+internal object FriendDress {
+    /**
+     * The headphones' band over the head: its thickness, how far it reaches out to the sides and up over the crown,
+     * and how far forward it sits. Under a hat it is worn beneath it, thinner and close to the head.
+     */
+    data class Headband(val radius: Float, val across: Float, val up: Float, val forward: Float)
+
+    val OVER_THE_HEAD = Headband(.076f, 1.024f, .94f, .175f)
+    val UNDER_A_HAT = Headband(.046f, .995f, .83f, .13f)
+
+    fun headband(hatOn: Boolean): Headband = if (hatOn) UNDER_A_HAT else OVER_THE_HEAD
+
+    /** Whether a [look] has something on its head that the headphones' band would cut across. */
+    fun hatOn(look: Look): Boolean =
+        look.hat !in listOf(Hat.NONE, Hat.SPORT_BAND, Hat.FLOWER_CROWN) || (look.occasion != null && !look.keepHat && look.occasion != com.bunnyos.occasions.Occasion.VALENTINES)
 }

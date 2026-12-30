@@ -57,7 +57,7 @@ internal enum class VoiceNotice(val words: String, val icon: NoticeIcon) {
             VoiceSettings.NO_CONNECTION_LINE -> NO_WIFI
             VoiceSettings.OFF_LINE -> VOICE_OFF
             VoiceSettings.UNPAIRED_LINE, VoiceSettings.REPAIR_LINE -> UNPAIRED
-            VoiceSession.CANNOT_HEAR, VoiceSession.NO_MIC -> NO_MIC
+            VoiceSession.CANNOT_HEAR, VoiceSession.NO_MIC, VoiceSession.NO_WORDS -> NO_MIC
             else -> null
         }
 

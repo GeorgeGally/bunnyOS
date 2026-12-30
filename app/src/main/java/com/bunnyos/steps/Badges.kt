@@ -88,8 +88,20 @@ data class BadgeTally(val bronze: Int = 0, val silver: Int = 0, val gold: Int = 
     }
 }
 
-/** One slot of the prize row. [progress] is only set for today: how far along to the next badge. */
-internal data class PrizeDay(val date: LocalDate, val badge: Badge, val today: Boolean, val progress: Float?)
+/** The pages of the Steps stack, top to bottom; the stack wraps round. */
+internal enum class StepsView {
+    TODAY, MEDALS, WEEK, MONTH;
+
+    companion object {
+        fun of(page: Int): StepsView = entries[page.mod(entries.size)]
+    }
+}
+
+/**
+ * One day of the medal page. [progress] is only set for today: how far along to the next badge.
+ * [steps] is null for a day the watch has no count for.
+ */
+internal data class PrizeDay(val date: LocalDate, val badge: Badge, val today: Boolean, val progress: Float?, val steps: Long?)
 
 /** Today and the six days before it, oldest first. */
 internal fun prizeRow(badges: BadgeHistory, history: StepHistory, goals: StepGoals, today: LocalDate): List<PrizeDay> =
@@ -97,7 +109,7 @@ internal fun prizeRow(badges: BadgeHistory, history: StepHistory, goals: StepGoa
         val date = today.minusDays((6 - i).toLong())
         val isToday = i == 6
         PrizeDay(date, badges[date] ?: Badge.NONE, isToday,
-            if (isToday) goals.progress(history[date]?.count ?: 0L) else null)
+            if (isToday) goals.progress(history[date]?.count ?: 0L) else null, history[date]?.count)
     }
 
 /** How the earned badges are written down: one line per day, "badge/2026-12-19" to "GOLD". */

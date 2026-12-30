@@ -63,11 +63,21 @@ internal data class Look(
     val occasion: com.bunnyos.occasions.Occasion? = null,
     /** The child chose a hat of her own today, so the occasion leaves the head alone. */
     val keepHat: Boolean = false,
-)
+) {
+    /** The Christmas hat is on: the whole of December up to Boxing Day, unless she kept a hat of her own. */
+    val santaHat get() = !keepHat && (occasion == com.bunnyos.occasions.Occasion.FESTIVE || occasion == com.bunnyos.occasions.Occasion.CHRISTMAS)
+}
+
+/** Things worn or held right where a medal hangs. */
+internal val overTheTummy = setOf(Accessory.CAMERA, Accessory.BELL, Accessory.SATCHEL, Accessory.STAR_MEDAL)
+
+/** This outfit with the tummy clear for a medal: whatever is worn or held there is put aside, the rest stays. */
+internal fun Look.clearForMedal(): Look =
+    if (accessory in overTheTummy) copy(accessory = Accessory.NONE) else this
 
 /** Switching animals brings back each one's outfit. Only the looks and current animal persist. */
 internal data class Wardrobe(val current: Animal, val looks: Map<Animal, Look>) {
-    val look get() = looks.getValue(current).copy(fur = Accent.base and 0xFFFFFF)
+    val look get() = looks.getValue(current).copy(fur = com.bunnyos.Candy.behind(Accent.base) and 0xFFFFFF)
 
     fun selected(picker: Picker): Int = when (picker) {
         Picker.FRIEND -> current.ordinal

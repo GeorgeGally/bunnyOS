@@ -49,9 +49,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
@@ -61,6 +63,9 @@ import com.bunnyos.face.TiltEyes
 import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.location.rememberResumed
 import com.bunnyos.pages.PageContext
+import com.bunnyos.settings.SettingsNav
+import com.bunnyos.settings.SettingsPages
+import com.bunnyos.settings.SettingsStep
 import com.bunnyos.music.MusicWorld
 import com.bunnyos.occasions.occasionBackdrop
 import com.bunnyos.voice.ActionRouter
@@ -117,7 +122,7 @@ internal object FriendStore {
     }
 }
 
-/** Home is the friend; swiping up from it opens the editor, swiping down or back returns. */
+/** Home is the friend; swiping up from it opens the editor, and on from there each of the settings. Swiping down returns. */
 internal object FriendHome {
     var editing by mutableStateOf(false)
         private set
@@ -130,18 +135,23 @@ internal object FriendHome {
 
     fun open() { editing = true }
 
-    fun openColours() { pickerRequest = Picker.COLOR; editing = true }
+    /** How far down the stack the dial is: the Friend, its options, then the settings. */
+    val level get() = if (!editing) 0 else 1 + SettingsStep.stack.indexOf(SettingsNav.page) + 1
+    val levels = 2 + SettingsStep.stack.size
+
+    fun openColours() { SettingsNav.close(); pickerRequest = Picker.COLOR; editing = true }
     /** Back up to the home friend, the one full-screen friend. The editor keeps its ring and choices for the return. */
     fun close() { editing = false }
 
-    /** Leaving the app: the editor starts afresh next time. */
-    fun leave() { editing = false; picker = null }
+    /** Leaving the app: the editor starts afresh next time, above the settings. */
+    fun leave() { editing = false; picker = null; SettingsNav.close() }
 
-    /** Swiping up from home opens the editor; scrolling up inside it, or tapping its friend, returns home. */
+    /** Swiping up goes down the stack a page at a time, swiping down comes back up it. */
     fun swipe(dir: Int) {
         when {
-            dir > 0 && !editing -> open()
-            dir < 0 && editing -> close()
+            !editing -> if (dir > 0) open()
+            dir < 0 && !SettingsNav.showing -> close()
+            else -> SettingsNav.turn(dir)
         }
     }
 
@@ -167,14 +177,26 @@ internal object FriendHome {
         editing = true
     }
 
-    /** Crown: steps the wardrobe while editing, otherwise turns the friend round. */
+    /** Crown: works the setting on screen, steps the wardrobe while editing, otherwise turns the friend round. */
     fun crown(dir: Int) {
-        if (editing) FriendsNav.step?.invoke(dir) else FriendWorld.brain.crown(dir)
+        when {
+            SettingsNav.showing -> SettingsNav.scroll(dir)
+            editing -> FriendsNav.step?.invoke(dir)
+            else -> FriendWorld.brain.crown(dir)
+        }
     }
+
+    /** The settings' lists scroll without a tick for every step; the volume has one. */
+    fun ticks() = !SettingsNav.showing || SettingsNav.step == SettingsStep.VOLUME
 }
 
+/** The Friend's own screens sit on the system colour, solid; the Friend wears a candy colour picked to go with it. */
+internal fun DrawScope.friendBackdrop() = drawRect(Color(com.bunnyos.Accent.base))
+
 internal fun DrawScope.toyBackdrop() {
-    drawRect(Brush.radialGradient(listOf(Color(0xfffff9eb), Color(0xfff1d8d9)),
+    // the settings stand on the system colour, lit softly from the upper left
+    val t = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour)
+    drawRect(Brush.radialGradient(listOf(Color(t.lit), Color(t.base)),
         Offset(size.width * .38f, size.height * .32f), size.width * .76f))
 }
 
@@ -190,31 +212,35 @@ private const val DEEP_NIGHT_TO = 6f
  * The home page: the friend, full size, wearing the saved outfit. The animation loop runs only
  * while this is the settled page with the editor closed; it draws every frame while something
  * moves, a few times a second while it just breathes, and rarely while it sleeps. The editor
- * waits just below.
+ * waits just below, and the settings below that.
  */
 @Composable
 fun FriendHomePage(ctx: PageContext) {
     val editing = FriendHome.editing
     val view = LocalView.current
-    val reveal by animateFloatAsState(if (editing) 1f else 0f, tween(300, easing = FastOutSlowInEasing), label = "editor")
+    val position = animateFloatAsState(FriendHome.level.toFloat(), tween(300, easing = FastOutSlowInEasing), label = "friend-stack")
+    val at = remember(position) { { position.value } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
-        Box(Modifier.fillMaxSize().graphicsLayer { translationY = -reveal * height * .3f; alpha = 1f - reveal * .6f }) {
+        // above a setting nothing is there to be read out
+        val under = if (SettingsNav.showing) Modifier.clearAndSetSemantics {} else Modifier
+        Box(Modifier.fillMaxSize().then(under).graphicsLayer { val away = at().coerceAtMost(1f); translationY = -away * height * .3f; alpha = 1f - away * .6f }) {
             FriendStage(ctx.active && !editing)
         }
-        Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - reveal) * height }) {
-            FriendsPage(ctx.active && editing, onClose = FriendHome::close, onFriendTap = {
+        Box(Modifier.fillMaxSize().then(under).graphicsLayer { translationY = (1f - at()) * height }) {
+            FriendsPage(ctx.active && editing && !SettingsNav.showing, onClose = FriendHome::close, onFriendTap = {
                 // home to the full-size friend, who is pleased to see you
                 FriendHome.close()
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 FriendWorld.brain.tap(0f, 0f)
             })
         }
+        SettingsPages(ctx.active, at, first = 2)
     }
     // arriving back from other apps counts as someone being there; leaving closes the editor
-    LaunchedEffect(ctx.active) {
-        FriendHome.leave()
+    DisposableEffect(ctx.active) {
         if (ctx.active) FriendWorld.brain.arrive()
+        onDispose { if (ctx.active) FriendHome.leave() }
     }
 }
 
@@ -308,9 +334,10 @@ private fun FriendStage(running: Boolean) {
             else cannotTalk()
         }
     }
-    // the watch needs up to a second to open the microphone: the ring and the tick say "talk now" only once it is open
+    // the watch needs a second or more to open the microphone: a dim ring and a tick the moment the hold starts say "not yet",
+    // the full ring and a firmer tick once it is open say "talk now"
     val micOpen = com.bunnyos.voice.VoiceWorld.micOpen
-    LaunchedEffect(micOpen) { if (micOpen) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    LaunchedEffect(micOpen) { if (micOpen) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
     // a story is longer than the screen stays on, and a dark screen stops her
     val talking = cueState != com.bunnyos.voice.VoiceState.IDLE
     DisposableEffect(talking) {
@@ -323,7 +350,7 @@ private fun FriendStage(running: Boolean) {
     val shake by animateFloatAsState(if (shaking) 1f else 0f, tween(if (shaking) 460 else 0, easing = LinearEasing), label = "shake") { if (shaking) shaking = false }
     val nothing = com.bunnyos.voice.VoiceWorld.nothingHeard
     val seen = remember { nothing }
-    LaunchedEffect(nothing) { if (nothing > seen) { shaking = true; show("Hold and talk") } }
+    LaunchedEffect(nothing) { if (nothing > seen) { shaking = true; show(if (com.bunnyos.voice.VoiceWorld.tooEarly) EARLY_LINE else "Hold and talk") } }
     val trouble = com.bunnyos.voice.VoiceWorld.trouble
     val troubleSeen = remember { trouble.seq }
     LaunchedEffect(trouble.seq) { if (trouble.seq > troubleSeen) { shaking = true; show(trouble.line) } }
@@ -342,7 +369,7 @@ private fun FriendStage(running: Boolean) {
         LaunchedEffect(live, mesh, side) {
             val toy = mesh ?: return@LaunchedEffect
             val rig = Rig()
-            rig.fit(look.animal)
+            rig.fit(look)
             val rgb = IntArray(side * side)
             val depth = FloatArray(side * side)
             var next = 0
@@ -403,7 +430,8 @@ private fun FriendStage(running: Boolean) {
                         while (true) {
                             val e = awaitPointerEvent(PointerEventPass.Initial)
                             val p = e.changes.firstOrNull() ?: continue
-                            if (p.pressed) brain.touch(p.position.x / size.width * 2f - 1f, p.position.y / size.height * 2f - 1f)
+                            // in the Friend's own units, as she is drawn HOME_SCALE about the middle
+                            if (p.pressed) brain.touch((p.position.x / size.width * 2f - 1f) / HOME_SCALE, (p.position.y / size.height * 2f - 1f) / HOME_SCALE)
                             else brain.release()
                         }
                     }
@@ -414,6 +442,7 @@ private fun FriendStage(running: Boolean) {
                     var downAt = 0L
                     fun listening() {
                         holding = true
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         android.util.Log.d("FriendHold", "listening +${SystemClock.uptimeMillis() - downAt}ms after touch-down")
                     }
                     // only a deliberate hold talks; a tap plays with her and never reaches the voice or the editor
@@ -462,10 +491,10 @@ private fun FriendStage(running: Boolean) {
                     )
                 },
         ) {
-            toyBackdrop()
-            occasionBackdrop(moment, eggs, settle, com.bunnyos.Accent.base)
-            // while a notice is up the Friend shrinks toward the top, backdrop stays
-            withTransform({ scale(shrink, shrink, Offset(center.x, size.height * .04f)) }) {
+            friendBackdrop()
+            occasionBackdrop(moment, eggs, settle, com.bunnyos.Accent.base, ground = false)
+            // while a notice is up the Friend shrinks toward the top, backdrop stays; alone she stands a little smaller than the dial
+            withTransform({ scale(shrink, shrink, Offset(center.x, size.height * .04f)); scale(HOME_SCALE, HOME_SCALE, center) }) {
                 val nudge = shakeOffset(shake) * size.minDimension
                 val scale = .94f * size.minDimension / (FRAME_BOTTOM - FRAME_TOP)
                 val top = (size.height - size.minDimension) / 2f
@@ -487,7 +516,7 @@ private fun FriendStage(running: Boolean) {
                     com.bunnyos.voice.VoiceState.SPEAKING -> (face.mouth[com.bunnyos.friends.face.Mouth.OPEN] / com.bunnyos.friends.face.Viseme.A.shape[com.bunnyos.friends.face.Mouth.OPEN]).coerceIn(0f, 1f)
                     else -> 0f
                 }
-                voiceCue(if (cueState == com.bunnyos.voice.VoiceState.LISTENING && !micOpen) com.bunnyos.voice.VoiceState.IDLE else cueState, pulse, level)
+                voiceCue(cueFor(cueState, face.state), pulse, level, ready = micOpen)
             }
         }
         com.bunnyos.occasions.OccasionFront(
@@ -678,11 +707,14 @@ private fun FriendSensor(on: Boolean) {
 
 private const val SHAKE_HOLD_NS = 2_000_000_000L
 private const val RENDER_MAX = 454
+/** The Friend alone on her page, as a part of the dial: a little smaller than it, so she has room round her. */
+private const val HOME_SCALE = .9f
 private const val IDLE_GAP_MS = 40L
 private const val ASLEEP_GAP_MS = 140L
 private const val HINT_MS = 2200L
 private const val REASON_MS = 4500L
 private const val HOLD_LINE = "Hold to talk"
+private const val EARLY_LINE = "Wait for the ring"
 private const val PAIR_GAP_MS = 1800L
 
 /** The Friend's touch decision: a tap plays with her and stays here; only a hold reaches the voice. Swiping up dresses her. */

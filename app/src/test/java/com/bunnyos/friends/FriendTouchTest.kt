@@ -34,7 +34,9 @@ class FriendTouchTest {
         FriendHome.swipe(1)
         assertEquals(true, FriendHome.editing)
         FriendHome.picker = Picker.HAT
+        // on down to the first setting, and back up
         FriendHome.swipe(1)
+        FriendHome.swipe(-1)
         assertEquals(true, FriendHome.editing)
         FriendHome.swipe(-1)
         assertEquals(false, FriendHome.editing)

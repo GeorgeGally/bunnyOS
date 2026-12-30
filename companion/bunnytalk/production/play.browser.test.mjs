@@ -51,7 +51,7 @@ test('tapping a bubble plays it in place: sync keeps bubbles, scroll and playbac
    await target.scrollIntoViewIfNeeded();
    const targetId=await target.getAttribute('data-note');
    await page.evaluate(()=>{for(const a of document.querySelectorAll('#notes article'))a._kept=true;});
-   const y0=await page.evaluate(()=>scrollY);assert.ok(y0>0,'page should be scrolled');
+   const y0=await page.evaluate(()=>document.getElementById('page').scrollTop);assert.ok(y0>0,'page should be scrolled');
    await target.locator('.bubble').click();
    const sync=()=>page.evaluate(()=>{document.getElementById('status').textContent='';document.getElementById('refresh').click();}).then(()=>page.locator('#status').filter({hasText:/^Up to date$/}).waitFor({state:'attached'}));
    // A listened receipt for another unread note changes the list mid-playback: the playing bubble must stay put.
@@ -59,7 +59,7 @@ test('tapping a bubble plays it in place: sync keeps bubbles, scroll and playbac
    assert.equal(await page.evaluate(id=>{const a=document.querySelector('#notes article[data-note="'+id+'"]');return !!a._kept&&a.classList.contains('playing');},targetId),true,'playing bubble must survive a sync');
    await page.waitForTimeout(2500);for(let i=0;i<3;i++)await sync();
    await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.waitForTimeout(500);
-   const state=await page.evaluate(id=>({y:scrollY,plays:window.__plays,others:[...document.querySelectorAll('#notes article')].filter(a=>a.dataset.note!==id).every(a=>a._kept),count:document.querySelectorAll('#notes article').length}),targetId);
+   const state=await page.evaluate(id=>({y:document.getElementById('page').scrollTop,plays:window.__plays,others:[...document.querySelectorAll('#notes article')].filter(a=>a.dataset.note!==id).every(a=>a._kept),count:document.querySelectorAll('#notes article').length}),targetId);
    assert.equal(state.count,8);assert.equal(state.others,true,'untouched bubbles must be updated in place');
    assert.ok(Math.abs(state.y-y0)<2,'scroll must not jump (was '+y0+', now '+state.y+')');
    assert.equal(state.plays.length,1);assert.ok(state.plays[0].endsWith('messages/'+targetId+'/audio'),'only the tapped bubble plays');

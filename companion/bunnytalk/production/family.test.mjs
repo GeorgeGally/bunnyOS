@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -71,6 +71,37 @@ test('real audio normalization, private family exchange, durable push, enrollmen
  t+=31*86400000;app.cleanup();
  assert.equal((await(await call('messages',a.auth)).json()).messages.length,0);
  await close();assert.ok(!readFileSync(dbPath).includes(canonical));
+ }finally{if(app?.server.listening)await close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('parent browser session: renews on use, one year at most, survives restart, revoked at once; watch token untouched',async()=>{
+ const DAY=86400000,dir=mkdtempSync(join(tmpdir(),'session-')),origin='https://127.0.0.1:18871',url='http://127.0.0.1:18871/api/v1/',key=randomBytes(32),t0=Date.now();let t=t0,app;
+ const start=async()=>{app=createFamily({dbPath:join(dir,'family.sqlite'),key,origin,normalize,deliver:async()=>{},now:()=>t,autoWorker:false});await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18871,'127.0.0.1',r);});};
+ const close=()=>new Promise(r=>app.server.close(r));
+ const call=(path,auth,method='GET',data)=>fetch(url+path,{method,headers:{Connection:'close',Origin:origin,'Content-Type':'application/json',...auth},body:data&&JSON.stringify(data)});
+ const set=r=>r.headers.get('set-cookie'),maxAge=r=>Number(/Max-Age=(\d+)/.exec(set(r))[1])*1000;
+ const enroll=async m=>{const r=await call('enroll',{},'POST',{code:app.invite(m),kind:'pwa'});assert.equal(r.status,201);assert.equal(maxAge(r),90*DAY);return {id:(await r.json()).id,auth:{Cookie:set(r).split(';')[0]}};};
+ try{
+  await start();const a=await enroll('parent-a'),idle=await enroll('parent-b');
+  const c=await(await call('pair/challenge',{},'POST')).json();assert.equal((await call('pair/authorize',a.auth,'POST',{code:c.code})).status,200);
+  const watch={Authorization:'Bearer '+(await(await call('pair/poll',{},'POST',{id:c.id,secret:c.secret})).json()).token};
+  // Within a day of the last renewal nothing is rewritten.
+  t=t0+DAY-1;assert.equal(set(await call('me',a.auth)),null);
+  // After that a use moves the end on, in the database and in the cookie, with the same token and flags.
+  t=t0+60*DAY;let r=await call('me',a.auth);assert.equal(r.status,200);assert.equal((await r.json()).expires,t+90*DAY);assert.equal(maxAge(r),90*DAY);
+  assert.equal(set(r).split(';')[0],a.auth.Cookie);for(const f of ['Path=/','Secure','HttpOnly','SameSite=Strict'])assert.ok(set(r).split('; ').includes(f));
+  assert.equal(set(await call('me',a.auth)),null);
+  r=await call('me',watch);assert.equal(set(r),null);assert.equal((await r.json()).expires,t0+90*DAY);
+  // Past the first 90 days, after a restart: the used session lives, the unused one and the watch token have ended.
+  await close();t=t0+91*DAY;await start();
+  assert.equal((await call('me',a.auth)).status,200);assert.equal((await call('me',idle.auth)).status,401);assert.equal((await call('me',watch)).status,401);
+  // Used every month it still ends a year after sign-in, and the cookie never outlives the session.
+  for(let d=120;d<=360;d+=30){t=t0+d*DAY;r=await call('me',a.auth);assert.equal(r.status,200);const end=(await r.json()).expires;assert.equal(end,Math.min(t+90*DAY,t0+365*DAY));if(set(r))assert.equal(t+maxAge(r),end);}
+  t=t0+365*DAY-1;assert.equal((await call('me',a.auth)).status,200);t++;assert.equal((await call('me',a.auth)).status,401);
+  // Sign-out when a renewal is due clears the cookie and ends the session; another parent device can be ended too.
+  const x=await enroll('parent-a'),y=await enroll('parent-b');t+=30*DAY;
+  assert.equal((await call('devices/'+y.id,x.auth,'DELETE')).status,200);r=await call('me',y.auth);assert.equal(r.status,401);assert.equal(set(r),null);
+  t+=30*DAY;r=await call('session',x.auth,'DELETE');assert.equal(r.status,200);assert.equal(maxAge(r),0);assert.equal(set(r).split(';')[0],'__Host-bunny=');assert.equal((await call('me',x.auth)).status,401);
  }finally{if(app?.server.listening)await close();rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -246,12 +277,74 @@ test('friend facts: parents list, edit, delete and forget all through the gatewa
  }finally{await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true});}
 });
 
+test('emergency contact: parents read, set and remove it through the gateway; the watch cannot, and nothing is kept here',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'contact-')),origin='https://127.0.0.1:18797',url='http://127.0.0.1:18797',C={name:'Mommy',number:'555-0100'};
+ const calls=[];let down=false,contact=null;
+ const friendChats=async(method,path,body)=>{if(down)throw Error('secret-host');calls.push(method+' '+path);
+  if(method==='PUT'){if(body.number.length<6)return {status:400,body:null};contact=body;}if(method==='DELETE')contact=null;return {status:200,body:{contact}};};
+ const app=createFamily({dbPath:join(dir,'f.sqlite'),key:randomBytes(32),origin,normalize,deliver:async()=>{},autoWorker:false,friendChats});
+ await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18797,'127.0.0.1',r);});
+ const call=(path,auth={},opts={})=>fetch(url+'/api/v1/'+path,{...opts,headers:{Connection:'close',...auth,...opts.headers}});
+ const json=(method,data)=>({method,headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(data)});
+ try{
+  const r0=await call('enroll',{},json('POST',{code:app.invite('parent-a'),kind:'pwa'})),auth={Cookie:r0.headers.get('set-cookie').split(';')[0],Origin:origin};
+  const c=await(await call('pair/challenge',{},{method:'POST'})).json();await call('pair/authorize',auth,json('POST',{code:c.code}));
+  const watch={Authorization:'Bearer '+(await(await call('pair/poll',{},json('POST',{id:c.id,secret:c.secret}))).json()).token};
+  assert.equal((await call('friend-contact')).status,401);
+  for(const o of [{},json('PUT',C),{method:'DELETE'}])assert.equal((await call('friend-contact',watch,o)).status,403);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(await(await call('friend-contact',auth)).json(),{contact:null});
+  assert.deepEqual(await(await call('friend-contact',auth,json('PUT',{...C,extra:1}))).json(),{contact:C});
+  for(const bad of [{},{name:'Mommy'},{name:'Mommy',number:'555'}]){const r=await call('friend-contact',auth,json('PUT',bad));assert.equal(r.status,400);assert.equal((await r.json()).error,'invalid_contact');}
+  assert.deepEqual(await(await call('friend-contact',auth)).json(),{contact:C});
+  assert.ok(!Buffer.concat(readdirSync(dir).map(f=>readFileSync(join(dir,f)))).includes('555-0100'));
+  assert.deepEqual(await(await call('friend-contact',auth,{method:'DELETE'})).json(),{contact:null});
+  down=true;const r=await call('friend-contact',auth);assert.equal(r.status,502);assert.ok(!(await r.text()).includes('secret-host'));
+ }finally{await new Promise(r=>app.server.close(r));rmSync(dir,{recursive:true});}
+});
+
 test('installed app is named Bunny, with bunny icons, maskable entries and a fresh shell cache',()=>{
  const web=new URL('./web/',import.meta.url),read=f=>readFileSync(new URL(f,web),'utf8'),m=JSON.parse(read('manifest.webmanifest'));
  assert.equal(m.name,'Bunny');assert.equal(m.short_name,'Bunny');
  for(const size of [192,512])for(const purpose of ['any','maskable'])assert.ok(m.icons.some(i=>i.sizes===size+'x'+size&&i.purpose===purpose&&i.src==='/icon-'+size+'.png'));
  const html=read('index.html');assert.match(html,/<title>Bunny<\/title>/);assert.match(html,/apple-mobile-web-app-title" content="Bunny"/);assert.match(html,/apple-touch-icon" sizes="180x180" href="\/apple-touch-icon.png"/);
- const sw=read('sw.js');assert.match(sw,/bunnytalk-family-shell-v18/);for(const p of ['/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png'])assert.ok(sw.includes("'"+p+"'"));
+ const sw=read('sw.js');assert.match(sw,/bunnytalk-family-shell-v20/);for(const p of ['/icon-192.png','/icon-512.png','/apple-touch-icon.png','/favicon-32.png'])assert.ok(sw.includes("'"+p+"'"));
  for(const [path,size] of Object.entries(ICON_SIZES)){const png=icon(size);assert.equal(png.readUInt32BE(16),size);assert.equal(png.readUInt32BE(20),size);}
  assert.match(iconSvg(),/^<svg /);
+});
+
+test('a note a parent deletes leaves the watch list, and the watch is told at once; the watch deleting its own tells nobody',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'family-')),origin='https://127.0.0.1:18795',url='http://127.0.0.1:18795';
+ const pushed=[];const fake=async()=>({bytes:Buffer.from('note'),durationMs:1000});
+ const app=createFamily({dbPath:join(dir,'family.sqlite'),key:randomBytes(32),origin,normalize:fake,deliver:async(kind,sub,note)=>pushed.push({kind,note}),autoWorker:false,vapidPublic:'test'});
+ await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(18795,'127.0.0.1',r);});
+ const call=(path,auth={},opts={})=>fetch(url+'/api/v1/'+path,{...opts,headers:{Connection:'close',...auth,...opts.headers}});
+ const json=(method,data)=>({method,headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(data)});
+ const send=(who,recipients)=>call('messages',who.auth,{method:'POST',headers:{'Content-Type':'audio/wav','X-Client-Id':randomUUID(),'X-Recipients':recipients},body:Buffer.from('RIFF')});
+ const listed=async(who,id)=>(await(await call('messages',who.auth)).json()).messages.some(m=>m.id===id);
+ const settle=()=>new Promise(r=>setTimeout(r,50));
+ try{
+  const r=await call('enroll',{},json('POST',{code:app.invite('parent-a'),kind:'pwa'}));
+  const dad={auth:{Cookie:r.headers.get('set-cookie').split(';')[0],Origin:origin}};
+  const c=await(await call('pair/challenge',{},{method:'POST'})).json();
+  assert.equal((await call('pair/authorize',dad.auth,json('POST',{code:c.code}))).status,200);
+  const done=await(await call('pair/poll',{},json('POST',{id:c.id,secret:c.secret}))).json();
+  const watch={auth:{Authorization:'Bearer '+done.token}};
+  assert.equal((await call('devices/me/push',watch.auth,json('PUT',{token:'a'.repeat(80)}))).status,200);
+
+  const note=await(await send(dad,'child')).json();
+  assert.ok(await listed(watch,note.id));
+  await app.drain();await settle();const before=pushed.length;
+  assert.equal((await call('messages/'+note.id,dad.auth,{method:'DELETE'})).status,200);
+  await settle();
+  assert.deepEqual(pushed.slice(before),[{kind:'fcm',note:{notes:true}}]);
+  assert.equal(await listed(watch,note.id),false);
+
+  const own=await(await send(watch,'parent-a')).json();
+  await app.drain();await settle();const later=pushed.length;
+  assert.equal((await call('messages/'+own.id,watch.auth,{method:'DELETE'})).status,200);
+  await settle();
+  assert.equal(pushed.length,later);
+  assert.equal(await listed(watch,own.id),false);
+ }finally{await new Promise(r=>app.server.close(r));app.close?.();rmSync(dir,{recursive:true,force:true});}
 });

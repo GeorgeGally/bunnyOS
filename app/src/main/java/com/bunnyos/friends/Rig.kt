@@ -1,6 +1,8 @@
 package com.bunnyos.friends
 
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /** The bones of a toy. Every surface of the mesh belongs to exactly one. */
@@ -85,6 +87,7 @@ internal class Rig {
         val (ex, ey) = earRoot(animal)
         earRoot(ex, ey)
         armSwingL = 1f; armSwingR = 1f; tailSwing = 1f
+        earInward = Float.MAX_VALUE
         fun joint(part: Int, x: Float, y: Float, z: Float = 0f) {
             pivot[part * 3] = x; pivot[part * 3 + 1] = y; pivot[part * 3 + 2] = z
         }
@@ -99,6 +102,15 @@ internal class Rig {
             Animal.CAT, Animal.CALICO, Animal.WOLF, Animal.FOX -> joint(Part.TAIL, .135f, 1.46f, -.38f)
             else -> Unit
         }
+    }
+
+    /** The furthest an ear may swing towards the middle of the head; a hat between the ears lowers it. */
+    private var earInward = Float.MAX_VALUE
+
+    /** Seat the joints for a whole outfit: the animal's own, and the room its hat leaves the ears. */
+    fun fit(look: Look) {
+        fit(look.animal)
+        if (look.santaHat) earInward = SantaFit.EAR_INWARD
     }
 
     /** Row-major 3x4 per bone: x' = m0 x + m1 y + m2 z + m3, and so on. */
@@ -121,7 +133,12 @@ internal class Rig {
             val c = p * Ch.COUNT
             val cx = cos(pose[c + Ch.RX]); val sx = sin(pose[c + Ch.RX])
             val cy = cos(pose[c + Ch.RY]); val sy = sin(pose[c + Ch.RY])
-            val cz = cos(pose[c + Ch.RZ]); val sz = sin(pose[c + Ch.RZ])
+            val roll = when (p) {
+                Part.EAR_L -> min(pose[c + Ch.RZ], earInward)
+                Part.EAR_R -> max(pose[c + Ch.RZ], -earInward)
+                else -> pose[c + Ch.RZ]
+            }
+            val cz = cos(roll); val sz = sin(roll)
             // R = Rz * Rx * Ry
             val r00 = cz * cy - sz * sx * sy
             val r01 = -sz * cx

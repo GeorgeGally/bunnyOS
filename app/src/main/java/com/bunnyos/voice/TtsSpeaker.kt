@@ -6,7 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
-import android.media.audiofx.LoudnessEnhancer
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,12 +19,13 @@ import com.bunnyos.friends.Animal
 import com.bunnyos.friends.face.FaceState
 import com.bunnyos.friends.face.FriendFaceController
 import com.bunnyos.friends.face.PlaybackClock
-import com.bunnyos.friends.face.VisemeTimeline
 import com.bunnyos.sound.LevelMeter
 import com.bunnyos.sound.Loudness
+import com.bunnyos.sound.SpeechNormaliser
 import com.bunnyos.volume.Volume
 import java.io.File
-import java.util.Locale
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.UUID
 
 /**
@@ -32,15 +33,10 @@ import java.util.UUID
  * network is never chosen, and if the watch has no offline voice the sentence is skipped (it ends
  * at once) rather than sent anywhere. Each friend sounds different through [FriendVoices].
  *
- * The mouth follows the sound two ways:
- *  - Range timing: while the engine speaks, `onRangeStart` marks each word, and [SpeechTiming]
- *    rebuilds the viseme timeline against a [SpeechClock] that began at `onStart`.
- *  - Envelope: an engine that never reports ranges is remembered, and from then on each sentence is
- *    synthesised to a file, its loudness measured, and played through an AudioTrack whose real
- *    playback position is the clock.
- *
- * Recorded sentences go through the same normaliser as the natural voice. The engine plays live ones itself,
- * so those get a [LoudnessEnhancer] set from how loud that voice measured last time.
+ * The engine only makes the sound; it is played here. Left to play it itself the engine needed an audio effect to be
+ * loud enough, which pushed the peaks to full scale, and it plays while still working, so a busy watch can leave gaps.
+ * Here each piece goes through the same normaliser as the natural voice (with its headroom) into an AudioTrack, which
+ * starts once [HeadStart] says the rest will arrive in time. The mouth follows the loudness of what is being played.
  *
  * Main thread only. Audio uses the assistant usage on the speaker and holds transient focus that
  * lets other sound duck; another app taking focus cuts the sentence and calls [onDone].
@@ -65,30 +61,61 @@ internal class TtsSpeaker(
     private var ready = false
     private var failed = false
     private var queued: Job? = null
-    private var job: Job? = null
+    @Volatile private var job: Job? = null
     private var offline: List<Voice> = emptyList()
     private var poolSize = 0
     private var focus: AudioFocusRequest? = null
     /** How loud each installed voice speaks by itself, by voice name. */
     private val heardAt = HashMap<String, Double>()
 
-    /** The engine never reported a word range, so sentences are measured instead. */
-    var usesEnvelope = false
-
     private inner class Job(val text: String, val face: FriendFaceController, val onDone: () -> Unit) {
         val id = UUID.randomUUID().toString()
         val animal = friend()
         val voice = FriendVoices.of(animal)
-        val clock = SpeechClock(now)
-        val timing = SpeechTiming(text, voice.rate)
-        var envelope = false
+        var askedAt = 0L
+        val start = HeadStart(text.length, voice.rate, CUSHION_MS)
+        val refill = Refill()
         var file: File? = null
         var track: AudioTrack? = null
-        var started = false
         var finished = false
         var voiceName = ""
-        var boost: LoudnessEnhancer? = null
-        @Volatile var meter: LevelMeter? = null
+        /** Set by the engine before its first sound. */
+        @Volatile var rate = 0
+        @Volatile var channels = 1
+        var loud: SpeechNormaliser? = null
+        var before: LevelMeter? = null
+        var after: LevelMeter? = null
+        var envelope: StreamingEnvelope? = null
+        /** Ready to play, not yet taken by the track. */
+        val waiting = ArrayDeque<ShortArray>()
+        var made = 0L
+        var written = 0L
+        var done = false
+        var gaps = 0
+        val watch = PlayWatch()
+        val poll = object : Runnable {
+            override fun run() {
+                val t = track ?: return
+                if (job !== this@Job || finished) return
+                feed(this@Job, t)
+                val head = t.playbackHeadPosition.toLong() and 0xffffffffL
+                val done = done && waiting.isEmpty()
+                if (head < written || !done) gaps = t.underrunCount
+                when (refill.look((written - head) * 1000 / rate, done)) {
+                    Refill.Do.PAUSE -> t.pause()
+                    Refill.Do.RESUME -> {
+                        if (Build.VERSION.SDK_INT >= 31) t.setStartThresholdInFrames(1)
+                        t.play()
+                    }
+                    Refill.Do.NOTHING -> Unit
+                }
+                when (watch.look(SystemClock.uptimeMillis(), head, written, done)) {
+                    PlayWatch.Now.PLAYING -> main.postDelayed(this, POLL_MS)
+                    PlayWatch.Now.FINISHED -> { Log.d(TAG, "played $head frames at $rate Hz, gaps=$gaps pauses=${refill.pauses}, ${Volume.describe()}"); finish(this@Job) }
+                    else -> { Log.w(TAG, "audio output stalled, ending the sentence"); finish(this@Job) }
+                }
+            }
+        }
     }
 
     init {
@@ -137,33 +164,84 @@ internal class TtsSpeaker(
         engine.setPitch(next.voice.pitch)
         engine.setSpeechRate(next.voice.rate)
         next.voiceName = voice.name
+        next.askedAt = now()
         job = next
         if (!takeFocus()) { job = null; return finish(next) }
-        val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC) }
         Volume.raiseForVoice()
         next.face.setState(FaceState.SPEAKING)
-        if (usesEnvelope) synthesise(engine, next, params) else {
-            boost(next, params)
-            val result = engine.speak(next.text, TextToSpeech.QUEUE_FLUSH, params, next.id)
-            if (result != TextToSpeech.SUCCESS) finish(next)
-        }
-    }
-
-    /** Plays the live sentence through its own audio session, made louder there. Without the effect it is said as it is. */
-    private fun boost(next: Job, params: Bundle) {
-        val gain = Loudness.gainFor(heardAt[next.voiceName] ?: ENGINE_DB, MAX_BOOST_DB).coerceAtLeast(0.0)
-        val session = audio.generateAudioSessionId()
-        if (session <= 0) return
-        next.boost = runCatching { LoudnessEnhancer(session).apply { setTargetGain((gain * 100).toInt()); enabled = true } }
-            .onFailure { Log.w(TAG, "no loudness effect: ${it.javaClass.simpleName}") }.getOrNull() ?: return
-        params.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, session)
-        Log.d(TAG, "loudness boost %.1f dB".format(Locale.US, gain))
-    }
-
-    private fun synthesise(engine: TextToSpeech, next: Job, params: Bundle) {
-        next.envelope = true
+        Log.d(TAG, "speaking with ${voice.name} quality=${voice.quality} locale=${voice.locale} pitch=${next.voice.pitch} rate=${next.voice.rate} ${Volume.describe()}")
+        // the file is only how the engine is asked not to play: the sound is taken as it is made
         val out = File(app.cacheDir, "tts-${next.id}.wav").also { next.file = it }
-        if (engine.synthesizeToFile(next.text, params, out, next.id) != TextToSpeech.SUCCESS) finish(next)
+        if (engine.synthesizeToFile(next.text, Bundle(), out, next.id) != TextToSpeech.SUCCESS) finish(next)
+    }
+
+    /** More sound from the engine. */
+    private fun take(current: Job, raw: ShortArray) {
+        val rate = current.rate
+        if (current.loud == null) {
+            current.loud = SpeechNormaliser.streaming(rate, heardAt[current.voiceName] ?: ENGINE_DB, Loudness.FRIEND)
+            current.before = LevelMeter(rate)
+            current.after = LevelMeter(rate)
+            current.envelope = StreamingEnvelope(rate)
+        }
+        current.before?.add(raw)
+        queue(current, current.loud!!.process(raw))
+        current.made += raw.size
+        val playing = current.track
+        if (playing != null) feed(current, playing)
+        else if (current.start.ready(current.made * 1000 / rate, now())) play(current)
+    }
+
+    private fun queue(current: Job, pcm: ShortArray) {
+        if (pcm.isEmpty()) return
+        current.after?.add(pcm)
+        current.envelope?.append(pcm)
+        current.waiting.addLast(pcm)
+    }
+
+    /** The engine has made the whole sentence. */
+    private fun complete(current: Job) {
+        val loud = current.loud ?: return finish(current)
+        queue(current, loud.flush())
+        current.envelope?.finish()
+        current.done = true
+        val before = current.before?.level()
+        if (before != null && before.rmsDb > Loudness.SILENT_DB) heardAt[current.voiceName] = before.rmsDb
+        Log.d(TAG, "loudness before $before after ${current.after?.level()}; made ${current.made * 1000 / current.rate} ms of speech in ${now() - current.askedAt} ms")
+        if (current.track == null) play(current)
+    }
+
+    private fun play(current: Job) {
+        val rate = current.rate
+        val format = AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
+        // older Androids play nothing until the buffer is full, so there it is kept small
+        val small = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT) * 2
+        val player = try {
+            AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(format).setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(if (Build.VERSION.SDK_INT >= 31) maxOf(small, rate * 2 * BUFFER_SECONDS) else small).build()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "no audio output: ${e.javaClass.simpleName}")
+            return finish(current)
+        }
+        current.track = player
+        feed(current, player)
+        if (Build.VERSION.SDK_INT >= 31) player.setStartThresholdInFrames(current.written.toInt().coerceIn(1, rate / 10))
+        current.face.speak(current.envelope!!, rate, PlaybackClock { (player.playbackHeadPosition.toLong() and 0xffffffffL) * 1000 / rate })
+        player.play()
+        firstAudio()
+        main.postDelayed(current.poll, POLL_MS)
+    }
+
+    /** Hands the track as much as it has room for. */
+    private fun feed(current: Job, t: AudioTrack) {
+        while (true) {
+            val next = current.waiting.firstOrNull() ?: return
+            val n = t.write(next, 0, next.size, AudioTrack.WRITE_NON_BLOCKING)
+            if (n <= 0) return
+            current.written += n
+            current.waiting.removeFirst()
+            if (n < next.size) { current.waiting.addFirst(next.copyOfRange(n, next.size)); return }
+        }
     }
 
     override fun stop() {
@@ -176,12 +254,11 @@ internal class TtsSpeaker(
 
     private fun silence(current: Job) {
         tts?.stop()
+        main.removeCallbacks(current.poll)
+        current.waiting.clear()
         current.track?.let { runCatching { it.stop() }; it.release() }
         current.track = null
-        current.boost?.let { runCatching { it.release() } }
-        current.boost = null
         current.file?.delete()
-        current.clock.end()
         current.face.stopSpeaking()
         giveFocus()
     }
@@ -206,48 +283,22 @@ internal class TtsSpeaker(
     private val listener = object : UtteranceProgressListener() {
         override fun onBeginSynthesis(utteranceId: String, sampleRateInHz: Int, audioFormat: Int, channelCount: Int) {
             val current = job?.takeIf { it.id == utteranceId } ?: return
-            if (audioFormat == AudioFormat.ENCODING_PCM_16BIT && channelCount == 1 && sampleRateInHz >= 8000) current.meter = LevelMeter(sampleRateInHz)
+            if (audioFormat != AudioFormat.ENCODING_PCM_16BIT) { Log.w(TAG, "the engine speaks in format $audioFormat, not 16-bit"); return }
+            current.channels = channelCount.coerceAtLeast(1)
+            current.rate = sampleRateInHz
         }
 
         override fun onAudioAvailable(utteranceId: String, audio: ByteArray) {
-            val meter = job?.takeIf { it.id == utteranceId }?.meter ?: return
-            val pcm = ShortArray(audio.size / 2)
-            java.nio.ByteBuffer.wrap(audio).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
-            meter.add(pcm)
+            val current = job?.takeIf { it.id == utteranceId && it.rate > 0 } ?: return
+            val all = ByteBuffer.wrap(audio).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val pcm = ShortArray(all.remaining() / current.channels) { all.get(it * current.channels) }
+            main.post { if (job === current && !current.finished) take(current, pcm) }
         }
 
-        override fun onStart(utteranceId: String) {
-            main.post {
-                val current = job?.takeIf { it.id == utteranceId && !it.envelope } ?: return@post
-                current.started = true
-                firstAudio()
-                current.clock.start()
-                current.face.speak(current.timing.timeline(), current.clock)
-            }
-        }
-
-        override fun onRangeStart(utteranceId: String, start: Int, end: Int, frame: Int) {
-            main.post {
-                val current = job?.takeIf { it.id == utteranceId && it.started && !it.envelope } ?: return@post
-                current.timing.onRange(start, current.clock.positionMs())
-                // swapping the timeline mid-speech does not make the mouth jump
-                current.face.speak(current.timing.timeline(), current.clock)
-            }
-        }
+        override fun onStart(utteranceId: String) {}
 
         override fun onDone(utteranceId: String) {
-            main.post {
-                val current = job?.takeIf { it.id == utteranceId } ?: return@post
-                if (current.envelope) return@post playRecorded(current)
-                current.meter?.level()?.takeIf { it.rmsDb > Loudness.SILENT_DB }?.let {
-                    heardAt[current.voiceName] = it.rmsDb
-                    Log.d(TAG, "loudness of the engine $it")
-                }
-                Log.d(TAG, "done after ${current.clock.positionMs()} ms, ${current.timing.rangesHeard} of ${current.timing.wordCount} words ranged")
-                // an engine that spoke a whole sentence and never named a word cannot drive the mouth
-                if (current.timing.wordCount >= 2 && current.timing.rangesHeard == 0) usesEnvelope = true
-                finish(current)
-            }
+            main.post { job?.takeIf { it.id == utteranceId }?.let(::complete) }
         }
 
         @Deprecated("Deprecated in Java")
@@ -262,35 +313,6 @@ internal class TtsSpeaker(
         }
 
         override fun onStop(utteranceId: String, interrupted: Boolean) {}
-    }
-
-    /** Envelope path: play the synthesised file and let its loudness move the mouth. */
-    private fun playRecorded(current: Job) {
-        val wav = current.file?.let { runCatching { it.readBytes() }.getOrNull() }?.let(WavPcm::parse)
-        if (wav == null || wav.samples.isEmpty()) return finish(current)
-        val rate = wav.rate
-        val pcm = Loudness.normalise(wav.samples, rate)
-        Log.d(TAG, "loudness before ${Loudness.measure(wav.samples, rate)} after ${Loudness.measure(pcm, rate)}")
-        val player = AudioTrack.Builder()
-            .setAudioAttributes(attrs)
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(pcm.size * 2)
-            .build()
-        player.write(pcm, 0, pcm.size)
-        player.setNotificationMarkerPosition(pcm.size)
-        player.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
-            override fun onMarkerReached(track: AudioTrack) { if (job === current) finish(current) }
-            override fun onPeriodicNotification(track: AudioTrack) {}
-        }, main)
-        current.track = player
-        current.started = true
-        val head = PlaybackClock { (player.playbackHeadPosition.toLong() and 0xffffffffL) * 1000 / rate }
-        if (pcm.size <= rate * 20 && rate in 8000..48000) current.face.speak(SpeechEnvelope.fromPcm(pcm, rate), rate, head)
-        else current.face.speak(VisemeTimeline.fromText(current.text, pcm.size * 1000L / rate), head)
-        player.play()
-        firstAudio()
     }
 
     private fun takeFocus(): Boolean {
@@ -314,7 +336,6 @@ internal class TtsSpeaker(
         when (change) {
             // a call, an alarm or another voice: stop talking, the sentence is not resumed
             AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                tts?.stop()
                 finish(current)
             }
             // quieter music is the system's job; the voice carries on
@@ -324,7 +345,10 @@ internal class TtsSpeaker(
 
     private companion object {
         const val TAG = "TtsSpeaker"
-        const val MAX_BOOST_DB = 12.0
+        const val POLL_MS = 40L
+        /** The sound passes through the main thread, which is busiest just when a page opens and she says hello. */
+        const val CUSHION_MS = 1_000L
+        const val BUFFER_SECONDS = 4
         /** How loud Google's offline voices measure on the Pixel Watch 2, for a voice not heard yet. */
         const val ENGINE_DB = -17.0
     }

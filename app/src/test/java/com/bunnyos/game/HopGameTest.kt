@@ -24,7 +24,8 @@ class HopGameTest {
         var t = 0f
         while (t < seconds && game.phase == HopPhase.PLAYING) {
             val next = game.next()
-            val leap = hold == Hold.ALWAYS || next.kind == HopKind.POND
+            // never held unless ALWAYS: a child who only ever taps clears everything too
+            val leap = hold == Hold.ALWAYS
             val reach = game.speed * if (leap) HopTrack.LEAP_SECONDS else HopTrack.JUMP_SECONDS
             val earliest = next.far - reach + 0.015f
             val latest = next.near - game.speed * frame - 0.004f
@@ -177,7 +178,7 @@ class HopGameTest {
     }
 
     @Test
-    fun aWidePondNeedsAHeldPress() {
+    fun aWidePondIsClearedByATapAndByAHeldLeap() {
         for (held in listOf(false, true)) {
             val game = meet(HopKind.POND)
             val pond = game.next()
@@ -185,7 +186,7 @@ class HopGameTest {
             game.press()
             if (!held) game.release()
             repeat(80) { game.update(frame) }
-            assertEquals("held $held", if (held) HopPhase.PLAYING else HopPhase.SPLASHED, game.phase)
+            assertEquals("held $held", HopPhase.PLAYING, game.phase)
             assertTrue("the middle is in the air either way", pond.heartAt > 0f)
         }
     }

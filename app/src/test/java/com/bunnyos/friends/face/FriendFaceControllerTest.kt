@@ -101,7 +101,8 @@ class FriendFaceControllerTest {
         fun pose(state: FaceState): Rig { f.setState(state); f.run(1500); f.apply(rig); return rig }
         assertTrue("taller eyes", pose(FaceState.LISTENING)[Part.EYE_L, Ch.SX] > 1.02f)
         pose(FaceState.THINKING)
-        assertTrue("eyes up and aside", rig[Part.EYE_L, Ch.TY] < -.03f && rig[Part.EYE_L, Ch.TX] > .03f)
+        // the eyes wander while thinking, but stay up and on the side the pose looks to
+        assertTrue("eyes up and aside", rig[Part.EYE_L, Ch.TY] < -.03f && rig[Part.EYE_L, Ch.TX] > .005f)
         assertTrue("small o", f.mouth[Mouth.WIDTH] < .5f)
         pose(FaceState.HAPPY); assertTrue(f.open > .15f)
         f.setState(FaceState.SURPRISED)

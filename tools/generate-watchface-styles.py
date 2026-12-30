@@ -20,7 +20,12 @@ import tempfile
 import zlib
 
 sys.dont_write_bytecode = True
-from face_contrast import BLACK, WHITE, contrast, darkened, is_dark, lightened, mix, on_dial, sign_panel, tint
+import face_pictures as art
+import face_roman as roman
+import face_dot as dot_face
+import face_rings as rings_face
+import face_googly as googly_face
+from face_contrast import BLACK, WHITE, channels, contrast, darkened, is_dark, lightened, mix, on_dial, sign_panel, tint
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 RES = os.path.join(ROOT, "watchface/src/main/res")
@@ -37,7 +42,11 @@ GREY = "#8c8c8c"  # ambient lines
 # never changes or comes back, so saved picks hold; 11 (Coral) and 13 (Slate) are gone. The order the picker shows them
 # in is that of the "colour" setting in watchface.xml.
 COLOURS = {0: "#ff5a1f", 1: "#86e8cd", 2: "#ff9ebf", 3: "#85ceff", 4: "#c3a3fa", 5: "#ffd36c", 6: "#2fae5b",
-           7: "#2e7de6", 8: "#8e5be8", 9: "#ffb388", 10: "#be896e", 12: "#ffdbad"}
+           7: "#2e7de6", 8: "#8e5be8", 9: "#ffb388", 10: "#ff4d5e", 12: "#ffdbad"}
+# The candy each system colour wears its figures in: the same pairs as Candy.behind in the app. Never a brown, an olive or
+# a grey, so the faces stay bright on every colour.
+CANDY = {0: "#7cf0e6", 1: "#ff74b4", 2: "#5fe0c8", 3: "#ff7ab0", 4: "#6fe8b4", 5: "#a98bff", 6: "#ff7ec4", 7: "#ffe23d",
+         8: "#b6f23a", 9: "#6fd3f5", 10: "#6fe8b4", 12: "#a98bff"}
 ANIMALS = ["bunny", "hopper", "cat", "bear", "wolf", "cub", "calico", "pear", "sprout", "fox"]
 
 
@@ -49,6 +58,16 @@ def dim(hexcolour, k):
 def argb(i, k=1.0):
     """System colour i as an opaque face colour, darkened to k."""
     return "#ff" + dim(COLOURS[i], k)[1:]
+
+
+def ink_on(colour):
+    """Marks on a colour: white on a dark one, near-black on a light one."""
+    return WHITE if is_dark(colour) else "#17120b"
+
+
+def candy(i):
+    """System colour i's candy, as an opaque face colour."""
+    return solid(CANDY[i])
 
 
 def solid(colour):
@@ -68,6 +87,23 @@ def run(*cmd):
     subprocess.run(cmd, check=True)
 
 
+def to_webp(png, name, *defines):
+    """Encode a PNG as lossless res/drawable-nodpi/<name>.webp, keeping the file there when its pixels are the same:
+    the encoder's bytes vary from run to run, and Google's checker fails one encoding of the glove's hour hand."""
+    out = os.path.join(DRAW, name + ".webp")
+    fresh = out + ".new.webp"
+    cmd = ["magick", png, "-define", "webp:lossless=true", "-define", "webp:method=6"]
+    for d in defines:
+        cmd += ["-define", d]
+    run(*cmd, fresh)
+    if os.path.exists(out):
+        same = subprocess.run(["magick", "compare", "-metric", "AE", out, fresh, "null:"], capture_output=True, text=True)
+        if same.returncode == 0 and (same.stderr or same.stdout).strip().split(" ")[0] == "0":
+            os.remove(fresh)
+            return
+    os.replace(fresh, out)
+
+
 def save_svg(svg, name, px=PX, size=None):
     """Render an SVG string to lossless WebP res/drawable-nodpi/<name>.webp; size is its box in face units when it is not the whole face."""
     w, h = (px, px) if size is None else (round(size[0] * PX / 450), round(size[1] * PX / 450))
@@ -77,8 +113,7 @@ def save_svg(svg, name, px=PX, size=None):
         with open(src, "w") as f:
             f.write(svg)
         run("rsvg-convert", "-w", str(w), "-h", str(h), "-o", png, src)
-        run("magick", png, "-define", "webp:lossless=true", "-define", "webp:method=6",
-            os.path.join(DRAW, name + ".webp"))
+        to_webp(png, name)
 
 
 def svg450(body, defs=""):
@@ -113,9 +148,10 @@ def sleeve_svg(tip, glove_scale, arm_w):
                   % (C, C - 28, C, C - (tip - GLOVE_TIP * glove_scale), arm_w + 2))
 
 
-def hand_svg(tip, glove_scale, arm_w, cuff_w, ambient=False):
+def hand_svg(tip, glove_scale, arm_w, cuff_w, ambient=False, part=None):
     """One hand pointing at 12, pivot at the face centre. tip is the fingertip distance from the pivot.
-    The awake arm is left open: sleeve_svg shows through it in the system colour."""
+    The awake arm is left open: sleeve_svg shows through it in the system colour.
+    part is "cuff" for the arm's outline and the cuff alone, "glove" for the glove alone, None for both."""
     s = glove_scale
     d = tip - GLOVE_TIP * s                       # palm centre distance from the pivot
     edge = 3.0                                    # outline thickness, face units
@@ -146,7 +182,7 @@ def hand_svg(tip, glove_scale, arm_w, cuff_w, ambient=False):
     g.append('<g fill="none" stroke="%s" stroke-width="%.2f" stroke-linecap="round">%s</g>' % (
         line, (2.3 if not ambient else 1.6) / s, "".join('<path d="%s"/>' % p for p in GLOVE_CREASES)))
     g.append("</g>")
-    body.extend(g)
+    body = {"cuff": body, "glove": g, None: body + g}[part]
     # the gradient is in glove-local units: userSpaceOnUse resolves inside the transformed group that uses it
     defs = ('<linearGradient id="glove" gradientUnits="userSpaceOnUse" x1="-34" y1="-56" x2="36" y2="28">'
             '<stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#fbfaf8"/>'
@@ -209,8 +245,10 @@ def moon_svg(colour, ambient=False):
 # ---------------------------------------------------------------------------------------------------------------
 # XML
 # ---------------------------------------------------------------------------------------------------------------
+# The thousandths of the running second are [MILLISECOND]. [SECOND_MILLISECOND] is the second with its fraction, 0 to
+# 59.999: read as thousandths it made every movement stand still and step once a second on the watch.
 LAUNCH = '<Group name="open_app" x="0" y="0" width="450" height="450"><Launch target="com.bunnyos/com.bunnyos.MainActivity" /></Group>'
-BLINK = '(([SECOND] % 5) * 1000 + [SECOND_MILLISECOND]) < 160'
+BLINK = '(([SECOND] % 5) * 1000 + [MILLISECOND]) < 160'
 
 
 def time_row(y, h, size, colour):
@@ -249,30 +287,39 @@ NOTHING = '<Group name="none" x="0" y="0" width="1" height="1" />'
 def turned(scene):
     """What a dark system colour draws over a scene of dark ink: the same scene in white on the colour. scene(white) is
     the marks without their backdrop; writing them out for every colour instead would make the file many times longer."""
-    return by_colour(lambda i: bg(solid(darkened(COLOURS[i], WHITE))) + scene(True).replace("\n", "") if is_dark(COLOURS[i]) else NOTHING)
+    return by_colour(lambda i: bg(solid(COLOURS[i])) + scene(True).replace("\n", "") if is_dark(COLOURS[i]) else NOTHING)
+
+
+# The hour's sleeve and cuff are a little wider than the minute's, so with the two hands close together only slivers of
+# them show beside the minute's. Within this many degrees of the minute hand they are left out; they fade over the next one.
+HANDS_CLOSE = 12
+
+
+def hour_cuff(layers, minute):
+    """The hour hand's sleeve and cuff, gone while the minute hand's lie over them; minute is the minute hand's time."""
+    apart = "([HOUR_0_23] %% 12 * 30 - %s * 5.5 + 540) %% 360" % minute  # 180 with the hands together
+    return ('<Group name="hour_cuff" x="0" y="0" width="450" height="450">'
+            '<Transform target="alpha" value="255 * (clamp(%d - %s, 0, 1) + clamp(%s - %d, 0, 1))" />%s</Group>'
+            % (180 - HANDS_CLOSE, apart, apart, 180 + HANDS_CLOSE, layers))
 
 
 def hands_awake():
     def option(i):
-        if is_dark(COLOURS[i]):
-            dial = solid(darkened(COLOURS[i], CREAM))
-            back, arm, eye = img("hands_light", tint=dial) + img("hands_marks"), solid(tint(COLOURS[i])), dial
-        else:
-            back, arm, eye = img("hands_dial"), solid(lightened(COLOURS[i], "#312b3c")), solid(CREAM)
+        # the system colour, solid, with its marks in ink and the arms in its candy
+        ink = solid(ink_on(COLOURS[i]))
+        back, arm, eye = bg(argb(i)) + img("hands_marks", tint=ink), candy(i), ink
         return (
             '%s'
             '<PartDraw x="%d" y="%d" width="30" height="30">'
             '<Ellipse x="0" y="0" width="30" height="30"><Fill color="%s" /><Stroke color="%s" thickness="3" cap="ROUND" /></Ellipse>'
             '<Ellipse x="10" y="10" width="10" height="10"><Fill color="%s" /></Ellipse></PartDraw>'
-            % (back + analog("Hour", "hands_hour_arm", arm) + analog("Hour", "hands_hour")
+            % (back + hour_cuff(analog("Hour", "hands_hour_arm", arm) + analog("Hour", "hands_hour_cuff"), "([MINUTE] + [SECOND] / 60)")
+               + analog("Hour", "hands_hour")
                + analog("Minute", "hands_min_arm", arm) + analog("Minute", "hands_min"),
-               C - 15, C - 15, arm, "#ff241c2c", eye))
-    seconds = ('<AnalogClock x="0" y="0" width="450" height="450">'
-               '<SecondHand resource="hands_second" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
-               '</AnalogClock>')
+               C - 15, C - 15, arm, "#ff241c2c", eye)
+            + analog("Second", "hands_second", ink))
     return "\n".join([
         by_colour(option, 20),
-        seconds,
         LAUNCH,
     ])
 
@@ -280,6 +327,7 @@ def hands_awake():
 def hands_ambient():
     return "\n".join([
         img("amb_hands_back"),
+        hour_cuff(analog("Hour", "amb_hands_hour_cuff"), "[MINUTE]"),
         '<AnalogClock x="0" y="0" width="450" height="450">'
         '<HourHand resource="amb_hands_hour" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
         '<MinuteHand resource="amb_hands_min" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" />'
@@ -288,13 +336,232 @@ def hands_ambient():
     ])
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Paws: the hands are a bunny's arms. Each is a plump white arm ending in a fluffy white paw held up beans first: a
+# pink pad under three toe beans, the middle toe on the hour or the minute. The fur is white on every system colour,
+# shaded soft at its rim and standing on a faint shadow, so it reads on the pale colours too; nothing has a hard
+# outline. A white button with one pink bean covers the pivot, and a heart in the system colour's candy floats round
+# the dial once a minute, for the seconds.
+# ---------------------------------------------------------------------------------------------------------------
+# name: (the middle toe's distance from the pivot, the paw's half width and half length, the width of its ruff, the arm's width at the
+# pivot and at the wrist). The arms are slim beside their paws; the paws' own size does not follow the arms'.
+PAWS = {"hour": (150, 38, 34, 52, 28, 32), "min": (198, 31, 28, 44, 20, 24)}
+PAW_TOES = [(-.56, -.42, .43), (0, -.70, .46), (.56, -.42, .43)]   # middles in the paw's half sizes, radius in half widths
+PAW_FUR, PAW_RIM, PAW_HALO = "#fffdfb", "#d6bfe4", "#4a2a5c"
+PAW_BEAN, PAW_BEAN_LIT = "#ff9cbc", "#ffc4d6"
+PAW_HUB, PAW_HUB_BOX = 20, 58               # the button over the pivot: its radius, and the side of its picture
+HEART_R, HEART_BOX = 164, 26                # the heart's distance from the pivot, and the side of its picture
+
+
+def paw_shapes(rx, ry, ruff):
+    """The paw as one soft shape pointing up from its middle: a round mitt, three toes bulging at the top, and a ruff
+    of fur at the wrist."""
+    out = ['<ellipse cx="0" cy="%.2f" rx="%.2f" ry="%.2f"/>' % (ry * .16, rx, ry * .84)]
+    out += ['<circle cx="%.2f" cy="%.2f" r="%.2f"/>' % (rx * x, ry * y, rx * r) for x, y, r in PAW_TOES]
+    for k in (-1, -.5, 0, .5, 1):
+        out.append('<circle cx="%.2f" cy="%.2f" r="%.2f"/>' % (k * (ruff * .5 + 1), ry * .9 + (1 - k * k) * ry * .12, ruff * .2))
+    return "".join(out)
+
+
+def paw_place(name):
+    """Where a paw's middle and the end of its arm are, up from the pivot."""
+    tip, rx, ry, ruff, w0, w1 = PAWS[name]
+    py = -(tip - ry * 1.16)                  # the middle toe ends at the tip
+    return py, py + ry * .9                  # the arm runs in under the ruff
+
+
+def paw_limb(name):
+    """The arm alone, from a round end about the pivot out to the wrist."""
+    tip, rx, ry, ruff, w0, w1 = PAWS[name]
+    end = paw_place(name)[1]
+    return "M %.1f 0 L %.1f %.1f L %.1f %.1f L %.1f 0 A %.1f %.1f 0 0 1 %.1f 0 Z" % (-w0 / 2, -w1 / 2, end, w1 / 2, end, w0 / 2, w0 / 2, w0 / 2, -w0 / 2)
+
+
+def soft(uid, box, blur):
+    return '<filter id="%s" filterUnits="userSpaceOnUse" %s><feGaussianBlur stdDeviation="%.2f"/></filter>' % (uid, box, blur)
+
+
+def paw_arm(name, uid=""):
+    """An arm pointing at 12 from the pivot at (0, 0), in its own colours: its defs and its drawing."""
+    tip, rx, ry, ruff, w0, w1 = PAWS[name]
+    py, end = paw_place(name)
+    limb = paw_limb(name)
+    shapes = paw_shapes(rx, ry, ruff)
+    box = 'x="%.1f" y="%.1f" width="%.1f" height="%.1f"' % (-rx * 2.2, -ry * 2.4, rx * 4.4, ry * 4.8)
+    whole = 'x="%.1f" y="%.1f" width="%.1f" height="%.1f"' % (-w1, end - 20, 2 * w1, 40 + w0 - end)
+    defs = ('<linearGradient id="al%s" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#dccbe9"/><stop offset=".16" stop-color="#f8f4fb"/>'
+            '<stop offset=".46" stop-color="#ffffff"/><stop offset=".84" stop-color="#f6f1fa"/><stop offset="1" stop-color="#d6c3e5"/></linearGradient>' % uid
+            + '<clipPath id="pc%s">%s</clipPath>' % (uid, shapes)
+            + '<mask id="pm%s" maskUnits="userSpaceOnUse" %s><rect %s fill="#fff"/><g fill="#000">%s</g></mask>' % (uid, box, box, shapes)
+            + soft("pb" + uid, box, rx * .15) + soft("ph" + uid, box, 3.2) + soft("ah" + uid, whole, 3.2))
+    out = [# the arm on its own faint shadow, lit along its middle
+           '<path d="%s" fill="%s" opacity=".36" filter="url(#ah%s)"/>' % (limb, PAW_HALO, uid),
+           '<path d="%s" fill="url(#al%s)"/>' % (limb, uid),
+           '<g transform="translate(0 %.2f)">' % py,
+           # the paw's shadow, which parts the white fur from a pale dial and shades the arm under the ruff
+           '<g fill="%s" opacity=".4" filter="url(#ph%s)">%s</g>' % (PAW_HALO, uid, shapes),
+           '<g fill="%s">%s</g>' % (PAW_FUR, shapes),
+           # the fur turning away at its rim: what lies outside the paw, blurred back into it
+           '<g clip-path="url(#pc%s)"><g filter="url(#pb%s)"><rect %s fill="%s" mask="url(#pm%s)"/></g></g>' % (uid, uid, box, PAW_RIM, uid)]
+    for sx in (-1, 1):                       # the creases between the toes
+        out.append('<path d="M %.2f %.2f Q %.2f %.2f %.2f %.2f" fill="none" stroke="#d3c0e6" stroke-width="%.2f" stroke-linecap="round"/>'
+                   % (sx * rx * .29, -ry * .86, sx * rx * .31, -ry * .68, sx * rx * .25, -ry * .52, rx * .065))
+    # beans: a plump three-lobed pad under three toe beans, each with a glint
+    out.append('<g fill="%s"><ellipse cx="0" cy="%.2f" rx="%.2f" ry="%.2f"/><circle cx="%.2f" cy="%.2f" r="%.2f"/>'
+               '<circle cx="%.2f" cy="%.2f" r="%.2f"/><circle cx="0" cy="%.2f" r="%.2f"/></g>'
+               % (PAW_BEAN, ry * .36, rx * .5, ry * .3, -rx * .27, ry * .2, rx * .27, rx * .27, ry * .2, rx * .27, ry * .12, rx * .27))
+    out.append('<ellipse cx="%.2f" cy="%.2f" rx="%.2f" ry="%.2f" fill="%s" transform="rotate(-24 %.2f %.2f)"/>'
+               % (-rx * .24, ry * .17, rx * .14, ry * .08, PAW_BEAN_LIT, -rx * .24, ry * .17))
+    for x, y, r in PAW_TOES:
+        cx, cy = rx * x * .98, ry * (y + .03)
+        out.append('<ellipse cx="%.2f" cy="%.2f" rx="%.2f" ry="%.2f" fill="%s" transform="rotate(%.0f %.2f %.2f)"/>'
+                   % (cx, cy, rx * r * .5, rx * r * .6, PAW_BEAN, x * 34, cx, cy))
+        out.append('<circle cx="%.2f" cy="%.2f" r="%.2f" fill="%s"/>' % (cx - rx * .06, cy - rx * .09, rx * .055, PAW_BEAN_LIT))
+    return defs, "".join(out) + "</g>"
+
+
+def paw_arm_asleep(name):
+    """The arm for the always-on face: thin lines on black, black inside, so what lies over it hides it."""
+    tip, rx, ry, ruff, w0, w1 = PAWS[name]
+    py = paw_place(name)[0]
+    shapes = paw_shapes(rx, ry, ruff)
+    beans = '<ellipse cx="0" cy="%.2f" rx="%.2f" ry="%.2f"/>' % (ry * .3, rx * .46, ry * .3) + "".join(
+        '<ellipse cx="%.2f" cy="%.2f" rx="%.2f" ry="%.2f" transform="rotate(%.0f %.2f %.2f)"/>'
+        % (rx * x * .98, ry * (y + .03), rx * r * .5, rx * r * .6, x * 34, rx * x * .98, ry * (y + .03)) for x, y, r in PAW_TOES)
+    return ('<path d="%s" fill="#000" stroke="%s" stroke-width="%g"/>' % (paw_limb(name), GREY, FINE)
+            + '<g transform="translate(0 %.2f)"><g fill="%s" stroke="%s" stroke-width="%g" stroke-linejoin="round">%s</g><g fill="#000">%s</g>'
+              '<g fill="none" stroke="%s" stroke-width="1.4">%s</g></g>' % (py, GREY, GREY, 2 * FINE, shapes, shapes, GREY, beans))
+
+
+def paw_hub(asleep=False):
+    """The button over the pivot: white fur with one pink bean; a thin ring on the always-on face."""
+    r = PAW_HUB
+    if asleep:
+        return svg450('<circle cx="%d" cy="%d" r="%d" fill="#000" stroke="%s" stroke-width="%g"/><circle cx="%d" cy="%d" r="%.1f" fill="none" stroke="%s" stroke-width="1.4"/>'
+                      % (C, C, r, GREY, FINE, C, C, r * .4, GREY))
+    box = 'x="%d" y="%d" width="%d" height="%d"' % (-PAW_HUB_BOX // 2, -PAW_HUB_BOX // 2, PAW_HUB_BOX, PAW_HUB_BOX)
+    defs = ('<radialGradient id="hub" cx=".5" cy=".46" r=".5"><stop offset="0" stop-color="#ffffff"/><stop offset=".68" stop-color="%s"/>'
+            '<stop offset="1" stop-color="#d9c8e8"/></radialGradient>' % PAW_FUR + soft("hh", box, 3))
+    return defs, ('<circle cx="0" cy="0" r="%d" fill="%s" opacity=".42" filter="url(#hh)"/><circle cx="0" cy="0" r="%d" fill="url(#hub)"/>'
+                  '<circle cx="0" cy="0" r="%.1f" fill="%s"/><ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="%s" transform="rotate(-24 %.1f %.1f)"/>'
+                  % (r + 1, PAW_HALO, r, r * .42, PAW_BEAN, -r * .13, -r * .15, r * .13, r * .075, PAW_BEAN_LIT, -r * .13, -r * .15))
+
+
+def paws_marks_svg(colour="#fff"):
+    """The dial: a plump bar at each quarter and a dot at every other hour, white for the face to tint."""
+    out = []
+    for h in range(12):
+        x, y = math.sin(h * math.pi / 6), -math.cos(h * math.pi / 6)
+        if h % 3 == 0:
+            out.append('<line x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f" stroke="%s" stroke-width="10" stroke-linecap="round"/>'
+                       % (C + 184 * x, C + 184 * y, C + 206 * x, C + 206 * y, colour))
+        else:
+            out.append('<circle cx="%.2f" cy="%.2f" r="5.2" fill="%s"/>' % (C + 198 * x, C + 198 * y, colour))
+    return "".join(out)
+
+
+HEART = "M 0 7 C -3 4 -9 0 -9 -4 C -9 -8.5 -3 -9.5 0 -5 C 3 -9.5 9 -8.5 9 -4 C 9 0 3 4 0 7 Z"
+
+
+def heart_svg(colour="#fff"):
+    """The heart, about (0, 0) and 22 wide."""
+    return '<path transform="scale(1.25)" d="%s" fill="%s"/>' % (HEART, colour)
+
+
+def paw_box(name):
+    """The box a paw hand is drawn in, in face units (x, y, width, height): just the arm, so its picture stays small;
+    the face holds the watch to 100 MB of pictures awake."""
+    tip, rx, ry, ruff, w0, w1 = PAWS[name]
+    w = 2 * (rx + 9)
+    return C - w // 2, C - tip - 9, w, tip + 9 + w0 // 2 + 10
+
+
+def cut_svg(box, body, defs=""):
+    """A picture of the box (face units) out of a drawing made about the pivot."""
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="%d %d %d %d" width="%d" height="%d"><defs>%s</defs>'
+            '<g transform="translate(%d %d)">%s</g></svg>' % (*box, box[2], box[3], defs, C, C, body))
+
+
+def paw_turning(kind, name, res):
+    """A paw hand turning about the face centre from its own small box."""
+    x, y, w, h = paw_box(name)
+    return ('<AnalogClock x="0" y="0" width="450" height="450"><%sHand resource="%s" x="%d" y="%d" width="%d" height="%d" '
+            'pivotX="0.5" pivotY="%.4f" /></AnalogClock>' % (kind, res, x, y, w, h, (C - y) / h))
+
+
+def paws_hub_box():
+    return C - PAW_HUB_BOX // 2, C - PAW_HUB_BOX // 2, PAW_HUB_BOX, PAW_HUB_BOX
+
+
+def paws_awake():
+    """The heart goes round with the seconds, upright all the way."""
+    turn = "%s * 0.006" % MS
+
+    def option(i):
+        heart = layer("heart", (C - HEART_BOX // 2, C - HEART_R - HEART_BOX // 2, HEART_BOX, HEART_BOX),
+                      moved("angle", "0 - " + turn) + img("paws_heart", 0, 0, HEART_BOX, HEART_BOX, tint=candy(i)))
+        return (bg(argb(i)) + img("paws_marks", tint=solid(ink_on(COLOURS[i])))
+                + layer("seconds", (0, 0, 450, 450), moved("angle", turn) + heart)
+                + paw_turning("Hour", "hour", "paws_hour") + paw_turning("Minute", "min", "paws_min") + img("paws_hub", *paws_hub_box()))
+    return "\n".join([by_colour(option, 20), LAUNCH])
+
+
+def paws_ambient():
+    return "\n".join([
+        img("amb_hands_back"),
+        paw_turning("Hour", "hour", "amb_paws_hour"),
+        paw_turning("Minute", "min", "amb_paws_min"),
+        img("amb_paws_hub"),
+    ])
+
+
+def paws_assets():
+    for name in PAWS:
+        defs, arm = paw_arm(name)
+        save_svg(cut_svg(paw_box(name), arm, defs), "paws_%s" % name, size=paw_box(name)[2:])
+        save_svg(cut_svg(paw_box(name), paw_arm_asleep(name)), "amb_paws_%s" % name, size=paw_box(name)[2:])
+    defs, hub = paw_hub()
+    save_svg(cut_svg(paws_hub_box(), hub, defs), "paws_hub", size=(PAW_HUB_BOX, PAW_HUB_BOX))
+    save_svg(paw_hub(asleep=True), "amb_paws_hub")
+    save_svg(svg450(paws_marks_svg()), "paws_marks")
+    half = HEART_BOX // 2
+    save_svg(cut_svg((C - half, C - half, HEART_BOX, HEART_BOX), heart_svg()), "paws_heart", size=(HEART_BOX, HEART_BOX))
+
+
+def paws_scene(i, hour, minute, second):
+    """The awake face in system colour i as one drawing, the hands turned to the angles given: what the watch puts
+    together from the pictures, for the chooser's pictures and for looking at the art."""
+    at = lambda inner, angle=0: '<g transform="translate(%d %d) rotate(%g)">%s</g>' % (C, C, angle, inner)
+    hour_arm, min_arm, hub = paw_arm("hour", "h"), paw_arm("min", "m"), paw_hub()
+    a = math.radians(second)
+    parts = ['<rect width="450" height="450" fill="%s"/>' % COLOURS[i], paws_marks_svg(ink_on(COLOURS[i])),
+             '<g transform="translate(%.2f %.2f)">%s</g>' % (C + HEART_R * math.sin(a), C - HEART_R * math.cos(a), heart_svg(CANDY[i])),
+             at(hour_arm[1], hour), at(min_arm[1], minute), at(hub[1])]
+    return svg450("".join(parts), hour_arm[0] + min_arm[0] + hub[0])
+
+
+def paws_previews():
+    """The app's chooser pictures at ten past ten in every colour, and the system picker's round one, in the first colour."""
+    faces = os.path.join(ROOT, "app/src/main/assets/faces")
+    for i in COLOURS:
+        with tempfile.TemporaryDirectory() as tmp:
+            src, png = os.path.join(tmp, "a.svg"), os.path.join(tmp, "a.png")
+            open(src, "w").write(paws_scene(i, 305, 60, 215))
+            run("rsvg-convert", "-w", "320", "-h", "320", "-o", png, src)
+            run("magick", png, "-define", "webp:method=6", "-quality", "90", os.path.join(faces, "paws_%d.webp" % i))
+            if i == 0:
+                run("magick", png, "-resize", "200x200", "(", "-size", "200x200", "xc:black", "-fill", "white", "-draw",
+                    "circle 99.5,99.5 99.5,0", ")", "-compose", "multiply", "-composite", "-define", "webp:method=6",
+                    "-quality", "90", os.path.join(DRAW, "icon_paws.webp"))
+
+
 def big_awake():
     def option(i):
         c = COLOURS[i]
         dark = is_dark(c)
-        back, ink, label = (darkened(c, WHITE), WHITE, WHITE) if dark else (BLACK, lightened(c, BLACK), "#b9b1a8")
+        ink = label = ink_on(c)
         return "".join([
-            bg(solid(back)) if dark else "",
+            bg(solid(c)),
             '<PartText x="100" y="112" width="250" height="40"><Text align="CENTER">'
             '<Font family="SYNC_TO_DEVICE" size="30" weight="BOLD" color="%s">' % solid(label),
             '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>',
@@ -327,14 +594,13 @@ def night_ink(c):
 
 
 def night_awake():
-    return "\n".join([
-        img("night_moon"),
-        by_colour(lambda i: time_row(150, 120, 88, night_ink(COLOURS[i]))),
-        '<PartText x="100" y="274" width="250" height="40"><Text align="CENTER">'
-        '<Font family="SYNC_TO_DEVICE" size="28" color="%s">' % solid(lightened("#6f685f", BLACK)) +
-        '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>',
-        LAUNCH,
-    ])
+    def option(i):
+        ink = solid(ink_on(COLOURS[i]))
+        return (bg(argb(i)) + img("night_moon", tint=candy(i)) + time_row(150, 120, 88, ink)
+                + '<PartText x="100" y="274" width="250" height="40"><Text align="CENTER">'
+                '<Font family="SYNC_TO_DEVICE" size="28" color="%s">' % ink
+                + '<Template>%s %d<Parameter expression="[DAY_OF_WEEK_S]" /><Parameter expression="[DAY]" /></Template></Font></Text></PartText>')
+    return "\n".join([by_colour(option), LAUNCH])
 
 
 def night_ambient():
@@ -400,7 +666,7 @@ def save_svg_raw(svg, name):
         src, png = os.path.join(tmp, "a.svg"), os.path.join(tmp, "a.png")
         open(src, "w").write(svg)
         run("rsvg-convert", "-o", png, src)
-        run("magick", png, "-define", "webp:lossless=true", "-define", "webp:method=6", os.path.join(DRAW, name + ".webp"))
+        to_webp(png, name)
 
 
 def word_svg(word, hollow, fill="#17120b"):
@@ -549,17 +815,16 @@ def rows_ambient():
 
 
 def mond_awake():
-    def block(box, c):
-        # a colour that is nearly the paper's own white gets an edge
-        return rect(*box, solid(c)) if contrast(c, WHITE) > 1.2 else rect(*box, solid(c), 0, "#55000000", 2)
+    def block(box, c, paper):
+        # a candy that is nearly the paper's own colour gets an edge
+        return rect(*box, solid(c)) if contrast(c, paper) > 1.2 else rect(*box, solid(c), 0, "#55000000", 2)
 
     def strip(i):
-        c = COLOURS[i]
+        c = CANDY[i]
         back, ink = (darkened(c, WHITE), WHITE) if is_dark(c) else (BLACK, lightened(c, BLACK))
         return rect(72, 342, 306, 42, solid(back)) + time_row(342, 42, 34, solid(ink)).replace(
             'x="0" y="342" width="450"', 'x="84" y="342" width="180"').replace('align="CENTER" x="0" y="0" width="450"', 'align="START" x="0" y="0" width="180"')
-    parts = [bg("#ffffffff"),
-             by_colour(lambda i: "".join(block(box, COLOURS[i]) for box in (
+    parts = [by_colour(lambda i: bg(argb(i)) + "".join(block(box, CANDY[i], COLOURS[i]) for box in (
                  (72, 60, 306, 118), (72, 188, 136, 30), (216, 188, 162, 30), (72, 226, 136, 40))))]
     for i in range(12):
         x = 218 + i * 12
@@ -591,7 +856,6 @@ def mond_ambient():
 # ---------------------------------------------------------------------------------------------------------------
 RIM_R, FLOOR_R = 225.0, 140.0       # the screen edge, and where the flat floor meets the wall
 LIGHT = (-0.56, -0.83)              # towards the light
-WEDGE_K, SHADE_K = .12, .34         # the wedge and its shade on the wall, as shades of the system colour
 HOUR_A = "((([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5)"
 MINUTE_A = "([MINUTE] * 6 + [SECOND] * 0.1)"
 AHEAD = "((%s - %s + 360) %% 360)" % (MINUTE_A, HOUR_A)      # from the hour on to the minute, clockwise
@@ -639,8 +903,7 @@ def save_pixels(fn, name, px):
         with open(png, "wb") as f:
             f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", px, px, 8, 6, 0, 0, 0))
                     + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
-        run("magick", png, "-define", "webp:lossless=true", "-define", "webp:method=6", "-define", "webp:exact=true",
-            os.path.join(DRAW, name + ".webp"))
+        to_webp(png, name, "webp:exact=true")
 
 
 def bowl_light(x, y):
@@ -658,21 +921,20 @@ def bowl_light(x, y):
 
 
 def bowl_pixel(x, y):
-    """The bowl over the system colour: a pale tint of it, taking on more of the colour and darkening as the light
-    falls away, with a soft highlight where the wall meets the floor on the lit side and a hair of light on the rim."""
+    """The bowl over the system colour: a pale wash of white in the light, taking on more of the colour as the light
+    falls away, with a soft highlight where the wall meets the floor on the lit side and a hair of light on the rim.
+    Only white is laid on the colour, never black, so a warm colour never turns brown."""
     v, t, away = bowl_light(x, y)
     colour = .21 + .79 * (1 - v) ** 1.25              # how much of the system colour shows
-    k = .5 + .5 * v ** 1.1                             # brightness
-    alpha = 1.0 - colour * k
-    grey = (1.0 - colour) * k / alpha
     shine = .20 * math.exp(-((t - .655) / .032) ** 2) * away ** 3 + .10 * smooth(.975, 1.0, t) * away ** 2
-    return (grey * alpha * (1 - shine) + shine) / (alpha + (1 - alpha) * shine), alpha + (1 - alpha) * shine
+    alpha = .6 * (1.0 - colour)                       # a wash, so the system colour still leads
+    return 1.0, alpha + (1 - alpha) * shine
 
 
 def deep_pixel(x, y):
-    """The same bowl for a dark system colour, which shows in full: only the light and the shade on it."""
+    """The same bowl for a dark system colour, which shows in full: the light on it, and only a breath of shade."""
     v, t, away = bowl_light(x, y)
-    shade = 1.0 - (.4 + .6 * v ** 1.1)
+    shade = .25 * (1.0 - v ** 1.1)
     shine = .16 * math.exp(-((t - .655) / .032) ** 2) * away ** 3 + .14 * smooth(.95, 1.0, t) * away ** 2
     total = shade + (1 - shade) * shine
     return (shine / total if total else 0.0), total
@@ -686,8 +948,7 @@ def edge_alpha(x, y, length):
 
 def shade_pixel(x, y, trail):
     """The wedge's shade, minute edge at 12, white for the face to tint: full on the wall along the edge, which is
-    crisp, and falling away round the bowl past the hour, clockwise when trail is 1; on the floor only a breath of it.
-    The minute edge's soft shadow is in the picture as black."""
+    crisp, and falling away round the bowl past the hour, clockwise when trail is 1; on the floor only a breath of it."""
     dx, dy = x - C, y - C
     r = math.hypot(dx, dy)
     a = math.degrees(math.atan2(dx, -dy)) * trail      # from the minute edge, along the trail
@@ -698,14 +959,10 @@ def shade_pixel(x, y, trail):
     wall = smooth(FLOOR_R - 1.0, FLOOR_R, r)
     t = max(r - FLOOR_R, 0.0) / (RIM_R - FLOOR_R)
     alpha = crisp * u ** 1.5 * ((.88 - .30 * t) * wall + .14 * (1 - wall) * smooth(0.0, 30.0, r))
-    grey = .75 + .25 * (1.0 - u * u)                   # darkest along the edge
     # a hair of the wedge along the edge on the floor, so a hand is left when the two meet and the wedge closes
     hair = crisp * (1 - wall) * (1.0 - smooth(1.5, 2.5, r * math.sin(math.radians(min(max(a, 0.0), 90.0)))))
-    grey = (hair * WEDGE_K / SHADE_K + (1 - hair) * alpha * grey) / max(hair + (1 - hair) * alpha, 1e-9)
-    alpha = hair + (1 - hair) * alpha
-    under = edge_alpha(x, y, RIM_R)
-    total = alpha + (1 - alpha) * under
-    return (grey * alpha / total if total > 0 else 1.0), total
+    # all white, for the face to tint in the wedge's own candy: no grey and no black shadow, which turn a yellow olive
+    return 1.0, hair + (1 - hair) * alpha
 
 
 def amb_svg(body):
@@ -739,16 +996,16 @@ def sector_arc(r, thick, colour):
 
 def gradient_awake():
     def wedge(i):
-        pale = solid(tint(COLOURS[i]))
-        dark, deep, hub = (pale, pale, pale) if is_dark(COLOURS[i]) else (argb(i, WEDGE_K), argb(i, SHADE_K), argb(i, .06))
+        # the wedge from hand to hand in the Friend's candy, its glow on the wall falling away from the minute
+        deep = candy(i)
         return ('<Condition><Expressions><Expression name="before"><![CDATA[%s > 180]]></Expression></Expressions>'
                 '<Compare expression="before">%s</Compare><Default>%s</Default></Condition>'
                 % (AHEAD, turning("grad_shade_on", MINUTE_A, deep), turning("grad_shade_back", MINUTE_A, deep))
-                + sector_arc(FLOOR_R / 2, FLOOR_R, dark) + disc(8, hub))
+                + sector_arc(FLOOR_R / 2, FLOOR_R, candy(i)) + disc(8, solid(ink_on(COLOURS[i]))))
 
     def bowl(i):
-        c = COLOURS[i]
-        return bg(solid(darkened(c, tint(c)))) + img("grad_bowl_deep") if is_dark(c) else bg(argb(i)) + img("grad_bowl")
+        # the bowl's gradient is built from the system colour itself: a white wash in the light, the colour round the wall
+        return bg(argb(i)) + img("grad_bowl_deep" if is_dark(COLOURS[i]) else "grad_bowl")
     return "\n".join([by_colour(bowl), turning("grad_edge", HOUR_A), by_colour(wedge), LAUNCH])
 
 
@@ -776,18 +1033,16 @@ def disc(r, colour):
 
 def orbit_awake():
     def option(i):
-        c = COLOURS[i]
-        if is_dark(c):
-            dial = darkened(c, WHITE)
-            bright, mid, dark, hole, hub = (solid(v) for v in (WHITE, darkened(mix(dial, WHITE, 12), WHITE), dim(dial, .7), dim(dial, .3), WHITE))
-        else:
-            bright, mid, dark, hole, hub = (solid(v) for v in (c, darkened(dim(c, .42), c), dim(c, .22), BLACK, dim(c, .22)))
+        # the system colour, solid; faint tracks of ink, and the hours and minutes running round them in its candy
+        ink = ink_on(COLOURS[i])
+        track = "#2e" + ink[1:]
         return "".join([
-            disc(225, dark), disc(204, dark), disc(146, mid), disc(90, hole),
-            arc(MIN_R, TRACK_W - 16, bright, "clamp([MINUTE] * 6, 2, 360)"),
-            arc(HOUR_R, TRACK_W - 16, bright, "clamp((([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5, 2, 360)"),
-            disc(8, hub)])
-    return "\n".join([bg("#ff000000"), by_colour(option, 0), LAUNCH])
+            bg(argb(i)),
+            arc(MIN_R, TRACK_W - 16, track, "360"), arc(HOUR_R, TRACK_W - 16, track, "360"),
+            arc(MIN_R, TRACK_W - 16, candy(i), "clamp([MINUTE] * 6, 2, 360)"),
+            arc(HOUR_R, TRACK_W - 16, candy(i), "clamp((([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5, 2, 360)"),
+            disc(8, solid(ink))])
+    return "\n".join([by_colour(option, 0), LAUNCH])
 
 
 def orbit_ambient():
@@ -814,10 +1069,10 @@ SIGN_PAD = (10, 40, 22)                     # room in the sign's group at the si
 GRIP = 98                                   # each mitt's distance from the middle of the sign
 DIGITS = 100
 COLON_W = 45                                # the sign's colon: the moulded one without the room it keeps for seconds
-T6 = "(([SECOND] % 6) * 1000 + [SECOND_MILLISECOND])"
+T6 = "(([SECOND] % 6) * 1000 + [MILLISECOND])"
 HOP = "0 - 9 * sin(clamp(%s, 0, 450) * 0.0069813)" % T6                                   # a little jump every six seconds
-SWAY = "1.5 * sin((([SECOND] % 4) * 1000 + [SECOND_MILLISECOND]) * 0.0015708)"           # the sign rocks, four seconds a turn
-NOW_M = "([SECOND] + [SECOND_MILLISECOND] * 0.001)"
+SWAY = "1.5 * sin((([SECOND] % 4) * 1000 + [MILLISECOND]) * 0.0015708)"           # the sign rocks, four seconds a turn
+NOW_M = "([SECOND] + [MILLISECOND] * 0.001)"
 UP = "(clamp(%s / 0.35, 0, 1) * clamp((3.2 - %s) / 0.35, 0, 1))" % (NOW_M, NOW_M)        # the wave as each minute starts
 ARM_DOWN, ARM_SWING = 118, 12
 WAVE = "(1 - %s) * %d + %s * %d * sin(%s * 11)" % (UP, ARM_DOWN, UP, ARM_SWING, NOW_M)
@@ -848,8 +1103,8 @@ def sign_box():
 
 
 def sign_svg(i):
-    """A chunky moulded board in system colour i with a dark panel, on which every system colour reads, lit from above."""
-    c = COLOURS[i]
+    """A chunky moulded board in system colour i's candy with a dark panel, on which every candy reads, lit from above."""
+    c = CANDY[i]
     if is_dark(c):      # the panel is the colour too, so a pale line parts it from the frame
         top = bottom = sign_panel(c)
         edge, line = dim(top, .8), mix(c, WHITE, 45)
@@ -884,6 +1139,26 @@ def friend_assets():
                     '<filter id="b" x="-30%" y="-100%" width="160%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>'), "friend_shadow")
 
 
+# The captain: "the friend holding that banner watch face, when u move the watch, the friend should move also". The
+# Friend leans and slides the way the watch is tipped (from its feet), wobbles when it is shaken, and the sign it holds
+# follows a beat later, on a slower spring, so it swings behind. Its eyes are drawn into its pictures, so they cannot
+# turn on their own here. FRIEND_LEAN is degrees per m/s2 of tilt, FRIEND_SLIDE face units per m/s2, both clamped.
+FRIEND_LEAN, FRIEND_LEAN_MAX = 2.0, 13
+FRIEND_SLIDE, FRIEND_SLIDE_MAX = 5.0, 30
+FRIEND_FEET = 412 / 450
+FRIEND_SPRING = ("0.7", "0.3 1.6 0.5 0.9")
+SIGN_SPRING = ("1.3", "0.35 1.5 0.55 0.95")
+
+
+def friend_lean():
+    wobble = "10 * %s * sin(%s * 0.031)" % (SHAKE.removesuffix(AGAIN), MS)
+    return "(clamp(0 - [ACCELEROMETER_X] * %g, 0 - %d, %d) + %s) * %s%s" % (FRIEND_LEAN, FRIEND_LEAN_MAX, FRIEND_LEAN_MAX, wobble, FELT, AGAIN)
+
+
+def friend_slide():
+    return "clamp(0 - [ACCELEROMETER_X] * %g, 0 - %d, %d) * %s%s" % (FRIEND_SLIDE, FRIEND_SLIDE_MAX, FRIEND_SLIDE_MAX, FELT, AGAIN)
+
+
 def friend_awake():
     gx, gy, gw, gh, ox, oy = sign_box()
     ex, ey = model_x(EYES[0]), model_y(EYES[1])
@@ -913,15 +1188,27 @@ def friend_awake():
                 + clock("h:mm", ox, oy + 59 - DIGITS // 2, SIGN_W, DIGITS, DIGITS, "sign_%d" % i))
 
     return "\n".join([
+        by_colour(lambda i: bg(argb(i))),
         img("friend_shadow"),
+        '<Group name="friend_lean" x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="%.4f">' % FRIEND_FEET,
+        moved("angle", friend_lean(), FRIEND_SPRING) + moved("x", friend_slide(), FRIEND_SPRING),
         '<Group name="friend_hop" x="0" y="0" width="450" height="450">',
         '    <Transform target="y" value="%s" />' % HOP,
         by_friend(body, 4),
         '    <Group name="friend_sign" x="%d" y="%d" width="%d" height="%d" pivotX="0.5" pivotY="0.5" angle="0">' % (gx, gy, gw, gh),
         '        <Transform target="angle" value="%s" />' % SWAY,
+        # the sign swings behind the Friend: it is held level against the lean on the very spring of the lean, and
+        # tips with it on a slower one of its own, so it catches up late and a little less far
+        '    <Group name="sign_still" x="0" y="0" width="%d" height="%d" pivotX="0.5" pivotY="0.5">' % (gw, gh),
+        moved("angle", "0 - (%s)" % friend_lean().removesuffix(AGAIN) + AGAIN, FRIEND_SPRING),
+        '    <Group name="sign_lag" x="0" y="0" width="%d" height="%d" pivotX="0.5" pivotY="0.5">' % (gw, gh),
+        moved("angle", "0.8 * (%s)" % friend_lean().removesuffix(AGAIN) + AGAIN, SIGN_SPRING),
         by_colour(board, 8),
         by_friend(paws, 8),
         "    </Group>",
+        "    </Group>",
+        "    </Group>",
+        "</Group>",
         "</Group>",
     ])
 
@@ -957,6 +1244,585 @@ LEFT = "(1 - clamp(%s / 0.6, 0, 1))" % NOW_S
 RUN_OFF = "360 * (1 - %s * %s * %s)" % (LEFT, LEFT, LEFT)
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Water: the face is a round glass half full of the system colour, and the watch's own movement moves it.
+#
+# A Watch Face Format face has no code, so the physics is in the formulas. The accelerometer gives the level the water
+# wants and how hard the watch is shaken; an Animation carries the drawing there from wherever it is, and starts again
+# whenever the wish changes. Its curve runs past the new level, back under it and home: the slosh. The runtime reads the
+# sensor only while the face is awake and on show, but then for every look: it listens for all that the app-choice slot
+# could draw.
+#
+# A watch is turned in two ways. Lifting one end of the forearm leans the face to the side: x, and the surface turns to
+# stay level with the world. Rolling the wrist tips 12 o'clock towards the eye or away from it: y, which leans nothing
+# to the side, so there the water runs up the face or down it. Rolling the wrist is what a hand does first.
+# ---------------------------------------------------------------------------------------------------------------
+WATER_LEVEL = 246               # the still surface on a wrist held up to be read, in face units
+WATER_LOW = 304                 # and in always-on, where it lies clear of the digits
+WATER_TIME = (220, 106)         # the middle of the digits and their height: the surface cuts through them
+WAVE_H = 16                     # half the height of a wave at scale 1
+CALM, STORM = .55, 2.4          # how tall the waves stand on still water and on shaken water
+WAVES = (("water_front", 300, 3000, 0), ("water_back", 240, 4000, 1))    # picture, wave length, ms for one to pass, phase
+WAVE_BOX = 1000                 # the turning layers are this wide, centred on the face, so that no corner shows
+WAVE_IMG = (780, 150)
+OUT = (WAVE_BOX - 450) // 2
+FORCE = "sqrt({0}X] * {0}X] + {0}Y] * {0}Y] + {0}Z] * {0}Z])".format("[ACCELEROMETER_")
+# No pull at all is a sensor that has not spoken yet, not a fall.
+FELT = "clamp(%s, 0, 1)" % FORCE
+# The runtime can drop the last reading of a movement, and looks again only when a source changes: the second is one.
+AGAIN = " + 0 * [SECOND]"
+# The surface stays level with the world. Lying flat the watch has no downhill: the 3 keeps the water from spinning there.
+TILT = "deg(atan([ACCELEROMETER_X] / (clamp([ACCELEROMETER_Y], 0, 10) + 3)))" + AGAIN
+# How far the water runs down the face, in face units: none on a wrist held up to be read (y is 6 of the 9.8), a little
+# down on a watch stood upright, and far up when 12 o'clock is tipped away.
+RISE, SINK = 70, 24
+HEAVE = "clamp(([ACCELEROMETER_Y] - 6) * 6, 0 - %d, %d) * %s" % (RISE, SINK, FELT) + AGAIN
+# A still watch feels 9.8. A shake or a quick turn is whatever it feels beyond that.
+SHAKE = "clamp((abs(%s - 9.8) - 0.6) / 2.5, 0, 1) * %s" % (FORCE, FELT) + AGAIN
+SLOSH = ("2", "0.25 3 0.5 -0.6")            # seconds, and the curve: over by a quarter, then well under, then still
+SLOW_SLOSH = ("2.8", "0.25 2.6 0.5 -0.8")   # the water behind follows later
+CALMING = ("1.6", "0.2 0.6 0.4 1")
+FALLING = ("1.4", "0.2 0.6 0.4 1")
+# Splashes: where one leaves the water (0 is the middle), how far it drifts, how high it flies, its size and its ms
+DROPS = ((-120, -70, 150, 18, 1000), (-30, -25, 205, 13, 1200), (45, 40, 170, 20, 1000), (120, 60, 125, 12, 750),
+         (-75, 50, 115, 10, 1500), (85, -45, 190, 14, 1250))
+
+
+def wave_svg(length, phase):
+    """A strip of waves over a deep fill, white so the face can tint it."""
+    w, h = WAVE_IMG
+    top = lambda x: WAVE_H + 3 - WAVE_H * (.78 * math.sin(math.tau * x / length + phase) + .22 * math.sin(2 * math.tau * x / length + 1 + phase))
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><path d="M0 %d %s L%d %dZ" fill="#fff"/></svg>'
+            % (w, h, h, " ".join("L%d %.2f" % (x, top(x)) for x in range(0, w + 1, 3)), w, h))
+
+
+def moved(target, value, animation=None):
+    if not animation:
+        return '<Transform target="%s" value="%s" />' % (target, value)
+    return ('<Transform target="%s" value="%s"><Animation duration="%s" interpolation="CUBIC_BEZIER" controls="%s" /></Transform>'
+            % (target, value, *animation))
+
+
+def tilted(name, inner, slosh=SLOSH, extra=""):
+    """A layer that turns about the middle of the face to keep the water level, and in it one that runs up the face and
+    down it; the amount of water never changes."""
+    return ('<Group name="%s" x="%d" y="%d" width="%d" height="%d" pivotX="0.5" pivotY="0.5"%s>%s\n'
+            '<Group name="heave" x="0" y="0" width="%d" height="%d">%s\n%s\n</Group>\n</Group>'
+            % (name, -OUT, -OUT, WAVE_BOX, WAVE_BOX, extra, moved("angle", TILT, slosh), WAVE_BOX, WAVE_BOX, moved("y", HEAVE, slosh), inner))
+
+
+def water(name, wave, body, slosh=SLOSH, extra=""):
+    """One body of water: travelling waves, taller the harder the watch is shaken, over a plain fill. body(strip, fill)
+    colours the two."""
+    res, length, ms, _ = wave
+    w, h = WAVE_IMG
+    up = WAVE_H + 3
+    top = OUT + WATER_LEVEL
+    strip = ('<Group name="waves" x="0" y="%d" width="%d" height="%d" pivotX="0.5" pivotY="%.5f">%s<PartImage x="%d" y="0" width="%d" height="%d" tintColor="TINT">%s<Image resource="%s" /></PartImage></Group>'
+             % (top - up, WAVE_BOX, h, up / h, moved("scaleY", "%g + %g * %s" % (CALM, STORM - CALM, SHAKE), CALMING),
+                OUT - 15, w, h, moved("x", "%d - (%s %% %d) * %g" % (OUT - 15, MS, ms, length / ms)), res))
+    deep = top + 44     # under the deepest trough, over the foot of the flattest strip
+    return tilted(name, body(lambda c: strip.replace("TINT", c) + rect(0, deep, WAVE_BOX, WAVE_BOX - deep, c)), slosh, extra)
+
+
+def water_colours(i):
+    """The water, system colour i's candy, and the water behind it, a paler wash of the same candy."""
+    return candy(i), solid(mix(CANDY[i], WHITE, 40))
+
+
+def air_font(i):
+    return "fat_white" if is_dark(COLOURS[i]) else "fat_ink"
+
+
+def water_font(i):
+    return "fat_white" if is_dark(CANDY[i]) else "fat_ink"
+
+
+def water_drops():
+    """Each drop runs its own arc all the time; the whole spray is as big as the shake, so on still water there is none."""
+    h = 260
+    def spray(i):
+        out = []
+        for k, (x, drift, high, size, ms) in enumerate(DROPS):
+            p = "(((%s + %d) %% %d) / %d)" % (MS, k * 370, ms, ms)
+            out.append('<PartDraw x="0" y="0" width="%d" height="%d">%s%s<Ellipse x="0" y="0" width="%d" height="%d"><Fill color="%s" /></Ellipse></PartDraw>'
+                       % (size, size, moved("x", "%d + %d * %s" % (WAVE_BOX // 2 + x - size // 2, drift, p)),
+                          moved("y", "%d - %d * %s * (1 - %s)" % (h, 4 * high, p, p)), size, size, water_colours(i)[0]))
+        return "".join(out)
+    grow = "".join(moved(t, "sqrt(%s)" % SHAKE.removesuffix(AGAIN) + AGAIN, FALLING) for t in ("scaleX", "scaleY"))
+    return tilted("spray", '<Group name="drops" x="0" y="%d" width="%d" height="%d" pivotX="0.5" pivotY="%.5f">%s\n%s\n</Group>'
+                  % (OUT + WATER_LEVEL - h, WAVE_BOX, h + 40, h / (h + 40), grow, by_colour(spray)))
+
+
+def water_time(font):
+    return fat_digits(*WATER_TIME, font)
+
+
+def under_water(i):
+    """What the water shows of the time: in the ink that reads on the candy."""
+    return water_time(water_font(i))
+
+
+def water_awake():
+    front, back = WAVES
+    shade = lambda k: lambda paint: by_colour(lambda i: paint(water_colours(i)[k]))
+    return "\n".join([
+        by_colour(lambda i: bg(argb(i))),
+        water("water_behind", back, shade(1), SLOW_SLOSH),
+        water_drops(),
+        by_colour(lambda i: water_time(air_font(i))),
+        water("water", front, shade(0)),
+        # the time again as it reads on the water, cut to the water's own shape
+        '<Group name="under_water" x="0" y="0" width="450" height="450">',
+        water("water_shape", front, lambda paint: paint("#ffffffff"), extra=' renderMode="MASK"'),
+        by_colour(under_water),
+        "</Group>",
+        # digits in one ink over air and water stay whole: drawn last, they have no seam where the water crosses them
+        by_colour(lambda i: water_time(air_font(i)) if air_font(i) == water_font(i) else ""),
+        LAUNCH,
+    ])
+
+
+# The asleep surface: two thin staggered curves fading towards the edges, as AsleepWater.waves in the app
+# (from, to, y, amplitude, length, phase), in face units; drawn white into a strip the face tints in the dim candy.
+SLEEP_WAVES = [(40, 410, WATER_LOW, 5, 150, 0.0), (95, 355, WATER_LOW + 15, 4, 150, math.pi)]
+SLEEP_TOP, SLEEP_H = WATER_LOW - 15, 50
+
+
+def water_sleep_svg():
+    paths, grads = [], []
+    for k, (x0, x1, y, amp, length, phase) in enumerate(SLEEP_WAVES):
+        n = int((x1 - x0) / 6)
+        pts = ["%.1f,%.2f" % (x0 + (x1 - x0) * i / n, y - SLEEP_TOP + amp * math.sin(2 * math.pi * (x0 + (x1 - x0) * i / n) / length + phase))
+               for i in range(n + 1)]
+        grads.append('<linearGradient id="g%d" gradientUnits="userSpaceOnUse" x1="%d" y1="0" x2="%d" y2="0">'
+                     '<stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".3" stop-color="#fff"/>'
+                     '<stop offset=".7" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' % (k, x0, x1))
+        paths.append('<polyline points="%s" fill="none" stroke="url(#g%d)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'
+                     % (" ".join(pts), k))
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 %d"><defs>%s</defs>%s</svg>' % (SLEEP_H, "".join(grads), "".join(paths)))
+
+
+def water_ambient():
+    """The water lies still, in outline as every face is asleep: a soft rolling wave, two thin staggered curves in its
+    dim candy fading towards the edges, under the time in outline (as LiveWater.drawAmbient in the app). The captain
+    found one thin line looked bad. Few pixels lit, so it can stay on all day."""
+    def water(i):
+        return img("amb_water_waves", 0, SLEEP_TOP, 450, SLEEP_H, tint=solid(mix(CANDY[i], "#000000", 52)))
+    return "\n".join([by_colour(water), water_time("fat_line")])
+
+
+# The analogue Water (the captain: "make an anologue version of the water watch face"): the same glass and water, with
+# hour and minute hands instead of the digits, white with a dark edge so they read over the glass and under the water
+# alike, as WaterHands in the app. (length from the middle, width)
+WATER_HANDS = {"hour": (100, 24), "min": (152, 17), "sec": (172, 6)}
+WATER_HAND_TAIL, WATER_HAND_EDGE, WATER_HAND_CAP = 16, 4, 14
+WATER_HAND_INK = "#2a2023"
+
+
+def water_hand_box(name):
+    length, width = WATER_HANDS[name]
+    half = width // 2 + WATER_HAND_EDGE + 2
+    return (C - half, C - length - half, 2 * half, length + WATER_HAND_TAIL + 2 * half)
+
+
+def water_hand_svg(name, asleep=False):
+    length, width = WATER_HANDS[name]
+    x, y, w, h = water_hand_box(name)
+    line = lambda colour, thick: ('<path d="M %d %d L %d %d" stroke="%s" stroke-width="%g" stroke-linecap="round"/>'
+                                  % (C, C + WATER_HAND_TAIL, C, C - length, colour, thick))
+    body = line(GREY, width) + line("#000", width - 4) if asleep else line(WATER_HAND_INK, width + 2 * WATER_HAND_EDGE) + line("#fff", width)
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="%d %d %d %d" width="%d" height="%d">%s</svg>' % (x, y, w, h, w, h, body)
+
+
+def water_hands_assets():
+    for name in WATER_HANDS:
+        save_svg(water_hand_svg(name), "waterhands_%s" % name, size=water_hand_box(name)[2:])
+        if name != "sec":  # asleep, no second hand
+            save_svg(water_hand_svg(name, asleep=True), "amb_waterhands_%s" % name, size=water_hand_box(name)[2:])
+
+
+def water_hands_cap(ring, middle):
+    r = WATER_HAND_CAP
+    return ('<PartDraw x="%d" y="%d" width="%d" height="%d"><Ellipse x="0" y="0" width="%d" height="%d"><Fill color="%s" /></Ellipse>'
+            '<Ellipse x="6" y="6" width="%d" height="%d"><Fill color="%s" /></Ellipse></PartDraw>'
+            % (C - r, C - r, 2 * r, 2 * r, 2 * r, 2 * r, ring, 2 * r - 12, 2 * r - 12, middle))
+
+
+# The captain: "for water hands the water should react to the hands". The face has no simulation, so where each hand
+# meets the still surface two flat rings spread and fade, worked out from the hand's angle and the tilt; under the
+# waterline the hands take on a little of the water's colour (WaterHands in the app, where the water really moves round them).
+WATER_HAND_ANGLES = {"hour": "(([HOUR_0_23] % 12) + [MINUTE] / 60) * 30", "min": "([MINUTE] + [SECOND] / 60) * 6",
+                     "sec": "([SECOND] + [MILLISECOND] / 1000) * 6"}
+WATER_HAND_UNDER = 30           # percent of the water's colour in a hand under it
+RING_MS, RING_ALPHA = 1400, 150
+
+
+def water_hand_rings():
+    """In the tilted frame the surface is level, WATER_LEVEL down the face: a hand at angle a to the frame's 12 meets it
+    at d = WATER_LEVEL - C below the middle, at x = C - d tan(a), if it points down far enough to reach."""
+    d = WATER_LEVEL - C
+    y = OUT + WATER_LEVEL
+    out = []
+    for name, (length, _) in WATER_HANDS.items():
+        a = "rad(%s - (%s))" % (WATER_HAND_ANGLES[name], TILT)
+        reach = "(cos(%s) &lt; %.4f)" % (a, -d / length)
+        x = "(%d - %d * tan(%s))" % (OUT + C, d, a)
+        for k in range(2):
+            p = "(((([SECOND] * 1000 + [MILLISECOND]) + %d) %% %d) / %d)" % (k * RING_MS // 2, RING_MS, RING_MS)
+            r = "(8 + 34 * %s)" % p
+            out.append('<Group name="ring" x="0" y="%d" width="%d" height="40" alpha="0">%s<PartDraw x="0" y="0" width="%d" height="40">'
+                       '<Ellipse x="0" y="12" width="16" height="16">%s%s%s%s<Stroke color="#ffffffff" thickness="2.4" /></Ellipse></PartDraw></Group>'
+                       % (y - 20, WAVE_BOX, moved("alpha", "%s * %d * (1 - %s)" % (reach, RING_ALPHA, p)), WAVE_BOX,
+                          moved("x", "%s - %s" % (x, r)), moved("width", "2 * %s" % r),
+                          moved("y", "20 - 0.22 * %s" % r), moved("height", "0.44 * %s" % r)))
+    return tilted("water_rings", "\n".join(out))
+
+
+def water_hands_set(tint=None):
+    hands = [roman.turning(kind, "waterhands_%s" % name, water_hand_box(name), tint)
+             for kind, name in (("Hour", "hour"), ("Minute", "min"), ("Second", "sec"))]
+    hands[2] = hands[2].replace(' /></AnalogClock>', '><Sweep frequency="15" /></SecondHand></AnalogClock>')
+    return "".join(hands) + water_hands_cap(solid(WATER_HAND_INK), tint or "#ffffffff")
+
+
+def water_hands_awake():
+    front, back = WAVES
+    shade = lambda k: lambda paint: by_colour(lambda i: paint(water_colours(i)[k]))
+    return "\n".join([
+        by_colour(lambda i: bg(argb(i))),
+        water("water_behind", back, shade(1), SLOW_SLOSH),
+        water_drops(),
+        water("water", front, shade(0)),
+        water_hand_rings(),
+        water_hands_set(),
+        # the hands again where they are under water, a little of its colour in them, cut to the water's own shape
+        '<Group name="hands_under" x="0" y="0" width="450" height="450">',
+        water("water_shape", front, lambda paint: paint("#ffffffff"), extra=' renderMode="MASK"'),
+        by_colour(lambda i: water_hands_set(solid(mix(WHITE, CANDY[i], WATER_HAND_UNDER)))),
+        "</Group>",
+        LAUNCH,
+    ])
+
+
+def water_hands_scene(g, i, hour=10, minute=10):
+    """The face at a time, as one picture: for the app's chooser. The water lies still at its level."""
+    def surface(level, phase, colour):
+        top = lambda x: level - WAVE_H * .5 * (.78 * math.sin(math.tau * x / 300 + phase) + .22 * math.sin(2 * math.tau * x / 300 + 1 + phase))
+        return '<path d="M0 450 %s L450 450Z" fill="%s"/>' % (" ".join("L%d %.2f" % (x, top(x)) for x in range(0, 451, 5)), colour)
+    behind = mix(CANDY[i], WHITE, 40)
+    body = '<rect width="450" height="450" fill="%s"/>' % COLOURS[i] + surface(WATER_LEVEL - 6, 1, behind) + surface(WATER_LEVEL, 0, CANDY[i])
+    inner = lambda name: water_hand_svg(name).split(">", 1)[1].rsplit("</svg>", 1)[0]
+    body += '<g transform="rotate(%.2f %d %d)">%s</g>' % ((hour % 12 + minute / 60) * 30, C, C, inner("hour"))
+    body += '<g transform="rotate(%.2f %d %d)">%s</g>' % (minute * 6, C, C, inner("min"))
+    body += '<circle cx="%d" cy="%d" r="%d" fill="%s"/><circle cx="%d" cy="%d" r="%d" fill="#fff"/>' % (C, C, WATER_HAND_CAP, WATER_HAND_INK, C, C, WATER_HAND_CAP - 6)
+    return svg450(body)
+
+
+def water_hands_ambient():
+    """Asleep: the rolling wave of the Water, and the hands in thin outline."""
+    def water(i):
+        return img("amb_water_waves", 0, SLEEP_TOP, 450, SLEEP_H, tint=solid(mix(CANDY[i], "#000000", 52)))
+    return "\n".join([by_colour(water), roman.turning("Hour", "amb_waterhands_hour", water_hand_box("hour")),
+                      roman.turning("Minute", "amb_waterhands_min", water_hand_box("min")), water_hands_cap(solid(GREY), "#ff000000")])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Egg, Bunny, Caterpillar and Fish: flat pictures (face_pictures.py) on the system colour, and the time in fat digits.
+# Their small movements are formulas of the seconds; every period goes into a minute, so nothing jumps at its end.
+# ---------------------------------------------------------------------------------------------------------------
+MS = "([SECOND] * 1000 + [MILLISECOND])"
+FINE = 1.8                                  # the always-on outline, in face units
+
+
+def swing(seconds, size, shift=0):
+    """There and back once every so many seconds."""
+    return "%g * sin(%s * %.7f + %g)" % (size, MS, math.tau / (seconds * 1000), shift)
+
+
+def layer(name, box, inner, pivot=(.5, .5)):
+    return '<Group name="%s" x="%d" y="%d" width="%d" height="%d" pivotX="%.4f" pivotY="%.4f">%s</Group>' % (name, *box, *pivot, inner)
+
+
+def pivot_at(sheet, point, box):
+    x, y = sheet.unit(*point)
+    return (x - box[0]) / box[2], (y - box[1]) / box[3]
+
+
+def deep(c):
+    """A dark, rich shade of the colour that can be read on it."""
+    h, _, s = colorsys.rgb_to_hls(*(v / 255 for v in channels(c)))
+    return darkened("#%02x%02x%02x" % tuple(round(v * 255) for v in colorsys.hls_to_rgb(h, .17, min(s, .7))), c)
+
+
+def far(a, b):
+    """How different two colours look: their distance in CIE Lab, about 100 from black to white."""
+    def lab(colour):
+        r, g, b = (v / 255 / 12.92 if v / 255 <= .04045 else ((v / 255 + .055) / 1.055) ** 2.4 for v in channels(colour))
+        f = [v ** (1 / 3) if v > .008856 else 7.787 * v + 16 / 116 for v in (
+            (.4124 * r + .3576 * g + .1805 * b) / .9505, .2126 * r + .7152 * g + .0722 * b, (.0193 * r + .1192 * g + .9505 * b) / 1.089)]
+        return 116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])
+    return math.dist(lab(a), lab(b))
+
+
+def fat_digits(y, height, font):
+    cell = art.digit_cell("0")[1]
+    size = round(height * cell / 100)
+    return clock("h:mm", 0, y - size // 2, 450, size, size, font)
+
+
+def fat_fonts():
+    """The digits in ink, in white, as outlines, and in the deep shade of every colour."""
+    fonts = {"fat_ink": art.INK, "fat_white": WHITE, "fat_line": None}
+    fonts.update({"fat_%d" % i: deep(c) for i, c in COLOURS.items()})
+    return fonts
+
+
+def fat_name(font, ch):
+    return "%s_%s" % (font, "colon" if ch == ":" else ch)
+
+
+def fat_font_xml():
+    out = []
+    for font in fat_fonts():
+        out.append('<BitmapFont name="%s">' % font)
+        out += ['    <Character name="%s" resource="%s" width="%d" height="%d" />' % (ch, fat_name(font, ch), *art.digit_cell(ch)) for ch in art.DIGITS]
+        out.append("</BitmapFont>")
+    return "\n".join(out)
+
+
+FULL_BOX = (0, 0, 450, 450)
+YOLK_BOX, HUM_BOX = (145, 241, 160, 156), (211, 324, 28, 38)
+EAR_BOX, EYES_BOX, PAWS_BOX = (224, 78, 160, 126), (168, 196, 98, 26), (102, 238, 224, 50)
+HEAD_BOX, HEAD_EYES_BOX = (48, 80, 72, 100), (66, 130, 46, 20)
+APPLE_BOX = (192, 8, 74, 80)
+FISH_BOX, TAIL_BOX, WAVE_SIZE = (146, 252, 168, 168), (100, 300, 72, 92), (640, 30)
+BODY_D = round(2 * art.BODY_R * art.GARDEN.k)
+FISH_Y, WATER_TOP = 196, 104
+# skin and fins, the first pair that stands off the sea and the sky
+FISHES = (("#ff8c1f", "#fa4a2b"), ("#ffd23a", "#fff3c9"), ("#ff7aa8", "#ffd1e1"))
+WAVE_LONG = 150
+
+
+def wave_strip():
+    w, h = WAVE_SIZE
+    top = lambda x: 10 - 6.5 * math.sin(math.tau * x / WAVE_LONG) - 1.5 * math.sin(2 * math.tau * x / WAVE_LONG + 1)
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><path d="M0 %d %s L%d %dZ" fill="#fff"/></svg>'
+            % (w, h, h, " ".join("L%d %.2f" % (x, top(x)) for x in range(0, w + 1, 2)), w, h))
+
+
+def still_wave():
+    d = " ".join("%s%d %.2f" % ("L" if x else "M", x, WATER_TOP + 6.5 - 5 * math.sin(math.tau * x / WAVE_LONG)) for x in range(36, 415, 3))
+    return svg450('<path d="M%s" fill="none" stroke="%s" stroke-width="%g" stroke-linecap="round"/>' % (d[1:], GREY, FINE))
+
+
+def picture_assets():
+    for font, colour in fat_fonts().items():
+        for ch in art.DIGITS:
+            save_svg(art.digit_svg(ch, colour), fat_name(font, ch), size=art.digit_cell(ch))
+
+    def cut(name, sheet, box, shapes):
+        save_svg(sheet.cut(box, shapes), name, size=box[2:])
+
+    def asleep(name, sheet, shapes):
+        save_svg(sheet.cut(FULL_BOX, shapes, FINE), name)
+    cut("egg_white", art.EGG, FULL_BOX, art.EGG_WHITE)
+    cut("egg_yolk", art.EGG, YOLK_BOX, art.YOLK_BODY)
+    cut("egg_hum", art.EGG, HUM_BOX, art.HUM)
+    asleep("amb_egg", art.EGG, art.EGG_WHITE + art.YOLK)
+    cut("bunny_ear", art.BUNNY, EAR_BOX, art.BUNNY_EAR)
+    cut("bunny_head", art.BUNNY, FULL_BOX, art.BUNNY_HEAD)
+    cut("bunny_eyes", art.BUNNY, EYES_BOX, art.BUNNY_EYES)
+    cut("bunny_shut", art.BUNNY, EYES_BOX, art.BUNNY_ASLEEP)
+    cut("bunny_paws", art.BUNNY, PAWS_BOX, art.BUNNY_PAWS)
+    asleep("amb_peek", art.BUNNY, art.BUNNY_EAR + art.BUNNY_HEAD + art.BUNNY_ASLEEP)
+    save_svg(art.BUNNY.cut(PAWS_BOX, art.BUNNY_PAWS[:2], FINE), "amb_peek_paws", size=PAWS_BOX[2:])
+    cut("garden_apple", art.GARDEN, APPLE_BOX, art.APPLE)
+    cut("garden_head", art.GARDEN, HEAD_BOX, art.HEAD)
+    cut("garden_eyes", art.GARDEN, HEAD_EYES_BOX, art.HEAD_EYES)
+    cut("garden_shut", art.GARDEN, HEAD_EYES_BOX, art.HEAD_ASLEEP)
+    body = [art.ellipse(fill, x, y, art.BODY_R) for x, y, fill in reversed(art.BODY)]
+    asleep("amb_garden", art.GARDEN, art.APPLE + body + art.HEAD + art.HEAD_ASLEEP)
+    for name, length, wide, colour in (("hour", 122, 26, art.SOIL), ("min", 152, 21, art.SOIL)):
+        bar = '<line x1="225" y1="225" x2="225" y2="%d" stroke="%s" stroke-width="%g" stroke-linecap="round"/>'
+        end = C - length + wide / 2
+        save_svg(svg450(bar % (end, colour, wide)), "garden_" + name)
+        save_svg(svg450(bar % (end, GREY, wide) + bar % (end, "#000", wide - 2 * FINE)), "amb_garden_" + name)
+    for k, (skin, fin) in enumerate(FISHES):
+        cut("fish_body_%d" % k, art.POND, FISH_BOX, art.fish_body(skin, fin))
+        cut("fish_tail_%d" % k, art.POND, TAIL_BOX, art.fish_tail(fin))
+    asleep("amb_fish", art.POND, art.fish_tail("#f00") + art.fish_body("#f80", "#f00"))
+    save_svg(still_wave(), "amb_fish_wave")
+    save_svg(wave_strip(), "fish_wave", size=WAVE_SIZE)
+
+
+def blinking(every, at, shut, opened):
+    """Eyes that close for a moment once every so many seconds."""
+    return ('<Condition><Expressions><Expression name="shut"><![CDATA[(%s + %d) %% %d < 170]]></Expression></Expressions>'
+            '<Compare expression="shut">%s</Compare><Default>%s</Default></Condition>' % (MS, (every - at) * 1000, every * 1000, shut, opened))
+
+
+def lies_on(i, light_font):
+    """Backdrop and digits of a face that lies on the system colour, by the rule of every such face."""
+    c = COLOURS[i]
+    return (c, "fat_white") if is_dark(c) else (c, light_font)
+
+
+# The Egg's googly eyes: where they sit on the yolk (face units), how big they are, and how far a pupil can roll in one.
+EGG_EYES = ((196, 306), (254, 306))
+EGG_EYE_R, EGG_PUPIL_R = 17, 8
+EGG_ROLL = EGG_EYE_R - EGG_PUPIL_R - 1.5
+# A pupil falls the way the watch is held down and swings past it, back, and settles: each reading starts the swing
+# again from wherever the pupil is, which is what gives it its weight. A shake rattles it. The captain: "egg watch face
+# eyes, dont follow movement enough": a small lean (about 15 degrees) takes a pupil all the way to the edge of its eye,
+# the swing is quick, and its overshoot is small enough to stay in the white.
+EGG_ROLLING = ("0.6", "0.3 1.0 0.5 1.1")   # eases out with a little swing past: smooth however often a reading restarts it
+EGG_GAIN = 4.2      # a quarter of g in the face's plane (about 15 degrees off flat) takes a pupil all the way out
+EGG_REACH = 0.86    # the farthest a pupil goes as a share of EGG_ROLL, leaving room for the swing past
+
+
+def googly_eyes(origin):
+    """White eyes with an ink rim, and in each a pupil that rolls with the pull of the watch, in the yolk's own frame."""
+    ox, oy = origin
+    # leaning, a pupil goes most of the way; the rattle and the swing past take it the rest, never out of the white
+    reach = EGG_ROLL * EGG_REACH
+    # a shake jiggles them, in a group of its own inside the lean: never so far that the two together leave the white
+    rattle = lambda shift: "%g * %s * sin(%s * 0.0377 + %g)" % (EGG_ROLL * .2, SHAKE, MS, shift)
+    # the pupil falls the way gravity pulls in the face's own plane: its direction is that of the pull, and it goes all
+    # the way once the face leans about 15 degrees off flat (a quarter of g in the plane)
+    pull = "sqrt([ACCELEROMETER_X] * [ACCELEROMETER_X] + [ACCELEROMETER_Y] * [ACCELEROMETER_Y] + 0.09)"
+    lean = lambda axis, sign: ("%s[ACCELEROMETER_%s] / %s * %g * clamp(%s * %g, 0, 1)" % (sign, axis, pull, reach, pull, EGG_GAIN / 9.8))
+    x = "%s * %s%s" % (lean("X", "0 - "), FELT, AGAIN)
+    y = "%s * %s%s" % (lean("Y", ""), FELT, AGAIN)
+    disc = lambda cx, cy, r, fill, rim="": ('<PartDraw x="%g" y="%g" width="%g" height="%g"><Ellipse x="0" y="0" width="%g" height="%g">'
+                                            '<Fill color="%s" />%s</Ellipse></PartDraw>' % (round(cx - r), round(cy - r), 2 * r, 2 * r, 2 * r, 2 * r, fill, rim))
+    whites = "".join(disc(cx - ox, cy - oy, EGG_EYE_R, "#ffffffff", '<Stroke color="%s" thickness="3" />' % solid(INK)) for cx, cy in EGG_EYES)
+    pupils = "".join(disc(cx - ox, cy - oy, EGG_PUPIL_R, solid(INK)) for cx, cy in EGG_EYES)
+    jiggle = ('<Group name="rattle" x="0" y="0" width="%d" height="%d">%s%s%s</Group>'
+              % (YOLK_BOX[2], YOLK_BOX[3], moved("x", rattle(0) + AGAIN), moved("y", rattle(1.7) + AGAIN), pupils))
+    return whites + ('<Group name="pupils" x="0" y="0" width="%d" height="%d">%s%s%s</Group>'
+                     % (YOLK_BOX[2], YOLK_BOX[3], moved("x", x, EGG_ROLLING), moved("y", y, EGG_ROLLING), jiggle))
+
+
+def egg_awake():
+    breath = swing(5, .03)
+    box = lambda b, o: (b[0] - o[0], b[1] - o[1], b[2], b[3])
+    hum = layer("hum", box(HUM_BOX, YOLK_BOX), moved("scaleX", "0.92 + " + swing(5, .12, 1)) + moved("scaleY", "0.9 + " + swing(5, .16, 1))
+                + img("egg_hum", 0, 0, *HUM_BOX[2:]))
+
+    def option(i):
+        back, font = lies_on(i, "fat_ink")
+        return bg(solid(back)) + fat_digits(129, 98, font)
+    return "\n".join([
+        by_colour(option), img("egg_white"),
+        layer("yolk", YOLK_BOX, moved("scaleX", "1 + " + breath) + moved("scaleY", "1 + " + breath) + img("egg_yolk", 0, 0, *YOLK_BOX[2:]) + hum
+              + googly_eyes(YOLK_BOX[:2]),
+              pivot_at(art.EGG, art.YOLK_AT, YOLK_BOX)),
+        LAUNCH])
+
+
+def egg_ambient():
+    return "\n".join([img("amb_egg"), fat_digits(129, 98, "fat_line")])
+
+
+BUNNY_Y, BUNNY_H = 320, 106
+
+
+def bunny_awake():
+    """It ducks a little behind the digits it holds on to, blinks, and twitches the floppy ear."""
+    twitch = "0 - 7 * sin(clamp(%s %% 6000 - 4200, 0, 700) * 0.0134640)" % MS
+    return "\n".join([
+        by_colour(lambda i: bg(argb(i))),
+        '<Group name="peek" x="0" y="0" width="450" height="450">' + moved("y", "1.5 + " + swing(4, 1.5)),
+        layer("ear", EAR_BOX, moved("angle", twitch) + img("bunny_ear", 0, 0, *EAR_BOX[2:]), pivot_at(art.BUNNY, art.EAR_ROOT, EAR_BOX)),
+        img("bunny_head"), blinking(5, 2, img("bunny_shut", *EYES_BOX), img("bunny_eyes", *EYES_BOX)),
+        "</Group>",
+        by_colour(lambda i: fat_digits(BUNNY_Y, BUNNY_H, "fat_%d" % i)), img("bunny_paws", *PAWS_BOX), LAUNCH])
+
+
+def bunny_ambient():
+    return "\n".join([img("amb_peek"), fat_digits(BUNNY_Y, BUNNY_H, "fat_line"), img("amb_peek_paws", *PAWS_BOX)])
+
+
+def garden_dot(hour, colour, r=8):
+    a = hour * math.pi / 6
+    return rect(C + 187 * math.sin(a) - r, C - 187 * math.cos(a) - r, 2 * r, 2 * r, colour).replace("Rectangle", "Ellipse")
+
+
+DOTS = (1, 2, 3, 4, 5, 6, 7, 11)            # the apple is twelve, and the caterpillar lies over eight to ten
+HUB_R = 23
+
+
+def garden_awake():
+    """A pale dial of the colour, on which the greens and the red always show."""
+    def creep(k):
+        # a ripple from tail to head bunches the body up and stretches it again
+        return moved("angle", swing(4, 2.2, -.8 * k))
+    def segment(fill, i):
+        # on a green the greens would melt into it: the body takes the colour's candy and a paler wash of it instead
+        if far(fill, COLOURS[i]) > 40:
+            return fill
+        return CANDY[i] if fill == art.LIME else mix(CANDY[i], WHITE, 35)
+    parts = [by_colour(lambda i: bg(argb(i)) + "".join(garden_dot(h, solid(ink_on(COLOURS[i]))) for h in DOTS))] + [img("garden_apple", *APPLE_BOX)]
+    for k, (x, y, fill) in reversed(list(enumerate(art.BODY, 1))):
+        ux, uy = art.GARDEN.unit(x, y)
+        parts.append(layer("body", FULL_BOX, creep(k) + by_colour(lambda i: rect(ux - BODY_D / 2, uy - BODY_D / 2, BODY_D, BODY_D, solid(segment(fill, i))).replace("Rectangle", "Ellipse"))))
+    parts.append(layer("head", FULL_BOX, creep(0) + img("garden_head", *HEAD_BOX)
+                       + blinking(5, 3, img("garden_shut", *HEAD_EYES_BOX), img("garden_eyes", *HEAD_EYES_BOX))))
+    return "\n".join(parts + [analog("Hour", "garden_hour"), analog("Minute", "garden_min"), disc(HUB_R, "#fff999ab"), LAUNCH])
+
+
+def garden_ambient():
+    hub = rect(C - HUB_R, C - HUB_R, 2 * HUB_R, 2 * HUB_R, "#ff000000", 0, solid(GREY), 2).replace("Rectangle", "Ellipse")
+    return "\n".join([garden_dot(h, solid(GREY), 3) for h in DOTS] + [img("amb_garden"), analog("Hour", "amb_garden_hour"), analog("Minute", "amb_garden_min"), hub])
+
+
+def sea(c):
+    """The water under a sky of the system colour: the colour deeper and richer, or on a dark colour lighter."""
+    if is_dark(c):
+        return mix(c, WHITE, 42)
+    h, light, s = colorsys.rgb_to_hls(*(v / 255 for v in channels(c)))
+    return "#%02x%02x%02x" % tuple(round(v * 255) for v in colorsys.hls_to_rgb(h, max(.3, min(light * .66, .5)), max(s, .6)))
+
+
+def fish_digits(i):
+    """The time lies in the sea: white where white reads on it, else ink."""
+    return "fat_white" if contrast(WHITE, sea(COLOURS[i])) >= 2.6 else "fat_ink"
+
+
+def fish_awake():
+    """A sky of the system colour over a sea that goes with it. The app runs the water as a live simulation (LiveFish):
+    the group named pond is its water and the group named swim the fish it carries."""
+    def pond(i):
+        water = sea(COLOURS[i])
+        w, h = WAVE_SIZE
+        strip = ('<PartImage x="0" y="%d" width="%d" height="%d" tintColor="%s">%s<Image resource="fish_wave" /></PartImage>'
+                 % (WATER_TOP - 4, w, h, solid(water), moved("x", "0 - (%s %% 10000) * %g" % (MS, WAVE_LONG / 10000))))
+        return layer("pond", FULL_BOX, bg(solid(COLOURS[i])) + strip + rect(0, WATER_TOP + h - 6, 450, 450, solid(water)))
+
+    def fish(i):
+        water, sky = sea(COLOURS[i]), COLOURS[i]
+        k = next((n for n, pair in enumerate(FISHES) if min(far(c, water) for c in pair) > 30 and far(pair[0], sky) > 18), 1)
+        return (layer("tail", TAIL_BOX, moved("angle", swing(2, 7)) + img("fish_tail_%d" % k, 0, 0, *TAIL_BOX[2:]), pivot_at(art.POND, art.TAIL_ROOT, TAIL_BOX))
+                + img("fish_body_%d" % k, *FISH_BOX))
+
+    def bubble(x, r, late):
+        # up from the mouth, growing clear and gone before the digits
+        p = "(((%s + %d) %% 5000) / 5000)" % (MS, late)
+        return ('<Group name="bubble" x="%d" y="0" width="%d" height="%d">' % (x - r, 2 * r, 2 * r)
+                + moved("y", "%d - 62 * %s" % (332 - r, p)) + moved("alpha", "255 * clamp(%s * 8, 0, 1) * clamp((1 - %s) * 5, 0, 1)" % (p, p))
+                + rect(0, 0, 2 * r, 2 * r, "#ffffffff").replace("Rectangle", "Ellipse") + "</Group>")
+    return "\n".join([
+        by_colour(pond), by_colour(lambda i: fat_digits(FISH_Y, 108, fish_digits(i))),
+        '<Group name="swim" x="0" y="0" width="450" height="450">' + moved("y", swing(6, 4)), bubble(320, 9, 0), bubble(333, 13, 2500),
+        by_colour(fish), "</Group>",
+        LAUNCH])
+
+
+def fish_ambient():
+    return "\n".join([img("amb_fish_wave"), fat_digits(FISH_Y, 108, "fat_line"), img("amb_fish")])
+
+
 def seconds_ring():
     def stroke(x, y, r, thick, colour, start, end):
         return ('<PartDraw x="%d" y="%d" width="450" height="450"><Arc centerX="%d" centerY="%d" width="%d" height="%d" startAngle="0" endAngle="360" direction="CLOCKWISE">'
@@ -964,25 +1830,36 @@ def seconds_ring():
                 '<Stroke color="%s" thickness="%d" cap="ROUND" /></Arc></PartDraw>' % (x, y, C, C, 2 * r, 2 * r, start, end, colour, thick))
 
     def option(i):
-        out, c = [], on_dial(COLOURS[i])
+        out, c = [], CANDY[i]
         for start, end in ((RUN_OFF, "360"), ("0", NOW_S + " * 6")):
             out += [stroke(2, 4, RING_R, RING_W + 4, "#18000000", start, end), stroke(2, 4, RING_R, RING_W, "#38000000", start, end),
                     stroke(0, 0, RING_R, RING_W, solid(c), start, end), stroke(0, 0, RING_R - 2, 4, "#cc" + lit(c)[3:], start, end)]
         return "".join(out)
-    track = ('<PartDraw x="0" y="0" width="450" height="450"><Ellipse x="%d" y="%d" width="%d" height="%d"><Stroke color="#0f1e1b19" thickness="%d" /></Ellipse></PartDraw>'
-             % (C - RING_R, C - RING_R, 2 * RING_R, 2 * RING_R, RING_W))
-    return track + "\n" + by_colour(option)
+    def track(i):
+        return ('<PartDraw x="0" y="0" width="450" height="450"><Ellipse x="%d" y="%d" width="%d" height="%d"><Stroke color="#2e%s" thickness="%d" /></Ellipse></PartDraw>'
+                              % (C - RING_R, C - RING_R, 2 * RING_R, 2 * RING_R, ink_on(COLOURS[i])[1:], RING_W))
+    return by_colour(track) + "\n" + by_colour(option)
 
 
 def numbers_awake():
     return "\n".join([seconds_ring(), puffy_clock(185, 80)])
 
 
+def digital_back():
+    """The Numbers face's plate: the system colour, solid."""
+    return by_colour(lambda i: bg(argb(i)))
+
+
+def dial_back():
+    """The Dial's plate: the system colour, solid, with the marks the app draws (white, to tint) in ink."""
+    return by_colour(lambda i: bg(argb(i)) + img("dial_analog", tint=solid(ink_on(COLOURS[i]))))
+
+
 def dial_second():
     """The second hand, and the dot it turns on."""
     def option(i):
-        return (analog("Second", "second", solid(on_dial(COLOURS[i]))).replace(" /></AnalogClock>", '><Tick duration="0.18" strength="1.0" /></SecondHand></AnalogClock>')
-                + img("rivet") + disc(6, solid(on_dial(COLOURS[i]))))
+        return (analog("Second", "second", candy(i)).replace(" /></AnalogClock>", '><Tick duration="0.18" strength="1.0" /></SecondHand></AnalogClock>')
+                + img("rivet") + disc(6, candy(i)))
     return by_colour(option)
 
 
@@ -1003,7 +1880,7 @@ def puffy_fonts(xml):
 
 
 def patch_fonts():
-    patch_xml({"fonts": font_xml(), "puffy fonts": puffy_fonts(open(XML).read())})
+    patch_xml({"fonts": font_xml(), "fat fonts": fat_font_xml(), "puffy fonts": puffy_fonts(open(XML).read())})
 
 
 def patch_xml(blocks):
@@ -1027,23 +1904,48 @@ def main():
     save_svg(dial_svg(back=False), "hands_marks")
     save_svg(dial_light_svg(), "hands_light")
     save_svg(second_svg(), "hands_second")
-    for name, tip, scale, arm, cuff in (("hour", 150, 1.2, 17, 36), ("min", 192, 1.0, 13, 30)):
-        save_svg(sleeve_svg(tip, scale, arm), "hands_%s_arm" % name)
-        save_svg(hand_svg(tip, scale, arm, cuff), "hands_%s" % name)
-        save_svg(hand_svg(tip, scale, arm, cuff, ambient=True), "amb_hands_%s" % name)
+    # the hour's cuff is a layer of its own: see hour_cuff
+    for name, part, tip, scale, arm, cuff in (("hour", "glove", 150, 1.2, 17, 36), ("hour_cuff", "cuff", 150, 1.2, 17, 36),
+                                              ("min", None, 192, 1.0, 13, 30)):
+        if part != "cuff":
+            save_svg(sleeve_svg(tip, scale, arm), "hands_%s_arm" % name)
+        save_svg(hand_svg(tip, scale, arm, cuff, part=part), "hands_%s" % name)
+        save_svg(hand_svg(tip, scale, arm, cuff, ambient=True, part=part), "amb_hands_%s" % name)
     save_svg(ambient_back_svg(), "amb_hands_back")
     save_svg(ambient_pivot_svg(), "amb_hands_pivot")
+    # Paws: a bunny's white arms and paws for hands
+    paws_assets()
+    paws_previews()
+    # Roman: I to XII round the dial
+    roman.assets(sys.modules[__name__])
+    roman.previews(sys.modules[__name__])
+    # Dot and Rings: the captain's two reference clocks, in the system colour
+    for face in (dot_face, rings_face, googly_face):
+        face.assets(sys.modules[__name__])
+        face.previews(sys.modules[__name__])
     # Night: a dim crescent, awake and as an outline
-    save_svg(moon_svg("#8c7c66"), "night_moon")
+    save_svg(moon_svg("#ffffff"), "night_moon")      # white, for the face to tint in the colour's candy
     save_svg(moon_svg(None, ambient=True), "amb_night_moon")
     block_fonts()
     grad_assets()
+    for name, length, _, phase in WAVES:
+        save_svg(wave_svg(length, phase), name, size=WAVE_IMG)
+    save_svg(water_sleep_svg(), "amb_water_waves", size=(450, SLEEP_H))
+    water_hands_assets()
+    dot_face.previews(sys.modules[__name__], "water_hands", water_hands_scene, icon="waterhands")
     friend_assets()
+    picture_assets()
     patch_fonts()
     patch_xml({
         "friend awake": friend_awake(), "friend ambient": friend_ambient(),
-        "dial second": dial_second(), "digital clock": numbers_awake(),
+        "dial second": dial_second(), "digital clock": numbers_awake(), "dial back": dial_back(), "digital back": digital_back(),
         "hands awake": hands_awake(), "hands ambient": hands_ambient(),
+        "paws awake": paws_awake(), "paws ambient": paws_ambient(),
+        "roman awake": roman.awake(sys.modules[__name__]), "roman ambient": roman.ambient(sys.modules[__name__]),
+        "dot awake": dot_face.awake(sys.modules[__name__]), "dot ambient": dot_face.ambient(sys.modules[__name__]),
+        "rings awake": rings_face.awake(sys.modules[__name__]), "rings ambient": rings_face.ambient(sys.modules[__name__]),
+        "waterhands awake": water_hands_awake(), "waterhands ambient": water_hands_ambient(),
+        "googly awake": googly_face.awake(sys.modules[__name__]), "googly ambient": googly_face.ambient(sys.modules[__name__]),
         "big awake": big_awake(), "big ambient": big_ambient(),
         "night awake": night_awake(), "night ambient": night_ambient(),
         "amber awake": amber_awake(), "amber ambient": amber_ambient(),
@@ -1052,6 +1954,11 @@ def main():
         "mond awake": mond_awake(), "mond ambient": mond_ambient(),
         "gradient awake": gradient_awake(), "gradient ambient": gradient_ambient(),
         "orbit awake": orbit_awake(), "orbit ambient": orbit_ambient(),
+        "water awake": water_awake(), "water ambient": water_ambient(),
+        "egg awake": egg_awake(), "egg ambient": egg_ambient(),
+        "peek awake": bunny_awake(), "peek ambient": bunny_ambient(),
+        "garden awake": garden_awake(), "garden ambient": garden_ambient(),
+        "fish awake": fish_awake(), "fish ambient": fish_ambient(),
     })
     print("watch face styles written")
     run(sys.executable, os.path.join(ROOT, "tools/generate-face-choice.py"))

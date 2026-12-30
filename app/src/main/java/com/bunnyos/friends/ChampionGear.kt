@@ -33,7 +33,10 @@ internal fun ToyParts.sportBand(fur: Int) {
 }
 
 /** The step reward medal: the gold star on a blue ribbon, or a red one on a blue Friend. */
-internal fun ToyParts.starMedal(fur: Int) = medal(if (near(fur, 0x397ed7)) 0xe8334f else 0x397ed7)
+internal fun ToyParts.starMedal(fur: Int) = medal(medalRibbon(fur))
+
+/** A step medal's ribbon: blue, or red on a blue Friend. */
+internal fun medalRibbon(fur: Int): Int = if (near(fur, 0x397ed7)) 0xe8334f else 0x397ed7
 
 private fun ToyParts.headband(band: Int, lit: Int) {
     mesh.part = Part.HEAD

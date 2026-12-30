@@ -55,7 +55,7 @@ class EffectMapTest {
 
     @Test fun everyRouterPageIdIsKnown() {
         val ids = setOf("friend", "clock", "alarms", "timer", "stopwatch", "weather", "compass", "location", "music", "games",
-            "steps", "heart", "colour", com.bunnyos.LITTLE_NOTES_PAGE_ID)
+            "steps", "heart", "colour", "calculator", com.bunnyos.LITTLE_NOTES_PAGE_ID)
         for (t in PhraseTable.TARGETS) {
             val e = t.effect
             if (e is LocalEffect.OpenPage) org.junit.Assert.assertTrue("unknown page ${e.pageId}", e.pageId in ids)

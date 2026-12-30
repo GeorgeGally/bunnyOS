@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -21,6 +22,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.bunnyos.sound.Loudness
 import com.bunnyos.volume.Volume
+import com.bunnyos.friends.FriendStore
+import com.bunnyos.voice.SpeakClient
+import com.bunnyos.voice.VoiceSettings
+import com.bunnyos.voice.VoiceWorld
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -48,8 +53,9 @@ import kotlin.math.sin
  * heard on the second, and the beep is written to start on exactly that frame. Every beep logs
  * target vs presented time under `bunnyOS.speak`.
  *
- * Do Not Disturb and a silent ringer do not stop it: a tap is a request. When the time cannot be said,
- * [failures] goes up and the clock page says so.
+ * Do Not Disturb and a silent ringer do not stop it: a tap is a request. The voice is the watch's own
+ * English one, whichever English is installed; with none, it is the Friend's cloud voice. When the
+ * time cannot be said, [failures] goes up and the clock page says so.
  */
 object SpeakingClock {
     private const val TAG = "bunnyOS.speak"
@@ -63,8 +69,8 @@ object SpeakingClock {
     private const val SPEECH_PITCH = 1.0f
     /** Headroom between the end of the voice and the earliest allowed signal. */
     private const val MARGIN_MS = 600L
-    /** How long a tap waits for a speech engine that is still starting. */
-    private const val ENGINE_WAIT_MS = 4_000L
+    /** How long a tap waits for a speech engine that is still starting: a watch's can be slow after a restart. */
+    private const val ENGINE_WAIT_MS = 6_000L
     private const val SYNTH_WAIT_MS = 5_000L
     /** An output that takes no audio for this long is stuck. */
     private const val STALL_MS = 3_000L
@@ -74,6 +80,8 @@ object SpeakingClock {
     @Volatile var phase = Phase.IDLE; private set
     /** Goes up each time a tap could not be answered aloud. */
     var failures by mutableIntStateOf(0); private set
+    /** When the last of those [failures] was, on [SystemClock.elapsedRealtime]. */
+    @Volatile var failedAt = 0L; private set
     /** The announced time as digits, e.g. "12:25:35". */
     @Volatile var shown = ""; private set
     @Volatile var startNanos = 0L; private set
@@ -89,6 +97,8 @@ object SpeakingClock {
 
     @Volatile private var tts: TextToSpeech? = null
     @Volatile private var ttsReady = false
+    /** The engine started, or could not, and has no English voice to give: the cloud voice speaks instead. */
+    @Volatile private var noVoice = false
     private var appContext: Context? = null
     @Volatile private var run = 0
     private var worker: Thread? = null
@@ -103,16 +113,20 @@ object SpeakingClock {
     fun warm(context: Context) {
         if (tts != null) return
         appContext = context.applicationContext
+        noVoice = false
         tts = TextToSpeech(appContext) { status ->
             val engine = tts ?: return@TextToSpeech
-            if (status != TextToSpeech.SUCCESS) { Log.w(TAG, "tts init failed: $status"); closeEngine(); return@TextToSpeech }
-            val locale = if (engine.isLanguageAvailable(Locale.UK) >= TextToSpeech.LANG_AVAILABLE) Locale.UK else Locale.getDefault()
-            val lang = engine.setLanguage(locale)
-            bestVoice(engine, locale)?.let { engine.voice = it }
+            if (status != TextToSpeech.SUCCESS) { Log.w(TAG, "tts init failed: $status"); closeEngine(); noVoice = true; return@TextToSpeech }
+            // British first, then the watch's own, then any English that is installed: a watch set to one
+            // English often has only another one's voice downloaded
+            val locale = englishes().firstOrNull { runCatching { engine.isLanguageAvailable(it) }.getOrDefault(-2) >= TextToSpeech.LANG_AVAILABLE }
+            val lang = locale?.let { engine.setLanguage(it) } ?: TextToSpeech.LANG_NOT_SUPPORTED
+            if (locale != null) bestVoice(engine, locale)?.let { engine.voice = it }
             engine.setSpeechRate(SPEECH_RATE)
             engine.setPitch(SPEECH_PITCH)
             engine.setOnUtteranceProgressListener(progress)
             ttsReady = lang >= TextToSpeech.LANG_AVAILABLE
+            noVoice = !ttsReady
             Log.i(TAG, "tts ready=$ttsReady engine=${engine.defaultEngine} locale=$locale voice=${engine.voice?.name} quality=${engine.voice?.quality}")
         }
     }
@@ -123,6 +137,9 @@ object SpeakingClock {
         tts?.let { runCatching { it.shutdown() } }
         tts = null
     }
+
+    private fun englishes() = listOf(Locale.UK, Locale.getDefault(), Locale.US, Locale("en", "AU"), Locale.ENGLISH)
+        .filter { it.language == "en" || it == Locale.getDefault() }.distinct()
 
     /** The highest-quality installed voice for [locale] that works offline. */
     private fun bestVoice(engine: TextToSpeech, locale: Locale): Voice? {
@@ -157,8 +174,9 @@ object SpeakingClock {
         Volume.raiseForVoice()
         val audio = context.getSystemService(AudioManager::class.java)
         val filter = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
-        val volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        if (!canBeHeard(filter, volume)) return fail("no sound allowed: filter=$filter volume=$volume")
+        // read after raising: a stream that stayed muted counts as silent
+        val volume = if (audio.isStreamMute(AudioManager.STREAM_MUSIC)) 0 else audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (!canBeHeard(filter, volume)) return fail("no sound allowed: filter=$filter volume=$volume muted=${audio.isStreamMute(AudioManager.STREAM_MUSIC)}")
         val focus = takeFocus(audio) ?: return fail("audio focus refused")
         // read the two clocks together so the wall-clock second maps onto the monotonic clock
         val wallNow = System.currentTimeMillis()
@@ -188,7 +206,8 @@ object SpeakingClock {
     private fun fail(why: String) {
         Log.w(TAG, "cannot speak: $why")
         phase = Phase.IDLE
-        failures++
+        failedAt = SystemClock.elapsedRealtime()
+        main.post { failures++ }
     }
 
     /**
@@ -248,35 +267,67 @@ object SpeakingClock {
         val ms get() = pcm.size * 1000L / rate
     }
 
-    /** Wait for the engine, which may still be starting. */
-    private fun readyEngine(): TextToSpeech {
+    /** Wait for the engine, which may still be starting, or start it again when it is gone. */
+    private fun readyEngine(context: Context): TextToSpeech {
         val give = System.nanoTime() + ENGINE_WAIT_MS * 1_000_000L
         while (!ttsReady) {
-            if (System.nanoTime() > give) throw IOException("speech engine not ready")
+            if (noVoice) throw NoVoice("no English voice in the speech engine")
+            if (tts == null) main.post { warm(context) }
+            if (System.nanoTime() > give) throw NoVoice("speech engine not ready")
             Thread.sleep(20)
         }
-        return tts ?: throw IOException("speech engine gone")
+        return tts ?: throw NoVoice("speech engine gone")
     }
 
-    /** Synthesize [text] to a WAV and load it, at the Friend's loudness and faded. Throws when there is no voice. */
-    private fun synthesize(context: Context, text: String, myRun: Int): Spoken {
+    private class NoVoice(why: String) : IOException(why)
+
+    /** The watch's own voice, or the Friend's cloud voice when the watch has none it can use. */
+    private fun synthesize(context: Context, text: String, myRun: Int): Spoken = try {
+        offline(context, text, myRun)
+    } catch (e: NoVoice) {
+        Log.w(TAG, "${e.message}: trying the cloud voice")
+        cloud(context, text, myRun) ?: throw e
+    }
+
+    /** The Friend's cloud voice saying [text], or null when it is off, not paired or unreachable. */
+    private fun cloud(context: Context, text: String, myRun: Int): Spoken? {
+        val app = context.applicationContext
+        if (!VoiceSettings.enabled(app)) return null
+        val token = VoiceSettings.gatewayToken(app) ?: return null
+        val slug = VoiceWorld.slug(FriendStore.get(app).look.animal.name)
+        var rate = SpeakClient.DEFAULT_RATE
+        val bytes = java.io.ByteArrayOutputStream()
+        val began = System.nanoTime()
+        val ok = runCatching {
+            SpeakClient(VoiceSettings.gatewayUrl(app), token).stream(text, slug, { run != myRun }, { rate = it }, { bytes.write(it) })
+        }.onFailure { Log.w(TAG, "cloud voice failed: ${it.message}") }.isSuccess
+        if (run != myRun) throw InterruptedException()
+        val b = bytes.toByteArray()
+        if (!ok || b.size < 2) return null
+        val raw = ShortArray(b.size / 2) { i -> ((b[i * 2].toInt() and 0xFF) or (b[i * 2 + 1].toInt() shl 8)).toShort() }
+        Log.i(TAG, "cloud voice in ${(System.nanoTime() - began) / 1_000_000}ms: ${rate}Hz")
+        return Spoken(fade(Loudness.normalise(raw, rate), rate * VOICE_FADE_MS / 1000), rate)
+    }
+
+    /** Synthesize [text] to a WAV and load it, at the Friend's loudness and faded. Throws [NoVoice] when there is no voice. */
+    private fun offline(context: Context, text: String, myRun: Int): Spoken {
         val file = File(File(context.cacheDir, "speak").apply { mkdirs() }, "voice.wav")
         val id = "signal-$myRun-${System.nanoTime()}"
         val latch = CountDownLatch(1)
         pending[id] = latch
         var began = System.nanoTime()
         try {
-            if (readyEngine().synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) {
+            if (readyEngine(context).synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) {
                 // the engine's process went away: start it again, once
                 Log.w(TAG, "speech engine lost, restarting")
                 ttsReady = false
                 main.post { closeEngine(); warm(context) }
-                val engine = readyEngine()
+                val engine = readyEngine(context)
                 began = System.nanoTime()
-                if (engine.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) throw IOException("speech engine refused")
+                if (engine.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) throw NoVoice("speech engine refused")
             }
-            if (!latch.await(SYNTH_WAIT_MS, TimeUnit.MILLISECONDS)) throw IOException("synthesis timed out")
-            if (failed.remove(id) != null) throw IOException("synthesis failed")
+            if (!latch.await(SYNTH_WAIT_MS, TimeUnit.MILLISECONDS)) throw NoVoice("synthesis timed out")
+            if (failed.remove(id) != null) throw NoVoice("synthesis failed")
         } finally {
             pending.remove(id)
         }

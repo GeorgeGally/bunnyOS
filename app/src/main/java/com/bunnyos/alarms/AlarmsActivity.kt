@@ -19,7 +19,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.Box
 import com.bunnyos.MainActivity
-import kotlinx.coroutines.delay
 
 /**
  * Where the alarms layer of the clock section tells the crown and swipes whether it wants them.
@@ -81,11 +80,8 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit, onLeave: (Int) -> Uni
         if (ringing != null) AlarmRingingScreen(ringing,
             { answerAlarm(activity, ringing, true) }, { answerAlarm(activity, ringing, false) })
         else {
-        // the intro greets every arrival, then makes way for New alarm by itself (a tap hurries it); leaving the page brings it back
+        // the intro greets every arrival and stays until it is tapped; leaving the page brings it back
         var started by remember { mutableStateOf(false) }
-        LaunchedEffect(active) {
-            if (active && !started) { delay(SPLASH_MS); started = true }
-        }
         // only a page that was open can be left: it is already drawn, not yet active, while it slides in
         DisposableEffect(active) { onDispose { if (active) { started = false; AlarmNav.arrival = null } } }
         Box {
@@ -102,7 +98,7 @@ private fun AlarmApp(active: Boolean, onClose: () -> Unit, onLeave: (Int) -> Uni
             },
             onRequestExact = { openAccess(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) },
             onClose = onClose)
-        if (!started && AlarmNav.arrival == null) PageSplash("Alarms", onSkip = { started = true }) { AlarmClockHero(it, ringing = true) }
+        if (!started && AlarmNav.arrival == null) PageSplash("Alarms", onSkip = { started = true }) { AlarmClockHero(it, ringing = true, once = true) }
         }
         }
     }

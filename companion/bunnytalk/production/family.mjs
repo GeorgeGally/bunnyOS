@@ -12,7 +12,8 @@ import {createTrack} from './track.mjs';
 import {createMusic} from './music.mjs';
 import {createGames} from './games.mjs';
 import {createOccasions} from './occasions.mjs';
-const DAY=86400000, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024, PAIR_TTL=5*60000, PAIR_TRIES=5;
+// A parent browser session lasts SESSION_IDLE from its last use and never longer than SESSION_MAX from sign-in.
+const DAY=86400000, SESSION_IDLE=90*DAY, SESSION_MAX=365*DAY, MEMBERS=['child','parent-a','parent-b'], MAX=2*1024*1024, PAIR_TTL=5*60000, PAIR_TRIES=5;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const secret=()=>randomBytes(32).toString('hex');
 const same=(a,b)=>a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
@@ -36,7 +37,7 @@ export function validateSubscription(s){
   for(const [k,n] of [['p256dh',65],['auth',16]])if(typeof s.keys?.[k]!=='string'||! /^[A-Za-z0-9_-]+={0,2}$/.test(s.keys[k])||Buffer.from(s.keys[k],'base64url').length!==n)throw err(400,'invalid_subscription');
   return {endpoint:u.href,keys:{p256dh:s.keys.p256dh,auth:s.keys.auth}};
 }
-export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vapidPublic='',now=Date.now,autoWorker=true,friendChats=null,voice=null,song=null}={}){
+export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vapidPublic='',now=Date.now,autoWorker=true,friendChats=null,voice=null,song=null,songLimits={}}={}){
   if(!Buffer.isBuffer(key)||key.length!==32)throw Error('32-byte encryption key required');
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin||site.username||site.password)throw Error('HTTPS origin required');
   if(typeof normalize!=='function'||typeof deliver!=='function')throw Error('explicit audio and push adapters required');
@@ -53,7 +54,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   const track=createTrack({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),tell:find.tell,label,place:find.place,forget:find.forget});
   const games=createGames({q,now,err,limit:(...a)=>limit(...a),tell:find.tell});
   const occasions=createOccasions({q,seal,open,now,err,limit:(...a)=>limit(...a),tell:find.tell});
-  const music=createMusic({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,song});
+  const music=createMusic({db,q,tx,seal,open,now,err,limit:(...a)=>limit(...a),deliver,song,limits:songLimits});
   const aad=n=>JSON.stringify([n.id,n.sender,n.client_id,n.recipients,n.digest,n.duration]);
   const keycheck=q("SELECT v FROM meta WHERE k='keycheck'").get();
   if(keycheck){if(open(keycheck.v,'keycheck').toString()!=='bunnytalk-family-v1')throw Error('wrong database key');}else q("INSERT INTO meta VALUES('keycheck',?)").run(seal(Buffer.from('bunnytalk-family-v1'),'keycheck'));
@@ -64,7 +65,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
   function redeem(code,kind){
     if(typeof code!=='string'||!/^[a-f0-9]{32}$/.test(code)||kind!=='pwa')throw err(401,'invalid_invite');
     return tx(()=>{const i=q('SELECT * FROM invites WHERE hash=? AND expires>?').get(hash(code),now());if(!i||i.member==='child')throw err(401,'invalid_invite');
-      const token=secret(),id=randomUUID();q('DELETE FROM invites WHERE hash=?').run(hash(code));q('INSERT INTO devices VALUES(?,?,?,?,?,NULL,?)').run(id,i.member,kind,hash(token),now()+90*DAY,now());return {id,member:i.member,token};});
+      const token=secret(),id=randomUUID();q('DELETE FROM invites WHERE hash=?').run(hash(code));q('INSERT INTO devices VALUES(?,?,?,?,?,NULL,?)').run(id,i.member,kind,hash(token),now()+SESSION_IDLE,now());return {id,member:i.member,token};});
   }
   // Watch pairing: the watch shows a 6-digit code, a parent authorises it. Only one watch challenge is open at a time.
   const pairHash=(id,code)=>hash(id+':'+code);
@@ -108,8 +109,14 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     const d=q('SELECT * FROM devices WHERE hash=? AND expires>? AND revoked IS NULL').get(hash(token),now());
     if(!d||(bearer?d.kind!=='watch':d.kind!=='pwa'))throw err(401,'unauthorized');return d;
   }
+  // Sliding renewal, at most once a day per session. The same token stays; only its row and cookie get a later end.
+  function renew(req,res,d){
+    const t=now(),expires=Math.min(t+SESSION_IDLE,d.created+SESSION_MAX);if(expires-d.expires<DAY)return;
+    if(!q('UPDATE devices SET expires=? WHERE id=? AND revoked IS NULL').run(expires,d.id).changes)return;
+    d.expires=expires;res.setHeader('Set-Cookie',cookie(cookies(req),Math.floor((expires-t)/1000)));
+  }
   function revoke(id){tx(()=>{q('UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL').run(now(),id);find.revoke(id);track.revoke(id);q('DELETE FROM subscriptions WHERE device=?').run(id);q('DELETE FROM jobs WHERE device=?').run(id);});}
-  const cookie=(token,max=7776000)=>'__Host-bunny='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+max;
+  const cookie=(token,max=SESSION_IDLE/1000)=>'__Host-bunny='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+max;
   function write(res,status,data,headers={}){const b=Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Strict-Transport-Security':'max-age=31536000','Content-Security-Policy':"default-src 'self'; media-src 'self' blob:; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'Content-Length':b.length,...headers});res.end(b);}
   async function body(req,limit){if(Number(req.headers['content-length']||0)>limit)throw err(413,'too_large');let n=0;const c=[];for await(const b of req){n+=b.length;if(n>limit)throw err(413,'too_large');c.push(b);}return Buffer.concat(c);}
   async function json(req){try{return JSON.parse((await body(req,8192)).toString());}catch(e){if(e.status)throw e;throw err(400,'invalid_json');}}
@@ -147,7 +154,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
     if(method==='POST'&&p==='/api/v1/pair/challenge'){limit('pair-new:'+clientIp(req),5,15*60000);limit('pair-new',20,15*60000);return write(res,201,pairChallenge());}
     if(method==='POST'&&p==='/api/v1/pair/poll'){limit('pair-poll:'+clientIp(req),400,15*60000);const {id,secret:s}=await json(req);if(typeof id==='string')limit('pair-poll-id:'+id,300,6*60000);return write(res,200,pairPoll(id,s));}
     const d=auth(req),m=d.member;if(mutation&&d.kind==='pwa'&&req.headers.origin!==origin)throw err(403,'wrong_origin');
-    if(d.kind==='watch')find.seen(d.id,req);
+    if(d.kind==='watch')find.seen(d.id,req);else renew(req,res,d);
     if(p==='/api/v1/find')return find.parentRoute(method,d,m,()=>json(req),write,res);
     if(p.startsWith('/api/v1/find/'))return find.watchRoute(method,p,d,()=>json(req),write,res);
     if(p==='/api/v1/track'||p.startsWith('/api/v1/track/'))return track.route(method,p,d,m,u.searchParams,()=>json(req),write,res);
@@ -179,6 +186,13 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
       if(r.status===404&&gm==='DELETE')throw err(404,'not_found');if(r.status!==200)throw err(502,'friend_chats_unavailable');
       if(gm==='DELETE')return write(res,200,{ok:true});
       return write(res,200,{conversations:(r.body.conversations||[]).map(c=>({id:c.id,created:c.created,friend:c.friend,child:c.child,reply:c.reply,mood:c.mood,flagged:!!c.flagged,replaced:!!c.replaced,fallback:!!c.fallback,category:/^safety: [a-z ]{1,24}$/.test(c.category||'')?c.category:null})),retentionDays:r.body.retentionDays});
+    }
+    if(p==='/api/v1/friend-contact'){
+      if(!parent(m))throw err(403,'parent_only');if(!friendChats)throw err(503,'friend_chats_unavailable');if(!['GET','PUT','DELETE'].includes(method))throw err(405,'method_not_allowed');limit('contact:'+d.id,30,60000);
+      let body;if(method==='PUT'){const {name,number}=await json(req);if(typeof name!=='string'||typeof number!=='string')throw err(400,'invalid_contact');body={name,number};}
+      let r;try{r=await friendChats(method,'/v1/parent/contact',body);}catch{throw err(502,'friend_chats_unavailable');}
+      if(method==='PUT'&&r.status===400)throw err(400,'invalid_contact');if(r.status!==200)throw err(502,'friend_chats_unavailable');
+      const c=r.body?.contact;return write(res,200,{contact:c?{name:c.name,number:c.number}:null});
     }
     if(p==='/api/v1/friend-facts'||p.startsWith('/api/v1/friend-facts/')){
       if(!parent(m))throw err(403,'parent_only');if(!friendChats)throw err(503,'friend_chats_unavailable');limit('facts:'+d.id,120,60000);
@@ -238,7 +252,7 @@ export function createFamily({dbPath=':memory:',key,origin,normalize,deliver,vap
         return write(res,200,bytes,{'Content-Type':'audio/mp4','Accept-Ranges':'bytes'});
       }
       if(method==='PUT'&&note[2]==='receipt'){if(!JSON.parse(n.recipients).includes(m))throw err(403,'recipient_only');const {state}=await json(req);if(!['received','listened'].includes(state))throw err(400,'invalid_state');const t=now();if(state==='listened')q('UPDATE receipts SET received=COALESCE(received,?),listened=COALESCE(listened,?) WHERE note=? AND recipient=?').run(t,t,n.id,m);else q('UPDATE receipts SET received=COALESCE(received,?) WHERE note=? AND recipient=?').run(t,n.id,m);return write(res,200,dto(n,m));}
-      if(method==='DELETE'&&!note[2]){if(n.sender!==m)throw err(403,'sender_only');tx(()=>{q('UPDATE notes SET audio=NULL,deleted=? WHERE id=?').run(now(),n.id);q('DELETE FROM jobs WHERE note=?').run(n.id);});return write(res,200,{ok:true});}
+      if(method==='DELETE'&&!note[2]){if(n.sender!==m)throw err(403,'sender_only');tx(()=>{q('UPDATE notes SET audio=NULL,deleted=? WHERE id=?').run(now(),n.id);q('DELETE FROM jobs WHERE note=?').run(n.id);});if(m!=='child')find.tell({notes:true});return write(res,200,{ok:true});}
     }
     throw err(404,'not_found');
   }

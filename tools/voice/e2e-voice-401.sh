@@ -33,7 +33,7 @@ mock() { curl -sk "https://localhost:$PORT/$1" > /dev/null; }
 shot() { [[ "$($ADB shell dumpsys window | tr -d '\r' | grep -m1 mCurrentFocus)" == *"$PKG/"* ]] || { bad "focus is not $PKG"; return; }; $ADB exec-out screencap -p > "$OUT/$1.png"; note "screenshot $1.png"; }
 states() { $ADB logcat -d -s VoiceSession:D | tr -d '\r' | grep -cE "state=(LISTENING|THINKING|SPEAKING)"; }
 hold() { $ADB shell "input motionevent DOWN 227 227; sleep 1.5; input motionevent UP 227 227"; }
-start() { $ADB shell am start -W -n "$ACT" --ei page 0 "$@" > /dev/null; }
+start() { $ADB shell am start -W -n "$ACT" --ei page 1 "$@" > /dev/null; }
 
 mock "__set?on=1"; $ADB shell pm clear "$PKG" > /dev/null; $ADB shell pm grant "$PKG" android.permission.RECORD_AUDIO
 $ADB shell input keyevent KEYCODE_WAKEUP

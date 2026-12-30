@@ -1,5 +1,6 @@
 import {createFamily} from './family.mjs';
 import {normalize,song,pushAdapter,verifyDecoder} from './adapters.mjs';
+import {songLimits} from './music.mjs';
 import {resolve} from 'node:path';
 import {mkdirSync,chmodSync,readFileSync} from 'node:fs';
 const env=process.env;
@@ -25,7 +26,7 @@ if(env.BUNNYVOICE_CHILD_TOKEN_FILE){
   if(!token||!/^https:\/\/[^/\s]+$/.test(url))throw Error('Invalid BunnyVoice child token settings');
   voice={token,url};
 }
-const {server,invite,backupTo,rotateKey,reset}=createFamily({friendChats,voice,dbPath:resolve(dir,'family.sqlite'),key:Buffer.from(env.BUNNY_KEY,'hex'),origin:env.BUNNY_ORIGIN,normalize,song,deliver,vapidPublic:env.VAPID_PUBLIC,autoWorker:!cli});
+const {server,invite,backupTo,rotateKey,reset}=createFamily({friendChats,voice,dbPath:resolve(dir,'family.sqlite'),key:Buffer.from(env.BUNNY_KEY,'hex'),origin:env.BUNNY_ORIGIN,normalize,song,songLimits:songLimits(env),deliver,vapidPublic:env.VAPID_PUBLIC,autoWorker:!cli});
 if(cli){
   if(command==='invite')console.log(invite(process.argv[3]));
   if(command==='backup'){if(!process.argv[3])throw Error('Specify new backup file');backupTo(resolve(process.argv[3]));}

@@ -65,24 +65,19 @@ private val icons = mapOf(
 @Composable
 internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active: Boolean, unlocked: Set<Reward>, choose: (Int) -> Unit) {
     val countPaint = rememberCountPaint()
-    val fur = Accent.base and 0xFFFFFF
+    val fur = com.bunnyos.Candy.behind(Accent.base) and 0xFFFFFF
     val previews = if (picker == Picker.FRIEND) remember(fur) { Animal.entries.map { Icon(Look(it, fur, Accessory.NONE)) } } else icons[picker]
     LaunchedEffect(active, picker, fur) {
         if (active && previews != null) for (i in picker.ringIndices) previews[i].load()
     }
 
     // Equally spaced slots clockwise from the back button at six o’clock.
-    val radius = diameter * .402f
+    val radius = diameter * RingLayout.RADIUS
     val indices = picker.ringIndices
-    // the rings that gained step rewards hold more than eleven: their buttons give a little so none overlap
-    val pitch = 2f * PI.toFloat() * .402f / (indices.count() + 1)
-    val button = diameter * when (picker) {
-        Picker.FRIEND -> .19f
-        Picker.COLOR -> .125f
-        else -> minOf(.196f, pitch * 1.12f)
-    }
     for ((slot, i) in indices.withIndex()) {
-        val angle = PI.toFloat() * (2f * (slot + 1) / (indices.count() + 1) - 1f)
+        val angle = RingLayout.angle(slot, indices.count())
+        val button = diameter * RingLayout.touch(picker, indices.count())
+        val drawn = RingLayout.drawn(picker, indices.count()) / RingLayout.touch(picker, indices.count())
         val selected = wardrobe.selected(picker) == i
         val reward = picker.reward(i)?.takeUnless { it in unlocked }
         val name = when (picker) {
@@ -105,7 +100,7 @@ internal fun ChoiceRing(diameter: Dp, picker: Picker, wardrobe: Wardrobe, active
             .clickable(touch, indication = null, role = Role.Button,
                 enabled = reward == null,
                 onClickLabel = if (selected && picker.removable) "Remove" else "Select") { choose(i) }) {
-            val r = size.width * .381f * scale
+            val r = size.width * .381f * scale * drawn
             val shadow = center + Offset(.04f * r, .105f * r)
             drawCircle(Brush.radialGradient(listOf(Color(0x80593337), Color(0x48593337),
                 Color(0x00593337)), shadow, r * 1.18f), r * 1.18f, shadow)
@@ -150,4 +145,33 @@ private fun DrawScope.portrait(icon: ImageBitmap?, r: Float, face: Boolean, lock
         drawImage(icon, dstOffset = IntOffset(offset, offset), dstSize = IntSize(side, side),
             alpha = if (locked) .3f else 1f, colorFilter = if (locked) grey else null)
     }
+}
+
+/**
+ * Where the choices sit on the ring, in dial widths. The colour swatches are drawn small, but each answers a touch
+ * across its whole slot: with a touch box only as big as the drawing, a third of the ring was dead space between
+ * swatches, and a tap that just missed one landed on the Friend underneath, which buzzed and closed the picker.
+ */
+internal object RingLayout {
+    const val RADIUS = .402f
+    /** How wide a colour swatch is drawn. */
+    const val SWATCH = .125f
+
+    /** The angle of [slot] of [count], clockwise from six o’clock, where the back button is. */
+    fun angle(slot: Int, count: Int): Float = PI.toFloat() * (2f * (slot + 1) / (count + 1) - 1f)
+
+    /**
+     * The width of the circle that answers a touch for a choice (the button is clipped round, and so is what it
+     * answers). A colour's circle reaches a little past the point of the ring half way to each neighbour, so a tap
+     * anywhere along the ring lands on the nearest colour, and one a little inside or outside it still does.
+     */
+    fun touch(picker: Picker, count: Int): Float = when (picker) {
+        Picker.FRIEND -> .19f
+        Picker.COLOR -> 4f * RADIUS * sin(PI.toFloat() / (2 * (count + 1))) * 1.06f
+        // the rings that gained step rewards hold more than eleven: their buttons give a little so none overlap
+        else -> minOf(.196f, 2f * PI.toFloat() * RADIUS / (count + 1) * 1.12f)
+    }
+
+    /** The side the choice is drawn at; only the colours are drawn smaller than they answer. */
+    fun drawn(picker: Picker, count: Int): Float = if (picker == Picker.COLOR) SWATCH else touch(picker, count)
 }

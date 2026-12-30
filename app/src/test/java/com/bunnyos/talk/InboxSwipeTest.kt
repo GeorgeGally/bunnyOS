@@ -28,6 +28,12 @@ class InboxSwipeTest {
         assertFalse(InboxSwipe.closes(90f, 90f, thr))
         assertFalse(InboxSwipe.closes(0f, 79f, thr))
     }
+    @Test fun aRollingFingerStillTalksAndAMovingOneDoesNot() {
+        assertTrue(TalkTap.talks(0f, 0f, 48f))
+        assertTrue(TalkTap.talks(20f, -40f, 48f))
+        assertFalse(TalkTap.talks(0f, -60f, 48f))
+        assertFalse(TalkTap.talks(-60f, 0f, 48f))
+    }
     @Test fun agoIsTheSmallestNumeral() {
         val now = 10_000_000_000L; val m = 60_000L
         assertEquals("now", agoLabel(now, now - 20_000))

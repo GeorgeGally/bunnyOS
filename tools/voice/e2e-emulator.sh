@@ -73,11 +73,11 @@ $ADB logcat -c
 $ADB shell am force-stop "$PKG"
 $ADB shell input keyevent KEYCODE_WAKEUP; $ADB shell wm dismiss-keyguard 2>/dev/null
 # 1. voice off (the default for a watch with no parent switch)
-start --ei page 0 --ez voiceoff true
+start --ei page 1 --ez voiceoff true
 sleep 2.5; shot 01-voice-off
 need_focus && $ADB shell input tap 227 227; sleep 1.2; shot 01b-voice-off-after-tap
 # 2. voice on, gateway set; tap the Friend: listening
-start --ei page 0 --es voiceurl "$URL" --es voicetoken "$TOKEN"
+start --ei page 1 --es voiceurl "$URL" --es voicetoken "$TOKEN"
 sleep 1.5; shot 02-voice-on
 # a tap starts the real recognizer, which the emulator does not have, so the listening face is held by the debug receiver
 $ADB shell am broadcast -n "$PKG/com.bunnyos.voice.VoiceDebugReceiver" --el listenms 4000 > /dev/null

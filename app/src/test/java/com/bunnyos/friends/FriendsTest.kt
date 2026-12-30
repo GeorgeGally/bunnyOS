@@ -6,7 +6,8 @@ import org.junit.Test
 import kotlin.math.PI
 
 class FriendsTest {
-    private val FUR = Accent.DEFAULT and 0xFFFFFF
+    // the Friend wears the candy that goes with the system colour
+    private val FUR = com.bunnyos.Candy.behind(Accent.DEFAULT) and 0xFFFFFF
     private val initial = Wardrobe.load { null }
 
     @Test fun everyPickerWrapsInBothDirections() {
@@ -125,7 +126,9 @@ class FriendsTest {
     }
 
     @Test fun aSavedFriendColourBecomesTheSystemColour() {
-        assertEquals(Accent.fromFriendColour("CAT", "COCOA"), Accent.choices[Accent.choices.indexOfFirst { Accent.nameOf(it) == "Cocoa" }])
+        // Cocoa, a brown, was retired: a Friend saved in it moves to Cherry, which took its place
+        assertEquals(Accent.CHERRY, Accent.fromFriendColour("CAT", "COCOA"))
+        assertEquals(Accent.CHERRY, Accent.snap(0xFFBE896E.toInt()))
         assertEquals(Accent.ROSE, Accent.fromFriendColour("CAT", null))
         assertNull(Accent.fromFriendColour(null, null))
     }

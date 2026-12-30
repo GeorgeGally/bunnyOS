@@ -180,4 +180,12 @@ class SkiGameTest {
         repeat(40) { game.tilt(-3f, 0.05f) }
         assertTrue(game.targetX < 0.3f)
     }
+
+    /** The score plate's corners stay inside the round screen even with four wide bold digits (about .62 em each). */
+    @Test fun scorePlateFitsTheRoundTop() {
+        val halfW = (4 * .62f * ScorePlate.TEXT) / 2f + ScorePlate.PAD
+        val corner = kotlin.math.hypot(halfW, .5f - ScorePlate.TOP - ScorePlate.HEIGHT * .3f)
+        assertTrue("corner reaches $corner of the dial", corner < .5f)
+        assertTrue("digits big enough to read", ScorePlate.TEXT >= .08f)
+    }
 }

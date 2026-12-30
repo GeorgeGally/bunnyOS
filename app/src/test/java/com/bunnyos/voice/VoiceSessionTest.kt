@@ -18,6 +18,12 @@ internal class FakeRecognizer : Recognizer {
     var stops = 0
     var cancels = 0
     var failStart = false
+    /** A real recogniser says it is ready once the microphone is open; false for one that has not got there yet. */
+    var opens = true
+    /** Whether this microphone can hear silence on request (bunnyOS holds it); what it was asked for. */
+    var hushes = false
+    val hushed = mutableListOf<Long>()
+    override fun hush(ms: Long): Boolean { if (hushes) hushed += ms; return hushes }
     var warms = 0
     var cools = 0
     override fun warm() { warms++ }
@@ -26,6 +32,7 @@ internal class FakeRecognizer : Recognizer {
         starts++
         if (failStart) throw IllegalStateException("no mic")
         partial = onPartial; final = onFinal; error = onError
+        if (opens) ear(Ear.OPEN)
     }
     override fun stop() { stops++ }
     override fun cancel() { cancels++ }
@@ -34,6 +41,9 @@ internal class FakeRecognizer : Recognizer {
 }
 
 internal class FakeSpeaker : Speaker {
+    /** Lines already on the watch, with how long each lasts. */
+    val ready = mutableMapOf<String, Long>()
+    override fun readyMs(text: String) = ready[text] ?: -1L
     val said = mutableListOf<String>()
     var done: () -> Unit = {}
     var stops = 0
@@ -134,7 +144,7 @@ class VoiceSessionTest {
 
     @Test fun holdAgainWhileSpeakingStopsHerAndListens() {
         val s = session()
-        s.press(); mic.final("hi")
+        s.press(); mic.final("hello")
         assertEquals(VoiceState.SPEAKING, s.state)
         s.press()
         assertEquals(1, speaker.stops); assertEquals(VoiceState.LISTENING, s.state); assertEquals(2, mic.starts)
@@ -224,6 +234,27 @@ class VoiceSessionTest {
         route = { RouteResult.Cloud }
         s.listen(); mic.final("hello"); speaker.done()
         assertTrue(sent.single().third.isEmpty())
+    }
+
+    /** The captain: "friend doesn't seem to have context of the previous conversation". */
+    @Test fun theWeatherTheWatchToldIsKnownToTheNextCloudQuestion() {
+        route = { RouteResult.Local("It is sunny and 24 degrees.", null, whole = true).remembered() }
+        val s = session()
+        s.listen(); mic.final("what is the weather"); speaker.done()
+        assertTrue("the weather itself is never sent", sent.isEmpty())
+        route = { RouteResult.Cloud }
+        s.listen(); mic.final("is that hot"); speaker.done()
+        assertEquals(listOf("user" to "what is the weather", "assistant" to "It is sunny and 24 degrees."), sent.single().third)
+    }
+
+    @Test fun aSongTheChatStartedIsRememberedAsWhatTheWatchSaid() {
+        reply = { GatewayReply("old watch line", "happy", false, play = "The Wobbling Teapots") }
+        val s = VoiceSession(scope, face, mic, speaker, { route(it) }, { "sprout" }, { t, f, c -> sent += Triple(t, f, c); reply() },
+            onEffect = { effects += it; null }, song = { RouteResult.Local(SongRequests.HERE, LocalEffect.PlaySong("a.mp3")) })
+        s.listen(); mic.final("I am in the mood for the wobbling teapots"); speaker.done()
+        reply = { GatewayReply("Okay!", "happy", false) }
+        s.listen(); mic.final("play another one"); speaker.done()
+        assertEquals(listOf("user" to "I am in the mood for the wobbling teapots", "assistant" to SongRequests.HERE), sent.last().third)
     }
 
     @Test fun keepsOnlyTheLastSixLines() {

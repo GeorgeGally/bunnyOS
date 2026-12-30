@@ -37,14 +37,24 @@ internal object RaceWorld {
         game.update(dt)
         if (game.phase == CircuitPhase.CRASHED && lastPhase != CircuitPhase.CRASHED) {
             scene.crash()
-            val score = game.score
-            if (score > scene.best) {
-                scene.best = score
-                store?.edit()?.putInt(BEST, score)?.apply()
-            }
+            bank(game.score)
         }
         lastPhase = game.phase
         scene.update()
+    }
+
+    /** Out of the race mid-run: what she scored still counts for the best, then back to the start. */
+    fun quit() {
+        if (game.phase == CircuitPhase.PLAYING) bank(game.score)
+        game.quit()
+        lastPhase = game.phase
+    }
+
+    private fun bank(score: Int) {
+        if (score > scene.best) {
+            scene.best = score
+            store?.edit()?.putInt(BEST, score)?.apply()
+        }
     }
 
     fun scroll(dir: Int) = scene.scroll(dir)
@@ -97,7 +107,12 @@ internal fun RacePage(ctx: PageContext) {
 
     val tilt = rememberTilt(ctx.active) { RaceWorld.game.seed }
     DisposableEffect(ctx.active) {
-        onDispose { view.keepScreenOn = false }
+        onDispose {
+            view.keepScreenOn = false
+            // the captain: "hard to go out of it unless u crash". Off screen mid-run (the crown pressed, another
+            // page) the run ends, so the race never waits frozen with the stack locked
+            if (ctx.active) RaceWorld.quit()
+        }
     }
     val frame = rememberFrames(ctx.active) { dt ->
         RaceWorld.game.tilt(tilt.x, dt)
@@ -114,20 +129,26 @@ internal fun RacePage(ctx: PageContext) {
                     val width = size.width.toFloat()
                     val driving = RaceWorld.game.phase == CircuitPhase.PLAYING
                     val from = RaceWorld.game.targetX
-                    var moved = 0f
                     var tap = true
+                    var last = down.position
                     do {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        val dx = change.position.x - down.position.x
-                        if (dx != 0f) {
-                            moved += kotlin.math.abs(dx)
-                            if (driving) {
-                                scene.drag(from + dx / width)
-                                change.consume()
+                        val d = change.position - down.position
+                        if (change.position.x != last.x && driving) {
+                            scene.drag(from + d.x / width)
+                            change.consume()
+                        }
+                        last = change.position
+                        // a swipe any way is never a tap: after a crash a swipe up or down pages the stack, not a restart
+                        if (kotlin.math.hypot(d.x, d.y) > width * 0.04f) tap = false
+                        if (!change.pressed) {
+                            if (tap && !driving) scene.tap()
+                            // while driving, a clear swipe up or down leaves the race for the next game
+                            if (driving && RaceExit.isExit(d.x, d.y, width)) {
+                                RaceWorld.quit()
+                                GamesWorld.scroll(if (d.y < 0) 1 else -1, fromSwipe = true)
                             }
                         }
-                        if (moved > width * 0.04f) tap = false
-                        if (!change.pressed && tap && !driving) scene.tap()
                     } while (change.pressed)
                 }
             }
@@ -135,4 +156,12 @@ internal fun RacePage(ctx: PageContext) {
         @Suppress("UNUSED_EXPRESSION") frame
         scene.draw(this)
     }
+}
+
+/** A swipe that leaves the race while steering: mostly up or down and long enough not to be a wobbly steer. */
+internal object RaceExit {
+    /** In screen widths. */
+    const val FAR = 0.2f
+
+    fun isExit(dx: Float, dy: Float, width: Float) = kotlin.math.abs(dy) > width * FAR && kotlin.math.abs(dy) > 2f * kotlin.math.abs(dx)
 }

@@ -8,6 +8,8 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -18,9 +20,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,6 +53,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -81,10 +85,10 @@ internal object FacesWorld {
     /** The chooser covers the analog clock. */
     var open by mutableStateOf(false)
         private set
-    /** The bunnyOS face is not the one on the watch: ask for it. */
-    var asking by mutableStateOf(false)
-        private set
     var worn by mutableStateOf(FaceChoice.DEFAULT)
+        private set
+    /** The clock worn answers to the watch being moved. */
+    var moves by mutableStateOf(false)
         private set
     /** Which preview is in front. Unbounded, so the reel loops like every other stack. */
     var goal by mutableIntStateOf(0)
@@ -95,9 +99,9 @@ internal object FacesWorld {
         open = true
     }
 
-    fun close() { open = false; asking = false }
-    fun scroll(dir: Int) { if (!asking) goal += dir }
-    fun vertical() = if (asking) null else Vertical(FaceChoice.entries.size, goal.mod(FaceChoice.entries.size))
+    fun close() { open = false }
+    fun scroll(dir: Int) { goal += dir }
+    fun vertical() = Vertical(FaceChoice.entries.size, goal.mod(FaceChoice.entries.size))
 
     /** Before the clock is first drawn: the saved look is on its way, so the dial must not stand in for it. */
     fun expect(context: Context, scene: ClockScene) {
@@ -114,7 +118,14 @@ internal object FacesWorld {
         val colour = FaceColours.current
         val look = if (face == FaceChoice.DIAL) null else withContext(Dispatchers.IO) {
             try {
-                WornFace.load(context, face, colour)
+                // the Water and the Fish are live simulations in the app, the googly pupils roll; every other look is the scene of the system face
+                when (face) {
+                    FaceChoice.WATER -> LiveWater.load(context, colour)
+                    FaceChoice.WATER_HANDS -> LiveWater.load(context, colour, analog = true)
+                    FaceChoice.FISH -> LiveFish.load(context, colour)
+                    FaceChoice.GOOGLY, FaceChoice.EGG -> LiveGoogly.load(context, face, colour)
+                    else -> WornFace.load(context, face, colour)
+                }
             } catch (e: Exception) {
                 Log.e("bunnyOS.faces", "cannot draw ${face.name}", e)
                 null
@@ -122,16 +133,22 @@ internal object FacesWorld {
         }
         scene.look = look
         scene.awaiting = false
+        moves = look?.moves == true
         worn = face
+        FacePush.refresh(context)
     }
 
-    /** Wears [face] in the app and on the watch; when the watch has another maker's face on, asks for ours. */
+    /**
+     * Wears [face] in the app and on the watch, without a word: the captain does not want to be sent anywhere or asked
+     * anything for it. When the watch shows another maker's face, ours is put on in its place if the watch still lets
+     * the app do that (it does once, with the permission); otherwise the face changes inside bunnyOS only.
+     */
     suspend fun choose(context: Context, scene: ClockScene, face: FaceChoice) {
-        val store = FaceChoiceStore(context)
-        store.choice = face
+        FaceChoiceStore(context).choice = face
         FaceChoiceService.send(context)
         wear(context, scene)
-        if (store.active || !open) close() else asking = true
+        close()
+        if (FacePush.supported && FacePush.allowed(context) && !FacePush.active(context)) FacePush.putOn(context)
     }
 }
 
@@ -151,7 +168,6 @@ internal fun FaceChooser(scene: ClockScene) {
                     scope.launch { FacesWorld.choose(context, scene, face) }
                 }
             }
-            if (FacesWorld.asking) AskForFace { FacesWorld.close(); openFacePicker(context) }
         }
     }
 }
@@ -198,9 +214,9 @@ private fun Reel(current: FaceChoice, choose: (FaceChoice) -> Unit) {
 
 @Composable
 private fun Preview(face: FaceChoice, chosen: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val touch = remember { MutableInteractionSource() }
-    val down by touch.collectIsPressedAsState()
+    var down by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (down) 0.94f else 1f, label = "press")
+    val wear by rememberUpdatedState(onClick)
     val mark by animateFloatAsState(if (chosen) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 400f), label = "chosen")
     val context = LocalContext.current
     val colour = FaceColours.current
@@ -211,8 +227,24 @@ private fun Preview(face: FaceChoice, chosen: Boolean, modifier: Modifier, onCli
             .semantics {
                 contentDescription = face.label
                 if (chosen) stateDescription = "Selected"
+                role = Role.Button
+                onClick("Wear this face") { wear(); true }
             }
-            .clickable(touch, indication = null, role = Role.Button, onClickLabel = "Wear this face", onClick = onClick),
+            // a tap wears the face; a swipe that starts or ends on it only scrolls, and never wears what is in front
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val first = awaitFirstDown()
+                    down = true
+                    var tap = true
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == first.id } ?: break
+                        if ((c.position - first.position).getDistance() > viewConfiguration.touchSlop || c.isConsumed) tap = false
+                        if (!c.pressed) break
+                    }
+                    down = false
+                    if (tap) wear()
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Image(picture, null, Modifier.fillMaxSize().padding(6.dp).clip(CircleShape))
@@ -236,40 +268,4 @@ private fun DrawScope.tick(at: Offset, r: Float) {
     val ink = Color(com.bunnyos.Accent.onBase)
     drawLine(ink, at + Offset(-r * 0.44f, 0f), knee, w, StrokeCap.Round)
     drawLine(ink, knee, at + Offset(r * 0.46f, -r * 0.32f), w, StrokeCap.Round)
-}
-
-/** The watch is wearing another maker's face. Apps may not switch it, so the system's list opens for one tap. */
-@Composable
-private fun AskForFace(onOpen: () -> Unit) {
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {},
-        contentAlignment = Alignment.Center,
-    ) {
-        val side = maxWidth * 0.12f
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = side),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            BasicText(
-                "Pick bunnyOS clock on the next screen",
-                style = TextStyle(color = cream, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-            )
-            Spacer(Modifier.height(22.dp))
-            Box(
-                Modifier.clip(CircleShape).background(accent).clickable(role = Role.Button, onClick = onOpen)
-                    .padding(horizontal = 30.dp, vertical = 13.dp),
-            ) {
-                BasicText("OK", style = TextStyle(color = Color(com.bunnyos.Accent.onBase), fontSize = 17.sp, fontWeight = FontWeight.Bold))
-            }
-        }
-    }
-}
-
-private fun openFacePicker(context: Context) {
-    try {
-        context.startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (e: ActivityNotFoundException) {
-        Log.w("bunnyOS.faces", "no watch face picker on this watch", e)
-    }
 }

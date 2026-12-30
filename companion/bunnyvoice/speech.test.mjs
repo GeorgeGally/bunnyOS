@@ -76,10 +76,10 @@ test('speak: the first chunk leaves before the provider has finished', async () 
   s.close();
 });
 
-test('voice map: nine Friends, light voices only, no two alike', () => {
-  const names = ['bunny', 'cat', 'bear', 'wolf', 'cub', 'calico', 'pear', 'sprout', 'fox'];
+test('voice map: ten Friends, light voices only, no two alike', () => {
+  const names = ['bunny', 'hopper', 'cat', 'bear', 'wolf', 'cub', 'calico', 'pear', 'sprout', 'fox'];
   assert.deepEqual(Object.keys(FRIEND_VOICES).sort(), [...names].sort());
-  assert.equal(new Set(Object.values(FRIEND_VOICES).map((v) => `${v.voice} ${v.speed}`)).size, 9);
+  assert.equal(new Set(Object.values(FRIEND_VOICES).map((v) => `${v.voice} ${v.speed}`)).size, 10);
   for (const v of Object.values(FRIEND_VOICES)) {
     assert.ok(v.speed >= 0.9 && v.speed <= 1.1, 'gentle speed');
     assert.ok(['coral', 'nova', 'sage', 'shimmer'].includes(v.voice), `${v.voice} is not a light voice`);

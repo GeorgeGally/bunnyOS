@@ -186,7 +186,7 @@ class ActionRouterTest {
     @Test fun opensOneGame() = assertEquals(LocalEffect.OpenGame(GamesWorld.SKI), effect("let's play ski"))
     @Test fun opensMazeByPage() = assertEquals(LocalEffect.OpenGame(GamesWorld.MAZE), effect("go to the maze game"))
     @Test fun opensEightBall() = assertEquals(LocalEffect.OpenGame(GamesWorld.EIGHT_BALL), effect("take me to the magic eight ball"))
-    @Test fun boredOpensGames() = assertEquals(LocalEffect.OpenPage("games"), effect("I'm bored"))
+    @Test fun boredIsNeverOfferedAGame() = assertEquals(null, effect("I'm bored"))
     @Test fun bareWordWorks() = assertEquals(LocalEffect.OpenPage("compass"), effect("compass"))
 
     // ---- spoken requests that open things -------------------------------------------------
@@ -202,7 +202,7 @@ class ActionRouterTest {
     @Test fun colourPhrases() = opens("colour", "change my colour", "change my color", "pick a colour", "can you change the colour")
     @Test fun musicPhrases() = opens("music", "open the music", "show me the music", "go to music", "music player")
     @Test fun gamesPhrases() = opens("games", "play a game", "open the games", "I want to play a game", "let's play a game", "something to play")
-    @Test fun goHomePhrases() = opens("friend", "go home", "go back", "take me home", "back home", "go to the home screen", "home")
+    @Test fun goHomePhrases() = opens("clock", "go home", "go back", "take me home", "back home", "go to the home screen", "home")
     @Test fun clockFacePhrases() {
         opens("clock", "open the clock", "show me the clock")
         opens("alarms", "open the alarms", "show my alarms")
@@ -354,5 +354,17 @@ class ActionRouterTest {
         assertEquals(false, alarm.enabled)
         val set = LocalEffect.SetAlarm(7, 30).toAlarm("a1")
         assertEquals("07:30", set.timeText)
+    }
+
+    /** The captain chose: the time and date, the weather, places and songs go into the chat; nothing else the watch answers. */
+    @Test fun onlyTheTimeTheDatePlacesAndSongsAreRemembered() {
+        fun remembered(text: String) = (router().route(text) as? RouteResult.Local ?: error("'$text' went to the cloud")).remember
+        assertTrue(remembered("what time is it"))
+        assertTrue(remembered("what day is it"))
+        assertTrue(remembered("where is bali"))
+        assertFalse(remembered("tell me a joke"))
+        assertFalse(remembered("set a timer for five minutes"))
+        assertFalse(remembered("what is your name"))
+        assertFalse(remembered("open the weather"))
     }
 }

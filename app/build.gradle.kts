@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream
 import java.util.Properties
 
 plugins {
@@ -11,13 +12,43 @@ val wornFaces = tasks.register<Sync>("wornFaces") {
     into(layout.buildDirectory.dir("generated/wornFaces"))
     into("watchface") {
         from(res.resolve("raw/watchface.xml"), res.resolve("drawable-nodpi"))
-        // always-on art, the picker's icons, and a font only the always-on scenes use
-        exclude("amb_*", "icon_*", "preview.png", "line_*")
-        // the app draws the face's default Friend
-        exclude { it.name.startsWith("f_") && !it.name.startsWith("f_bunny_") }
+        // the picker's icons; the always-on art stays, the clock in the app sleeps as the face does
+        exclude("icon_*", "preview.png")
     }
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(wornFaces) }
+
+// The face the app puts on the watch itself (faces/FacePush.kt), and the token Google's checker gives a face that passes.
+val faceChecker: Configuration by configurations.creating
+val pushFace = tasks.register<PushFace>("pushFace") {
+    dependsOn(":pushface:assembleRelease")
+    face = project(":pushface").layout.buildDirectory.file("outputs/apk/release/pushface-release.apk")
+    checker.from(faceChecker)
+    out = layout.buildDirectory.dir("generated/pushFace")
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(wornFaces, pushFace) }
+
+abstract class PushFace @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val face: RegularFileProperty
+    @get:Classpath abstract val checker: ConfigurableFileCollection
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun check() {
+        val said = ByteArrayOutputStream()
+        exec.javaexec {
+            classpath(checker)
+            mainClass = "com.google.android.wearable.watchface.validator.cli.DwfValidation"
+            args("--apk_path=${face.get().asFile}", "--package_name=com.bunnyos")
+            standardOutput = said
+            isIgnoreExitValue = true
+        }
+        val token = Regex("generated token: (\\S+)").find(said.toString())?.groupValues?.get(1)
+            ?: throw GradleException("the watch would refuse the face:\n$said")
+        val to = out.get().asFile.resolve("pushface").apply { mkdirs() }
+        face.get().asFile.copyTo(to.resolve("clock.apk"), overwrite = true)
+        to.resolve("token.txt").writeText(token)
+    }
+}
 
 // The voice server is private, so it is never in the repository: local.properties, then -P, then the environment. See README.
 val serverUrl: String = run {
@@ -60,6 +91,7 @@ android {
 
     // the clock in the app draws the system face's own scenes (faces/WornFace.kt)
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/wornFaces").get().asFile)
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/pushFace").get().asFile)
 
     buildFeatures {
         compose = true
@@ -91,10 +123,15 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("androidx.health:health-services-client:1.0.0")
     implementation("androidx.wear:wear:1.3.0")
+    // keeps the sleeping clock on screen instead of the watch going back to its own face (SleepClock.kt)
+    implementation("androidx.wear:wear-ongoing:1.0.0")
     // installs the baseline profile (this app's and Compose's) so first launch is not interpreted
     implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     implementation("com.google.code.gson:gson:2.13.2")
     implementation("androidx.wear.watchface:watchface-complications-data-source:1.2.1")
+    // alone: its pom would lift every other watchface library to an alpha
+    implementation("androidx.wear.watchface:watchface-push:1.3.0-alpha07") { isTransitive = false }
+    faceChecker("com.google.android.wearable.watchface.validator:validator-push-cli:1.1.0-alpha01") { isTransitive = false }
     testImplementation("junit:junit:4.13")
     testImplementation("org.json:json:20240303")
 }

@@ -37,6 +37,11 @@ class VolumeLogicTest {
         assertEquals(3, VolumeLogic.levelFor(7, 15))
     }
 
+    @Test fun alarmsFollowTheOneVolumeButStayLoudEnoughToWake() {
+        assertEquals(listOf(5, 5, 5, 6, 7), (1..5).map { VolumeLogic.alarmIndexFor(it, 7) })
+        for (max in 1..25) for (level in 1..5) assertTrue(VolumeLogic.alarmIndexFor(level, max) in 1..max && VolumeLogic.alarmIndexFor(level, max) >= max * .6f)
+    }
+
     @Test fun overCapIsDetected() {
         assertTrue(VolumeLogic.overCap(13, 15)); assertFalse(VolumeLogic.overCap(12, 15))
     }
@@ -72,5 +77,15 @@ class VolumeLogicTest {
         assertNull(VolumeLogic.raiseTo(8, 5, 15)) // 60 % of the cap is loud enough
         assertNull(VolumeLogic.raiseTo(5, 2, 15)) // a quiet step chosen by the child stays
         assertNull(VolumeLogic.raiseTo(6, 1, 15))
+    }
+
+    // the captain's report: with a song on, turning the crown changed the volume and nothing else worked
+    @Test fun aSongLeavesTheCrownToThePageAShortSoundTakesIt() {
+        val long = 60_000L
+        assertFalse(VolumeLogic.crownIsVolume(soundPlaying = true, songGoing = true, sinceChangeMs = long))
+        assertFalse(VolumeLogic.crownIsVolume(soundPlaying = true, songGoing = true, sinceChangeMs = 100))
+        assertTrue(VolumeLogic.crownIsVolume(soundPlaying = true, songGoing = false, sinceChangeMs = long)) // a Friend reply
+        assertTrue(VolumeLogic.crownIsVolume(soundPlaying = false, songGoing = false, sinceChangeMs = 1_000)) // just after one
+        assertFalse(VolumeLogic.crownIsVolume(soundPlaying = false, songGoing = false, sinceChangeMs = 3_000))
     }
 }

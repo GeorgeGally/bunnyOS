@@ -96,13 +96,12 @@ class AlarmTest {
         assertEquals("the sun is up from five to six", (5..17).toList(), (0..23).filter { DayPart.of(it).sunny })
     }
 
-    @Test fun everySystemColourReadsOnThePlate() {
+    @Test fun theWritingOnEveryAlarmPlateReadsAndItsMarksAreNeverMuddy() {
         for (colour in com.bunnyos.Accent.choices) {
-            val mark = markOnPlate(colour)
-            assertTrue("%08X is drawn as %08X".format(colour, mark), contrast(mark, PLATE) >= 3.0)
-            if (contrast(colour, PLATE) >= 3.0) assertEquals("a colour that already reads is left alone", colour, mark)
+            // the plate is the system colour; writing is its ink, marks the Friend's candy
+            assertTrue("%08X".format(colour), contrast(com.bunnyos.Candy.ink(colour), colour) >= 3.0)
+            assertFalse("%08X".format(colour), com.bunnyos.Candy.muddy(com.bunnyos.Candy.behind(colour)))
         }
-        assertNotEquals("Vanilla is too pale as it is", 0xFFFFDBAD.toInt(), markOnPlate(0xFFFFDBAD.toInt()))
     }
 
     @Test fun aSoundGoesByItsShortName() {

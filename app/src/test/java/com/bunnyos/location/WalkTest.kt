@@ -124,8 +124,13 @@ class WalkTest {
     @Test fun theCameraButtonSavesAndHasRoomAboveIt() {
         val scene = DrawScene(ClockDial())
         val r = 227f
-        val x = r + r * DrawScene.BTN_X; val y = r + r * DrawScene.BTN_Y
-        assertEquals(DrawScene.SAVE, scene.hit(x, y, 2 * r, true))
+        val y = r + r * DrawScene.BTN_Y
+        // reset, the camera in the middle, and the album of kept drawings
+        assertEquals(DrawScene.RESET, scene.hit(r - r * DrawScene.BTN_X, y, 2 * r, true))
+        assertEquals(DrawScene.SAVE, scene.hit(r, y, 2 * r, true))
+        assertEquals(DrawScene.ALBUM, scene.hit(r + r * DrawScene.BTN_X, y, 2 * r, true))
+        // the buttons' touch areas do not overlap
+        assertTrue(DrawScene.BTN_X > 2 * DrawScene.BTN_R * 1.35f)
         val lowestInk = DrawScene.AREA_Y + WalkCamera.HALF_H + DrawScene.BEAD_R
         assertTrue(DrawScene.BTN_Y - DrawScene.BTN_R - lowestInk >= DrawScene.BTN_R)
         assertTrue(hypot(DrawScene.BTN_X, DrawScene.BTN_Y) + DrawScene.BTN_R < 0.9f)

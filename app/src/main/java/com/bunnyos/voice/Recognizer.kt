@@ -29,6 +29,43 @@ internal interface Recognizer {
 
     /** [listener] hears of each [Ear] change of the phrase going on. May never be called. */
     fun onEar(listener: (Ear) -> Unit) {}
+
+    /** Hears silence for the next [ms] of the phrase going on, so the Friend's own voice is never taken for the child's. False when it cannot. */
+    fun hush(ms: Long): Boolean = false
+}
+
+/**
+ * How one phrase is asked for. Always in [LANGUAGE], never the watch's own: a watch set to British English has only
+ * the American words on board, and left to itself the speech service refuses every phrase.
+ */
+internal data class Ask(val offline: Boolean = true) {
+    fun extras(): Map<String, Any> = mapOf(
+        RecognizerIntent.EXTRA_LANGUAGE_MODEL to RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+        RecognizerIntent.EXTRA_LANGUAGE to LANGUAGE,
+        RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE to LANGUAGE,
+        RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE to true,
+        RecognizerIntent.EXTRA_PREFER_OFFLINE to offline,
+        RecognizerIntent.EXTRA_PARTIAL_RESULTS to true,
+    )
+
+    /** What to try after [error]: once more without insisting on the watch's own words when those are missing, otherwise nothing. */
+    fun after(error: Int): Ask? = if (offline && languageMissing(error)) Ask(offline = false) else null
+
+    companion object {
+        const val LANGUAGE = "en-US"
+
+        fun languageMissing(error: Int) =
+            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+    }
+}
+
+/** The recogniser's error number as the word [VoiceSession] decides by. */
+internal fun describe(code: Int) = when {
+    code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceSession.NOTHING_HEARD
+    code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "no microphone permission"
+    code == SpeechRecognizer.ERROR_AUDIO -> "microphone unavailable"
+    Ask.languageMissing(code) -> VoiceSession.LANGUAGE_MISSING
+    else -> "recognizer error $code"
 }
 
 /**
@@ -39,11 +76,21 @@ internal interface Recognizer {
 internal class AndroidRecognizer(private val context: Context) : Recognizer {
     private var engine: SpeechRecognizer? = null
     private var done = true
+    /** The child has let go: what was said is gone, so asking again would listen to nothing. */
+    private var stopped = false
     private var spare: SpeechRecognizer? = null
     private var startedAt = 0L
     /** The loudest moment of this phrase, logged at its end: tells a silent microphone from words not understood. */
     private var peakDb = -99f
     private var ear: (Ear) -> Unit = {}
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    /** The microphone bunnyOS opened itself for this phrase, or null when the speech service opens its own. */
+    private var mic: HeldMic? = null
+    /** False once the speech service has refused sound handed to it: from then on it listens for itself. */
+    private var handsOk = true
+    /** The service has made something of this phrase: a refusal now is not about the handed sound. */
+    private var understood = false
+    private val stopLate = Runnable { if (!done) try { engine?.stopListening() } catch (e: RuntimeException) { } }
 
     override fun onEar(listener: (Ear) -> Unit) { ear = listener }
 
@@ -56,18 +103,16 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
     /** Making a recogniser does not reach the speech service; asking what it supports does, so the connection is up before the press. */
     private fun connect(made: SpeechRecognizer) {
         if (android.os.Build.VERSION.SDK_INT < 33) return
-        made.checkRecognitionSupport(request(), context.mainExecutor, object : android.speech.RecognitionSupportCallback {
+        made.checkRecognitionSupport(request(Ask()), context.mainExecutor, object : android.speech.RecognitionSupportCallback {
             override fun onSupportResult(support: android.speech.RecognitionSupport) {}
             override fun onError(error: Int) {}
         })
     }
 
-    private fun request() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+    private fun request(ask: Ask) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        .apply { for ((key, value) in ask.extras()) if (value is Boolean) putExtra(key, value) else putExtra(key, value.toString()) }
 
     override fun cool() {
         val old = spare ?: return
@@ -76,6 +121,11 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
     }
 
     override fun start(onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
+        stopped = false
+        open(Ask(), onPartial, onFinal, onError)
+    }
+
+    private fun open(ask: Ask, onPartial: (String) -> Unit, onFinal: (String) -> Unit, onError: (String) -> Unit) {
         release()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) { onError("unavailable"); return }
         // a recogniser made ahead of the hold starts at once; otherwise make one now
@@ -84,13 +134,27 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
         val made = ready ?: try { SpeechRecognizer.createSpeechRecognizer(context) } catch (e: RuntimeException) { null }
         startedAt = android.os.SystemClock.uptimeMillis()
         peakDb = -99f
-        android.util.Log.d("VoiceSession", "recogniser start warm=${ready != null}")
+        val request = request(ask)
         if (made == null) { onError("unavailable"); return }
+        understood = false
+        // the watch's own microphone from this moment on, handed over, so nothing said while the service wakes is lost
+        val held = if (handsOk && android.os.Build.VERSION.SDK_INT >= 33) HeldMic.open(context,
+            onOpen = { main.post { if (!done) ear(Ear.OPEN) } },
+            onLevel = { level -> main.post { if (!done) VoiceWorld.micLevel = level } }) else null
+        mic = held
+        if (held != null && android.os.Build.VERSION.SDK_INT >= 33) request
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, held.source)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, HeldMic.RATE)
+        android.util.Log.d("VoiceSession", "recogniser start warm=${ready != null} held=${held != null} language=${request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)} " +
+            "offline=${request.getBooleanExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)}")
         engine = made
         done = false
         made.setRecognitionListener(object : RecognitionListener {
             override fun onPartialResults(partialResults: Bundle?) {
                 if (done) return
+                understood = true
                 best(partialResults)?.let(onPartial)
             }
 
@@ -107,6 +171,15 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
                 if (done) return
                 done = true
                 ended("error=$error")
+                // the service would not take the sound handed to it: it listens for itself from now on
+                if (mic != null && !understood && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT &&
+                    error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    handsOk = false
+                    android.util.Log.w("VoiceSession", "recogniser refused the held microphone error=$error")
+                    if (!stopped) { open(ask, onPartial, onFinal, onError); return }
+                }
+                val again = if (stopped) null else ask.after(error)
+                if (again != null) { open(again, onPartial, onFinal, onError); return }
                 release()
                 onError(describe(error))
             }
@@ -115,21 +188,32 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
                 android.util.Log.d("VoiceSession", "timing recogniser_ready_ms=${android.os.SystemClock.uptimeMillis() - startedAt}")
                 if (!done) ear(Ear.OPEN)
             }
-            override fun onBeginningOfSpeech() { if (!done) ear(Ear.VOICE) }
+            override fun onBeginningOfSpeech() { if (!done) { understood = true; ear(Ear.VOICE) } }
             override fun onRmsChanged(rmsdB: Float) {
                 if (done) return
                 peakDb = maxOf(peakDb, rmsdB)
-                VoiceWorld.micLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                if (mic == null) VoiceWorld.micLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
             }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { if (!done) ear(Ear.PAUSE) }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-        try { made.startListening(request()) } catch (e: RuntimeException) { done = true; release(); onError("unavailable") }
+        try { made.startListening(request) } catch (e: RuntimeException) { done = true; release(); onError("unavailable") }
     }
 
+    override fun hush(ms: Long): Boolean = mic?.hush(ms) != null
+
     override fun stop() {
+        stopped = true
         val live = engine ?: return
+        val held = mic
+        if (held != null) {
+            // the end of the handed sound ends the phrase once the service has heard all of it; asking now would cut that short
+            held.finish()
+            main.removeCallbacks(stopLate)
+            main.postDelayed(stopLate, HANDED_STOP_MS)
+            return
+        }
         // asks for the result; the listener ends the phrase and releases the engine
         try { live.stopListening() } catch (e: RuntimeException) { done = true; release() }
     }
@@ -142,6 +226,9 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
 
     private fun release() {
         VoiceWorld.micLevel = 0f
+        main.removeCallbacks(stopLate)
+        mic?.close()
+        mic = null
         val old = engine ?: return
         engine = null
         try { old.cancel() } catch (e: RuntimeException) { }
@@ -154,11 +241,9 @@ internal class AndroidRecognizer(private val context: Context) : Recognizer {
     private fun best(bundle: Bundle?): String? =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { it.isNotBlank() }?.trim()
 
-    private fun describe(code: Int) = when (code) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceSession.NOTHING_HEARD
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "no microphone permission"
-        SpeechRecognizer.ERROR_AUDIO -> "microphone unavailable"
-        else -> "recognizer error $code"
+    private companion object {
+        /** After the handed sound ends, how long the service may take to finish it before it is asked to. */
+        const val HANDED_STOP_MS = 1_500L
     }
 }
 
@@ -189,6 +274,7 @@ internal class StandInRecognizer(private val inner: Recognizer) : Recognizer {
     }
 
     override fun cancel() { finalCb = null; inner.cancel() }
+    override fun hush(ms: Long) = finalCb == null && inner.hush(ms)
     override fun warm() = inner.warm()
     override fun cool() = inner.cool()
 }

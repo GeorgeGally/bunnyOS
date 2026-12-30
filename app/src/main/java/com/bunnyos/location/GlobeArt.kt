@@ -18,8 +18,8 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * A flat cartoon Earth in space: bright sea, lime land with a sunlit rim, a shade over the part of
- * the world where it is night now, small drifting clouds and a pin where the watch is. Zoomed in,
+ * A flat cartoon Earth in space: bright sea, lime land with a sunlit rim, a light shade over the part of
+ * the world where it is night now (the land still plain under it), small clouds floating over it on their own and a pin where the watch is. Zoomed in,
  * the coordinates sit below the pin. A place that was asked for has a marker and its name instead. Everything is a filled shape drawn straight to the canvas, so
  * it is sharp at any zoom, and nothing is allocated from one frame to the next.
  */
@@ -116,7 +116,7 @@ class GlobeArt(context: Context) {
         if (depth < 1f) unit(canvas, rs) { night(canvas, NIGHT * (1f - depth)) }
         canvas.restoreToCount(inside)
 
-        clouds(canvas, rs, t, 1f - GlobeMotion.smooth(depth * 1.5f))
+        clouds(canvas, rs, t, motion, 1f - GlobeMotion.smooth(depth * 1.5f))
         if (motion.placed) pin(canvas, r, rs, motion, t)
         motion.shown?.let { marker(canvas, r, rs, it, motion) }
         canvas.restoreToCount(whole)
@@ -124,6 +124,8 @@ class GlobeArt(context: Context) {
         if (looking > 0f && !asked && motion.shown == null) {
             line(canvas, "Finding you", r, r * 1.84f, size * 0.078f * min(fontScale, 1.1f), GlobeMotion.smooth(looking))
         }
+        val here = motion.here * (1f - depth) * (1f - looking)
+        if (here > 0f && !asked) line(canvas, "You are here", r, r * 1.84f, size * 0.078f * min(fontScale, 1.1f), here)
         val place = motion.shown
         if (place != null) title(canvas, size, place, fontScale, depth)
         else if (depth > 0f && motion.placed) details(canvas, size, motion, fontScale, depth)
@@ -171,12 +173,13 @@ class GlobeArt(context: Context) {
     }
 
     /** They ride a little above the ground, so they lean out over the edge as they go round. */
-    private fun clouds(canvas: Canvas, rs: Float, t: Float, shown: Float) {
+    private fun clouds(canvas: Canvas, rs: Float, t: Float, motion: GlobeMotion, shown: Float) {
         if (shown <= 0f) return
         for (i in CLOUD_LAT.indices) {
-            camera.place(CLOUD_LAT[i].toDouble(), (CLOUD_LON[i] + t * (1.2f + 0.5f * (i % 3))).toDouble())
+            // each on its own wind, and slipping from the ground while the globe is turned
+            camera.place((CLOUD_LAT[i] + motion.cloudLat).toDouble(), (CLOUD_LON[i] + motion.cloudLon + t * (1.2f + 0.5f * (i % 3))).toDouble())
             val day = GlobeMotion.smooth(0.5f + light.height(camera) * 4f)
-            val a = shown * ((camera.z - 0.02f) / 0.2f).coerceIn(0f, 1f) * (0.3f + 0.7f * day)
+            val a = shown * ((camera.z - 0.02f) / 0.2f).coerceIn(0f, 1f) * (0.6f + 0.4f * day)
             if (a <= 0f) continue
             val u = rs * CLOUD_SIZE[i] * (0.8f + 0.2f * camera.z)
             val c = canvas.save()
@@ -295,7 +298,7 @@ class GlobeArt(context: Context) {
         const val GLOW = 1.34f
         /** A little past the edge of the disc, so no bright line is left round the night. */
         const val RIM = 1.02f
-        const val NIGHT = 0.72f
+        const val NIGHT = 0.34f
         const val WHITE = 0xFFFFFFFF.toInt()
         const val SPACE = 0xFF07163F.toInt()
         const val SHADE = 0xFF061C54.toInt()

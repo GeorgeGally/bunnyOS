@@ -30,6 +30,22 @@ class FaceChoiceTest {
         }
     }
 
+    @Test fun `the watch keeps the look picked on it until one is chosen in the app`() {
+        val xml = File("../watchface/src/main/res/raw/watchface.xml").readText()
+        val slot = xml.substringAfter("<!-- choice:slot begin -->").substringBefore("<!-- choice:slot end -->")
+        val drawn = Regex("RANGED_VALUE_VALUE] == (\\d+)]]>").findAll(slot).map { it.groupValues[1].toInt() }.toSet()
+        for (none in listOf(null, "AUTO", "CUCKOO")) {
+            saved["choice"] = none
+            val sent = FaceChoiceStore(prefs()).sent
+            assertFalse("$none sends $sent, which covers the picked look", sent in drawn)
+        }
+        for (face in FaceChoice.entries) {
+            FaceChoiceStore(prefs()).choice = face
+            assertEquals(face.value, FaceChoiceStore(prefs()).sent)
+            assertTrue(face.value in drawn)
+        }
+    }
+
     @Test fun `a saved digital clock is the one numbers clock`() {
         saved["choice"] = "DIGITAL"
         assertEquals(FaceChoice.NUMBERS, FaceChoiceStore(prefs()).choice)
@@ -81,7 +97,7 @@ class FaceChoiceTest {
 
     @Test fun `a colour keeps its number, and the numbers of Coral and Slate stay unused`() {
         val names = mapOf(0 to "Orange", 1 to "Sorbet", 2 to "Rose", 3 to "Sky", 4 to "Lilac", 5 to "Honey", 6 to "Green",
-            7 to "Blue", 8 to "Violet", 9 to "Peach", 10 to "Cocoa", 12 to "Vanilla")
+            7 to "Blue", 8 to "Violet", 9 to "Peach", 10 to "Cherry", 12 to "Vanilla")
         assertEquals(names, FaceColours.all.mapValues { Accent.nameOf(it.value) })
         val strings = File("../watchface/src/main/res/values/strings.xml").readText()
         assertEquals(names, Regex("name=\"colour_(\\d+)\">(\\w+)<").findAll(strings).associate { it.groupValues[1].toInt() to it.groupValues[2] })

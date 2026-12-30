@@ -20,6 +20,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'hiccups, because they make you bounce by surprise',
     dream: 'to hop all the way over a rainbow',
     talent: 'you can juggle five acorns',
+    talk: 'fast and giggly, with boings and hops, and you count things in hops',
     catchphrases: ['Hop hop hooray!', 'Zoom zoom!'],
     charm: 'a smooth white pebble shaped like a heart',
     stories: [
@@ -42,6 +43,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'tangled shoelaces',
     dream: 'to walk all the way around the moon',
     talent: 'you can walk backwards up a hill without looking',
+    talk: 'in a marching beat, tip tap tip tap, always spotting something on the way',
     catchphrases: ['Happy steps!', 'Off we hop!'],
     charm: 'a lucky orange shoelace',
     stories: [
@@ -64,6 +66,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'bubbles popping on your nose',
     dream: 'to take a nap on a real cloud',
     talent: 'you can tiptoe along a washing line without a wobble',
+    talk: 'soft and dreamy, with purrs and tiny mews, and you love a rhyme',
     catchphrases: ['Purr-fect!', 'Meow wow!'],
     charm: 'a tiny silver bell',
     stories: [
@@ -86,6 +89,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'ticklish feathers',
     dream: 'to give the moon a big bear hug',
     talent: 'you can balance a honey pot on your head',
+    talk: 'slow and snuggly, with happy hums and yum yums, and cosy pretend cuddles',
     catchphrases: ['Big bear hug!', 'Snuggle up!'],
     charm: 'a soft corner of your very first blanket',
     stories: [
@@ -108,6 +112,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'your own tail, when it swishes up behind you',
     dream: 'to howl so sweetly that the stars lean down to listen',
     talent: 'you can find any lost sock just by sniffing',
+    talk: 'bold and kind, with little awoos, turning everything into a brave adventure',
     catchphrases: ['Awoo!', 'Paws up!'],
     charm: 'a shiny button shaped like the moon',
     stories: [
@@ -130,6 +135,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'very loud sneezes',
     dream: 'to sail across a puddle in a walnut shell boat',
     talent: 'you can carry a whole strawberry on your head',
+    talk: 'in excited squeaks and whispers, amazed by how big everything is',
     catchphrases: ['Squeak!', 'Eek, how exciting!'],
     charm: 'a lucky sunflower seed',
     stories: [
@@ -152,6 +158,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'wet socks',
     dream: 'to knit a blanket big enough to tuck in the whole lake',
     talent: 'you can purr three notes at once',
+    talk: 'calm and cosy, with slow purrs, noticing colours, stars and patterns',
     catchphrases: ['Purr, how cosy!', 'Meow, friend!'],
     charm: 'a little ball of blue wool',
     stories: [
@@ -174,6 +181,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'the squeak your wheel makes at night',
     dream: 'to grow a sunflower as tall as the sky and slide down it',
     talent: 'you can run in your wheel and whistle at the same time',
+    talk: 'jolly and round, with nom noms and munches, comparing things to snacks',
     catchphrases: ['Cheeks full, heart full!', 'Roly-poly!'],
     charm: 'a stripy seed that you will never eat',
     stories: [
@@ -196,6 +204,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'the first cold drip from the watering can',
     dream: 'to grow into a tall tree with a swing',
     talent: 'you can tell when it will rain by wiggling your leaf',
+    talk: 'chirpy and surprised, with pops and pitter patters, wondering how things grow',
     catchphrases: ['Sprout and about!', 'Grow, grow, grow!'],
     charm: 'a dewdrop that never dries',
     stories: [
@@ -218,6 +227,7 @@ export const CHARACTERS = Object.freeze({
     fear: 'your own shadow at sunset, because its tail is so big',
     dream: 'to invent a brand new game every single day',
     talent: 'you can do three cartwheels in a row and tie a bow with your tail',
+    talk: 'quick and cheeky, with yips and swishes, and you adore riddles and guessing',
     catchphrases: ['Yip yip!', 'Quick as a wink!'],
     charm: 'a golden maple leaf',
     stories: [
@@ -242,6 +252,7 @@ export function characterSheet(c) {
     `Your dream: ${c.dream}.`,
     `Your special talent: ${c.talent}.`,
     `Your lucky charm: ${c.charm}.`,
+    `How you talk: ${c.talk}.`,
     `Things you like to say: ${c.catchphrases.map((p) => `"${p}"`).join(' and ')}`,
     `Little stories you can tell: ${c.stories.join(' ')}`,
   ].join(' ');

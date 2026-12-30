@@ -1,4 +1,4 @@
-import {initVoice} from '/voice.js';
+import {initContact,initVoice} from '/voice.js';
 import {initSteps} from '/steps.js';
 import {initFacts} from '/facts.js';
 import {initFind} from '/find.js';
@@ -6,6 +6,8 @@ import {initMusic} from '/music.js';
 import {initGames} from '/games.js';
 import {initOccasions} from '/occasions.js';
 const $=id=>document.getElementById(id), apiBase='/api/v1/';
+// The page scrolls inside #page, not the window, so the bottom bar never moves with it (an iPhone drags the whole window when it bounces).
+const page=$('page');
 let lastNotes='',playingId=null,view='home',held=new Set(),sentNote=null,away=false,again=false,pollTimer=null,pendingTarget=null,freshIds=new Set(),pushOn=false,testSent=false,setupWarn='',watchCode='',watchPaired=false,me=null,epoch=0,busy=false,recording=null,draft=null,player=null,playerUrl=null,config=null,registration=null;
 let toastTimer=0;
 const status=(s,quiet=false)=>{const t=$('status');if(quiet&&t.classList.contains('show'))return;t.textContent=s;if(quiet)t.dataset.quiet='1';else delete t.dataset.quiet;t.classList.toggle('show',!!s&&!quiet);clearTimeout(toastTimer);if(s&&!quiet)toastTimer=setTimeout(()=>t.classList.remove('show'),4500);};
@@ -28,6 +30,21 @@ const api=async(path,opts={})=>{
   if(!r.ok){let code='http_'+r.status;try{code=(await r.json()).error||code;}catch{}throw Object.assign(Error(code),{status:r.status,offline:OFFLINE_HTTP.includes(r.status)});}
   return r;
 };
+// An upload that always ends: it fails when nothing has moved for 45 s, or when no answer comes within 5 min of the last byte (a long song takes the server up to four to convert).
+const upload=(path,type,name,file)=>new Promise((resolve,reject)=>{
+  const x=new XMLHttpRequest();let t=0;
+  const fail=(code,more)=>{clearTimeout(t);reject(Object.assign(Error(code),more));};
+  const wait=ms=>{clearTimeout(t);t=setTimeout(()=>{fail('offline',{offline:true});x.abort();},ms);};
+  x.upload.onprogress=()=>wait(45000);x.upload.onload=()=>wait(300000);
+  x.onerror=x.onabort=()=>fail('offline',{offline:true});
+  x.onload=()=>{
+    if(x.status>=200&&x.status<300){clearTimeout(t);resolve();return;}
+    let code='http_'+x.status;try{code=JSON.parse(x.responseText).error||code;}catch{}
+    fail(code,{status:x.status,offline:OFFLINE_HTTP.includes(x.status)});
+  };
+  x.open('POST',apiBase+path);x.setRequestHeader('Content-Type',type);x.setRequestHeader('X-File-Name',encodeURIComponent(name));
+  wait(45000);x.send(file);
+});
 const json=(method,body)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 const dbp=new Promise((resolve,reject)=>{const q=indexedDB.open('bunnytalk-family-v2',1);q.onupgradeneeded=()=>{q.result.createObjectStore('outbox',{keyPath:'id'});q.result.createObjectStore('received',{keyPath:'id'});q.result.createObjectStore('keys',{keyPath:'id'});};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
 async function db(store,mode,fn){const d=await dbp;return new Promise((resolve,reject)=>{const t=d.transaction(store,mode),r=fn(t.objectStore(store));t.oncomplete=()=>resolve(r.result);t.onabort=t.onerror=()=>reject(t.error);});}
@@ -92,7 +109,7 @@ function liveWake(){
   }
   if(recording||(player&&!player.paused)||lvl>0)raf=requestAnimationFrame(tick);
 }
-function signedOut(){closeInvite();forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();findPanel?.forget();$('music-panel').hidden=true;musicPanel?.hide();$('facts-panel').hidden=true;friendFacts?.clear();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;window.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.body.classList.remove('wide','broad');document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
+function signedOut(){closeInvite();forget();setOffline(false);epoch++;me=null;view='home';$('chats-panel').hidden=true;$('find-panel').hidden=true;findPanel?.hide();findPanel?.forget();$('music-panel').hidden=true;musicPanel?.hide();$('facts-panel').hidden=true;friendFacts?.clear();friendContact?.clear();away=false;held.clear();clearTimeout(sentNote?.timer);sentNote=null;pendingTarget=null;freshIds.clear();lastNotes='';stopPolling();chatsPoll();chatsAt=0;page.scrollTo(0,0);try{history.replaceState(null,'');}catch{}document.body.classList.remove('wide','broad');document.title='Bunny';pushOn=false;testSent=false;setupWarn='';watchCode='';watchPaired=false;$('pair-title').textContent='Add watch';$('setup').hidden=true;$('talk').hidden=false;stopRecord(true);stopPlayer();$('notes').replaceChildren();$('queue').replaceChildren();$('family').hidden=true;$('settings-panel').hidden=true;$('nav').hidden=true;$('enroll').hidden=false;disc.classList.remove('unread');renderTabs();renderRecorder();}
 function displayName(m){return ({'child':'Watch','parent-a':'Dad','parent-b':'Mum'})[m]||'Family';}
 function renderTabs(){$('tab-talk').setAttribute('aria-current',view==='home'?'page':'false');$('tab-chats').setAttribute('aria-current',view==='chats'?'page':'false');$('tab-find').setAttribute('aria-current',view==='find'?'page':'false');$('tab-music').setAttribute('aria-current',view==='music'?'page':'false');$('tab-facts').setAttribute('aria-current',view==='facts'?'page':'false');$('settings').setAttribute('aria-current',view==='settings'?'page':'false');}
 async function init(){
@@ -211,7 +228,7 @@ function showNotes(notes,e){
       return a;
     };
     // Reconcile by note id: a sync must never replace the bubble that is playing, nor move the page.
-    const box=$('notes'),x=window.scrollX,y=window.scrollY,have=new Map();let deferred=false;
+    const box=$('notes'),x=page.scrollLeft,y=page.scrollTop,have=new Map();let deferred=false;
     for(const c of [...box.children]){if(c.dataset.note)have.set(c.dataset.note,c);else c.remove();}
     const ids=new Set(notes.map(n=>n.id));
     for(const [id,c] of have)if(!ids.has(id)){c.remove();have.delete(id);}
@@ -224,7 +241,7 @@ function showNotes(notes,e){
       prev=c;
     }
     if(deferred)lastNotes='';
-    if((window.scrollX!==x||window.scrollY!==y)&&!pendingTarget)window.scrollTo(x,y);
+    if((page.scrollLeft!==x||page.scrollTop!==y)&&!pendingTarget)page.scrollTo(x,y);
     if(!notes.length){const d=mk('div','empty'),g=mk('div','ghost');g.append(face('child'),mk('span'));d.append(g);$('notes').append(d);}
     if(playingId)setPlaying(playingId);
   }
@@ -383,25 +400,27 @@ async function showDevices(){try{const devices=await loadDevices();$('devices').
 }));}catch(e){status(e.message);}}
 const scrollAt={home:0,settings:0};
 const friendVoice=initVoice({$,api,json,status});
+const friendContact=initContact({$,api,json,status,armed});
 const gamesLimits=initGames({$,api,json,status,mk,ico});
 const specialDays=initOccasions({$,api,json,status,mk});
 const stepGoals=initSteps({$,api,json,status});
 const friendFacts=initFacts({$,api,json,status,mk,ico,armed});
-const musicPanel=initMusic({$,api,json,status,mk,ico});
+const musicPanel=initMusic({$,api,upload,json,status,mk,ico});
 const findPanel=initFind({$,api,json,status,mk,face,ico,armed});
 function showView(next,fromPop=false){
   if(!me||next===view)return;
   closeInvite();
-  scrollAt[view]=window.scrollY;view=next;
+  scrollAt[view]=page.scrollTop;const from=view;view=next;
   $('family').hidden=next!=='home';$('settings-panel').hidden=next!=='settings';$('chats-panel').hidden=next!=='chats';$('find-panel').hidden=next!=='find';$('music-panel').hidden=next!=='music';$('facts-panel').hidden=next!=='facts';document.body.classList.toggle('wide',next==='chats');document.body.classList.toggle('broad',next==='facts');renderTabs();
-  if(next!=='home'&&!fromPop)try{history.pushState({view:next},'');}catch{}
-  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();void stepGoals.show();void gamesLimits.show();void specialDays.show();}
+  // One history step above home at most: going from one page to another replaces it, so Back and the mic always land on Talk, never on the page before.
+  if(next!=='home'&&!fromPop)try{if(from==='home')history.pushState({view:next},'');else history.replaceState({view:next},'');}catch{}
+  if(next==='settings'){void showDevices();void reconcilePush();void friendVoice.show();void friendContact.show();void stepGoals.show();void gamesLimits.show();void specialDays.show();}
   if(next==='chats'){void showChats();}
   chatsPoll();
   if(next==='find')findPanel.show();else findPanel.hide();
   if(next==='music')musicPanel.show();else musicPanel.hide();
   if(next==='facts')void friendFacts.show();else friendFacts.hide();
-  window.scrollTo(0,scrollAt[next]||0);
+  page.scrollTo(0,scrollAt[next]||0);
   if(next==='home')void sync();
 }
 const closeOverlay=()=>{if(history.state?.view===view)history.back();else showView('home');};
@@ -410,7 +429,7 @@ $('tab-chats').onclick=()=>{if(view!=='chats')showView('chats');};
 $('tab-find').onclick=()=>{if(view!=='find')showView('find');};
 $('tab-music').onclick=()=>{if(view!=='music')showView('music');};
 $('tab-facts').onclick=()=>{if(view!=='facts')showView('facts');};
-$('tab-talk').onclick=()=>{if(view!=='home')closeOverlay();else window.scrollTo({top:0,behavior:reduced.matches?'auto':'smooth'});};
+$('tab-talk').onclick=()=>{if(view!=='home')closeOverlay();else page.scrollTo({top:0,behavior:reduced.matches?'auto':'smooth'});};
 window.addEventListener('popstate',()=>showView(['settings','chats','find','music','facts'].includes(history.state?.view)?history.state.view:'home',true));
 let chatsFlagged=false,chatDay=null;
 const chatClock=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
@@ -420,7 +439,7 @@ function dayLabel(t){
   if(dayKey(d)===dayKey(n))return 'Today';if(dayKey(d)===dayKey(y))return 'Yesterday';
   return d.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'});
 }
-const flagTone=c=>c.category==='safety: wellbeing'||c.category==='safety: secrets'?'alert':c.flagged?'mild':'';
+const flagTone=c=>c.category==='safety: wellbeing'||c.category==='safety: secrets'||c.category==='safety: lost or needs help'?'alert':c.flagged?'mild':'';
 const flagText=c=>c.category?c.category.replace(/^safety:\s*/,'Safety: '):'Flagged';
 function chatCard(c,reload){
   const tone=flagTone(c),a=mk('article','chat'+(c.flagged?' flagged':'')+(tone?' '+tone:''));

@@ -12,10 +12,14 @@ private val assets = File("src/main/assets/ootd")
 private fun manifest() = Manifest.parse(File(assets, "items.json").readText())
 
 class ManifestTest {
-    @Test fun slice_has_sixteen_items_three_hairs_three_faces() {
+    @Test fun the_wardrobe_keeps_every_first_piece_and_has_grown() {
         val m = manifest()
-        assertEquals(16, m.items.size)
-        assertEquals(3, m.hairs.size)
+        val first = listOf("top_hoodie_01", "outer_cardigan_01", "top_tee_01", "dress_pinafore_01", "bottom_skirt_pleat_01",
+            "bottom_trousers_wide_01", "shoes_boots_chunky_01", "shoes_sneakers_01", "socks_striped_knee_01", "glasses_round_01",
+            "glasses_square_01", "glasses_cat_01", "bag_bucket_01", "hat_cap_01", "earrings_hoop_01", "clip_flower_01")
+        assertEquals(first, m.items.take(16).map { it.id })
+        assertTrue(m.items.size > 16)
+        assertEquals(listOf("bob", "long", "braids"), m.hairs.take(3).map { it.id })
         assertEquals(3, m.faces.size)
         assertEquals(3, m.skins.size)
         assertEquals(10, m.swatches.size)
@@ -85,7 +89,7 @@ class WardrobeTest {
         assertEquals(8, looks.map { it.name }.toSet().size)
         assertEquals(8, looks.map { listOf(it.hair, it.hairColour, it.skin, it.face) }.toSet().size)
         assertEquals(setOf(0, 1, 2), looks.map { it.skin }.toSet())
-        assertEquals(m.hairs.map { it.id }.toSet(), looks.map { it.hair }.toSet())
+        assertEquals("the studio looks use the first three styles", setOf("bob", "long", "braids"), looks.map { it.hair }.toSet())
         assertEquals(m.faces.map { it.id }.toSet(), looks.map { it.face }.toSet())
         looks.forEach { o ->
             assertTrue(o.name, o.worn.keys.containsAll(listOf("top", "bottom", "shoes")))
@@ -108,7 +112,12 @@ class WardrobeTest {
         o = w.step(o, tops, 1)
         assertEquals("dress_pinafore_01", o.worn["dress"]!!.id)
         assertEquals("top_tee_01", o.worn["top"]!!.id)
-        o = w.step(o, tops, 1)
+        // on round every piece and back to the hoodie, a dress always over a top
+        val n = w.optionsFor(tops).size
+        repeat(n - 3) {
+            o = w.step(o, tops, 1)
+            assertTrue(o.worn["top"] != null)
+        }
         assertEquals("top_hoodie_01", o.worn["top"]!!.id)
         assertNull(o.worn["dress"])
     }
@@ -178,10 +187,10 @@ class WardrobeTest {
 
     @Test fun hair_and_faces_step_and_wrap() {
         var o = m.defaultLook
-        repeat(3) { o = w.step(o, hair, 1) }
+        repeat(m.hairs.size) { o = w.step(o, hair, 1) }
         assertEquals(m.defaultLook.hair, o.hair)
         o = w.step(o, hair, -1)
-        assertEquals("braids", o.hair)
+        assertEquals(m.hairs.last().id, o.hair)
     }
 
     @Test fun cap_and_flower_clip_share_one_head_slot() {

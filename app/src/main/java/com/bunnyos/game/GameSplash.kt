@@ -50,9 +50,10 @@ internal enum class Splash(val title: String) {
     ORBIT("Orbit"),
     EIGHT_BALL("Eight Ball"),
     ZOO("Zoo"),
+    NOUGHTS("Noughts & Crosses"),
 }
 
-/** A full-screen splash; tapping it starts the game. */
+/** A full-screen splash, up until it is tapped; the tap starts the game. */
 @Composable
 internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
     // Maths Champion draws its own scene: the Friend in a headband, cheering, with a low camera
@@ -65,7 +66,7 @@ internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
         PuddleHopSplash(ctx, onTap)
         return
     }
-    // Race has its own road, with a little car driving up to the finish line
+    // Race opens on its own track, with the hero ahead of two rivals
     if (splash == Splash.RACE) {
         RaceSplash(ctx, onTap)
         return
@@ -94,10 +95,16 @@ internal fun GameSplash(ctx: PageContext, splash: Splash, onTap: () -> Unit) {
 }
 
 /** The splashes' drawing: each game's own art on its own colours, with the game's name in the soft round type. */
+internal const val SNOW_LIT = 0xFFFFFDFA.toInt()
+internal const val SNOW = 0xFFF5EDE9.toInt()
+private const val SNOW_INK = 0xFF1E1B19.toInt()
+
+/** The Downhill name on the snow: the system colour where it reads on white, else near-black. */
+internal fun snowInk(colour: Int = com.bunnyos.Ground.colour): Int =
+    if (com.bunnyos.faces.FaceContrast.contrast(colour, SNOW) >= 3.0) colour else SNOW_INK
+
 private object SplashArt {
     private const val CREAM = ClockPalette.DIAL
-    private const val CREAM_LIT = ClockPalette.DIAL_LIT
-    private const val CREAM_SHADE = ClockPalette.DIAL_SHADE
 
     private val body = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -142,12 +149,12 @@ private object SplashArt {
 
     fun draw(c: Canvas, s: Float, splash: Splash, t: Float) {
         when (splash) {
-            Splash.PEEKABOO -> c.drawColor(PLATE)
-            Splash.DOWNHILL -> c.drawColor(SNOW)
-            Splash.OOTD -> flat(c, s, 0xFFFFF1EC.toInt(), 0xFFF3C6D2.toInt())
+            // every splash stands on the system colour, lit a little from above
+            Splash.PEEKABOO -> c.drawColor(com.bunnyos.Ground.colour)
+            // the hill is snow, white on every system colour, as in the game
+            Splash.DOWNHILL -> flat(c, s, SNOW_LIT, SNOW)
+            Splash.OOTD, Splash.EIGHT_BALL, Splash.ZOO, Splash.NOUGHTS -> ground(c, s)
             Splash.ORBIT -> orbitBackdrop(c, s)
-            Splash.EIGHT_BALL -> flat(c, s, 0xFF8C7BD6.toInt(), 0xFF4B3C97.toInt())
-            Splash.ZOO -> flat(c, s, 0xFFE6EFC8.toInt(), 0xFFA9C47C.toInt())
             Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP, Splash.MAZE -> Unit
         }
         val bob = sin(t * 1.7f) * s * 0.008f
@@ -160,23 +167,26 @@ private object SplashArt {
             Splash.ORBIT -> orbit(c, s, t)
             Splash.EIGHT_BALL -> eightBall(c, s, t)
             Splash.ZOO -> zoo(c, s)
+            Splash.NOUGHTS -> noughts(c, s)
             Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP, Splash.MAZE -> Unit
         }
         c.restore()
+        // the names are in the colour's own ink: white on a dark colour, near-black on a light one
+        val ink = com.bunnyos.Ground.ink
+        val dark = com.bunnyos.Ground.dark
         when (splash) {
-            Splash.PEEKABOO -> name(c, s, splash.title, COCOA, COCOA, false)
-            Splash.DOWNHILL -> name(c, s, splash.title, 0xFF386B6A.toInt(), 0xFF386B6A.toInt(), false)
-            Splash.OOTD -> name(c, s, splash.title, 0xFFB0305F.toInt(), 0xFF8E2349.toInt(), false, baseline = 0.87f, size = 0.13f, width = 0.5f)
-            Splash.ORBIT -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true, baseline = 0.545f, size = 0.15f, width = 0.5f)
-            Splash.EIGHT_BALL -> name(c, s, splash.title, CREAM_LIT, CREAM_SHADE, true)
-            Splash.ZOO -> name(c, s, splash.title, 0xFF4B5F2A.toInt(), 0xFF3B4D20.toInt(), false, baseline = 0.79f, size = 0.17f)
+            Splash.PEEKABOO -> name(c, s, splash.title, ink, ink, dark)
+            Splash.DOWNHILL -> snowInk().let { name(c, s, splash.title, it, it, false) }
+            Splash.OOTD -> name(c, s, splash.title, ink, ink, dark, baseline = 0.87f, size = 0.13f, width = 0.5f)
+            Splash.ORBIT -> name(c, s, splash.title, ink, ink, dark, baseline = 0.545f, size = 0.15f, width = 0.5f)
+            Splash.EIGHT_BALL -> name(c, s, splash.title, ink, ink, dark)
+            Splash.ZOO -> name(c, s, splash.title, ink, ink, dark, baseline = 0.79f, size = 0.17f)
+            Splash.NOUGHTS -> name(c, s, "Noughts &\nCrosses", ink, ink, dark, lines = "Noughts &\nCrosses", baseline = 0.72f, size = 0.105f, leading = 0.115f)
             Splash.MATHS_CHAMPION, Splash.RACE, Splash.PUDDLE_HOP, Splash.MAZE -> Unit
         }
     }
 
     private const val PLATE = 0xFFFCF0EB.toInt()
-    private const val COCOA = 0xFF6B4A4E.toInt()
-    private const val SNOW = 0xFFFFFCF7.toInt()
 
     // ------------------------------------------------------------------ shared pieces
 
@@ -190,6 +200,12 @@ private object SplashArt {
             c.drawCircle(s / 2f + s * 0.443f * sin(a).toFloat(), s / 2f - s * 0.443f * cos(a).toFloat(), s * if (hour) 0.0048f else 0.0028f, body)
         }
         body.alpha = 255
+    }
+
+    /** The system colour, from its lit tint at the top to the colour itself. */
+    private fun ground(c: Canvas, s: Float) {
+        val tints = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour)
+        flat(c, s, tints.lit, tints.base)
     }
 
     /** A soft light-to-dark wash filling the dial. */
@@ -277,10 +293,10 @@ private object SplashArt {
     }
 
     private fun orbitBackdrop(c: Canvas, s: Float) {
-        flat(c, s, 0xFFFF962C.toInt(), 0xFFC64A00.toInt())
-        // the groove the balls roll in
+        ground(c, s)
+        // the groove the balls roll in, a shade deeper than the colour
         line.strokeCap = Paint.Cap.BUTT
-        line.color = 0xFF9A3B00.toInt()
+        line.color = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour).pressed
         line.strokeWidth = s * 0.147f
         c.drawCircle(s * 0.5f, s * 0.5f, s * 0.381f, line)
         line.strokeCap = Paint.Cap.ROUND
@@ -294,7 +310,7 @@ private object SplashArt {
             val a = PI / 2 + (i - 2) * 0.31 + sway
             val x = s * 0.5f + s * 0.381f * cos(a).toFloat()
             val y = s * 0.5f + s * 0.381f * sin(a).toFloat()
-            shade.shader = RadialGradient(x + r * 0.32f, y + r * 0.48f, r * 1.6f, 0xA63D1600.toInt(), 0, Shader.TileMode.CLAMP)
+            shade.shader = RadialGradient(x + r * 0.32f, y + r * 0.48f, r * 1.6f, 0x73000000, 0, Shader.TileMode.CLAMP)
             c.drawCircle(x + r * 0.32f, y + r * 0.48f, r * 1.6f, shade)
             shade.shader = null
             body.shader = RadialGradient(x - r * 0.36f, y - r * 0.43f, r * 1.65f,
@@ -316,6 +332,24 @@ private object SplashArt {
         }
         animal(elephant, 0.14f, 0.26f, 0.70f, 0.69f, 0.33f, 0.31f, 0.50f)
         animal(lion, 0.16f, 0.24f, 0.68f, 0.65f, 0.58f, 0.43f, 0.56f)
+    }
+
+    private fun noughts(c: Canvas, s: Float) {
+        // the game's glossy board, tipped a little, half played: her chunky crosses and the Friend's cream noughts
+        val size = s * 0.4f
+        val left = s * 0.5f - size / 2f
+        val top = s * 0.135f
+        val cell = size / 3f
+        c.save()
+        c.rotate(-6f, s * 0.5f, top + size / 2f)
+        NoughtsArt.board(c, body, left, top, size)
+        fun at(i: Int) = (left + cell * (i % 3 + .5f)) to (top + cell * (i / 3 + .5f))
+        for (i in intArrayOf(0, 4)) at(i).let { (x, y) -> NoughtsArt.cross(c, x, y, cell * .31f, com.bunnyos.Ground.candy) }
+        for (i in intArrayOf(2, 6)) at(i).let { (x, y) -> NoughtsArt.nought(c, x, y, cell * .31f, NoughtsArt.CREAM) }
+        at(8).let { (x, y) -> NoughtsArt.star(c, body, x, y, cell * .22f, 0xFFFFFFFF.toInt(), 0f) }
+        c.restore()
+        body.shader = null
+        body.alpha = 255
     }
 
     private fun eightBall(c: Canvas, s: Float, t: Float) {

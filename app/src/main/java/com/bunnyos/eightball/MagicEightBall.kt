@@ -30,7 +30,7 @@ private val answers = listOf(
     "Doubtful", "Looks\nunlikely", "My reply\nis no", "No", "Don't count\non it",
 )
 
-/** The Eight Ball's place in the games stack: its splash shows until tapped, and again after each visit. */
+/** The Eight Ball's place in the games stack: its splash shows until the game begins, and again after each visit. */
 internal object EightBallWorld {
     var atSplash by mutableStateOf(true)
         private set

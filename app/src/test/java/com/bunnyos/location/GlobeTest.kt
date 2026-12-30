@@ -190,6 +190,22 @@ class GlobeTest {
 
     // words
 
+    @Test fun cloudsLagBehindATurnThenCatchUpAndYouAreHereFades() {
+        val m = GlobeMotion()
+        m.grab(); m.drag(1f, 0f); m.step(0.02f)
+        // turned about 57 degrees: the clouds hold back by part of it, never all of it
+        assertTrue(m.cloudLon > 5f && m.cloudLon <= GlobeMotion.CLOUD_SLIP)
+        m.release(0f, 0f); m.run(10f)
+        // back to the small steady lag of the slow drift
+        assertTrue(abs(m.cloudLon) < 3f)
+
+        assertEquals(0f, m.here, 0f)
+        m.place(10.0, 20.0); m.run(1f)
+        assertEquals(1f, m.here, 0f)
+        m.run(4f)
+        assertEquals(0f, m.here, 0f)
+    }
+
     @Test fun positionsInWords() {
         assertEquals("22.2783° N", GlobeWords.latitude(22.2783))
         assertEquals("33.8700° S", GlobeWords.latitude(-33.87))

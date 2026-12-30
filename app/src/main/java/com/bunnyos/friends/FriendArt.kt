@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -22,7 +23,6 @@ import com.bunnyos.friends.face.Viseme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlin.math.PI
 import kotlin.math.roundToInt
 
 /** What the chosen Friend is doing when another page borrows it. */
@@ -55,7 +55,7 @@ internal const val YAWN_FRAMES = 6
 /** How many pictures [Figure.LOOK] takes to turn its head from one side to the other. */
 internal const val LOOK_TURNS = 7
 
-private const val WALK_FRAMES = 24
+internal const val WALK_FRAMES = 24
 private const val LOOK_YAW = .5f
 private const val CHEER_ARM = 1.9f
 private const val HOP_TURN = .62f
@@ -66,6 +66,27 @@ private const val HEAD_TOP = TOY_TOP - .12f
 private const val HEAD_BOTTOM = HEAD_TOP + 2.3f
 
 private data class Key(val look: Look, val figure: Figure, val side: Int)
+
+/**
+ * Where a medal hangs on the walking Friend in one picture of [Figure.WALK], as parts of the picture's side:
+ * the ribbon's two ends at the neck, the middle of the tummy, and how long one model unit is.
+ */
+internal class MedalSpot(val left: Offset, val right: Offset, val tummy: Offset, val unit: Float)
+
+/** One [MedalSpot] for each of the [WALK_FRAMES] pictures, so the medal rides on the chest as it walks. */
+internal fun walkMedalSpots(animal: Animal): List<MedalSpot> {
+    val rig = Rig().also { it.fit(animal) }
+    val unit = .94f / (FRAME_BOTTOM - FRAME_TOP)
+    return List(WALK_FRAMES) { frame ->
+        Gait.stepsFrame(rig, frame, WALK_FRAMES)
+        rig.solve()
+        fun at(x: Float, y: Float, z: Float): Offset {
+            val p = ToyMesh.Point(x, y, z, 0).apply { project(rig.world, Part.BODY * 12, unit, .5f, .5f - (FRAME_TOP + FRAME_BOTTOM) * .5f * unit) }
+            return Offset(p.sx, p.sy)
+        }
+        MedalSpot(at(-.3f, .74f, .3f), at(.3f, .74f, .3f), at(0f, 1.24f, .46f), unit)
+    }
+}
 
 /** The chosen Friend drawn once per outfit and size, so pages that borrow it never render twice. */
 private object Frames {
@@ -165,7 +186,7 @@ private object Frames {
         }
         if (key.figure != Figure.WALK) return listOf(shot())
         return List(WALK_FRAMES) { frame ->
-            Gait.stepsPose(rig, frame * 2f * PI.toFloat() / WALK_FRAMES)
+            Gait.stepsFrame(rig, frame, WALK_FRAMES)
             shot()
         }
     }
@@ -173,8 +194,9 @@ private object Frames {
 
 /** The frames of the chosen Friend in this [figure], or null while the first render runs. */
 @Composable
-internal fun rememberFriendFrames(figure: Figure, side: Int): List<ImageBitmap>? {
-    val look = FriendStore.get(LocalContext.current).look
+internal fun rememberFriendFrames(
+    figure: Figure, side: Int, look: Look = FriendStore.get(LocalContext.current).look,
+): List<ImageBitmap>? {
     val key = Key(look, figure, side)
     var frames by remember(key) { mutableStateOf(Frames.peek(key)) }
     LaunchedEffect(key) {

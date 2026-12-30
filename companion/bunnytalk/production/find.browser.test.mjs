@@ -65,11 +65,11 @@ test('Find tab: watch status, ring, live state, location with distance, stop, hi
         await page.setViewportSize({width,height:640});
         const r=await page.evaluate(()=>{
           const out=[...document.querySelectorAll('#find *,nav *')].filter(e=>!e.closest('.map-mid')).map(e=>[e.className,e.getBoundingClientRect()]).filter(([,b])=>b.width&&(b.left<0||b.right>innerWidth)).map(([c])=>String(c));
-          const top=document.querySelector('nav').getBoundingClientRect().top;scrollTo(0,0);
+          const box=document.getElementById('page'),top=document.querySelector('nav').getBoundingClientRect().top;box.scrollTo(0,0);
           const buttons=[...document.querySelectorAll('.find-btn')].map(b=>b.getBoundingClientRect());
           const above=buttons[0].top-document.querySelector('.find-top').getBoundingClientRect().bottom,seen=buttons.every(b=>b.bottom<=top),tall=Math.min(...buttons.map(b=>b.height));
-          scrollTo(0,1e6);const gap=top-document.querySelector('.find-card').getBoundingClientRect().bottom;scrollTo(0,0);
-          return {out,wide:document.documentElement.scrollWidth>innerWidth,above,seen,tall,gap};
+          box.scrollTo(0,1e6);const gap=top-document.querySelector('.find-card').getBoundingClientRect().bottom;box.scrollTo(0,0);
+          return {out,wide:document.getElementById('page').scrollWidth>innerWidth,above,seen,tall,gap};
         });
         assert.deepEqual(r.out,[],what+' at '+width);assert.equal(r.wide,false,what+' at '+width);
         assert.ok(r.seen,'both buttons show without scrolling');assert.ok(r.tall>=64);assert.ok(r.above>=24,'space above the buttons');assert.ok(r.gap>=16,'clear of the bottom bar');

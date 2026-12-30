@@ -17,6 +17,12 @@ internal class Conversation(private val clock: () -> Long = { System.nanoTime() 
     /** How many times in a row a voice was heard but no words. */
     var muddled = 0
 
+    /** How many times listening broke. Kept here because the page goes with the screen, and the next line must still be a new one. */
+    private var stuck = 0
+
+    /** The next of [VoiceSession.EARS_STUCK], in turn. */
+    fun stuckLine(): String = VoiceSession.EARS_STUCK[stuck++ % VoiceSession.EARS_STUCK.size]
+
     @Synchronized fun recent(): List<Pair<String, String>> {
         if (clock() - lastAt >= keepMs) turns.clear()
         return turns.toList()

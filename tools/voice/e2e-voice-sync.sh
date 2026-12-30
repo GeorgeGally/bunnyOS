@@ -31,7 +31,7 @@ flip() { curl -sk "https://localhost:$PORT/__set?on=$1" > /dev/null; }
 shot() { [[ "$($ADB shell dumpsys window | tr -d '\r' | grep -m1 mCurrentFocus)" == *"$PKG/"* ]] || { bad "focus is not $PKG"; return; }; $ADB exec-out screencap -p > "$OUT/$1.png"; note "screenshot $1.png"; }
 flip 0; $ADB shell pm clear "$PKG" > /dev/null; $ADB shell pm grant "$PKG" android.permission.RECORD_AUDIO
 $ADB shell input keyevent KEYCODE_WAKEUP
-$ADB shell am start -W -n "$ACT" --ei page 0 --es talkid watch-id-1 --es talktoken watch-token-0123456789abcdef > /dev/null
+$ADB shell am start -W -n "$ACT" --ei page 1 --es talkid watch-id-1 --es talktoken watch-token-0123456789abcdef > /dev/null
 sleep 3; note "parent turns voice ON on the phone"; flip 1
 $ADB shell input swipe 227 227 227 227 1200; sleep 0.8; shot 01-checking; sleep 3; shot 02-after-first-press
 $ADB logcat -d -s VoiceSession:D | tr -d '\r' | grep -c "state=LISTENING" | sed 's/^/[sync] LISTENING entries: /'

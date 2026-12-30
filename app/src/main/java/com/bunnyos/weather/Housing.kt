@@ -19,13 +19,14 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The compass family palette: cream moulded dial, charcoal ink. */
+/** The moulded dial, from the system colour itself: lit, the colour, its shade; ink from it too (white on a dark one). */
 internal object Toy {
-    val plate = Color(0xFFF2ECE1)
-    val plateLit = Color(0xFFFBF8F2)
-    val plateShade = Color(0xFFDCD3C4)
-    val groove = Color(0xFFE3D9C8)
-    val ink = Color(0xFF1E1B19)
+    private val tints get() = com.bunnyos.Accent.tints(com.bunnyos.Ground.colour)
+    val plate get() = com.bunnyos.Ground.color
+    val plateLit get() = Color(tints.lit)
+    val plateShade get() = Color(tints.shade)
+    val groove get() = Color(tints.shade).copy(alpha = .7f)
+    val ink get() = com.bunnyos.Ground.inkColor
 }
 
 /** Fraction of the screen radius used by page content, inside the gauge ring. */

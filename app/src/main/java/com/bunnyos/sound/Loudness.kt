@@ -10,11 +10,21 @@ internal data class Level(val peakDb: Double, val rmsDb: Double) {
     override fun toString() = "peak=%.1f rms=%.1f dBFS".format(java.util.Locale.US, peakDb, rmsDb)
 }
 
-/** Every voice on the watch is brought to [TARGET_DB], so a quiet voice and a loud one sound the same at one volume step. */
+/** How loud a voice is made: its speech at [targetDb], and no sample ever louder than [ceilingDb]. */
+internal data class Aim(val targetDb: Double, val ceilingDb: Double)
+
+/** Every voice on the watch is brought to a set level, so a quiet voice and a loud one sound the same at one volume step. */
 internal object Loudness {
     const val TARGET_DB = -14.0
     /** No sample ever leaves louder than this. */
     const val CEILING_DB = -1.0
+    /** Walkie notes and the speaking clock. */
+    val EVEN = Aim(TARGET_DB, CEILING_DB)
+    /**
+     * The Friend talks most, and at the louder aim her peaks reached full scale, which leaves a watch's tiny speaker
+     * no room. This is about how loud the speech engine is by itself, with the peaks held well clear of the top.
+     */
+    val FRIEND = Aim(-17.0, -3.0)
     /** Never louder than this above the source, so the hiss of a nearly empty recording stays hiss. */
     const val MAX_GAIN_DB = 18.0
     const val MIN_GAIN_DB = -12.0
@@ -24,8 +34,8 @@ internal object Loudness {
     fun amplitude(db: Double): Double = 10.0.pow(db / 20)
 
     /** The gain that brings speech at [rmsDb] to the target; none for silence. */
-    fun gainFor(rmsDb: Double, maxDb: Double = MAX_GAIN_DB): Double =
-        if (rmsDb <= SILENT_DB) 0.0 else (TARGET_DB - rmsDb).coerceIn(MIN_GAIN_DB, maxDb)
+    fun gainFor(rmsDb: Double, maxDb: Double = MAX_GAIN_DB, aim: Aim = EVEN): Double =
+        if (rmsDb <= SILENT_DB) 0.0 else (aim.targetDb - rmsDb).coerceIn(MIN_GAIN_DB, maxDb)
 
     fun measure(pcm: ShortArray, rate: Int, count: Int = pcm.size): Level = LevelMeter(rate).apply { add(pcm, count) }.level()
 
@@ -80,14 +90,15 @@ internal class LevelMeter(rate: Int) {
  * slides down to a loud block before that block starts and recovers slowly, so nothing is ever cut flat.
  * That holds back up to two blocks, which [flush] returns; in total exactly as many samples leave as enter.
  */
-internal class SpeechNormaliser private constructor(rate: Int, private val fixedDb: Double?, private val expectedDb: Double) {
+internal class SpeechNormaliser private constructor(rate: Int, private val fixedDb: Double?, private val expectedDb: Double, private val aim: Aim) {
+    private val ceiling = (Loudness.amplitude(aim.ceilingDb) * 32768).toFloat()
     private val size = rate / 100
     private val input = ShortArray(size)
     private var filled = 0
 
     private var spokenPower = 0.0
     private var spokenBlocks = 0
-    private var gainDb = fixedDb ?: Loudness.gainFor(expectedDb)
+    private var gainDb = fixedDb ?: Loudness.gainFor(expectedDb, aim = aim)
 
     // the block waiting for its successor: samples after the gain, and the most the limiter may let through
     private var held: FloatArray? = null
@@ -124,7 +135,7 @@ internal class SpeechNormaliser private constructor(rate: Int, private val fixed
         val next = FloatArray(n) { input[it] * (a + (b - a) * it / n) }
         filled = 0
         val peak = next.maxOf { abs(it) }
-        val nextLimit = if (peak > CEILING) CEILING / peak else 1f
+        val nextLimit = if (peak > ceiling) ceiling / peak else 1f
         var end = at
         val before = held
         if (before == null) limit = nextLimit
@@ -152,14 +163,13 @@ internal class SpeechNormaliser private constructor(rate: Int, private val fixed
         spokenPower += power
         spokenBlocks++
         val trust = (1 - spokenBlocks / SURE).coerceAtLeast(0.0)
-        val want = Loudness.gainFor(expectedDb * trust + Loudness.db(sqrt(spokenPower / spokenBlocks)) * (1 - trust))
+        val want = Loudness.gainFor(expectedDb * trust + Loudness.db(sqrt(spokenPower / spokenBlocks)) * (1 - trust), aim = aim)
         gainDb += (want - gainDb).coerceIn(-SLIDE_DB, SLIDE_DB)
     }
 
     companion object {
         /** Typical text-to-speech, for a voice not heard yet. */
         const val EXPECTED_DB = -22.0
-        private val CEILING = (Loudness.amplitude(Loudness.CEILING_DB) * 32768).toFloat()
         private const val RECOVER = .02f // per block: full recovery from half takes a quarter of a second
         private const val SURE = 60.0 // after this many blocks (0.6 s) of speech only what was heard counts
         private const val SLIDE_DB = .2 // per block: gentle enough not to be heard as a jump
@@ -167,9 +177,9 @@ internal class SpeechNormaliser private constructor(rate: Int, private val fixed
         private const val NEAR = 0.01
 
         /** One gain throughout, for a clip measured beforehand. */
-        fun fixed(rate: Int, gainDb: Double) = SpeechNormaliser(rate, gainDb, EXPECTED_DB)
+        fun fixed(rate: Int, gainDb: Double, aim: Aim = Loudness.EVEN) = SpeechNormaliser(rate, gainDb, EXPECTED_DB, aim)
 
         /** For audio still arriving from a voice that usually speaks at [expectedDb]. */
-        fun streaming(rate: Int, expectedDb: Double = EXPECTED_DB) = SpeechNormaliser(rate, null, expectedDb)
+        fun streaming(rate: Int, expectedDb: Double = EXPECTED_DB, aim: Aim = Loudness.EVEN) = SpeechNormaliser(rate, null, expectedDb, aim)
     }
 }

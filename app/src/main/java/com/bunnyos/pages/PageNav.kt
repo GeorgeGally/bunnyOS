@@ -3,6 +3,7 @@ package com.bunnyos.pages
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.bunnyos.friends.FriendHome
 
 /**
  * A request to go to app [app]; [seq] makes a repeated request for the same app count.
@@ -34,11 +35,23 @@ internal object PageNav {
 
     fun open(id: String) = open(PageRegistry.pages.indexOfFirst { it.id == id })
 
+    /** Goes to page [id] at once, without sliding past the pages between. */
+    fun jump(id: String) {
+        val app = PageRegistry.pages.indexOfFirst { it.id == id }
+        if (app >= 0) request = PageRequest(request.seq + 1, app, jump = true)
+    }
+
+    /** The page settled on screen, for the crown's double press (which runs outside the activity). */
+    @Volatile var showing: String? = null
+
     /**
      * The app is being started: it opens on home, whatever was showing or asked for before. Only a
      * walk still being drawn comes back to its drawing.
      */
     fun start(walking: Boolean = false) {
+        FriendHome.leave()
+        // home is the watch face itself, not a timer or alarm left open on its stack
+        if (!walking) com.bunnyos.face.ClockWorld.scene.snapMode(com.bunnyos.face.ClockScene.ANALOG)
         val app = if (walking) PageRegistry.pages.indexOfFirst { it.id == "compass" } else PageRegistry.HOME
         request = PageRequest(request.seq + 1, app, jump = true)
     }

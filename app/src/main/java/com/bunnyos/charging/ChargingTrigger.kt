@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import com.bunnyos.MainActivity
+import com.bunnyos.charging.ChargingPolicy.Moment
 
 /**
  * Keeps [ChargingOverlay] up for as long as the watch is on the charger. Lives in whichever
@@ -41,11 +42,11 @@ internal object ChargingTrigger {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
-                    setDismissed(false)
+                    pass(Moment.PLUGGED)
                     update(plugged = true, why = "power", wake = true)
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
-                    setDismissed(false)
+                    pass(Moment.UNPLUGGED)
                     update(plugged = false, why = "unplugged")
                 }
             }
@@ -57,10 +58,18 @@ internal object ChargingTrigger {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_ON -> overlay?.setScreenOn(true)
-                Intent.ACTION_SCREEN_OFF -> overlay?.setScreenOn(false)
+                Intent.ACTION_SCREEN_OFF -> {
+                    overlay?.setScreenOn(false)
+                    // Back under the dark screen, before Google's is started again.
+                    if (isDismissed()) {
+                        pass(Moment.SCREEN_OFF)
+                        refresh("screen off")
+                    }
+                }
                 // The side button went home.
+                // The side button went home: bunnyOS is on its way, so keep covering until it is drawn.
                 @Suppress("DEPRECATION") Intent.ACTION_CLOSE_SYSTEM_DIALOGS ->
-                    if (intent.getStringExtra("reason") == "homekey" && overlay != null) leave()
+                    if (intent.getStringExtra("reason") == "homekey" && overlay != null) leaveWhenShown()
             }
         }
     }
@@ -70,6 +79,33 @@ internal object ChargingTrigger {
     }
     private val mode by lazy { AudioManager.OnModeChangedListener { ringChanged() } }
     private val afterRing = Runnable { refresh("ring over") }
+
+    /**
+     * Going to bunnyOS from the charging screen. Google's charging screen waits under ours, and bunnyOS takes a moment to
+     * be drawn (half a second on a cool watch, seconds on a busy one), so taking ours away at once showed Google's in
+     * between. Ours stays up until bunnyOS has drawn itself, or [ChargingPolicy.LEAVE_COVER_MILLIS] at most.
+     */
+    private val cover = LeaveCover()
+    private val leaveNow = Runnable { if (cover.leaving) leave() }
+
+    private fun schedule() {
+        main.removeCallbacks(leaveNow)
+        cover.waitFrom(android.os.SystemClock.uptimeMillis())?.let { main.postDelayed(leaveNow, it) }
+    }
+
+    private fun leaveWhenShown() {
+        if (overlay == null || cover.leaving) return
+        cover.start(android.os.SystemClock.uptimeMillis())
+        Log.i(TAG, "leaving, covering until bunnyOS is drawn")
+        schedule()
+    }
+
+    /** bunnyOS has drawn a frame in front: the charging screen can go now without Google's showing through. */
+    fun appShown() {
+        if (!cover.leaving) return
+        cover.drawn(android.os.SystemClock.uptimeMillis())
+        schedule()
+    }
 
     /** Called by each bound service when it connects; the receiver exists once, whoever asks. */
     fun attach(context: Context, accessibility: Boolean = false) {
@@ -84,6 +120,19 @@ internal object ChargingTrigger {
         }
         // The app was restarted or updated while already on the charger.
         refresh("attached")
+        if (hosts.size == 1) {
+            main.removeCallbacks(lookAfterRestart)
+            main.postDelayed(lookAfterRestart, ChargingPolicy.RESTART_LOOK_MILLIS)
+        }
+    }
+
+    private val lookAfterRestart = Runnable {
+        val left = isDismissed()
+        val stays = ChargingPolicy.leftAfterRestart(left, MainActivity.lastInFrontAt == Long.MAX_VALUE)
+        if (left && !stays) {
+            setDismissed(false)
+            refresh("restarted away from bunnyOS")
+        }
     }
 
     fun detach(context: Context) {
@@ -95,6 +144,12 @@ internal object ChargingTrigger {
         runCatching { app?.unregisterReceiver(power) }
     }
 
+    /** Google's charging screen came up: cover it, also after the wearer left ours. */
+    fun googleScreenShown() {
+        pass(Moment.GOOGLE_SCREEN)
+        refresh("window")
+    }
+
     fun refresh(why: String) {
         val context = app ?: return
         update(isPlugged(context), why)
@@ -102,7 +157,7 @@ internal object ChargingTrigger {
 
     private fun update(plugged: Boolean, why: String, wake: Boolean = false) {
         val context = app ?: return
-        setSession(context, plugged && !isDismissed())
+        setSession(context, plugged)
         main.removeCallbacks(afterRing)
         if (ChargingPolicy.shouldShow(plugged, isDismissed(), session && isRinging(context))) show(why, wake) else hide()
     }
@@ -130,7 +185,7 @@ internal object ChargingTrigger {
             // window is still up, which is what allows a start from the background.
             host.startActivity(Intent(host, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
-            leave()
+            leaveWhenShown()
         })
         runCatching { next.show() }
             .onSuccess { overlay = next; overlayHost = host; Log.i(TAG, "shown ($why)") }
@@ -144,13 +199,16 @@ internal object ChargingTrigger {
     }
 
     private fun hide() {
+        if (cover.leaving) { cover.done(); main.removeCallbacks(leaveNow) }
         overlay?.hide()
         overlay = null
         overlayHost = null
     }
 
     private fun leave() {
-        Log.i(TAG, "left until the next plug-in")
+        cover.done()
+        main.removeCallbacks(leaveNow)
+        Log.i(TAG, "left until the screen goes off")
         setDismissed(true)
         update(plugged = true, why = "left")
     }
@@ -188,6 +246,7 @@ internal object ChargingTrigger {
     /** Kept on disk so a restart of the app during the same charge does not bring the screen back. */
     private fun prefs() = app?.getSharedPreferences("bunnyos_charging", Context.MODE_PRIVATE)
     private fun isDismissed() = prefs()?.getBoolean(DISMISSED, false) ?: false
+    private fun pass(moment: Moment) = setDismissed(ChargingPolicy.stillLeft(isDismissed(), moment))
     private fun setDismissed(value: Boolean) {
         if (value != isDismissed()) prefs()?.edit()?.putBoolean(DISMISSED, value)?.apply()
     }

@@ -49,7 +49,7 @@ private val paw = Color(0xFFE9C4D7)
  * soon as the message has been listened to.
  */
 @Composable
-internal fun BoxScope.WalkieSign() {
+internal fun BoxScope.WalkieSign(width: Float = 0.34f, bottom: androidx.compose.ui.unit.Dp = 22.dp) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { TalkUnread.ensureLoaded(TalkStore(context.applicationContext)) }
     val unread by TalkUnread.ids.collectAsState()
@@ -59,8 +59,8 @@ internal fun BoxScope.WalkieSign() {
     Canvas(
         Modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = 22.dp)
-            .fillMaxWidth(0.34f)
+            .padding(bottom = bottom)
+            .fillMaxWidth(width)
             .aspectRatio(1.2f)
             .semantics { contentDescription = "New walkie message. Tap to listen" }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {
@@ -114,4 +114,22 @@ private fun DrawScope.drawSign(bounce: Float) {
     val pr = w * 0.085f
     drawCircle(paw, pr, Offset(left + card.width * 0.10f, top + card.height * 0.97f))
     drawCircle(paw, pr, Offset(left + card.width * 0.90f, top + card.height * 0.97f))
+}
+
+/**
+ * The dim always-on clock's version of the sign: a small walkie outline under the hands while a message waits, in
+ * the same thin bright lines as the sleeping dial and moved with it, so nothing stays lit in one place.
+ */
+internal fun DrawScope.drawAmbientWalkie(driftX: Float, driftY: Float) {
+    val d = size.minDimension
+    val w = d * 0.07f
+    val h = w * 1.5f
+    val left = d / 2f - w / 2f + driftX
+    val top = d * 0.76f + driftY
+    val line = Stroke(d * 0.008f)
+    val grey = Color(0xFFBDBDBD)
+    drawRoundRect(grey, Offset(left, top), Size(w, h), CornerRadius(w * 0.22f), style = line)
+    drawLine(grey, Offset(left + w * 0.25f, top), Offset(left + w * 0.25f, top - h * 0.3f), d * 0.008f)
+    drawRoundRect(grey, Offset(left + w * 0.2f, top + h * 0.16f), Size(w * 0.6f, h * 0.22f), CornerRadius(w * 0.08f), style = line)
+    drawCircle(rose, d * 0.012f, Offset(left + w * 1.35f, top + h * 0.2f))
 }

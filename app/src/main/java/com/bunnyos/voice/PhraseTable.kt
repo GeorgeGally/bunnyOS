@@ -102,9 +102,10 @@ internal object PhraseTable {
 
     val TARGETS: List<Target> = listOf(
         page(
-            "friend", "home", "home", "home screen", "back home", "back", "go back", "home page", "the start",
+            "clock", "home", "home", "home screen", "back home", "back", "go back", "home page", "the start",
             "go home", "take me home", "bring me home", "back to home", "back to the start", "main screen", "go back home",
         ),
+        page("friend", "your friend", "my friend", "the friend", "friend page", "my friend page"),
         page("clock", "the clock", "clock", "watch face", "faces", "watch faces", "watch", "what is the clock", "my watch"),
         page("alarms", "the alarms", "alarm", "alarms", "alarm clock", "alarm page", "my alarms", "wake up alarm"),
         page("timer", "the timer", "timer", "timers", "timer page", "countdown", "egg timer"),
@@ -157,7 +158,12 @@ internal object PhraseTable {
         game(GamesWorld.OOTD, "Dress Up", "dress up", "dressing up", "dress up game", "outfits", "outfit of the day", "ootd", "fashion game", "dress up friend"),
         game(GamesWorld.ORBIT, "Orbit", "orbit", "planets", "orbit game", "planet game", "space game", "solar system"),
         game(GamesWorld.EIGHT_BALL, "the Magic Eight Ball", "eight ball", "magic eight ball", "magic ball", "magic 8 ball", "8 ball", "magic 8"),
+        game(
+            GamesWorld.NOUGHTS, "Noughts and Crosses", "noughts and crosses", "noughts & crosses", "naughts and crosses",
+            "tic tac toe", "tic-tac-toe", "noughts", "crosses", "x and o", "xs and os", "noughts game",
+        ),
         game(GamesWorld.ZOO, "the Zoo", "zoo", "zoo game", "zoo page", "zoo animals", "animal game", "animals game"),
+        page("calculator", "the calculator", "calculator", "calculators", "calc", "sums", "do sums", "do some sums", "number buttons"),
         page(LITTLE_NOTES_PAGE_ID, "Little Notes", "notes", "little notes", "my notes", "love notes", "sweet notes"),
         page(
             "steps", "your steps", "steps", "step count", "how many steps", "how many steps have i taken",

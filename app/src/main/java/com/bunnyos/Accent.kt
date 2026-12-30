@@ -32,14 +32,15 @@ object Accent {
     /** Pearly mint that the bunny wears as a rainbow sheen; Rose turns the cat's bib minty. */
     const val SORBET = 0xFF86E8CD.toInt()
     const val ROSE = 0xFFFF9EBF.toInt()
+    const val CHERRY = 0xFFFF4D5E.toInt()
     /**
      * The colours of the picker, with the name each is known by. Rainbow order: red, orange, yellow, green, teal, blue,
      * purple, pink, then the neutrals; light to dark within each. The colour itself is saved, never its place here.
      */
     private val named = listOf(
+        "Cherry" to CHERRY,
         "Vanilla" to 0xFFFFDBAD.toInt(),
         "Peach" to 0xFFFFB388.toInt(),
-        "Cocoa" to 0xFFBE896E.toInt(),
         "Orange" to DEFAULT,
         "Honey" to 0xFFFFD36C.toInt(),
         "Green" to 0xFF2FAE5B.toInt(),
@@ -61,7 +62,14 @@ object Accent {
         "Mint" to 0xFF7CDEC3.toInt(),
         "Coral" to 0xFFFF5946.toInt(),
         "Slate" to 0xFF749BBB.toInt(),
+        "Cocoa" to 0xFFBE896E.toInt(),
     )
+
+    /**
+     * Retired choices that move to a given one rather than the nearest: Cocoa was a brown, and Cherry took its place;
+     * Coral stays the Orange it was a twin of, though Cherry is now about as near.
+     */
+    private val replaced = mapOf(0xFFBE896E.toInt() to CHERRY, 0xFFFF5946.toInt() to DEFAULT)
 
     /** Furthest (CIELAB) a saved colour may be from a choice and still become it; else the default. */
     private const val NEAR = 45.0
@@ -69,6 +77,7 @@ object Accent {
     /** [color] if it is a choice, else the nearest choice, else [DEFAULT] when none is near. */
     fun snap(color: Int): Int {
         if (color in choices) return color
+        replaced[color]?.let { return it }
         val best = choices.minByOrNull { distance(color, it) } ?: return DEFAULT
         return if (distance(color, best) <= NEAR) best else DEFAULT
     }

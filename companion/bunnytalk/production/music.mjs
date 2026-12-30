@@ -3,7 +3,13 @@
 // the library changed. The watch fetches songs itself with its own token, on Wi-Fi while charging or when a parent
 // presses Send now, and checks size and SHA-256 before a song can play.
 import {randomUUID,createHash} from 'node:crypto';
-export const SONG_MAX=25*1024*1024, SONGS_MAX=40, LIBRARY_MAX=500*1024*1024;
+export const SONG_MAX=25*1024*1024, SONGS_MAX=120, LIBRARY_MAX=1024*1024*1024;
+
+/** The family's limits from BUNNY_SONGS_MAX (songs) and BUNNY_SONGS_MB (megabytes); unset means the defaults. */
+export function songLimits(env={}){
+  const read=(k,fallback,min,max)=>{if(env[k]==null||env[k]==='')return fallback;const n=Number(env[k]);if(!Number.isInteger(n)||n<min||n>max)throw Error(k+' must be a whole number from '+min+' to '+max);return n;};
+  return {songs:read('BUNNY_SONGS_MAX',SONGS_MAX,1,500),bytes:read('BUNNY_SONGS_MB',LIBRARY_MAX/1048576,25,8192)*1048576};
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VERSION='music_version';
 export const TYPES=['audio/mpeg','audio/mp4','audio/aac','audio/wav','audio/ogg'];
@@ -24,7 +30,8 @@ export function namesFromFile(name){
 /** Decodes a percent-encoded header value; empty when it is not valid. */
 const header=v=>{try{return decodeURIComponent(String(v||''));}catch{return '';}};
 
-export function createMusic({db,q,tx,seal,open,now,err,limit,deliver,song}){
+export function createMusic({db,q,tx,seal,open,now,err,limit,deliver,song,limits={}}){
+  const max={songs:limits.songs??SONGS_MAX,bytes:limits.bytes??LIBRARY_MAX};
   db.exec('CREATE TABLE IF NOT EXISTS songs(id TEXT PRIMARY KEY,title TEXT NOT NULL,artist TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,duration INTEGER NOT NULL,created INTEGER NOT NULL,added_by TEXT NOT NULL,audio BLOB NOT NULL);');
   const aad=s=>'song:'+s.id+':'+s.sha256;
   const version=()=>{const r=q('SELECT v FROM meta WHERE k=?').get(VERSION);return r?Number(Buffer.from(r.v).toString())||0:0;};
@@ -33,7 +40,7 @@ export function createMusic({db,q,tx,seal,open,now,err,limit,deliver,song}){
   const view=s=>({id:s.id,title:s.title,artist:s.artist,size:s.size,sha256:s.sha256,durationMs:s.duration,created:s.created});
   function library(){
     const songs=q('SELECT id,title,artist,size,sha256,duration,created FROM songs ORDER BY created,id').all().map(view);
-    return {version:version(),songs,used:songs.reduce((n,s)=>n+s.size,0),limits:{songBytes:SONG_MAX,songs:SONGS_MAX,bytes:LIBRARY_MAX}};
+    return {version:version(),songs,used:songs.reduce((n,s)=>n+s.size,0),limits:{songBytes:SONG_MAX,songs:max.songs,bytes:max.bytes}};
   }
   const watches=()=>q("SELECT d.id,s.kind,s.encrypted FROM devices d JOIN subscriptions s ON s.device=d.id WHERE d.kind='watch' AND d.revoked IS NULL AND d.expires>?").all(now());
   /** Tells every paired watch the library is at version v; "now" asks it to fetch even when it is not charging. */
@@ -45,6 +52,11 @@ export function createMusic({db,q,tx,seal,open,now,err,limit,deliver,song}){
     }
     return sent;
   }
+  /** Reads an upload that is being refused to its end: a phone still sending when the answer comes back through the proxy can miss it and wait for ever. */
+  const drain=req=>new Promise(done=>{
+    if(req.readableEnded||req.destroyed||Number(req.headers['content-length']||0)>SONG_MAX)return done();
+    let n=0;req.on('data',b=>{n+=b.length;if(n>SONG_MAX)done();});for(const e of ['end','close','error'])req.on(e,done);
+  });
   async function readBody(req){
     if(Number(req.headers['content-length']||0)>SONG_MAX)throw err(413,'song_too_large');
     let n=0;const c=[];for await(const b of req){n+=b.length;if(n>SONG_MAX)throw err(413,'song_too_large');c.push(b);}return Buffer.concat(c);
@@ -58,9 +70,11 @@ export function createMusic({db,q,tx,seal,open,now,err,limit,deliver,song}){
       if(method!=='POST')throw err(405,'method_not_allowed');
       if(!parent)throw err(403,'parent_only');
       const type=(req.headers['content-type']||'').split(';')[0].trim().toLowerCase();
-      if(!TYPES.includes(type))throw err(415,'unsupported_audio');
-      limit('song:'+d.id,60,86400000);
-      const before=library();if(before.songs.length>=SONGS_MAX)throw err(507,'too_many_songs');
+      try{
+        if(!TYPES.includes(type))throw err(415,'unsupported_audio');
+        if(library().songs.length>=max.songs)throw err(507,'too_many_songs');
+        limit('song:'+d.id,Math.max(60,max.songs*2),86400000);
+      }catch(e){await drain(req);throw e;}
       const bytes=await readBody(req);if(!bytes.length)throw err(422,'invalid_audio');
       if(typeof song!=='function')throw err(503,'songs_unavailable');
       const a=await song(bytes,type);
@@ -69,8 +83,8 @@ export function createMusic({db,q,tx,seal,open,now,err,limit,deliver,song}){
       const s={id:randomUUID(),title:cleanText(a.title)||named.title,artist:cleanText(a.artist)||named.artist,size:a.bytes.length,sha256:createHash('sha256').update(a.bytes).digest('hex'),duration:Math.round(a.durationMs),created:now()};
       const v=tx(()=>{
         const t=q('SELECT COUNT(*) n,COALESCE(SUM(size),0) bytes FROM songs').get();
-        if(t.n>=SONGS_MAX)throw err(507,'too_many_songs');
-        if(t.bytes+s.size>LIBRARY_MAX)throw err(507,'library_full');
+        if(t.n>=max.songs)throw err(507,'too_many_songs');
+        if(t.bytes+s.size>max.bytes)throw err(507,'library_full');
         q('INSERT INTO songs VALUES(?,?,?,?,?,?,?,?,?)').run(s.id,s.title,s.artist,s.size,s.sha256,s.duration,s.created,d.member,seal(a.bytes,aad(s)));
         return bump();
       });
@@ -116,6 +130,7 @@ export function createMusic({db,q,tx,seal,open,now,err,limit,deliver,song}){
   }
   /** Reset keeps the version moving forward, so a watch never mistakes an emptied library for one it already has. */
   function reset(){q('DELETE FROM songs').run();bump();}
-  function rekey(next){for(const s of q('SELECT id,sha256,audio FROM songs').all())q('UPDATE songs SET audio=? WHERE id=?').run(seal(open(s.audio,aad(s)),aad(s),next),s.id);}
+  // One song in memory at a time: a full library is larger than the server's memory.
+  function rekey(next){for(const {id} of q('SELECT id FROM songs').all()){const s=q('SELECT id,sha256,audio FROM songs WHERE id=?').get(id);q('UPDATE songs SET audio=? WHERE id=?').run(seal(open(s.audio,aad(s)),aad(s),next),s.id);}}
   return {route,reset,rekey,library};
 }

@@ -13,21 +13,25 @@ export const PCM_TYPE = `audio/pcm; rate=${PCM_RATE}`;
 
 export const SPEAK_LIMITS = Object.freeze({ maxChars: 240, maxAudioBytes: 4 * 1024 * 1024 });
 
-const STYLE = 'You are a cute little cartoon animal friend talking to a young child. Voice: high, light, soft and sweet, young and warm, with a smile in it. Never deep, gruff or like a grown man. Clear, gentle pacing, a little playful, no baby talk.';
+const STYLE = 'Voice: a little cartoon child of about five, talking to their best friend. Small, bright and high, with a light, young tone from the front of the mouth, never a grown-up reading to a child. '
+  + 'Energy: lively and bouncy, full of wonder, with big ups and downs in the tune and a smile you can hear. '
+  + 'Clarity: every word clear and easy to follow, unhurried, with tiny pauses between sentences. Always warm and kind. No shouting, no whispering, no baby talk, never deep or breathy.';
 
 // A light voice and a short speaking style per Friend. Only OpenAI's lighter voices are used (coral, nova, sage, shimmer;
-// echo, onyx, ash, ballad and fable sound like men), so Friends share them and differ in speed and style.
-// Speed is a small nudge (OpenAI allows 0.25 to 4).
+// echo, onyx, ash, ballad and fable sound like men), the brighter two for the smallest Friends, so Friends share them and
+// differ in speed and style. The watch then plays each Friend at its own pitch (FriendVoices.kt): between 6% and
+// 18% higher and quicker, so these speeds are the Friend's pace divided by that lift. Keep the two tables together.
 export const FRIEND_VOICES = Object.freeze({
-  bunny:  { voice: 'coral',   speed: 1.04, style: `${STYLE} Bright and quick, giggly.` },
-  cat:    { voice: 'shimmer', speed: 0.98, style: `${STYLE} Lilting, a little purr in the warmth.` },
-  bear:   { voice: 'sage',    speed: 0.94, style: `${STYLE} A cuddly bear cub: slow and snuggly, like a hug.` },
-  wolf:   { voice: 'nova',    speed: 0.98, style: `${STYLE} A fluffy wolf pup: brave and kind.` },
-  cub:    { voice: 'shimmer', speed: 1.08, style: `${STYLE} A tiny mouse: eager and curious.` },
-  calico: { voice: 'sage',    speed: 1.0,  style: `${STYLE} Cosy and gentle, like a bedtime story.` },
-  pear:   { voice: 'coral',   speed: 0.97, style: `${STYLE} A round little hamster: cheerful and relaxed.` },
-  sprout: { voice: 'nova',    speed: 1.08, style: `${STYLE} Tiny, chirpy and excited.` },
-  fox:    { voice: 'sage',    speed: 1.07, style: `${STYLE} A fox kit: brisk and playful.` },
+  bunny:  { voice: 'coral',   speed: 0.93, style: `${STYLE} Character: a bouncy bunny, quick and giggly, as if hopping on the spot.` },
+  hopper: { voice: 'nova',    speed: 0.96, style: `${STYLE} Character: a cheery little hopper who is always on the move and delighted by everything.` },
+  cat:    { voice: 'shimmer', speed: 0.93, style: `${STYLE} Character: a playful kitten, curious and lilting, with a happy purr in the warmth.` },
+  bear:   { voice: 'coral',   speed: 0.91, style: `${STYLE} Character: a cuddly bear cub, a little slower and snugglier, but still small and bright.` },
+  wolf:   { voice: 'nova',    speed: 0.93, style: `${STYLE} Character: a fluffy wolf pup, brave and eager, with a wagging tail.` },
+  cub:    { voice: 'shimmer', speed: 0.95, style: `${STYLE} Character: a tiny mouse, squeaky, eager and amazed.` },
+  calico: { voice: 'sage',    speed: 0.92, style: `${STYLE} Character: a gentle calico kitten, softer and cosier, as if sharing a blanket.` },
+  pear:   { voice: 'coral',   speed: 0.92, style: `${STYLE} Character: a round little hamster, jolly and chuckling.` },
+  sprout: { voice: 'nova',    speed: 0.95, style: `${STYLE} Character: the tiniest and chirpiest of all, like an excited little bird.` },
+  fox:    { voice: 'sage',    speed: 0.94, style: `${STYLE} Character: a cheeky fox kit, brisk and full of mischief.` },
 });
 
 export const DEFAULT_FRIEND = 'bunny';

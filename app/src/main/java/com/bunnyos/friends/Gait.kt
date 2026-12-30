@@ -48,6 +48,9 @@ internal object Gait {
         rig[Part.TAIL, Ch.RZ] += .12f * sin(2f * w - .5f) * a * t
     }
 
+    /** The steps page's pose for picture [frame] of [frames] in one stride. */
+    fun stepsFrame(rig: Rig, frame: Int, frames: Int) = stepsPose(rig, frame * TAU / frames)
+
     /** The steps page: the figure turned three-quarters to show the stride, walking on the spot. */
     fun stepsPose(rig: Rig, phase: Float) {
         rig.reset()

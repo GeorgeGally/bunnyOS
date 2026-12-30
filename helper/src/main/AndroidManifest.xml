@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.type.watch" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Android shows an app the saved networks only with location allowed; no position is ever read. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <application android:label="bunnyOS helper" android:allowBackup="false">
+        <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
+        <!-- Open to calls, but every call is refused unless the caller is signed with the same key. -->
+        <provider
+            android:name=".RadioProvider"
+            android:authorities="com.bunnyos.helper"
+            android:exported="true" />
+    </application>
+</manifest>

@@ -46,17 +46,20 @@ internal object TalkAlert {
         })
     }
 
-    fun post(context: Context, id: String, hour: Int) {
+    /** Posts the walkie notification for note [id]: [text] says who it is from, and [fullScreen] wakes a sleeping watch. */
+    fun post(context: Context, id: String, hour: Int, text: String = "New message", fullScreen: PendingIntent? = null) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val level = TalkAlertPolicy.level(hour, manager.currentInterruptionFilter)
         channels(manager, context)
-        val intent = Intent(context, MainActivity::class.java).setAction(MainActivity.OPEN_BUNNYTALK)
+        // a tap goes straight to the voice message, playing
+        val intent = Intent(context, MainActivity::class.java).setAction(MainActivity.OPEN_BUNNYTALK).putExtra(MainActivity.EXTRA_PLAY, true)
         val action = PendingIntent.getActivity(context, id.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val channel = if (level == AlertLevel.CHIME) CHIME else QUIET
         val b = Notification.Builder(context, channel).setSmallIcon(R.drawable.walkie_icon)
-            .setContentTitle("Walkie").setContentText("New message").setContentIntent(action)
+            .setContentTitle("Walkie").setContentText(text).setContentIntent(action)
             .setAutoCancel(true).setLocalOnly(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(Notification.CATEGORY_MESSAGE).setOnlyAlertOnce(true).setTimeoutAfter(6 * 3600_000L)
+        if (fullScreen != null) b.setFullScreenIntent(fullScreen, true)
         manager.notify("bunnytalk", id.hashCode(), b.build())
     }
     fun cancel(context: Context, id: String) {

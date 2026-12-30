@@ -45,13 +45,23 @@ test('What Friend knows: own page, groups, people, search, edit, refusal, delete
    await page.locator('#settings').click();assert.equal(await page.locator('#settings-panel').getByText('What Friend knows').count(),0);
    await page.locator('#tab-facts').click();await page.locator('#facts-body').waitFor({state:'visible'});
    assert.equal(await page.locator('#tab-facts').getAttribute('aria-current'),'page');assert.equal(await page.locator('#settings-panel').isHidden(),true);
-   const wide=()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+   const wide=()=>page.evaluate(()=>document.getElementById('page').scrollWidth-innerWidth);
    for(const width of [320,360,390]){await page.setViewportSize({width,height:844});assert.ok(await wide()<=0,'no sideways scroll at '+width);const n=await page.locator('#nav').boundingBox();assert.ok(n.x>=0&&n.x+n.width<=width,'bar fits '+width);}
    const rows=page.locator('#facts .fact'),heads=()=>page.locator('#facts h3').allInnerTexts().then(a=>a.map(t=>t.replace(/\s+/g,' '))),pill=name=>page.locator('#facts-people button').filter({hasText:name});
    assert.equal(await rows.count(),12);
    assert.deepEqual(await heads(),['Pets 2','Food 3','Hobbies 1','Places 1','Birthdays 1','School 1','Feelings 1','Everything else 2']);
    assert.deepEqual((await page.locator('#facts-people button').allInnerTexts()).map(t=>t.replace(/\s+/g,' ')),['All 12','Child 8','Dad 2','Grandma 1','Mum 1']);
    assert.equal(await page.locator('#facts img').count(),0);assert.equal(await page.evaluate(()=>window.__xss),undefined);
+   // The page scrolls in its own box: the window, and so the bottom bar, never move with it.
+   const bar=await page.locator('#nav').boundingBox();await page.mouse.move(195,400);await page.mouse.wheel(0,3000);await page.waitForTimeout(300);
+   assert.ok(await page.evaluate(()=>document.getElementById('page').scrollTop)>0,'the list scrolls');assert.equal(await page.evaluate(()=>scrollY),0);assert.deepEqual(await page.locator('#nav').boundingBox(),bar);
+   // Each bar item is its own page, and one tap on the mic is home, however many pages were opened.
+   const panels=()=>page.evaluate(()=>[...document.querySelectorAll('main > section')].filter(e=>!e.hidden).map(e=>e.id));
+   const depth=await page.evaluate(()=>history.length);
+   for(const [tab,id] of [['#tab-find','find-panel'],['#tab-music','music-panel'],['#tab-chats','chats-panel'],['#settings','settings-panel'],['#tab-facts','facts-panel']]){await page.locator(tab).click();assert.deepEqual(await panels(),[id]);assert.equal(await page.evaluate(()=>history.length),depth,'page to page adds no step');}
+   await page.locator('#tab-talk').click();await page.locator('#family').waitFor({state:'visible'});assert.deepEqual(await panels(),['family']);assert.equal(await page.locator('#tab-talk').getAttribute('aria-current'),'page');
+   assert.equal(await page.evaluate(()=>history.state),null,'back at the first entry: Back has no page to go to');
+   await page.locator('#tab-facts').click();await page.locator('#facts-body').waitFor({state:'visible'});await page.locator('#facts .fact').nth(11).waitFor();
    if(shots){await page.screenshot({path:shots+'/facts-390.png'});await page.screenshot({path:shots+'/facts-390-full.png',fullPage:true});await page.setViewportSize({width:1280,height:900});await page.screenshot({path:shots+'/facts-1280.png',fullPage:true});await page.setViewportSize({width:390,height:844});}
    // By person, and by any word in the fact, the person or the group.
    await pill('Dad').click();assert.equal(await rows.count(),2);assert.equal(await pill('Dad').getAttribute('aria-pressed'),'true');await pill('All').click();

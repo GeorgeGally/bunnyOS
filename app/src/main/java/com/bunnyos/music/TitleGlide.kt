@@ -35,4 +35,16 @@ internal object TitleGlide {
     /** True while the title is holding still at its start. */
     fun resting(age: Float, distance: Float, speed: Float): Boolean =
         age <= 0f || distance <= 0f || speed <= 0f || age % cycle(distance, speed) <= REST
+
+    /**
+     * The left edge is nearly a clean cut: words leaving it soften over less than a quarter of a letter, so the first
+     * letters in view never look blurred (a wide fade there kept the leading letters half see-through for most of the
+     * glide). The right edge fades wider, to say there is more of the title to come.
+     */
+    const val LEFT_FADE = .22f
+    const val RIGHT_FADE = .9f
+
+    /** How solid the left edge is, 0 to 1, with the title [travelled] into a trip of [distance] and fades [fade] wide. */
+    fun leftEdge(travelled: Float, distance: Float, fade: Float): Float =
+        if (fade <= 0f) 1f else 1f - (minOf(travelled, distance - travelled) / fade).coerceIn(0f, 1f)
 }

@@ -46,16 +46,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.bunnyos.Accent
+import com.bunnyos.Candy
+import com.bunnyos.Ground
 import com.bunnyos.friends.rememberLoudFriend
-import com.bunnyos.pages.PageContext
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val ink = Color(0xFF563B35)
-private val skyTop = Color(0xFFFFF8EE)
-private val skyBottom = Color(0xFFFDE2CF)
+/** Soft shadows under the Friend and the buttons. */
+private val ink = Color(0xFF3A2A26)
+// the page stands on the system colour; the bubbles, rings and live buttons wear the Friend's candy
+private val ground get() = Accent.tints(Ground.colour)
+private val candy get() = Accent.tints(Ground.candy)
+private val skyTop get() = Color(ground.lit)
+private val skyBottom get() = Color(ground.base)
+private val hillTop get() = Color(ground.soft)
+private val hillBottom get() = Color(ground.glint)
 private const val FRIEND_SIDE = 256
 
 /** Seconds that only run while [on], for motion that should rest when the page is away. */
@@ -96,13 +103,13 @@ private fun bubbleGlow(level: Int): List<State<Float>> = List(VolumeLogic.STEPS)
 private fun DrawScope.bubble(c: Offset, r: Float, glow: Float, alpha: Float = 1f) {
     val on = glow.coerceIn(0f, 1f)
     // empty, it is a soft dent waiting to be filled
-    drawCircle(Color(Accent.glint).copy(alpha = .75f * alpha), r, c)
-    drawCircle(Color.White.copy(alpha = .7f * alpha), r * .8f, c + Offset(0f, r * .14f))
+    drawCircle(Color(ground.shade).copy(alpha = .4f * alpha), r, c)
+    drawCircle(Color.White.copy(alpha = .55f * alpha), r * .8f, c + Offset(0f, r * .14f))
     if (on <= 0f) return
     val rr = r * (.55f + .45f * glow)
-    drawCircle(Color(Accent.shade).copy(alpha = on * alpha), rr, c + Offset(0f, r * .1f))
+    drawCircle(Color(candy.shade).copy(alpha = on * alpha), rr, c + Offset(0f, r * .1f))
     drawCircle(
-        Brush.radialGradient(listOf(Color(Accent.lit), Color(Accent.base)), c - Offset(rr * .3f, rr * .4f), rr * 1.5f),
+        Brush.radialGradient(listOf(Color(candy.lit), Color(candy.base)), c - Offset(rr * .3f, rr * .4f), rr * 1.5f),
         rr, c, alpha = on * alpha,
     )
     drawCircle(Color.White.copy(alpha = .7f * on * alpha), rr * .2f, c - Offset(rr * .34f, rr * .4f))
@@ -140,7 +147,7 @@ private fun DrawScope.soundRings(c: Offset, s: Float, level: Int, t: Float) {
     for (k in 0 until 3) {
         val phase = (t * speed + k / 3f) % 1f
         drawCircle(
-            Color(Accent.base).copy(alpha = (1f - phase) * (.1f + .045f * level)), s * (.21f + reach * phase), c,
+            Color(candy.base).copy(alpha = (1f - phase) * (.22f + .06f * level)), s * (.21f + reach * phase), c,
             style = Stroke(s * (.01f + .003f * level)),
         )
     }
@@ -169,7 +176,8 @@ fun VolumeIndicator() {
         val s = size.minDimension
         val c = center
         val alpha = show.coerceIn(0f, 1f)
-        val r = s * .3f * (.7f + .3f * show)
+        // small, so the page stays in sight around it; it never takes a touch
+        val r = s * .2f * (.7f + .3f * show)
         val u = r / .3f
         drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .3f * alpha), Color.Transparent), c + Offset(0f, r * .06f), r * 1.14f), r * 1.14f, c + Offset(0f, r * .06f))
         val disc = Path().apply { addOval(androidx.compose.ui.geometry.Rect(c - Offset(r, r), Size(r * 2f, r * 2f))) }
@@ -181,8 +189,8 @@ fun VolumeIndicator() {
             drawIntoCanvas { it.restore() }
             // the hill it peeks over, holding the bubbles
             val crest = c.y + u * .115f
-            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFFCF6), Color(Accent.soft)), crest, c.y + r * 1.05f), u * .8f, Offset(c.x, crest + u * .8f), alpha = alpha)
-            drawCircle(Color(Accent.soft).copy(alpha = .9f * alpha), u * .8f, Offset(c.x, crest + u * .8f), style = Stroke(u * .008f))
+            drawCircle(Brush.verticalGradient(listOf(hillTop, hillBottom), crest, c.y + r * 1.05f), u * .8f, Offset(c.x, crest + u * .8f), alpha = alpha)
+            drawCircle(Color(ground.shade).copy(alpha = .5f * alpha), u * .8f, Offset(c.x, crest + u * .8f), style = Stroke(u * .008f))
         }
         drawCircle(Color.White.copy(alpha = alpha), r, c, style = Stroke(u * .014f))
         var x = c.x - u * .176f
@@ -210,17 +218,17 @@ private fun RoundButton(label: String, enabled: Boolean, plus: Boolean, modifier
         val shadow = center + Offset(0f, r * .2f)
         drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .28f), Color.Transparent), shadow, r * 1.25f), r * 1.25f, shadow)
         // a resting button is pale and flat, so the one that still works stands out
-        drawCircle(Color(0xFFE6D2C4), r, center + Offset(0f, sink))
-        drawCircle(Color(0xFFFFF6EC), r, center)
+        drawCircle(Color(ground.shade), r, center + Offset(0f, sink))
+        drawCircle(Color(ground.lit), r, center)
         if (live > 0f) {
-            drawCircle(Color(Accent.shade), r, center + Offset(0f, sink), alpha = live)
-            drawCircle(Brush.radialGradient(listOf(Color(Accent.lit), Color(Accent.base)), center - Offset(r * .3f, r * .45f), r * 1.5f), r, center, alpha = live)
+            drawCircle(Color(candy.shade), r, center + Offset(0f, sink), alpha = live)
+            drawCircle(Brush.radialGradient(listOf(Color(candy.lit), Color(candy.base)), center - Offset(r * .3f, r * .45f), r * 1.5f), r, center, alpha = live)
             drawArc(
                 Color.White.copy(alpha = .38f * live), 205f, 70f, false, center - Offset(r * .72f, r * .72f), Size(r * 1.44f, r * 1.44f),
                 style = Stroke(r * .11f, cap = StrokeCap.Round),
             )
         }
-        val on = if (enabled) Color(Accent.onBase) else ink.copy(alpha = .28f)
+        val on = if (enabled) Color(Candy.ink(Ground.candy)) else Ground.inkColor.copy(alpha = .35f)
         val a = r * .4f; val w = r * .24f
         drawLine(on, center - Offset(a, 0f), center + Offset(a, 0f), w, StrokeCap.Round)
         if (plus) drawLine(on, center - Offset(0f, a), center + Offset(0f, a), w, StrokeCap.Round)
@@ -233,9 +241,9 @@ private fun RoundButton(label: String, enabled: Boolean, plus: Boolean, modifier
  * and each change plays a little note at the new volume. The crown works here too.
  */
 @Composable
-fun VolumePage(ctx: PageContext) {
+fun VolumePage(active: Boolean) {
     val level = Volume.level
-    DisposableEffect(ctx.active) { Volume.onPage = ctx.active; onDispose { Volume.onPage = false } }
+    DisposableEffect(active) { Volume.onPage = active; onDispose { Volume.onPage = false } }
     val context = LocalContext.current
     val title = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -248,7 +256,7 @@ fun VolumePage(ctx: PageContext) {
     val picture = rememberLoudFriend(level, FRIEND_SIDE)
     val glow = bubbleGlow(level)
     val bounce = bounce()
-    val t by seconds(ctx.active)
+    val t by seconds(active)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val s = if (maxWidth < maxHeight) maxWidth else maxHeight
         val left = (maxWidth - s) / 2; val top = (maxHeight - s) / 2
@@ -257,11 +265,11 @@ fun VolumePage(ctx: PageContext) {
             val o = Offset((size.width - d) / 2f, (size.height - d) / 2f)
             fun at(x: Float, y: Float) = o + Offset(d * x, d * y)
             drawRect(Brush.verticalGradient(listOf(skyTop, skyBottom)))
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .75f), Color.Transparent), at(.5f, .5f), d * .42f), d * .42f, at(.5f, .5f))
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .3f), Color.Transparent), at(.5f, .5f), d * .42f), d * .42f, at(.5f, .5f))
             soundRings(at(.5f, .47f), d, level, t)
             // a soft hill in the system colour's palest wash, for the Friend to stand on
-            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFFCF6), Color(Accent.soft)), o.y + d * .68f, o.y + d * 1.02f), d * 1.1f, at(.5f, 1.78f))
-            drawCircle(Color(Accent.soft).copy(alpha = .9f), d * 1.1f, at(.5f, 1.78f), style = Stroke(d * .006f))
+            drawCircle(Brush.verticalGradient(listOf(hillTop, hillBottom), o.y + d * .68f, o.y + d * 1.02f), d * 1.1f, at(.5f, 1.78f))
+            drawCircle(Color(ground.shade).copy(alpha = .5f), d * 1.1f, at(.5f, 1.78f), style = Stroke(d * .006f))
             friend(picture, level, at(.5f, .715f), d * .5f, t, bounce.value)
             for (i in 0 until VolumeLogic.STEPS) {
                 val (x, y, r) = VolumeLayout.bubble(i)
@@ -272,9 +280,10 @@ fun VolumePage(ctx: PageContext) {
             drawIntoCanvas {
                 title.textSize = d * .108f
                 val x = o.x + d * .5f; val y = o.y + d * .205f
-                title.color = android.graphics.Color.WHITE; title.alpha = 190
+                // the title is in the colour's ink, with a soft drop away from it
+                title.color = if (Ground.dark) 0xFF000000.toInt() else android.graphics.Color.WHITE; title.alpha = if (Ground.dark) 70 else 150
                 it.nativeCanvas.drawText("Volume", x + d * .003f, y + d * .007f, title)
-                title.color = 0xFF563B35.toInt(); title.alpha = 255
+                title.color = Ground.ink; title.alpha = 255
                 it.nativeCanvas.drawText("Volume", x, y, title)
             }
         }

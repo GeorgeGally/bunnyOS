@@ -64,6 +64,34 @@ class TalkUnreadTest {
         assertTrue(again.ids.value.isEmpty())
     }
 
+    /** The captain deleted parent notes in the app, and they stayed on the watch: a pushed note a later list leaves out is gone. */
+    @Test fun aPushedNoteDeletedBeforeAnyListGoesWithTheNextList() {
+        val t = UnreadTracker()
+        t.arrived(a, at = 1_000L)
+        assertEquals(listOf(a), t.ids.value)
+        t.snapshot(snap(), 100L, askedAt = 2_000L)
+        assertTrue(t.ids.value.isEmpty())
+    }
+
+    /** A list asked for before the push came cannot know the note yet, so the light stays until a list that can. */
+    @Test fun aListOlderThanThePushKeepsIt() {
+        val t = UnreadTracker()
+        t.arrived(a, at = 3_000L)
+        t.snapshot(snap(), 100L, askedAt = 2_000L)
+        assertEquals(listOf(a), t.ids.value)
+        t.snapshot(snap(), 100L)
+        assertEquals(listOf(a), t.ids.value)
+    }
+
+    /** A failed or cut-off answer is not a list: nothing is dropped on it. */
+    @Test fun onlyAWholeListCounts() {
+        assertEquals(null, UnreadTracker.complete("<html>502</html>"))
+        assertEquals(null, UnreadTracker.complete("""{"messages":[{"id":"$a","""))
+        assertEquals(null, UnreadTracker.complete(null))
+        assertEquals(listOf(a), UnreadTracker.complete(snap(row(a, "parent-a", false))))
+        assertEquals(emptyList<String>(), UnreadTracker.complete(snap()))
+    }
+
     @Test fun deletedMessageDropsOut() {
         val t = UnreadTracker()
         t.snapshot(snap(row(a, "parent-a", false)), 100L)

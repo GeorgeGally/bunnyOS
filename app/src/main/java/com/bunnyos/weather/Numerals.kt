@@ -137,8 +137,11 @@ internal fun DrawScope.zee(center: Offset, h: Float, color: Color) {
     }
 }
 
-private val inkClay = ClayColor(Color(0xFF5E5650), Color(0xFF2C2826), Color(0xFF0F0D0C))
-private val orangeClay get() = com.bunnyos.Accent.let { ClayColor(Color(it.lit), Color(it.base), Color(it.shade)) }
+/** The numbers in the ink of the system colour: charcoal clay on a light one, chalk-white clay on a dark one. */
+private val inkClay get() = if (com.bunnyos.Ground.dark) ClayColor(Color(0xFFFFFFFF), Color(0xFFF1EDE8), Color(0xFFC9C2BA))
+    else ClayColor(Color(0xFF5E5650), Color(0xFF2C2826), Color(0xFF0F0D0C))
+/** What stood in the accent stands on it now, so it wears the Friend's candy. */
+private val orangeClay get() = com.bunnyos.Accent.tints(com.bunnyos.Ground.candy).let { ClayColor(Color(it.lit), Color(it.base), Color(it.shade)) }
 
 /** Turns a monoline glyph run into a solid outline so it can be shaded as clay. */
 private fun fatOutline(digits: String, h: Float): Path {
@@ -165,16 +168,16 @@ private fun fatOutline(digits: String, h: Float): Path {
 }
 
 /**
- * The hero temperature: fat, inflated charcoal numerals in the compass letter style, with a
- * little orange clay degree ring. The digits are centred on [center].
+ * The hero temperature: fat, inflated numerals in the ink of the system colour, in the compass letter style, with a
+ * little degree ring in the Friend's candy. The digits are centred on [center].
  */
 internal fun DrawScope.fatTemperature(value: Int, center: Offset, h: Float) {
     val digits = value.toString()
-    val key = "num$digits:${h.toInt()}"
+    val key = "num$digits:${h.toInt()}:${com.bunnyos.Ground.dark}"
     piece(key, center, inkClay, lift = 0.05f, shadowAlpha = 0.25f) { fatOutline(digits, h) }
     val ring = h * 0.14f
     val at = Offset(center.x + Numerals.width(digits, h) / 2f + h * 0.12f + ring, center.y - h / 2f + ring * 0.6f)
-    piece("deg:${h.toInt()}:${com.bunnyos.Accent.base}", at, orangeClay, lift = 0.06f, shadowAlpha = 0.2f) {
+    piece("deg:${h.toInt()}:${com.bunnyos.Ground.candy}", at, orangeClay, lift = 0.06f, shadowAlpha = 0.2f) {
         Path().apply {
             op(circlePath(Offset.Zero, ring), circlePath(Offset.Zero, ring * 0.42f), PathOperation.Difference)
         }

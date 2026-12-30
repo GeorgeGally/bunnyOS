@@ -26,7 +26,16 @@ class MessageGlowTest {
         assertFalse(MessageGlow.lit(ui(note("c", "child", false))))
     }
 
-    @Test fun pulsesGentlyOnlyWhileLit() {
+    /** The captain found a soft breath "hardly noticeable": the light blinks, holding dark and holding full in turn. */
+    @Test fun blinksRatherThanBreathes() {
+        val lit = ui(note("a", "parent-a", false))
+        assertEquals(0f, MessageGlow.pulse(lit, MessageGlow.PERIOD * .1f, false), .001f)
+        assertEquals(1f, MessageGlow.pulse(lit, MessageGlow.PERIOD * .4f, false), .001f)
+        assertEquals(1f, MessageGlow.pulse(lit, MessageGlow.PERIOD * .6f, false), .001f)
+        assertEquals(0f, MessageGlow.pulse(lit, MessageGlow.PERIOD * .9f, false), .001f)
+    }
+
+    @Test fun pulsesOnlyWhileLit() {
         val lit = ui(note("a", "parent-a", false)); val calm = ui(note("a", "parent-a", true))
         assertEquals(0f, MessageGlow.pulse(lit, 0f, false), .001f)
         assertEquals(1f, MessageGlow.pulse(lit, MessageGlow.PERIOD / 2, false), .001f)

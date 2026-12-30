@@ -66,11 +66,11 @@ internal object WalkieHeroBeat {
 @Composable
 internal fun TalkSplash(running: Boolean, onSkip: () -> Unit) {
     val skip = Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onSkip)
-    BoxWithConstraints(skip.fillMaxSize().background(talkPlate).semantics { contentDescription = "Walkie" }, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(skip.fillMaxSize().background(talkPlate).semantics { contentDescription = "Walkie Talkie" }, contentAlignment = Alignment.Center) {
         val hero = maxWidth * .42f
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             WalkieHero(Modifier.size(hero), running)
-            AlarmText("Walkie", 21, talkInk)
+            AlarmText("Walkie Talkie", 21, talkInk)
         }
     }
 }

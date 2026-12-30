@@ -133,5 +133,16 @@ export function createStore({ dbPath = ':memory:', key, now = Date.now }) {
     return Number(q('DELETE FROM facts').run().changes);
   }
 
-  return { add, list, remove, unlearnedCount, unlearned, setLearned, facts, keepFact, editFact, forgetFact, forgetAllFacts, forgets: () => forgets, purge, retentionDays, setRetentionDays, close: () => db.close() };
+  // The emergency contact a parent set, sealed like everything else. Only the parent API writes it; nothing a child says does.
+  const CONTACT = 'emergency_contact';
+  function contact() {
+    const r = q('SELECT v FROM meta WHERE k=?').get(CONTACT);
+    return r ? JSON.parse(open(Buffer.from(r.v, 'base64'), CONTACT).toString()) : null;
+  }
+  function setContact({ name, number }) {
+    q('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(CONTACT, seal(Buffer.from(JSON.stringify({ name, number })), CONTACT).toString('base64'));
+  }
+  const removeContact = () => Number(q('DELETE FROM meta WHERE k=?').run(CONTACT).changes) > 0;
+
+  return { contact, setContact, removeContact, add, list, remove, unlearnedCount, unlearned, setLearned, facts, keepFact, editFact, forgetFact, forgetAllFacts, forgets: () => forgets, purge, retentionDays, setRetentionDays, close: () => db.close() };
 }

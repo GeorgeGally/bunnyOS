@@ -52,9 +52,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val plate = Color(0xFFF2ECE1)
 private val plateLit = Color(0xFFFBF8F2)
-private val plateShade = Color(0xFFDCD3C4)
 private val ink = Color(0xFF1E1B19)
 internal const val LITTLE_NOTES_PAGE_ID = "little-notes"
 
@@ -133,7 +131,7 @@ internal fun LittleNotes(active: Boolean = true) {
                 LittleNotesDeck.current.words,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = TextStyle(
-                    color = ink, fontFamily = font, fontWeight = FontWeight.SemiBold,
+                    color = Ground.inkColor, fontFamily = font, fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center, lineHeight = 1.0.em,
                     // lines of similar length, so no word is left on its own
                     lineBreak = LineBreak.Heading
@@ -149,9 +147,11 @@ internal fun LittleNotes(active: Boolean = true) {
 private fun ClayDial() {
     Canvas(Modifier.fillMaxSize()) {
         val radius = size.minDimension / 2f
+        // moulded from the system colour itself: lit, the colour, and its shade
+        val t = Accent.tints(Ground.colour)
         drawCircle(
             Brush.radialGradient(
-                0f to plateLit, 0.5f to plate, 1f to plateShade,
+                0f to Color(t.lit), 0.5f to Color(t.base), 1f to Color(t.shade),
                 center = center - Offset(radius * 0.37f, radius * 0.49f),
                 radius = radius * 1.69f
             ),
