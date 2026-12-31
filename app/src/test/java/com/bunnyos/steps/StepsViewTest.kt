@@ -65,7 +65,7 @@ class StepsViewTest {
     }
 
     @Test fun everyPawPrintIsOnTheDialAndDownBeforeTheSplashGoes() {
-        val end = com.bunnyos.alarms.SPLASH_MS / 1000f
+        val end = com.bunnyos.alarms.SPLASH_ACT
         PawTrail.prints.forEachIndexed { i, print ->
             assertTrue(hypot(print.x - .5f, print.y - .5f) + PawTrail.LENGTH / 2f < .5f)
             assertEquals(0f, PawTrail.landed(i, i * PawTrail.BEAT), 0f)

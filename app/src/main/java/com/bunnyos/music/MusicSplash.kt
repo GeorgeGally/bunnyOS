@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.IntSize
 import com.bunnyos.Accent
 import com.bunnyos.Candy
 import com.bunnyos.alarms.AlarmText
+import com.bunnyos.alarms.SPLASH_PACE
 import com.bunnyos.alarms.heroTime
 import com.bunnyos.friends.rememberLoudFriend
 import kotlin.math.cos
@@ -69,7 +70,7 @@ internal fun MusicSplash(running: Boolean, onSkip: () -> Unit) {
 @Composable
 private fun MusicHero(modifier: Modifier, running: Boolean) {
     val friend = rememberLoudFriend(4)
-    val time by heroTime(running)
+    val time by heroTime(running, pace = SPLASH_PACE)
     val candy = Color(Candy.behind(Accent.base))
     Canvas(modifier) {
         val s = size.minDimension

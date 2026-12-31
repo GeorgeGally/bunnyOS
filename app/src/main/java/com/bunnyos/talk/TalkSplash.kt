@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.bunnyos.alarms.AlarmText
+import com.bunnyos.alarms.SPLASH_PACE
 import com.bunnyos.alarms.heroTime
 import com.bunnyos.friends.Figure
 import com.bunnyos.friends.rememberFriendFrames
@@ -81,7 +82,7 @@ private val grilleDot = Color(0xFF4A3038)
 @Composable
 private fun WalkieHero(modifier: Modifier, running: Boolean) {
     val head = rememberFriendFrames(Figure.HEAD, 256)?.firstOrNull()
-    val time by heroTime(running)
+    val time by heroTime(running, pace = SPLASH_PACE)
     val base = talkCandy
     val lit = talkCandyLit
     val deep = talkCandyShade

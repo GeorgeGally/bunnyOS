@@ -295,8 +295,14 @@ internal fun AlarmBunny(modifier: Modifier = Modifier, asleep: Boolean = false, 
     }
 }
 
-/** How long a page's splash stays before it makes way by itself. */
-internal const val SPLASH_MS = 1600L
+/** How fast a splash's little act plays: [SPLASH_PACE] of its seconds go by in each real one. */
+internal const val SPLASH_PACE = 2f
+
+/** How long a splash's little act runs, in its own paced seconds. */
+internal const val SPLASH_ACT = 1.6f
+
+/** How long a page's splash stays before it makes way by itself: just its act, played at its pace. A tap is sooner. */
+internal const val SPLASH_MS = 800L
 
 /** The splash of the alarms, the timer and the stopwatch: the page's icon over its name on the ringed plate. */
 @Composable

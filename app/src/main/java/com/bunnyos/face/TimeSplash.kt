@@ -24,7 +24,8 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import com.bunnyos.alarms.PageSplash
-import com.bunnyos.alarms.SPLASH_MS
+import com.bunnyos.alarms.SPLASH_ACT
+import com.bunnyos.alarms.SPLASH_PACE
 import com.bunnyos.alarms.brass
 import com.bunnyos.alarms.brassDeep
 import com.bunnyos.alarms.brassLit
@@ -82,7 +83,7 @@ private val faceDeep = Color(0xFFF0D9D1)
 @Composable
 internal fun StopwatchHero(modifier: Modifier = Modifier, running: Boolean) {
     val body = com.bunnyos.Ground.candyColor
-    val time by heroTime(running, SPLASH_MS / 1000f)
+    val time by heroTime(running, SPLASH_ACT, SPLASH_PACE)
     Canvas(modifier) {
         val s = size.minDimension
         val cx = size.width / 2f
@@ -131,7 +132,7 @@ internal fun StopwatchHero(modifier: Modifier = Modifier, running: Boolean) {
 
 /** Most of one turn over the splash: off quickly, then easing. It rests at ten past, so the still icon reads too. */
 private fun sweep(time: Float): Float {
-    val t = (time / (SPLASH_MS / 1000f)).coerceIn(0f, 1f)
+    val t = (time / SPLASH_ACT).coerceIn(0f, 1f)
     return .12f + .76f * (1f - (1f - t) * (1f - t))
 }
 
@@ -139,7 +140,7 @@ private fun sweep(time: Float): Float {
 @Composable
 internal fun HourglassHero(modifier: Modifier = Modifier, running: Boolean) {
     val body = com.bunnyos.Ground.candyColor
-    val time by heroTime(running, SPLASH_MS / 1000f)
+    val time by heroTime(running, SPLASH_ACT, SPLASH_PACE)
     Canvas(modifier) {
         val s = size.minDimension
         val cx = size.width / 2f
@@ -162,7 +163,7 @@ internal fun HourglassHero(modifier: Modifier = Modifier, running: Boolean) {
         }
         drawPath(glass, Brush.linearGradient(listOf(faceLit, faceMid, faceDeep), Offset(cx - w, cy - h), Offset(cx + w, cy + h)))
         clipPath(glass) {
-            val t = (time / (SPLASH_MS / 1000f)).coerceIn(0f, 1f)
+            val t = (time / SPLASH_ACT).coerceIn(0f, 1f)
             val sand = Brush.horizontalGradient(listOf(brassLit, brass, brassDeep), cx - w, cx + w)
             // what is left above, dipping in the middle
             val level = cy - h * (.72f - .3f * t)

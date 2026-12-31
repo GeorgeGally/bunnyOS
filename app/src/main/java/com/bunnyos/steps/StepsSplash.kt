@@ -94,7 +94,7 @@ internal object StepsTitle {
 /** The splash of the Steps page: paw prints hopping across the dial, one after another. A tap hurries it on. */
 @Composable
 internal fun StepsSplash(running: Boolean, onSkip: () -> Unit) {
-    val time by heroTime(running)
+    val time by heroTime(running, pace = com.bunnyos.alarms.SPLASH_PACE)
     val accent = ClockPalette.ORANGE
     val ground = accent
     val tint = remember(accent) { Color(com.bunnyos.Candy.behind(accent)) }

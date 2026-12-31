@@ -14,17 +14,13 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.provider.Settings
-import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -32,7 +28,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -40,21 +35,16 @@ import com.bunnyos.face.rememberFrames
 import com.bunnyos.friends.Figure
 import com.bunnyos.friends.rememberFriendFrames
 import com.bunnyos.pages.PageContext
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * Maths Champion's splash. The race ([MoonshotPage]) starts by itself, or at once with a tap; a tap on the Friend makes it
- * jump and cheer first.
- */
+/** Maths Champion's splash. It stays until it is tapped; a tap anywhere starts the race ([MoonshotPage]) at once. */
 @Composable
 internal fun MathsChampionSplash(ctx: PageContext, onTap: () -> Unit) {
     val context = LocalContext.current
-    val view = LocalView.current
     val fontScale = LocalDensity.current.fontScale
     remember { ChampionArt.load(context) }
     val calm = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
@@ -62,19 +52,8 @@ internal fun MathsChampionSplash(ctx: PageContext, onTap: () -> Unit) {
     // animates only while this page is on screen
     val frame = rememberFrames(ctx.active && !calm) { }
     val start by rememberUpdatedState(onTap)
-    var cheering by remember { mutableStateOf(false) }
-    var cheerAt by remember { mutableStateOf(-10f) }
-    val clock = remember { floatArrayOf(0f) }
     // when the podium started to build: the first frame this splash is the page on screen
     val built = remember { floatArrayOf(Float.NaN) }
-    LaunchedEffect(cheering, ctx.active) {
-        if (!cheering) return@LaunchedEffect
-        if (ctx.active) {
-            delay((ChampionArt.CHEER_TIME * 1000).toLong())
-            start()
-        }
-        cheering = false
-    }
     ComposeCanvas(
         Modifier
             .fillMaxSize()
@@ -82,23 +61,13 @@ internal fun MathsChampionSplash(ctx: PageContext, onTap: () -> Unit) {
                 contentDescription = MATHS_CHAMPION_TITLE
                 onClick(label = "Play $MATHS_CHAMPION_TITLE") { start(); true }
             }
-            .pointerInput(calm) {
-                detectTapGestures { at ->
-                    val s = minOf(size.width, size.height).toFloat()
-                    if (!calm && !cheering && ChampionArt.hitsFriend(at.x / s, at.y / s)) {
-                        cheerAt = clock[0]
-                        cheering = true
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    } else start()
-                }
-            }
+            .pointerInput(Unit) { detectTapGestures { start() } }
     ) {
         val t = if (calm) 0f else (frame / 1e9 % 3600.0).toFloat()
-        clock[0] = t
         if (built[0].isNaN() && ctx.active && frame != 0L) built[0] = t
         val age = if (calm) Podium.BUILT else if (built[0].isNaN()) 0f else t - built[0]
         val shots = frames?.map { it.asAndroidBitmap() }
-        drawIntoCanvas { ChampionArt.draw(it.nativeCanvas, size.minDimension, t, age, fontScale, shots, t - cheerAt) }
+        drawIntoCanvas { ChampionArt.draw(it.nativeCanvas, size.minDimension, t, age, fontScale, shots) }
     }
 }
 
@@ -141,8 +110,6 @@ internal object Podium {
  * only moves the blocks, the Friend and the sparkle ticks.
  */
 private object ChampionArt {
-    const val CHEER_TIME = .75f
-
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -171,7 +138,6 @@ private object ChampionArt {
 
     private const val FRIEND_W = .465f
     private val FRIEND_X = Podium.lean((Podium.top.left + Podium.top.right) / 2f, Podium.BASE - Podium.top.height)
-    fun hitsFriend(x: Float, y: Float) = abs(x - FRIEND_X) < .19f && y in .3f..Podium.BASE - Podium.top.height
 
     /** Room round a block's picture for its soft shadow. */
     private const val PAD = .03f
@@ -179,14 +145,13 @@ private object ChampionArt {
     // ---- the frame
 
     /** [age] is the time since the podium started to build. */
-    fun draw(c: Canvas, s: Float, t: Float, age: Float, fontScale: Float, shots: List<Bitmap>?, cheerAge: Float) {
+    fun draw(c: Canvas, s: Float, t: Float, age: Float, fontScale: Float, shots: List<Bitmap>?) {
         val stamp = "${s.toInt()}/${(fontScale * 10).toInt()}/${com.bunnyos.Ground.colour}"
         if (stamp != made || back == null) paintStill(s, fontScale, stamp)
         c.drawBitmap(back!!, 0f, 0f, null)
-        val cheer = cheerAge in 0f..CHEER_TIME
         podium(c, s, age)
-        friend(c, s, t, age, shots, cheerAge)
-        if (age >= Podium.BUILT) sparkles(c, s, t, cheer)
+        friend(c, s, t, age, shots)
+        if (age >= Podium.BUILT) sparkles(c, s, t)
     }
 
     private fun paintStill(s: Float, fontScale: Float, stamp: String) {
@@ -369,28 +334,18 @@ private object ChampionArt {
 
     // ---- the Friend
 
-    private fun friend(c: Canvas, s: Float, t: Float, age: Float, shots: List<Bitmap>?, cheerAge: Float) {
+    private fun friend(c: Canvas, s: Float, t: Float, age: Float, shots: List<Bitmap>?) {
         val pics = shots ?: return
-        val cheer = cheerAge in 0f..CHEER_TIME
-        val u = if (cheer) cheerAge / CHEER_TIME else 0f
-        // crouch, spring up, come down, settle
-        val air = if (cheer) sin(u * PI.toFloat()).coerceAtLeast(0f) else 0f
-        // between cheers, two happy little hops every so often
-        val beat = if (cheer || age < Podium.BUILT) -1f else (age - Podium.BUILT) % HOP_EVERY / HOP_TIME
+        // once the podium is up, two happy little hops every so often
+        val beat = if (age < Podium.BUILT) -1f else (age - Podium.BUILT) % HOP_EVERY / HOP_TIME
         val hop = if (beat in 0f..2f) abs(sin(beat * PI.toFloat())) * (if (beat < 1f) .026f else .016f) else 0f
-        val squash = when {
-            beat in 2f..2.6f -> sin((beat - 2f) / .6f * PI.toFloat()) * .05f
-            !cheer -> 0f
-            u < .16f -> sin(u / .16f * PI.toFloat() * .5f) * .07f
-            u > .8f -> sin((u - .8f) / .2f * PI.toFloat()) * .06f
-            else -> 0f
-        }
+        val squash = if (beat in 2f..2.6f) sin((beat - 2f) / .6f * PI.toFloat()) * .05f else 0f
         val breathe = sin(t * 2.2f) * .008f
         val w = s * FRIEND_W
         // the tallest block carries it up as it pops
         val stand = s * (Podium.BASE - Podium.top.height * Podium.rise(Podium.top, age))
-        val feet = stand + s * FOOT_DROP - (air * .022f + hop) * s
-        val tall = 1f + breathe - squash + air * .02f
+        val feet = stand + s * FOOT_DROP - hop * s
+        val tall = 1f + breathe - squash
         val h = w * tall
         // a low camera looks up: the feet are nearest and wide, the head farther and a touch narrower
         val topW = w * .93f
@@ -402,7 +357,7 @@ private object ChampionArt {
         quadTo[0] = cx - topW / 2f; quadTo[1] = yTop; quadTo[2] = cx + topW / 2f; quadTo[3] = yTop
         quadTo[4] = cx + botW / 2f; quadTo[5] = feet; quadTo[6] = cx - botW / 2f; quadTo[7] = feet
         matrix.reset()
-        val pic = pics[if (cheer || blinking(t)) 1 else 0]
+        val pic = pics[if (blinking(t)) 1 else 0]
         quadFrom[2] = pic.width.toFloat(); quadFrom[4] = pic.width.toFloat()
         quadFrom[5] = pic.height.toFloat(); quadFrom[7] = pic.height.toFloat()
         matrix.setPolyToPoly(quadFrom, 0, quadTo, 0, 4)
@@ -424,16 +379,15 @@ private object ChampionArt {
 
     // ---- the sparkle ticks
 
-    private fun sparkles(c: Canvas, s: Float, t: Float, cheer: Boolean) {
+    private fun sparkles(c: Canvas, s: Float, t: Float) {
         // short rounded strokes fanning out from the Friend's head, pulsing in turn
         val centreX = s * FRIEND_X
         val centreY = s * .505f
         val rays = listOf(Triple(-36f, .21f, 0f), Triple(-13f, .215f, .9f), Triple(10f, .21f, 1.8f), Triple(-144f, .21f, 2.7f), Triple(-167f, .215f, 3.6f))
         for ((angle, reach, phase) in rays) {
             val pulse = .5f + .5f * sin(t * 3.2f + phase)
-            val boost = if (cheer) 1.3f else 1f
             val from = s * (reach + .008f * pulse)
-            val to = from + s * (.024f + .02f * pulse) * boost
+            val to = from + s * (.024f + .02f * pulse)
             val a = angle * PI.toFloat() / 180f
             stroke.color = 0xFFF4B73C.toInt()
             stroke.alpha = (150 + 105 * pulse).toInt()

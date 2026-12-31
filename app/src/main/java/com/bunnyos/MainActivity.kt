@@ -590,6 +590,8 @@ private fun Home(
     val snappy = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.5f)
     // button and back: a short eased slide, the same direction as swiping to the next page
     val slide = tween<Float>(SLIDE_MS, easing = FastOutSlowInEasing)
+    // slides under way: the pager keeps its hands off meanwhile, so a tap on the page coming in (its splash) is not lost
+    var slides by remember { mutableIntStateOf(0) }
     /**
      * Slide to [target]. The incoming page is first shown by one pixel and given two frames to
      * draw, so its first (slowest) draw happens before the eased slide starts, not in the middle.
@@ -597,10 +599,15 @@ private fun Home(
     suspend fun slideTo(target: Int) {
         val dir = (target - pager.currentPage).coerceIn(-1, 1)
         if (dir == 0) return
-        pager.scroll { scrollBy(dir.toFloat()) }
-        withFrameNanos {}
-        withFrameNanos {}
-        pager.animateScrollToPage(target, animationSpec = slide)
+        slides++
+        try {
+            pager.scroll { scrollBy(dir.toFloat()) }
+            withFrameNanos {}
+            withFrameNanos {}
+            pager.animateScrollToPage(target, animationSpec = slide)
+        } finally {
+            slides--
+        }
     }
 
     fun scrollPage(dir: Int, fromSwipe: Boolean = false) {
@@ -702,7 +709,7 @@ private fun Home(
                 state = pager,
                 // a game in play keeps its swipes; leave with pause, the side button or an edge swipe. A picker or
                 // editor in use keeps every swipe: only the side button leaves it
-                userScrollEnabled = !locked && !covered && !held,
+                userScrollEnabled = !locked && !covered && !held && slides == 0,
                 modifier = Modifier.fillMaxSize(),
                 // neighbours stay composed (idle: pages only animate while active), so a button slide
                 // never waits on a page being built mid-way

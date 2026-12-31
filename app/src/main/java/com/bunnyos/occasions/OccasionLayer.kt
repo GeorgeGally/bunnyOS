@@ -41,13 +41,14 @@ import com.bunnyos.Accent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalTime
 import kotlin.math.roundToInt
 
 private const val SETTLE_MS = 2600
-private const val SPLASH_MS = 3400L
+private const val SPLASH_MS = 1800L
 private const val BURST_MS = 2000
 
 /** Silent ringer or Do Not Disturb: the day is still shown, but nothing plays and she does not speak up. */
@@ -109,10 +110,14 @@ internal fun OccasionFront(live: Boolean, say: (String) -> Unit, name: () -> Str
             fade.snapTo(0f)
             if (!hush) OccasionSounds.play(m.occasion)
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            fade.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
             bursts++
-            withTimeoutOrNull(SPLASH_MS) { snapshotFlow { skipped }.first { it } }
-            fade.animateTo(0f, tween(260))
+            // a tap takes it away at once, even while it is still fading in
+            withTimeoutOrNull(SPLASH_MS) {
+                val fadeIn = launch { fade.animateTo(1f, tween(200, easing = FastOutSlowInEasing)) }
+                snapshotFlow { skipped }.first { it }
+                fadeIn.cancel()
+            }
+            if (skipped) fade.snapTo(0f) else fade.animateTo(0f, tween(160))
         } finally {
             splash = null
         }

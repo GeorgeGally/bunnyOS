@@ -39,9 +39,12 @@ private fun DrawScope.bell(cx: Float, cy: Float, r: Float, tilt: Float) {
     }
 }
 
-/** Seconds since [running] turned true, for an icon's own little motion; 0 while it rests. */
+/**
+ * Seconds since [running] turned true, for an icon's own little motion; 0 while it rests. [pace] of them go by in each
+ * real second (a splash plays at [SPLASH_PACE]), and it stops at [until] of them.
+ */
 @Composable
-internal fun heroTime(running: Boolean, until: Float = Float.POSITIVE_INFINITY): State<Float> {
+internal fun heroTime(running: Boolean, until: Float = Float.POSITIVE_INFINITY, pace: Float = 1f): State<Float> {
     val time = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(running) {
         time.floatValue = 0f
@@ -49,7 +52,7 @@ internal fun heroTime(running: Boolean, until: Float = Float.POSITIVE_INFINITY):
         val start = withFrameNanos { it }
         // a splash that waits for a tap plays its little act once, then rests and asks for no more frames
         do {
-            val t = (withFrameNanos { it } - start) / 1_000_000_000f
+            val t = (withFrameNanos { it } - start) / 1_000_000_000f * pace
             time.floatValue = minOf(t, until)
         } while (t < until)
     }
@@ -60,7 +63,7 @@ internal fun heroTime(running: Boolean, until: Float = Float.POSITIVE_INFINITY):
 @Composable
 internal fun AlarmClockHero(modifier: Modifier = Modifier, ringing: Boolean = false, hour: Int = 7, minute: Int = 0, once: Boolean = false) {
     val body = orange
-    val time by heroTime(ringing && LocalAlarmActive.current, if (once) SPLASH_MS / 1000f else Float.POSITIVE_INFINITY)
+    val time by heroTime(ringing && LocalAlarmActive.current, if (once) SPLASH_ACT else Float.POSITIVE_INFINITY, if (once) SPLASH_PACE else 1f)
     Canvas(modifier) {
         val w = size.width; val h = size.height
         val s = minOf(w, h * 1.04f)

@@ -84,7 +84,8 @@ internal fun RaceSplash(ctx: PageContext, onTap: () -> Unit) {
  * type. The hero leads two rivals; measurements are the game's, on a [TRACK_WIDTH]-wide dial.
  */
 private object RaceCover {
-    const val LEAVE_TIME = .42f
+    /** Quick, so a tap is the race at once: the splash's own track and hero carry straight on into it. */
+    const val LEAVE_TIME = .2f
 
     /** How far the track rolls in a second. */
     private const val CRUISE = 560f

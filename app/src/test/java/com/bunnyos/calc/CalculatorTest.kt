@@ -109,7 +109,9 @@ class CalculatorTest {
             assertEquals(0f, CalcHeroBeat.popped(i, 0f), 0f)
             assertEquals(1f, CalcHeroBeat.popped(i, CalcHeroBeat.CHEER), .06f)
         }
-        assertTrue(CalcHeroBeat.CHEER < com.bunnyos.alarms.SPLASH_MS / 1000f - .4f)
+        assertTrue(CalcHeroBeat.CHEER < com.bunnyos.alarms.SPLASH_ACT - .4f)
+        // the splash makes way the moment its act, played at its pace, is over
+        assertEquals(com.bunnyos.alarms.SPLASH_ACT / com.bunnyos.alarms.SPLASH_PACE * 1000f, com.bunnyos.alarms.SPLASH_MS.toFloat(), 1f)
     }
 
     @Test fun theColoursFollowTheSystemColourAndTheKeysStayCream() {

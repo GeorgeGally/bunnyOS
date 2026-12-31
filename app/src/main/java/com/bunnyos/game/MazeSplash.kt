@@ -44,7 +44,7 @@ import kotlin.math.sin
 
 internal const val MAZE_TITLE = "A-Maze-zing"
 
-/** A-Maze-zing's splash: the Friend at the way in to a hedge maze, the smiling star waiting at the far side. The game starts by itself, or at once with a tap. */
+/** A-Maze-zing's splash: the Friend at the way in to a hedge maze, the smiling star waiting at the far side. It stays until it is tapped; the tap starts the game at once. */
 @Composable
 internal fun MazeSplash(ctx: PageContext, onTap: () -> Unit) {
     val context = LocalContext.current

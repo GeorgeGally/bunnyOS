@@ -26,7 +26,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.bunnyos.alarms.AlarmText
-import com.bunnyos.alarms.SPLASH_MS
+import com.bunnyos.alarms.SPLASH_ACT
+import com.bunnyos.alarms.SPLASH_PACE
 import com.bunnyos.alarms.heroTime
 import com.bunnyos.alarms.mix
 import com.bunnyos.friends.Figure
@@ -61,7 +62,7 @@ private val buttonColours = listOf(Color(0xFFFF5C8A), Color(0xFFFFC24B), Color(0
 private fun GamePadHero(modifier: Modifier, running: Boolean) {
     val head = rememberFriendFrames(Figure.HEAD, 256)?.firstOrNull()
     // plays its little act once, then rests: a waiting splash asks for no more frames
-    val time by heroTime(running, SPLASH_MS / 1000f)
+    val time by heroTime(running, SPLASH_ACT, SPLASH_PACE)
     val base = com.bunnyos.Ground.candyColor
     val lit = base.mix(Color.White, .35f)
     val deep = base.mix(Color.Black, .3f)

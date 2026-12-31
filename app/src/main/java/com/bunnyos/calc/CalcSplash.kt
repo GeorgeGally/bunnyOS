@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.bunnyos.alarms.PageSplash
+import com.bunnyos.alarms.SPLASH_PACE
 import com.bunnyos.alarms.heroTime
 import com.bunnyos.friends.Figure
 import com.bunnyos.friends.rememberFriendFrames
@@ -50,7 +51,7 @@ internal fun CalcSplash(running: Boolean, onSkip: () -> Unit) {
 @Composable
 private fun CalcHero(modifier: Modifier, running: Boolean) {
     val head = rememberFriendFrames(Figure.HEAD, 256)?.firstOrNull()
-    val time by heroTime(running)
+    val time by heroTime(running, pace = SPLASH_PACE)
     // the splash plate is the system colour, so the hero wears the Friend's candy to stand out on it
     val accent = com.bunnyos.Ground.candy
     val p = remember(accent) { CalcPalette.of(accent) }
